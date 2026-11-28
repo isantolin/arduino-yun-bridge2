@@ -166,8 +166,11 @@ if LC_ALL=C LANG=C arduino-cli compile --clean "${BUILD_FLAGS[@]}" "$SKETCH_PATH
         --fqbn "$FQBN"
         --output "${OUTPUT_DIR}/resource_report.json"
     )
-    if [[ "$FQBN" == arduino:avr:* ]] && command -v avr-size >/dev/null 2>&1; then
-        RESOURCE_REPORT_ARGS+=(--elf "${OUTPUT_DIR}/firmware.elf" --size-tool avr-size)
+    if [[ "$FQBN" == arduino:avr:* ]]; then
+        RESOURCE_REPORT_ARGS+=(--stack-usage-dir "$OUTPUT_DIR")
+        if command -v avr-size >/dev/null 2>&1; then
+            RESOURCE_REPORT_ARGS+=(--elf "${OUTPUT_DIR}/firmware.elf" --size-tool avr-size)
+        fi
     fi
     python3 "${ROOT_DIR}/tools/ci/firmware_resource_report.py" "${RESOURCE_REPORT_ARGS[@]}"
 

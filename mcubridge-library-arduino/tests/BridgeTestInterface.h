@@ -5,8 +5,6 @@
 #define BRIDGE_ENABLE_TEST_INTERFACE
 #endif
 
-#include <chrono>
-
 #include <pw_rpc/internal/packet.h>
 #include <pw_span/span.h>
 
@@ -107,14 +105,26 @@ class TestAccessor : public BridgeClass {
   bool isSerialXoffSent() const { return _hasFlag(FLAG_SERIAL_XOFF); }
   void invokeSendFlowControl(bool xoff) { _sendFlowControl(xoff); }
 
+  static pw::chrono::SystemClock::duration SystemClockDurationFromMilliseconds(
+      uint32_t milliseconds) {
+    using Duration = pw::chrono::SystemClock::duration;
+    constexpr uint64_t kNumerator = Duration::period::den;
+    constexpr uint64_t kDenominator = 1000ULL * Duration::period::num;
+    const uint64_t ticks =
+        (static_cast<uint64_t>(milliseconds) * kNumerator + kDenominator -
+         1U) /
+        kDenominator;
+    return Duration(static_cast<Duration::rep>(ticks));
+  }
   void startTimersForCoverage() {
-    _handshake_timer.InvokeAfter(std::chrono::milliseconds(_response_timeout_ms));
-    _baudrate_timer.InvokeAfter(
-        std::chrono::milliseconds(bridge::config::BAUDRATE_CHANGE_DELAY_MS));
+    _handshake_timer.InvokeAfter(
+        SystemClockDurationFromMilliseconds(_response_timeout_ms));
+    _baudrate_timer.InvokeAfter(SystemClockDurationFromMilliseconds(
+        bridge::config::BAUDRATE_CHANGE_DELAY_MS));
   }
   void startBootloaderTimerForCoverage() {
-    _bootloader_timer.InvokeAfter(
-        std::chrono::milliseconds(bridge::config::BOOTLOADER_DELAY_MS));
+    _bootloader_timer.InvokeAfter(SystemClockDurationFromMilliseconds(
+        bridge::config::BOOTLOADER_DELAY_MS));
   }
   void advanceTimerClock(uint32_t delta_ms) {
     ::delay(delta_ms);

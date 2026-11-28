@@ -616,7 +616,11 @@ void BridgeClass::begin(uint32_t baudrate, const char* secret) {
   _setFlag(FLAG_TX_ENABLED, true);
   _baudrate_timer.Cancel();
   _bootloader_timer.Cancel();
-  _handshake_timer.Cancel();
+  // The legacy timer manager started the initial handshake timeout as soon
+  // as begin() completed. Preserve that startup behavior with the cooperative
+  // Pigweed timer; a successful LinkSync cancels it.
+  _handshake_timer.InvokeAfter(
+      MillisecondsToSystemClockDuration(_response_timeout_ms));
 }
 
 void BridgeClass::process() {

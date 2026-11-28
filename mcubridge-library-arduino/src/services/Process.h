@@ -5,9 +5,8 @@
 #define ETL_FORCE_STD_INITIALIZER_LIST
 #endif
 
-#include <etl/delegate.h>
 #include <etl/string_view.h>
-#include <etl/utility.h>
+#include <pw_function/function.h>
 #include <pw_span/span.h>
 
 #include "Bridge.h"
@@ -16,10 +15,9 @@
 
 class ProcessClass : public bridge::BridgeObserver {
  public:
-  using ProcessRunHandler = etl::delegate<void(int32_t)>;
-  using ProcessPollHandler = etl::delegate<void(
+  using ProcessRunHandler = pw::Function<void(int32_t)>;
+  using ProcessPollHandler = pw::Function<void(
       pw::Status, uint16_t, pw::span<const uint8_t>, pw::span<const uint8_t>)>;
-  using PendingPoll = etl::pair<int32_t, ProcessPollHandler>;
 
   ProcessClass() = default;
   static void runAsync(etl::string_view cmd,

@@ -35,6 +35,7 @@
 #include <PigweedAVR.h>
 #include <pw_containers/intrusive_forward_list.h>
 #include <pw_containers/vector.h>
+#include <pw_function/function.h>
 #include <pw_string/util.h>
 #else
 #include <pw_bytes/span.h>
@@ -77,7 +78,6 @@
 #include <etl/array.h>
 #include <etl/callback_timer.h>
 #include <etl/debounce.h>
-#include <etl/delegate.h>
 #include <etl/string_view.h>
 // clang-format on
 
@@ -199,11 +199,11 @@ class BridgeClass {
   uint32_t getWatchdogTimeout() const { return _watchdog_timeout_ms; }
 
   using StatusHandler =
-      etl::delegate<void(pw::Status, pw::span<const uint8_t>)>;
+      pw::Function<void(pw::Status, pw::span<const uint8_t>)>;
   void onStatus(StatusHandler h) { _status_handler = h; }
 
   void emitStatus(pw::Status s, pw::span<const uint8_t> p = {}) {
-    if (_status_handler.is_valid()) {
+    if (_status_handler) {
       _status_handler(s, p);
     }
   }

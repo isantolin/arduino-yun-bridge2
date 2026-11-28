@@ -312,14 +312,16 @@ def test_nanopb_toolchain_versions_match_pigweed_compatibility_set() -> None:
     assert not runtime["nanopb"]["check_latest"]
     assert not cpp["nanopb_core"]["check_latest"]
 
-    bootstrap_paths = (
-        sync_runtime_deps.ROOT / ".github/actions/setup-python-tox/action.yml",
+    nanopb_requirement = runtime["nanopb"]["pip"]
+    tox_config = sync_runtime_deps.ROOT / "tox.ini"
+    assert nanopb_requirement in tox_config.read_text(encoding="utf-8"), str(tox_config)
+
+    standalone_bootstrap_paths = (
         sync_runtime_deps.ROOT / ".github/workflows/build-apk.yml",
-        sync_runtime_deps.ROOT / ".github/workflows/ci.yml",
         sync_runtime_deps.ROOT / ".github/workflows/publish-packages.yml",
     )
-    for path in bootstrap_paths:
-        assert "nanopb==0.4.9.1" in path.read_text(encoding="utf-8"), str(path)
+    for path in standalone_bootstrap_paths:
+        assert nanopb_requirement in path.read_text(encoding="utf-8"), str(path)
 
 
 def test_check_external_versions_reports_native_mechanism_updates(tmp_path: Path) -> None:

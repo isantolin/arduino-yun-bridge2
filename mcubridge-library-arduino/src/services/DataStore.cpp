@@ -48,7 +48,7 @@ void DataStoreClass::_onResponse(const rpc_pb_DatastoreGetResponse& msg,
     _onError(status);
     return;
   }
-  if (_pending_get_handler.is_valid()) {
+  if (_pending_get_handler) {
     GetHandler handler = _pending_get_handler;
     _pending_get_handler = {};
     handler(etl::string_view(),

@@ -5,7 +5,7 @@
 #define ETL_FORCE_STD_INITIALIZER_LIST
 #endif
 
-#include <etl/delegate.h>
+#include <pw_function/function.h>
 #include <pw_containers/inline_queue.h>
 #include <pw_containers/vector.h>
 #include <pw_span/span.h>
@@ -20,8 +20,8 @@
 
 class MailboxClass : public bridge::BridgeObserver {
  public:
-  using MessageCallback = etl::delegate<void(pw::span<const uint8_t>)>;
-  using AvailableCallback = etl::delegate<void(uint32_t)>;
+  using MessageCallback = pw::Function<void(pw::span<const uint8_t>)>;
+  using AvailableCallback = pw::Function<void(uint32_t)>;
   using MailboxBuffer = pw::Vector<uint8_t, rpc::MAX_PAYLOAD_SIZE>;
 
   MailboxClass();

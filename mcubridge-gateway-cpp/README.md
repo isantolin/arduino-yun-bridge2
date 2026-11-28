@@ -70,8 +70,8 @@ These tests cover principal identifiers, ACL parsing and matching, session
 registration ownership, private staging-directory policy, bounded file I/O,
 and file-transfer path/size validation.
 
-The Python suites under `tests/` remain complementary integration and
-packaging checks: they start the real Gateway process and exercise TLS 1.3,
+The Python suites under `integration_tests/` remain complementary integration
+and packaging checks: they start the real Gateway process and exercise TLS 1.3,
 mTLS, HDLC/pw_rpc dispatch, live metrics, Docker, and systemd contracts. Those
 process- and deployment-level checks are not unit tests and are not represented
 as `pw_unit_test` cases.

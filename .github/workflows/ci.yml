@@ -813,7 +813,7 @@ jobs:
           chmod -R u+w "$(bazel info bazel-bin)/mcubridge-gateway-cpp/_objs" || true
           export PYTHONPATH=.:mcubridge
           export MCUBRIDGE_GATEWAY_BINARY="$PWD/bazel-bin/mcubridge-gateway-cpp/mcubridge-gateway-cpp"
-          .tox/protocol/bin/pytest mcubridge-gateway-cpp/tests -vv --timeout=30 --timeout-method=thread
+          .tox/protocol/bin/pytest mcubridge-gateway-cpp/integration_tests -vv --timeout=30 --timeout-method=thread
       - name: Generate Gateway Coverage Report
         run: |
           python -m pip install "gcovr==8.8"

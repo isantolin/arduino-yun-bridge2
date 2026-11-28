@@ -82,6 +82,7 @@ cc_library(
         "//third_party/avr_pigweed_port/pw_spi_avr",
         "//tools/arduino_stub",
         "@avr_pigweed_host//:pw_log_avr",
+        "@avr_pigweed_host//:pw_chrono_avr_system_timer",
         "@avr_pigweed_host//:pw_transfer",
         "@etl",
         "@nanopb_c",

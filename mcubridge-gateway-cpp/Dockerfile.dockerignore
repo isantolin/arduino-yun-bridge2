@@ -12,10 +12,13 @@
 !mcubridge-gateway-cpp/src/**
 !mcubridge-gateway-cpp/deploy/
 !mcubridge-gateway-cpp/deploy/**
+!tools/bazel/
+!tools/bazel/**
 !tools/protocol/
 !tools/protocol/**
 !third_party/pigweed/
 !third_party/pigweed/**
 **/__pycache__/
 **/*.pyc
+
 **/*.pyo

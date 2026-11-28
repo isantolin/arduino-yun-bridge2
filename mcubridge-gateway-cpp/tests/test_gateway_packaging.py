@@ -7,7 +7,6 @@ import os
 import re
 import shutil
 import subprocess
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -44,17 +43,6 @@ def _extract_default_port_from_source() -> str:
     return match.group(1)
 
 
-def _extract_pinned_versions() -> dict[str, str]:
-    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    deps: list[str] = pyproject["project"]["dependencies"]
-    pinned: dict[str, str] = {}
-    for dep in deps:
-        if "==" in dep:
-            name, version = dep.split("==", 1)
-            pinned[name.strip()] = version.strip()
-    return pinned
-
-
 def test_bazel_defines_gateway_dist_and_oci_targets() -> None:
     content = BUILD_BAZEL.read_text(encoding="utf-8")
     assert 'name = "mcubridge-gateway-cpp"' in content
@@ -72,6 +60,8 @@ def test_dockerfile_is_hardened_multistage_and_matches_cli() -> None:
     content = DOCKERFILE.read_text(encoding="utf-8")
     cli_flags = _extract_cli_flags_from_source()
     default_port = _extract_default_port_from_source()
+    assert re.search(r"^FROM\s+\S+\s+AS\s+builder$", content, re.MULTILINE)
+    assert re.search(r"^FROM\s+\S+\s+AS\s+runtime$", content, re.MULTILINE)
     assert "bazel build -c opt //mcubridge-gateway-cpp:mcubridge-gateway-cpp" in content
     assert "USER mcubridge:mcubridge" in content
     assert f"EXPOSE {default_port}/tcp" in content
@@ -90,6 +80,7 @@ def test_dockerfile_dockerignore_scopes_context_without_affecting_apk_feed() -> 
     assert "!MODULE.bazel" in lines
     assert "!mcubridge-gateway-cpp/BUILD.bazel" in lines
     assert "!mcubridge-gateway-cpp/**" in lines or "!mcubridge-gateway-cpp/src/**" in lines
+    assert "!tools/bazel/**" in lines
     assert "!tools/protocol/**" in lines
     assert "!third_party/pigweed/**" in lines
 

@@ -683,6 +683,8 @@ jobs:
             --strategy=CppCompile=local \
             --collect_code_coverage \
             --instrumentation_filter='^//mcubridge-gateway-cpp[/:]' \
+            # GCC 15 + -ffile-prefix-map can emit relative paths that gcovr 8.8 cannot resolve.
+            --copt=-fprofile-abs-path \
             //mcubridge-gateway-cpp:mcubridge-gateway-cpp
           chmod -R u+w "$(bazel info bazel-bin)/mcubridge-gateway-cpp/_objs" || true
           export PYTHONPATH=.:mcubridge

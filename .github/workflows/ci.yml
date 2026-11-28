@@ -781,6 +781,7 @@ jobs:
           # dependencies. Run the binary directly so GCC writes .gcda files
           # beside Bazel's .gcno objects, which the Gateway gcovr step scans.
           bazel build \
+            --strategy=CppCompile=local \
             --collect_code_coverage \
             --instrument_test_targets \
             --instrumentation_filter='^//mcubridge-gateway-cpp[/:]' \
@@ -823,6 +824,7 @@ jobs:
           bazel build \
             --strategy=CppCompile=local \
             --collect_code_coverage \
+            --instrument_test_targets \
             --instrumentation_filter='^//mcubridge-gateway-cpp[/:]' \
             --copt=-fprofile-abs-path \
             //mcubridge-gateway-cpp:mcubridge-gateway-cpp

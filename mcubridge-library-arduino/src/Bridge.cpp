@@ -514,7 +514,6 @@ void BridgeClass::setStream(HardwareSerial& serial) {
 void BridgeClass::_initializeRuntime() {
   g_pin_runtime_modes.fill(PinRuntimeMode::kInput);
   _initObservers();
-  _timer_last_tick_ms = 0;
   _state_flags = 0U;
   _clearLinkSession();
 
@@ -1258,7 +1257,6 @@ void BridgeClass::_handleLinkReset() {
   _setFlag(FLAG_TX_ENABLED, true);
   _fsm.receive(bridge::fsm::EvReset());
   _notifyObservers(bridge::SystemEvent::UNSYNCHRONIZED);
-  _timers.stop(bridge::scheduler::TIMER_HANDSHAKE_TIMEOUT);
   _handshake_timer.InvokeAfter(
       pw::chrono::SystemClock::duration(_response_timeout_ms));
 }

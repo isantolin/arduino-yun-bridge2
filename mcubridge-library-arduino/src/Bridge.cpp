@@ -418,6 +418,8 @@ void BridgeClass::_initObservers() {
 BridgeClass::BridgeClass(Stream& stream)
     : _stream(&stream),
       _arduino_stream(stream),
+      _hdlc_decoder(pw::ByteSpan(_hdlc_rx_storage.data(),
+                                 _hdlc_rx_storage.size())),
       _rpc_channel_output(*this),
       _rpc_channel(pw::rpc::Channel::Create<1>(&_rpc_channel_output)),
       _rpc_client(pw::span<pw::rpc::Channel>(&_rpc_channel, 1)),
@@ -640,6 +642,32 @@ void BridgeClass::_watchdogTask() {
   }
 }
 
+bool BridgeClass::_mutableHdlcFrameData(const pw::hdlc::Frame& frame,
+                                        pw::ByteSpan& mutable_data) {
+  mutable_data = {};
+  const pw::ConstByteSpan frame_data = frame.data();
+  const uintptr_t storage_address =
+      reinterpret_cast<uintptr_t>(_hdlc_rx_storage.data());
+  const uintptr_t frame_address =
+      reinterpret_cast<uintptr_t>(frame_data.data());
+  if (frame_address < storage_address) {
+    return false;
+  }
+
+  const uintptr_t offset = frame_address - storage_address;
+  if (offset > _hdlc_rx_storage.size()) {
+    return false;
+  }
+  const size_t frame_offset = static_cast<size_t>(offset);
+  if (frame_data.size() > _hdlc_rx_storage.size() - frame_offset) {
+    return false;
+  }
+
+  mutable_data = pw::ByteSpan(_hdlc_rx_storage.data() + frame_offset,
+                              frame_data.size());
+  return true;
+}
+
 void BridgeClass::_serialTask() {
   if (!_stream) return;
   // Drain up to RX_BUFFER_SIZE bytes per pass, but through a small stack
@@ -683,21 +711,30 @@ void BridgeClass::_serialTask() {
 
 namespace {
 // Received plaintext lives in the HDLC decoder buffer (decrypted in place).
-void zeroReceivedPlaintext(pw::span<const uint8_t> plaintext) {
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-  rpc::security::secure_zero(pw::span<uint8_t>(
-      const_cast<uint8_t*>(plaintext.data()), plaintext.size()));
+void zeroReceivedPlaintext(pw::span<uint8_t> plaintext) {
+  rpc::security::secure_zero(plaintext);
 }
 }  // namespace
 
 void BridgeClass::_handleReceivedHdlcFrame(const pw::hdlc::Frame& frame) {
+  const pw::ConstByteSpan frame_data = frame.data();
+  pw::ByteSpan mutable_frame_data;
+  if (!_mutableHdlcFrameData(frame, mutable_frame_data)) {
+    emitStatus(pw::Status::DataLoss());
+    return;
+  }
+
   _last_rx_ms = bridge::hal::nowMillis();
   g_metric_rx_frames.Increment();
   const uint64_t addr = frame.address();
   const auto raw_data = pw::span<const uint8_t>(
-      reinterpret_cast<const uint8_t*>(frame.data().data()),
-      frame.data().size());
+      reinterpret_cast<const uint8_t*>(frame_data.data()),
+      frame_data.size());
+  const auto mutable_raw_data = pw::span<uint8_t>(
+      reinterpret_cast<uint8_t*>(mutable_frame_data.data()),
+      mutable_frame_data.size());
   pw::span<const uint8_t> data = raw_data;
+  pw::span<uint8_t> plaintext;
   pw::Result<pw::rpc::PacketMeta> meta_result = pw::Status::DataLoss();
   bool decrypted = false;
 
@@ -707,10 +744,11 @@ void BridgeClass::_handleReceivedHdlcFrame(const pw::hdlc::Frame& frame) {
         raw_meta.ok() && isLinkResetRequest(raw_meta.value());
 
     if (!_shared_secret.empty() && _session_keys_ready && !clear_link_reset) {
-      if (!_decryptHdlcFrame(addr, raw_data, data)) {
+      if (!_decryptHdlcFrame(addr, mutable_raw_data, plaintext)) {
         emitStatus(pw::Status::Unauthenticated());
         return;
       }
+      data = pw::span<const uint8_t>(plaintext.data(), plaintext.size());
       decrypted = true;
     } else if (!_shared_secret.empty() && !_session_keys_ready) {
       if (!raw_meta.ok() ||
@@ -725,10 +763,12 @@ void BridgeClass::_handleReceivedHdlcFrame(const pw::hdlc::Frame& frame) {
       meta_result = raw_meta;
     }
   } else if (!_shared_secret.empty()) {
-    if (!_session_keys_ready || !_decryptHdlcFrame(addr, raw_data, data)) {
+    if (!_session_keys_ready ||
+        !_decryptHdlcFrame(addr, mutable_raw_data, plaintext)) {
       emitStatus(pw::Status::Unauthenticated());
       return;
     }
+    data = pw::span<const uint8_t>(plaintext.data(), plaintext.size());
     decrypted = true;
   }
 
@@ -738,7 +778,7 @@ void BridgeClass::_handleReceivedHdlcFrame(const pw::hdlc::Frame& frame) {
     }
     if (!meta_result.ok()) {
       if (decrypted) {
-        zeroReceivedPlaintext(data);
+        zeroReceivedPlaintext(plaintext);
       }
       emitStatus(pw::Status::InvalidArgument());
       return;
@@ -749,7 +789,7 @@ void BridgeClass::_handleReceivedHdlcFrame(const pw::hdlc::Frame& frame) {
           isLinkSyncRequest(meta)) {
         emitStatus(pw::Status::FailedPrecondition());
         PW_DASSERT(decrypted);
-        zeroReceivedPlaintext(data);
+        zeroReceivedPlaintext(plaintext);
         return;
       }
       if (!_shared_secret.empty() && !isSynchronized() &&
@@ -757,7 +797,7 @@ void BridgeClass::_handleReceivedHdlcFrame(const pw::hdlc::Frame& frame) {
         emitStatus(pw::Status::FailedPrecondition());
         enterSafeState();
         PW_DASSERT(decrypted);
-        zeroReceivedPlaintext(data);
+        zeroReceivedPlaintext(plaintext);
         return;
       }
       if (isMetricServiceRequest(meta)) {
@@ -779,7 +819,7 @@ void BridgeClass::_handleReceivedHdlcFrame(const pw::hdlc::Frame& frame) {
   }
 #endif
   if (decrypted) {
-    zeroReceivedPlaintext(data);
+    zeroReceivedPlaintext(plaintext);
   }
 }
 
@@ -842,8 +882,8 @@ bool BridgeClass::_writeEncryptedHdlcFrame(uint64_t address,
 }
 
 bool BridgeClass::_decryptHdlcFrame(uint64_t address,
-                                    pw::span<const uint8_t> envelope,
-                                    pw::span<const uint8_t>& plaintext) {
+                                    pw::span<uint8_t> envelope,
+                                    pw::span<uint8_t>& plaintext) {
   plaintext = {};
   const size_t overhead = rpc::RPC_AEAD_COUNTER_SIZE + rpc::RPC_AEAD_TAG_SIZE;
   if (!_session_keys_ready || address > UINT8_MAX ||
@@ -866,21 +906,19 @@ bool BridgeClass::_decryptHdlcFrame(uint64_t address,
   etl::copy_n(envelope.data(), rpc::RPC_AEAD_COUNTER_SIZE, aad.data() + 1U);
 
   const size_t ciphertext_size = envelope.size() - overhead;
-  const uint8_t* ciphertext = envelope.data() + rpc::RPC_AEAD_COUNTER_SIZE;
-  const uint8_t* tag = ciphertext + ciphertext_size;
-  // Decrypt in place inside the HDLC decoder buffer, which this object owns
-  // and which is not reused until the frame handler returns. wolfCrypt
-  // authenticates the ciphertext before the ChaCha20 pass overwrites it, so
-  // a dedicated RX_BUFFER_SIZE plaintext copy is not needed on the 8 KiB AVR.
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-  uint8_t* const in_place = const_cast<uint8_t*>(ciphertext);
+  uint8_t* const ciphertext =
+      envelope.data() + rpc::RPC_AEAD_COUNTER_SIZE;
+  const uint8_t* const tag = ciphertext + ciphertext_size;
+  // The mutable span originates from BridgeClass's HDLC receive storage.
+  // wolfCrypt authenticates the ciphertext before overwriting it with
+  // plaintext, avoiding a second RX_BUFFER_SIZE allocation on the AVR.
   const bool decrypted = rpc::security::aead_decrypt(
       pw::span<const uint8_t>(_session_aead_keys.data(),
                               rpc::RPC_AEAD_KEY_SIZE),
       pw::span<const uint8_t>(nonce), pw::span<const uint8_t>(aad),
       pw::span<const uint8_t>(ciphertext, ciphertext_size),
       pw::span<const uint8_t>(tag, rpc::RPC_AEAD_TAG_SIZE),
-      pw::span<uint8_t>(in_place, ciphertext_size));
+      pw::span<uint8_t>(ciphertext, ciphertext_size));
   rpc::security::secure_zero(pw::span<uint8_t>(nonce));
   rpc::security::secure_zero(pw::span<uint8_t>(aad));
   if (!decrypted) {
@@ -888,7 +926,7 @@ bool BridgeClass::_decryptHdlcFrame(uint64_t address,
   }
 
   _rx_aead_counter = counter;
-  plaintext = pw::span<const uint8_t>(in_place, ciphertext_size);
+  plaintext = pw::span<uint8_t>(ciphertext, ciphertext_size);
   return true;
 }
 

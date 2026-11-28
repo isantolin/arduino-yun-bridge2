@@ -172,9 +172,18 @@ class TestAccessor : public BridgeClass {
     return _writeEncryptedHdlcFrame(address, data);
   }
   bool invokeDecryptHdlcFrame(uint64_t address,
-                              pw::span<const uint8_t> envelope,
-                              pw::span<const uint8_t>& plaintext) {
+                              pw::span<uint8_t> envelope,
+                              pw::span<uint8_t>& plaintext) {
     return _decryptHdlcFrame(address, envelope, plaintext);
+  }
+
+  bool mutableHdlcFrameData(const pw::hdlc::Frame& frame,
+                            pw::ByteSpan& mutable_data) {
+    return _mutableHdlcFrameData(frame, mutable_data);
+  }
+
+  pw::Result<pw::hdlc::Frame> processHdlcByte(uint8_t byte) {
+    return _hdlc_decoder.Process(static_cast<pw::ByteSpan::element_type>(byte));
   }
   pw::Status invokeChannelSend(pw::ConstByteSpan packet) {
     return _rpc_channel_output.Send(packet);

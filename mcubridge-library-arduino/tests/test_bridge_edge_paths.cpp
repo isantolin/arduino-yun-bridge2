@@ -323,6 +323,44 @@ TEST_F(BridgeEdgePathsFixture, PacketReceivedSecurityPaths) {
   EXPECT_NE(HIGH, g_arduino_stub_pin_states[14U].value);
 }
 
+// The Frame API deliberately exposes const data. The Bridge owns the
+// decoder's mutable storage and can safely recover a mutable view of this
+// frame's payload without copying it or casting away const.
+TEST_F(BridgeEdgePathsFixture, MutableHdlcFrameViewAliasesDecoderStorage) {
+  BiStream stream;
+  reset_bridge_core(Bridge, stream);
+  auto& ba = TestAccessor::create(Bridge);
+
+  const etl::array<uint8_t, 3> payload = {0x11U, 0x22U, 0x33U};
+  pw::stream::MemoryWriterBuffer<64> encoded_frame;
+  ASSERT_TRUE(pw::hdlc::WriteUIFrame(
+                  rpc::RPC_HDLC_ADDRESS_RPC,
+                  pw::as_bytes(pw::span<const uint8_t>(payload.data(),
+                                                       payload.size())),
+                  encoded_frame)
+                  .ok());
+
+  const auto* encoded =
+      reinterpret_cast<const uint8_t*>(encoded_frame.data());
+  pw::Result<pw::hdlc::Frame> decoded = pw::Status::Unavailable();
+  for (size_t i = 0; i < encoded_frame.bytes_written(); ++i) {
+    decoded = ba.processHdlcByte(encoded[i]);
+  }
+  ASSERT_TRUE(decoded.ok());
+
+  const pw::ConstByteSpan frame_data = decoded.value().data();
+  pw::ByteSpan mutable_data;
+  ASSERT_TRUE(ba.mutableHdlcFrameData(decoded.value(), mutable_data));
+  ASSERT_EQ(frame_data.size(), mutable_data.size());
+  ASSERT_EQ(reinterpret_cast<uintptr_t>(frame_data.data()),
+            reinterpret_cast<uintptr_t>(mutable_data.data()));
+  ASSERT_EQ(payload.size(), mutable_data.size());
+
+  const auto replacement = static_cast<pw::ByteSpan::element_type>(0x5AU);
+  mutable_data[0] = replacement;
+  EXPECT_EQ(replacement, decoded.value().data()[0]);
+}
+
 TEST_F(BridgeEdgePathsFixture, ConsoleAndPolicyEdges) {
   BiStream stream;
   reset_bridge_core(Bridge, stream);
@@ -961,7 +999,7 @@ TEST_F(BridgeEdgePathsFixture, EncryptedHdlcAndSessionEdgePaths) {
   EXPECT_FALSE(ba.invokeWriteEncryptedHdlcFrame(
       1U, pw::span<const uint8_t>(msg_bytes, sizeof(msg_bytes))));
 
-  pw::span<const uint8_t> plain_out;
+  pw::span<uint8_t> plain_out;
   EXPECT_FALSE(ba.invokeDecryptHdlcFrame(1U, exact_env, plain_out));
   ba.setSessionKeysReady(true);
   EXPECT_FALSE(ba.invokeDecryptHdlcFrame(256U, exact_env, plain_out));

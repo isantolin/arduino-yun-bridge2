@@ -284,12 +284,14 @@ class BridgeClass {
   void _initObservers();
   void _clearObservers();
   void _notifyObservers(bridge::SystemEvent event);
+  bool _mutableHdlcFrameData(const pw::hdlc::Frame& frame,
+                             pw::ByteSpan& mutable_data);
   void _handleReceivedHdlcFrame(const pw::hdlc::Frame& frame);
   bool _writeHdlcFrame(uint64_t address, pw::span<const uint8_t> data,
                        bool plaintext = false);
   bool _writeEncryptedHdlcFrame(uint64_t address, pw::span<const uint8_t> data);
-  bool _decryptHdlcFrame(uint64_t address, pw::span<const uint8_t> envelope,
-                         pw::span<const uint8_t>& plaintext);
+  bool _decryptHdlcFrame(uint64_t address, pw::span<uint8_t> envelope,
+                         pw::span<uint8_t>& plaintext);
   void _clearLinkSession();
 
   static constexpr size_t kMaxRpcRequestPacketSize =
@@ -298,7 +300,11 @@ class BridgeClass {
   Stream* _stream = nullptr;
   HardwareSerial* _hardware_serial = nullptr;
   bridge::stream::ArduinoStream _arduino_stream;
-  pw::hdlc::DecoderBuffer<bridge::config::RX_BUFFER_SIZE> _hdlc_decoder;
+  // Match DecoderBuffer's storage size while retaining mutable ownership in
+  // BridgeClass for in-place AEAD decryption and plaintext zeroization.
+  etl::array<pw::ByteSpan::element_type, bridge::config::RX_BUFFER_SIZE>
+      _hdlc_rx_storage{};
+  pw::hdlc::Decoder _hdlc_decoder;
   RpcChannelOutput _rpc_channel_output;
   pw::rpc::Channel _rpc_channel;
   pw::rpc::Client _rpc_client;

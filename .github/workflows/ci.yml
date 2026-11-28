@@ -792,6 +792,12 @@ jobs:
           TEST_BINARY="$BAZEL_BIN/mcubridge-gateway-cpp/gateway_core_test"
           test -x "$TEST_BINARY"
           "$TEST_BINARY"
+          GCDA_FILE="$(find "$BAZEL_BIN/mcubridge-gateway-cpp/_objs" -type f -name '*.gcda' -print -quit)"
+          if [ -z "$GCDA_FILE" ]; then
+            echo "::error::Gateway Pigweed unit tests did not produce GCC coverage data"
+            exit 1
+          fi
+          echo "Gateway Pigweed unit-test coverage data: $GCDA_FILE"
       - name: Build Gateway binary, dist tar, and OCI image with Bazel
         run: |
           bazel build \

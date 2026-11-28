@@ -172,8 +172,8 @@ def _avr_pigweed_host_impl(rctx):
     chrono_avr_root = _child_path(root, "third_party/avr_pigweed_port/pw_chrono_avr")
     if not chrono_avr_root.exists:
         fail("third_party/avr_pigweed_port/pw_chrono_avr is missing.")
-    _copy_tree(chrono_avr_root.get_child("public"), "pw_chrono_avr/public")
-    _copy_tree(chrono_avr_root.get_child("public_overrides"), "pw_chrono_avr/public_overrides")
+    _copy_tree(rctx, chrono_avr_root.get_child("public"), "pw_chrono_avr/public")
+    _copy_tree(rctx, chrono_avr_root.get_child("public_overrides"), "pw_chrono_avr/public_overrides")
     rctx.file(
         "pw_chrono_avr/src/system_timer.cpp",
         rctx.read(_child_path(chrono_avr_root, "src/system_timer.cpp")),

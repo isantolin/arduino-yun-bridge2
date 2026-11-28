@@ -42,6 +42,13 @@ def test_rejects_incomplete_avr_sections() -> None:
         parse_avr_sections(".text 100 0\n.data 10 100\n")
 
 
+def test_reports_unavailable_gcc_stack_usage_records(tmp_path: Path) -> None:
+    report = parse_stack_usage(tmp_path)
+    assert report["stack_usage_entries"] == 0
+    assert report["stack_usage_max_frame_bytes"] is None
+    assert "no GCC .su records found" in report["stack_usage_scope"]
+
+
 def test_summarizes_gcc_per_function_stack_usage(tmp_path: Path) -> None:
     (tmp_path / "Bridge.su").write_text(
         "Bridge.cpp:10:4:BridgeClass::process\t32\tstatic\n"

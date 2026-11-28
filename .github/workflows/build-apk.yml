@@ -57,16 +57,6 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-openwrt-dl-
 
-      # Cache layer 2: Host toolchain (SDK Python, host tools — expensive to rebuild, rarely changes)
-      - name: Cache Host Toolchain
-        uses: actions/cache@v6
-        with:
-          path: |
-            openwrt-sdk/staging_dir/hostpkg
-            openwrt-sdk/staging_dir/host
-          key: ${{ runner.os }}-openwrt-host-25.12.6-${{ hashFiles('1_compile.sh', 'mcubridge/Makefile') }}
-          restore-keys: |
-            ${{ runner.os }}-openwrt-host-25.12.6-
 
       # Cache layer 3: Full SDK (staging_dir/target, build_dir, feeds)
       - name: Cache OpenWrt SDK

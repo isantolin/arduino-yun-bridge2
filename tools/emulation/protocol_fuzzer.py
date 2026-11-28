@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+import os
 import shutil
 import subprocess
 import tempfile
@@ -32,7 +33,16 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def resolve_emulator_binary() -> Path:
-    """Build and resolve the Bazel-owned control emulator used by protocol fuzzing."""
+    """Resolve a shared prebuilt emulator or build the Bazel target as a fallback."""
+    configured_binary = os.environ.get("MCUBRIDGE_EMULATOR_BINARY")
+    if configured_binary:
+        emulator_bin = Path(configured_binary)
+        if not emulator_bin.is_absolute():
+            emulator_bin = REPO_ROOT / emulator_bin
+        if not emulator_bin.is_file():
+            raise FileNotFoundError(f"Configured protocol-fuzzer emulator does not exist: {emulator_bin}")
+        return emulator_bin
+
     emulator_bin = REPO_ROOT / "bazel-bin" / "mcubridge-library-arduino" / "bridge_control_emulator"
     if emulator_bin.is_file():
         return emulator_bin

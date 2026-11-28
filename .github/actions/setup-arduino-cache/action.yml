@@ -1,5 +1,11 @@
 name: Setup Arduino Cache
-description: Cache Arduino CLI cores, package downloads, and pinned external libraries.
+description: Cache Arduino CLI packages and pinned external libraries by toolchain scope.
+
+inputs:
+  cache-scope:
+    description: 'Toolchain set restored by this job (avr, samd, esp32, or all)'
+    required: false
+    default: shared
 
 runs:
   using: composite
@@ -10,6 +16,6 @@ runs:
         path: |
           ~/.arduino15
           ~/Arduino/libraries
-        key: arduino-${{ runner.os }}-cli-1.5.1-${{ hashFiles('tools/ci/install_arduino_cli.sh', 'mcubridge-library-arduino/tools/install.sh', '.github/workflows/ci.yml') }}
+        key: arduino-${{ runner.os }}-cli-1.5.1-${{ inputs.cache-scope }}-${{ hashFiles('tools/ci/install_arduino_cli.sh', 'tools/ci/install_espressif_core.sh', 'tools/ci/arduino_toolchains.sh', 'mcubridge-library-arduino/tools/install.sh', 'requirements/runtime.toml') }}
         restore-keys: |
-          arduino-${{ runner.os }}-cli-1.5.1-
+          arduino-${{ runner.os }}-cli-1.5.1-${{ inputs.cache-scope }}-

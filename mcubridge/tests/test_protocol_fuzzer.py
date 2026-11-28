@@ -9,6 +9,22 @@ import pytest
 from tools.emulation import protocol_fuzzer
 
 
+def test_resolve_emulator_binary_uses_configured_artifact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(protocol_fuzzer, "REPO_ROOT", tmp_path)
+    emulator = tmp_path / "shared-build/bridge_control_emulator"
+    emulator.parent.mkdir(parents=True)
+    emulator.write_bytes(b"emulator")
+    monkeypatch.setenv("MCUBRIDGE_EMULATOR_BINARY", str(emulator))
+
+    def unexpected_bazel_lookup(_name: str) -> None:
+        raise AssertionError("Bazel must not be invoked when a prebuilt emulator is configured")
+
+    monkeypatch.setattr(protocol_fuzzer.shutil, "which", unexpected_bazel_lookup)
+
+    assert protocol_fuzzer.resolve_emulator_binary() == emulator
+
 def test_resolve_emulator_binary_uses_existing_bazel_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -1,5 +1,5 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary")
-load("@rules_oci//oci:defs.bzl", "oci_image")
+load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 
 package(default_visibility = ["//visibility:public"])
@@ -22,12 +22,10 @@ cc_binary(
     ],
     deps = [
         "//tools/protocol:gateway_control_pwpb_rpc",
-        "//tools/protocol:mcu_wire_raw_rpc",
         "@pigweed//pw_assert:backend_impl",
         "@pigweed//pw_assert:check",
         "@pigweed//pw_bytes",
         "@pigweed//pw_chrono:system_clock",
-        "@pigweed//pw_chrono:system_timer",
         "@pigweed//pw_hdlc",
         "@pigweed//pw_hdlc:rpc_channel_output",
         "@pigweed//pw_log",
@@ -40,10 +38,9 @@ cc_binary(
         "@pigweed//pw_rpc",
         "@pigweed//pw_rpc/pwpb:client_api",
         "@pigweed//pw_rpc/pwpb:server_api",
-        "@pigweed//pw_rpc/raw:client_api",
         "@pigweed//pw_status",
         "@pigweed//pw_stream",
-        "@pigweed//pw_sync:binary_semaphore",
+        "@pigweed//pw_string:builder",
         "@pigweed//pw_sync:lock_annotations",
         "@pigweed//pw_sync:mutex",
         "@pigweed//pw_sync:scoped_locker",
@@ -58,6 +55,23 @@ pkg_tar(
     name = "gateway_layer",
     srcs = [":mcubridge-gateway-cpp"],
     package_dir = "/usr/local/bin",
+)
+
+pkg_tar(
+    name = "gateway_deploy_layer",
+    srcs = [
+        "deploy/mcubridge-gateway.env.example",
+        "deploy/mcubridge-gateway.service",
+    ],
+    package_dir = "/usr/local/share/mcubridge-gateway",
+)
+
+pkg_tar(
+    name = "gateway_dist_tar",
+    deps = [
+        ":gateway_deploy_layer",
+        ":gateway_layer",
+    ],
 )
 
 oci_image(
@@ -84,4 +98,10 @@ oci_image(
     exposed_ports = ["8443/tcp"],
     tars = [":gateway_layer"],
     workdir = "/var/lib/mcubridge-gateway",
+)
+
+oci_load(
+    name = "mcubridge-gateway-load",
+    image = ":mcubridge-gateway-image",
+    repo_tags = ["mcubridge-gateway:latest"],
 )

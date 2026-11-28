@@ -1,5 +1,5 @@
-load("@rules_cc//cc:defs.bzl", "cc_library")
 load("@pigweed//pw_unit_test:pw_cc_test.bzl", "pw_cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -38,8 +38,11 @@ cc_library(
     includes = ["wolfssl_cfg"],
 )
 
+# Production firmware library without global Bridge instantiation so unit tests
+# (TestAccessor via bridge_core) and native emulators (BridgeInstance.cpp) share
+# one identical compilation graph.
 cc_library(
-    name = "bridge_core",
+    name = "bridge_lib",
     srcs = [
         "src/Bridge.cpp",
         "src/fsm/bridge_fsm.cpp",
@@ -51,15 +54,20 @@ cc_library(
         "src/services/Mailbox.cpp",
         "src/services/Process.cpp",
         "src/services/SPIService.cpp",
-        "tests/bridge_test_global.cpp",
         "//third_party/avr_pigweed_port/pw_digital_io_avr:pw_digital_io_avr_sources",
         "//third_party/avr_pigweed_port/pw_spi_avr:pw_spi_avr_sources",
-    ] + glob(["src/protocol/*.pb.c"], allow_empty = True),
-    hdrs = glob([
-        "src/**/*.h",
-        "src/**/*.hpp",
-        "tests/*.h",
-    ], allow_empty = True),
+    ] + glob(
+        ["src/protocol/*.pb.c"],
+        allow_empty = True,
+    ),
+    hdrs = glob(
+        [
+            "src/**/*.h",
+            "src/**/*.hpp",
+            "tests/*.h",
+        ],
+        allow_empty = True,
+    ),
     copts = HOST_COPTS,
     defines = HOST_DEFINES,
     includes = [
@@ -69,14 +77,14 @@ cc_library(
         "tests",
     ],
     deps = [
+        "//third_party/avr_pigweed_port/pw_analog_avr",
+        "//third_party/avr_pigweed_port/pw_digital_io_avr",
+        "//third_party/avr_pigweed_port/pw_spi_avr",
         "//tools/arduino_stub",
-        "@etl",
-        "@nanopb_c",
-        "//third_party/avr_pigweed_port/pw_analog_avr:pw_analog_avr",
-        "//third_party/avr_pigweed_port/pw_digital_io_avr:pw_digital_io_avr",
-        "//third_party/avr_pigweed_port/pw_spi_avr:pw_spi_avr",
         "@avr_pigweed_host//:pw_log_avr",
         "@avr_pigweed_host//:pw_transfer",
+        "@etl",
+        "@nanopb_c",
         "@pigweed//pw_assert:assert",
         "@pigweed//pw_assert:check",
         "@pigweed//pw_bytes",
@@ -111,12 +119,62 @@ cc_library(
     ],
 )
 
+# Host test Bridge singleton (TestAccessor) and POST fault-injection override.
+cc_library(
+    name = "bridge_core",
+    srcs = ["tests/bridge_test_global.cpp"],
+    copts = HOST_COPTS,
+    defines = HOST_DEFINES,
+    deps = [":bridge_lib"],
+    alwayslink = True,
+)
+
 cc_library(
     name = "host_filesystem_mock",
     srcs = ["tests/test_host_filesystem_mock.cpp"],
     copts = HOST_COPTS,
     defines = HOST_DEFINES,
-    deps = [":bridge_core"],
+    deps = [":bridge_lib"],
+    alwayslink = True,
+)
+
+# Sketch included verbatim by tests/bridge_control_emulator.cpp.
+cc_library(
+    name = "bridge_control_sketch",
+    textual_hdrs = ["examples/BridgeControl/BridgeControl.ino"],
+)
+
+cc_binary(
+    name = "bridge_emulator",
+    srcs = [
+        "src/BridgeInstance.cpp",
+        "tests/bridge_emulator.cpp",
+    ],
+    copts = HOST_COPTS,
+    defines = HOST_DEFINES,
+    deps = [
+        ":bridge_lib",
+        ":host_filesystem_mock",
+        "@pigweed//pw_assert:backend_impl",
+        "@pigweed//pw_log:backend_impl",
+    ],
+)
+
+cc_binary(
+    name = "bridge_control_emulator",
+    srcs = [
+        "src/BridgeInstance.cpp",
+        "tests/bridge_control_emulator.cpp",
+    ],
+    copts = HOST_COPTS,
+    defines = HOST_DEFINES,
+    deps = [
+        ":bridge_control_sketch",
+        ":bridge_lib",
+        ":host_filesystem_mock",
+        "@pigweed//pw_assert:backend_impl",
+        "@pigweed//pw_log:backend_impl",
+    ],
 )
 
 HOST_TEST_SUITES = [

@@ -647,8 +647,15 @@ pw::ByteSpan BridgeClass::_mutableHdlcFrameData(
   // This helper is only used with Frames returned by _hdlc_decoder.Process(),
   // so frame.data() points into this instance's mutable receive storage.
   const pw::ConstByteSpan frame_data = frame.data();
-  const size_t offset = static_cast<size_t>(
-      frame_data.data() - _hdlc_rx_storage.data());
+  const uintptr_t storage_begin =
+      reinterpret_cast<uintptr_t>(_hdlc_rx_storage.data());
+  const uintptr_t frame_begin =
+      reinterpret_cast<uintptr_t>(frame_data.data());
+  PW_ASSERT(frame_begin >= storage_begin);
+  const uintptr_t frame_offset = frame_begin - storage_begin;
+  PW_ASSERT(frame_offset <= _hdlc_rx_storage.size());
+  const size_t offset = static_cast<size_t>(frame_offset);
+  PW_ASSERT(frame_data.size() <= _hdlc_rx_storage.size() - offset);
   return pw::ByteSpan(_hdlc_rx_storage.data() + offset, frame_data.size());
 }
 

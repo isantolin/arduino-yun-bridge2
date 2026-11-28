@@ -1055,13 +1055,15 @@ void BridgeClass::_handleSetBaudrate(const rpc_pb_SetBaudratePacket& msg) {
   if (msg.baudrate == 0 || msg.baudrate == _pending_baudrate) return;
   _pending_baudrate = msg.baudrate;
   _fsm.receive(bridge::fsm::EvBaudrateChange());
-  _timers.start(bridge::scheduler::TIMER_BAUDRATE_CHANGE);
+  _baudrate_timer.InvokeAfter(pw::chrono::SystemClock::duration(
+      bridge::config::BAUDRATE_CHANGE_DELAY_MS));
 }
 
 void BridgeClass::_handleEnterBootloader(const rpc_pb_EnterBootloader& msg) {
   if (msg.magic == rpc::RPC_BOOTLOADER_MAGIC) {
     _fsm.receive(bridge::fsm::EvEnterBootloader());
-    _timers.start(bridge::scheduler::TIMER_BOOTLOADER_DELAY);
+    _bootloader_timer.InvokeAfter(pw::chrono::SystemClock::duration(
+        bridge::config::BOOTLOADER_DELAY_MS));
   }
 }
 
@@ -1248,7 +1250,7 @@ void BridgeClass::_handleLinkSync(const rpc_pb_LinkSync& request,
   _fsm.receive(bridge::fsm::EvHandshakeStart());
   _fsm.receive(bridge::fsm::EvHandshakeComplete());
   _setFlag(FLAG_TX_ENABLED, true);
-  _timers.stop(bridge::scheduler::TIMER_HANDSHAKE_TIMEOUT);
+  _handshake_timer.Cancel();
 }
 
 void BridgeClass::_handleLinkReset() {
@@ -1257,9 +1259,8 @@ void BridgeClass::_handleLinkReset() {
   _fsm.receive(bridge::fsm::EvReset());
   _notifyObservers(bridge::SystemEvent::UNSYNCHRONIZED);
   _timers.stop(bridge::scheduler::TIMER_HANDSHAKE_TIMEOUT);
-  _timers.set_period(bridge::scheduler::TIMER_HANDSHAKE_TIMEOUT,
-                     _response_timeout_ms);
-  _timers.start(bridge::scheduler::TIMER_HANDSHAKE_TIMEOUT);
+  _handshake_timer.InvokeAfter(
+      pw::chrono::SystemClock::duration(_response_timeout_ms));
 }
 
 void BridgeClass::_subscriptionTask() {

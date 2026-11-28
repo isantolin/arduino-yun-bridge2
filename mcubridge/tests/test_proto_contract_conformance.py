@@ -91,7 +91,9 @@ async def test_unsupported_mcu_request(
     if has_serial:
         assert state.unknown_command_count == 1
         assert state.unknown_command_last_id == dr_op.method_id
-        serial.send_rpc_message.assert_awaited_once_with((dr_op.service_id, dr_op.method_id), call_id=1, status=Status.UNIMPLEMENTED)
+        serial.send_rpc_message.assert_awaited_once_with(
+            (dr_op.service_id, dr_op.method_id), call_id=1, status=Status.UNIMPLEMENTED
+        )
 
 
 # -----------------------------------------------------------------------------

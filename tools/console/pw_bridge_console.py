@@ -248,10 +248,7 @@ def collect_metrics_tree(
 
 
 _GATEWAY_METRIC_SERVICES = PwRpcServices(
-    [
-        PwRpcService.from_descriptor(desc)
-        for desc in cast(Any, metric_service_pb2).DESCRIPTOR.services_by_name.values()
-    ]
+    [PwRpcService.from_descriptor(desc) for desc in cast(Any, metric_service_pb2).DESCRIPTOR.services_by_name.values()]
 )
 
 
@@ -495,7 +492,8 @@ def establish_link_security(
         transport.writer(ui_frame(protocol.HDLC_ADDRESS_RPC, packet))
         transport.flush()
 
-    assert _LINK_RESET_SPEC.service_id is not None and _LINK_RESET_SPEC.method_id is not None
+    assert _LINK_RESET_SPEC.service_id is not None
+    assert _LINK_RESET_SPEC.method_id is not None
     write_plain_rpc(
         pw_packets.encode_request(
             RpcIds(protocol.HDLC_ADDRESS_RPC, _LINK_RESET_SPEC.service_id, _LINK_RESET_SPEC.method_id, 1),
@@ -507,7 +505,8 @@ def establish_link_security(
 
     host_tag = SerialHandshakeManager.calculate_handshake_tag(shared_secret, host_nonce)
     request = mcu_wire_pb2.LinkSync(nonce=host_nonce, tag=host_tag)
-    assert _LINK_SYNC_SPEC.service_id is not None and _LINK_SYNC_SPEC.method_id is not None
+    assert _LINK_SYNC_SPEC.service_id is not None
+    assert _LINK_SYNC_SPEC.method_id is not None
     write_plain_rpc(
         pw_packets.encode_request(
             RpcIds(protocol.HDLC_ADDRESS_RPC, _LINK_SYNC_SPEC.service_id, _LINK_SYNC_SPEC.method_id, 2),

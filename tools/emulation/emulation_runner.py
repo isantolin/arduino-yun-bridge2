@@ -113,7 +113,8 @@ def ensure_cloud_gateway(state: EmulationState) -> subprocess.Popen[str] | None:
         # object paths from another job.
         gateway_env.setdefault("GCOV_PREFIX", tempfile.mkdtemp(prefix="mcubridge_gw_gcov_"))
         gateway_bin = Path(
-            os.environ.get("MCUBRIDGE_GATEWAY_BINARY") or repo_root / "build/mcubridge-gateway/mcubridge-gateway-cpp"
+            os.environ.get("MCUBRIDGE_GATEWAY_BINARY")
+            or repo_root / "bazel-bin/mcubridge-gateway-cpp/mcubridge-gateway-cpp"
         )
         if not gateway_bin.is_file():
             logger.error(

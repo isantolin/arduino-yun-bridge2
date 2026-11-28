@@ -312,14 +312,16 @@ def test_nanopb_toolchain_versions_match_pigweed_compatibility_set() -> None:
     assert not runtime["nanopb"]["check_latest"]
     assert not cpp["nanopb_core"]["check_latest"]
 
-    bootstrap_paths = (
-        sync_runtime_deps.ROOT / ".github/actions/setup-python-tox/action.yml",
+    nanopb_requirement = runtime["nanopb"]["pip"]
+    tox_config = sync_runtime_deps.ROOT / "tox.ini"
+    assert nanopb_requirement in tox_config.read_text(encoding="utf-8"), str(tox_config)
+
+    standalone_bootstrap_paths = (
         sync_runtime_deps.ROOT / ".github/workflows/build-apk.yml",
-        sync_runtime_deps.ROOT / ".github/workflows/ci.yml",
         sync_runtime_deps.ROOT / ".github/workflows/publish-packages.yml",
     )
-    for path in bootstrap_paths:
-        assert "nanopb==0.4.9.1" in path.read_text(encoding="utf-8"), str(path)
+    for path in standalone_bootstrap_paths:
+        assert nanopb_requirement in path.read_text(encoding="utf-8"), str(path)
 
 
 def test_check_external_versions_reports_native_mechanism_updates(tmp_path: Path) -> None:
@@ -331,14 +333,14 @@ def test_check_external_versions_reports_native_mechanism_updates(tmp_path: Path
     (tmp_path / "tools" / "ci").mkdir(parents=True)
     (tmp_path / "tools" / "ci" / "install_arduino_cli.sh").write_text('VERSION="1.5.1"\n', encoding="utf-8")
     (tmp_path / "tools" / "ci" / "install_espressif_core.sh").write_text(
-        'ESP32_CORE_VERSION="${ESP32_CORE_VERSION:-3.3.12}"\n', encoding="utf-8"
+        'ESP32_CORE_VERSION="${ESP32_CORE_VERSION:-4.0.0}"\n', encoding="utf-8"
     )
     (tmp_path / "MODULE.bazel").write_text('bazel_dep(name = "rules_cc", version = "0.1.1")\n', encoding="utf-8")
 
     latest_map = {
         "renode/renode": "v1.17.1",
         "arduino/arduino-cli": "v1.6.0",
-        "espressif/arduino-esp32": "3.3.13",
+        "espressif/arduino-esp32": "4.0.1",
         "bazelbuild/rules_cc": "0.2.28",
     }
 

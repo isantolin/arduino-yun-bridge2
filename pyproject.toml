@@ -132,11 +132,17 @@ exclude = '''
   | typings
   | openwrt-sdk.*
   | tools/protocol/templates
-  | .*_pb2\.py
-  | .*_pb2\.pyi
-  | .*_grpc\.py
   | third_party
 )/
+'''
+# Generated Protobuf and protocol bindings are not hand-maintained Python sources.
+extend-exclude = '''
+(
+    .*_pb2\.pyi?$
+  | .*_grpc\.py$
+  | ^/mcubridge/mcubridge/protocol/protocol\.py$
+  | ^/mcubridge-client-examples/mcubridge_client/protocol\.py$
+)
 '''
 
 [tool.ruff]

@@ -185,7 +185,9 @@ def wait_for_firmware_uart_ready(port: str, timeout: float) -> bool:
             if pending_sync is None and now >= next_probe:
                 call_id = (call_id + 1) & protocol.UINT16_MAX or 1
                 reset_spec = protocol.get_operation("rpc.pb.SystemService/LinkReset")
-                assert reset_spec is not None and reset_spec.service_id is not None and reset_spec.method_id is not None
+                assert reset_spec is not None
+                assert reset_spec.service_id is not None
+                assert reset_spec.method_id is not None
                 reset_request = ui_frame(
                     protocol.HDLC_ADDRESS_RPC,
                     pw_packets.encode_request(
@@ -200,7 +202,9 @@ def wait_for_firmware_uart_ready(port: str, timeout: float) -> bool:
                 nonce = secrets.token_bytes(protocol.HANDSHAKE_NONCE_LENGTH)
                 request_tag = SerialHandshakeManager.calculate_handshake_tag(secret, nonce)
                 sync_spec = protocol.get_operation("rpc.pb.SystemService/LinkSync")
-                assert sync_spec is not None and sync_spec.service_id is not None and sync_spec.method_id is not None
+                assert sync_spec is not None
+                assert sync_spec.service_id is not None
+                assert sync_spec.method_id is not None
                 sync_request = ui_frame(
                     protocol.HDLC_ADDRESS_RPC,
                     pw_packets.encode_request(

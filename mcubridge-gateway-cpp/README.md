@@ -41,26 +41,63 @@ No arbitrary host paths are exposed.
 
 ## Build and Install
 
-Pigweed source is the recursively initialized submodule pinned at
-`third_party/pigweed`; it is not downloaded at an independent revision.
+The Gateway is built and packaged with Bazel from the repository root. The
+build uses the recursively pinned upstream Pigweed submodule and the
+repository's `MODULE.bazel` dependency graph; CMake is no longer the Gateway
+build system.
 
-On Debian/Ubuntu host:
+Initialize the source submodules:
 
-    sudo apt-get install -y build-essential cmake ninja-build libssl-dev protobuf-compiler python3 python3-venv
-    python3 -m venv .venv-gateway
-    . .venv-gateway/bin/activate
-    pip install "pigweed==0.0.24" "protobuf==5.28.3"
-    cmake -S mcubridge-gateway-cpp -B build/mcubridge-gateway -G Ninja -DCMAKE_BUILD_TYPE=Release
-    cmake --build build/mcubridge-gateway
-    sudo cmake --install build/mcubridge-gateway --prefix /usr/local
+    git submodule update --init --recursive
 
-`cmake --install` installs:
-- `<prefix>/bin/mcubridge-gateway-cpp`
-- `<prefix>/share/mcubridge-gateway/mcubridge-gateway.service`
-- `<prefix>/share/mcubridge-gateway/mcubridge-gateway.env.example`
+On Debian/Ubuntu, install the native build prerequisites and Bazelisk (exposed
+as the `bazel` command):
 
-The project explicitly selects POSIX/STL Pigweed backends. It does not reuse
-the AVR CMake toolchain or the AVR cooperative transfer-thread backend.
+    sudo apt-get install -y build-essential ca-certificates libssl-dev patch
+
+Build the optimized Gateway binary, deployment tarball, and OCI image:
+
+    bazel build -c opt \
+      //mcubridge-gateway-cpp:mcubridge-gateway-cpp \
+      //mcubridge-gateway-cpp:gateway_dist_tar \
+      //mcubridge-gateway-cpp:mcubridge-gateway-image
+
+Run the native Gateway core tests (Pigweed `pw_unit_test`):
+
+    bazel test --test_output=errors //mcubridge-gateway-cpp:gateway_core_test
+
+These tests cover principal identifiers, ACL parsing and matching, session
+registration ownership, private staging-directory policy, bounded file I/O,
+and file-transfer path/size validation.
+
+The Gateway CI job also builds and executes this native test binary with GCC
+coverage instrumentation. Its execution data is included in the same Gateway
+C++ gcovr report as the real-process integration tests.
+
+The Python suites under `integration_tests/` remain complementary integration
+and packaging checks: they start the real Gateway process and exercise TLS 1.3,
+mTLS, HDLC/pw_rpc dispatch, live metrics, Docker, and systemd contracts. Those
+process- and deployment-level checks are not unit tests and are not represented
+as `pw_unit_test` cases.
+
+The `gateway_dist_tar` target packages:
+- `/usr/local/bin/mcubridge-gateway-cpp`
+- `/usr/local/share/mcubridge-gateway/mcubridge-gateway.service`
+- `/usr/local/share/mcubridge-gateway/mcubridge-gateway.env.example`
+
+Install that package on the host:
+
+    sudo tar -xf bazel-bin/mcubridge-gateway-cpp/gateway_dist_tar.tar -C /
+
+To load the Bazel-built OCI image into the local Docker daemon (Docker must be
+installed and running):
+
+    bazel run -c opt //mcubridge-gateway-cpp:mcubridge-gateway-load
+
+The same production OCI image can be built from the repository root with the
+multi-stage Dockerfile:
+
+    docker build -f mcubridge-gateway-cpp/Dockerfile -t mcubridge-gateway:latest .
 
 ## Run
 
@@ -87,7 +124,7 @@ without affecting `build-apk.yml`'s `Dockerfile.apk-feed`):
 
     docker build -f mcubridge-gateway-cpp/Dockerfile -t mcubridge-gateway:latest .
 
-The multi-stage `debian:bookworm-slim` image compiles the Release binary in the
+The multi-stage `debian:bookworm-slim` image compiles the optimized Bazel binary in the
 `builder` stage and copies only the stripped executable onto a minimal `libssl3`
 runtime image running as unprivileged user `mcubridge:mcubridge` (UID/GID
 `10001`), exposing `8443/tcp`, handling `SIGTERM`, and verifying the listening
@@ -139,8 +176,8 @@ routers running the `mcubridge` daemon and `luci-app-mcubridge`, whereas
 `mcubridge-gateway-cpp` is the upstream cloud/fleet collector server that
 terminates up to 256 concurrent TLS 1.3 mTLS sessions and per-session file
 staging on a Linux host or container orchestrator. Its supported production
-distribution formats are `cmake --install`, the multi-stage OCI `Dockerfile`,
-and the hardened `systemd` unit above.
+distribution formats are the Bazel `gateway_dist_tar` target, the multi-stage OCI
+`Dockerfile` / Bazel image target, and the hardened `systemd` unit above.
 
 ### Staging directory (`--staging-dir`)
 

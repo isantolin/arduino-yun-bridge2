@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://json.schemastore.org/github-action.json
 name: Set up Protoc
-description: 'Install Google Protocol Buffers Compiler'
+description: 'Restore or install the Google Protocol Buffers compiler'
 inputs:
   version:
     description: 'Protoc version'
@@ -9,12 +9,32 @@ inputs:
 runs:
   using: 'composite'
   steps:
-    - name: Install protoc
+    - name: Cache protoc ${{ inputs.version }}
+      id: protoc-cache
+      uses: actions/cache@v6
+      with:
+        path: ${{ runner.temp }}/protoc/${{ inputs.version }}
+        key: protoc-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}
+
+    - name: Download protoc when cache is cold
+      if: steps.protoc-cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
+        set -euo pipefail
         PROTOC_VERSION="${{ inputs.version }}"
-        PROTOC_ZIP=protoc-${PROTOC_VERSION}-linux-x86_64.zip
-        curl -fSLO --retry 5 --retry-delay 5 https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/${PROTOC_ZIP}
-        sudo unzip -o ${PROTOC_ZIP} -d /usr/local
-        rm -f ${PROTOC_ZIP}
-        protoc --version
+        PROTOC_ZIP="protoc-${PROTOC_VERSION}-linux-x86_64.zip"
+        PROTOC_DIR="${RUNNER_TEMP}/protoc/${PROTOC_VERSION}"
+        mkdir -p "${PROTOC_DIR}"
+        curl -fsSL --retry 5 --retry-delay 5 \
+          "https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/${PROTOC_ZIP}" \
+          -o "${RUNNER_TEMP}/${PROTOC_ZIP}"
+        unzip -oq "${RUNNER_TEMP}/${PROTOC_ZIP}" -d "${PROTOC_DIR}"
+        rm -f "${RUNNER_TEMP}/${PROTOC_ZIP}"
+
+    - name: Add protoc to PATH
+      shell: bash
+      run: |
+        PROTOC_DIR="${RUNNER_TEMP}/protoc/${{ inputs.version }}"
+        test -x "${PROTOC_DIR}/bin/protoc"
+        echo "${PROTOC_DIR}/bin" >> "${GITHUB_PATH}"
+        "${PROTOC_DIR}/bin/protoc" --version

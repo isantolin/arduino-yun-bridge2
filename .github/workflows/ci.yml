@@ -22,41 +22,74 @@ jobs:
   # ═══════════════════════════════════════════════════════════════════════════
   # STAGE 1: Fast Checks & Unit Tests (Matrix)
   # ═══════════════════════════════════════════════════════════════════════════
+  prepare-runtime:
+    name: Prepare and validate runtime dependency lockfile
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Python for dependency manifest
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements/runtime.toml
+      - name: Install dependency manifest tooling
+        run: python -m pip install packaging==26.4 typer==0.29.3 tenacity==9.2.1 httpx==0.29.0
+      - name: Generate and validate runtime dependency lockfile
+        run: |
+          python tools/audit/sync_runtime_deps.py
+          python tools/audit/sync_runtime_deps.py --check --check-latest
+          test -s requirements/runtime.txt
+      - name: Upload runtime dependency lockfile
+        uses: actions/upload-artifact@v7
+        with:
+          name: runtime-dependencies
+          path: requirements/runtime.txt
+          if-no-files-found: error
+          retention-days: 1
+
   tox-checks:
     name: Tox (${{ matrix.env }})
     runs-on: ubuntu-26.04
+    needs: [prepare-runtime]
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        env: [protocol, deps-sync, luci, cppcheck, typecheck, lint, agent-parity, codebase-auditor, py, arduino]
+        env:
+          [
+            luci,
+            cppcheck,
+            typecheck,
+            lint,
+            agent-parity,
+            codebase-auditor,
+          ]
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Enforce upstream Pigweed RPC and transfer
-        if: matrix.env == 'arduino'
-        run: bash tools/ci/check_avr_pigweed_upstream_only.sh
-      - uses: ./.github/actions/setup-ccache
-        if: matrix.env == 'arduino'
       - uses: ./.github/actions/setup-arduino-cache
-        if: matrix.env == 'cppcheck' || matrix.env == 'lint' || matrix.env == 'arduino'
+        if: matrix.env == 'cppcheck' || matrix.env == 'lint'
+        with:
+          cache-scope: avr
       - uses: ./.github/actions/setup-protoc
+        if: matrix.env == 'lint' || matrix.env == 'typecheck' || matrix.env == 'codebase-auditor'
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
-          install-system-deps: 'true'
+          install-buf: ${{ (matrix.env == 'lint' || matrix.env == 'typecheck' || matrix.env == 'codebase-auditor') && 'true' || 'false' }}
           cache-suffix: ${{ matrix.env }}
-      - name: Install System Dependencies
-        if: matrix.env == 'cppcheck' || matrix.env == 'typecheck' || matrix.env == 'protocol' || matrix.env == 'lint' || matrix.env == 'py' || matrix.env == 'codebase-auditor' || matrix.env == 'arduino'
-        run: |
-          bash tools/ci/apt_update_with_fallback.sh cppcheck unzip clang-tidy
-          sudo npm install -g --allow-scripts=@bufbuild/buf @bufbuild/buf
-          python -m pip install semgrep vulture pytest pyrefly types-psutil==7.2.2.20261111 types-pexpect==4.9.0.20260518 types-pyserial==3.5.0.20261030 types-PyYAML==6.0.12.20261113 flake8 ruff pyelftools
-      - name: Install Build Tools
-        if: matrix.env == 'arduino'
-        run: bash tools/ci/apt_update_with_fallback.sh --no-install-recommends g++ make gcc-avr avr-libc
+      - name: Install Static Analysis Tools
+        if: matrix.env == 'cppcheck' || matrix.env == 'lint'
+        run: bash tools/ci/apt_update_with_fallback.sh cppcheck clang-tidy
       - name: Install Arduino CLI and AVR core metadata
-        if: matrix.env == 'cppcheck' || matrix.env == 'lint' || matrix.env == 'arduino'
+        if: matrix.env == 'cppcheck' || matrix.env == 'lint'
         run: |
           mkdir -p "$GITHUB_WORKSPACE/bin"
           BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
@@ -109,6 +142,8 @@ jobs:
         with:
           submodules: recursive
       - uses: ./.github/actions/setup-arduino-cache
+        with:
+          cache-scope: all
       - uses: ./.github/actions/setup-protoc
       - name: Setup Arduino CLI
         run: |
@@ -134,11 +169,15 @@ jobs:
           done
           arduino-cli lib install "Embedded Template Library ETL"
           arduino-cli lib install WiFiNINA "FlashStorage@1.0.0"
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
+          install-buf: "true"
           cache-suffix: arduino-examples
-      - name: Install ESP32 build dependency
-        run: python -m pip install pyserial
       - name: Compile Examples
         run: |
           mkdir -p arduino-build
@@ -147,13 +186,13 @@ jobs:
         run: .tox/arduino-examples/bin/pytest -n 0 tools/ci/tests/test_firmware_resource_report.py -q
       - name: Compile BridgeControl for Arduino Mega 2560
         run: |
-          PATH="$PWD/.tox/arduino-examples/bin:$PATH" bash tools/ci/compile_firmware.sh \
+          MCUBRIDGE_PROTOCOL_GENERATED=1 PATH="$PWD/.tox/arduino-examples/bin:$PATH" bash tools/ci/compile_firmware.sh \
             mcubridge-library-arduino/examples/BridgeControl/BridgeControl.ino \
             arduino:avr:mega \
             arduino-logs/arduino-avr-mega/BridgeControl
       - name: Compile cooperative pw_transfer API for Arduino Mega 2560
         run: |
-          PATH="$PWD/.tox/arduino-examples/bin:$PATH" bash tools/ci/compile_firmware.sh \
+          MCUBRIDGE_PROTOCOL_GENERATED=1 PATH="$PWD/.tox/arduino-examples/bin:$PATH" bash tools/ci/compile_firmware.sh \
             mcubridge-library-arduino/tests/pw_transfer_compile/pw_transfer_compile.ino \
             arduino:avr:mega \
             arduino-logs/arduino-avr-mega/pw_transfer_compile
@@ -212,11 +251,20 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - uses: bazel-contrib/setup-bazel@0.15.0
       - uses: ./.github/actions/setup-ccache
       - uses: ./.github/actions/setup-arduino-cache
+        with:
+          cache-scope: avr
       - uses: ./.github/actions/setup-protoc
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
+          install-buf: "true"
           cache-suffix: coverage
       - name: Install Build Tools
         run: |
@@ -230,6 +278,8 @@ jobs:
           arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
           arduino-cli core install arduino:avr
           arduino-cli lib install "Embedded Template Library ETL"
+      - name: Enforce upstream Pigweed RPC and transfer
+        run: bash tools/ci/check_avr_pigweed_upstream_only.sh
       - name: Run All Tests with Coverage
         run: tox -e coverage
       - name: Upload Python Coverage
@@ -248,16 +298,80 @@ jobs:
           path: coverage/arduino
           if-no-files-found: ignore
 
+  arduino-emulation-build:
+    name: Build shared Arduino host emulation binaries
+    runs-on: ubuntu-26.04
+    needs: [tox-checks]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: ./.github/actions/setup-ccache
+      - uses: bazel-contrib/setup-bazel@0.15.0
+      - uses: ./.github/actions/setup-protoc
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
+      - uses: ./.github/actions/setup-python-tox
+        with:
+          install-buf: "true"
+          cache-suffix: emulation-build
+      - uses: ./.github/actions/setup-arduino-cache
+        with:
+          cache-scope: avr
+      - name: Install Arduino CLI and AVR core
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/bin"
+          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
+          echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
+          export PATH="$GITHUB_WORKSPACE/bin:$PATH"
+          arduino-cli core update-index || {
+            mkdir -p "$HOME/.arduino15"
+            curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"
+          }
+          arduino-cli core install arduino:avr
+      - name: Generate protocol bindings and verify they are current
+        run: |
+          tox -e protocol
+          git diff --exit-code
+      - name: Compile both host emulators once
+        run: |
+          bazel build --config=arduino_host \
+            //mcubridge-library-arduino:bridge_emulator \
+            //mcubridge-library-arduino:bridge_control_emulator
+          mkdir -p build/emulation-artifacts
+          install -m 0755 bazel-bin/mcubridge-library-arduino/bridge_emulator build/emulation-artifacts/bridge_emulator
+          install -m 0755 bazel-bin/mcubridge-library-arduino/bridge_control_emulator build/emulation-artifacts/bridge_control_emulator
+      - name: Generate the AVR board metadata required by the emulation runner
+        run: |
+          mkdir -p build/emulation-artifacts
+          .tox/protocol/bin/python tools/arduino_core_metadata.py \
+            --fqbn arduino:avr:mega \
+            --json-output build/emulation-artifacts/arduino_core_metadata.json
+          test -s build/emulation-artifacts/arduino_core_metadata.json
+      - name: Upload shared emulator binaries and board metadata
+        uses: actions/upload-artifact@v7
+        with:
+          name: arduino-emulation-binaries
+          path: build/emulation-artifacts/
+          if-no-files-found: error
+          retention-days: 1
+
   arduino-emulation:
     name: Arduino Emulation (${{ matrix.name }})
     runs-on: ubuntu-26.04
-    needs: [tox-checks, gateway-cpp]
+    needs: [tox-checks, gateway-cpp, arduino-emulation-build]
+    env:
+      MCUBRIDGE_GATEWAY_BINARY: ${{ github.workspace }}/build/mcubridge-gateway/mcubridge-gateway-cpp
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: Full Firmware
-            firmware: mcubridge-library-arduino/tests/bridge_emulator
+            firmware: build/emulation/bridge_emulator
             scripts: >-
               mcubridge-client-examples/tests/test_smoke_connection.py
               mcubridge-client-examples/examples/led13_test.py
@@ -271,7 +385,7 @@ jobs:
               mcubridge-client-examples/examples/spi_test.py
               mcubridge-client-examples/tests/test_gateway_northbound.py
           - name: Control Sketch
-            firmware: mcubridge-library-arduino/tests/bridge_control_emulator
+            firmware: build/emulation/bridge_control_emulator
             scripts: >-
               mcubridge-client-examples/tests/test_smoke_connection.py
               mcubridge-client-examples/examples/led13_test.py
@@ -283,37 +397,25 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: ./.github/actions/setup-ccache
-      - uses: ./.github/actions/setup-arduino-cache
       - uses: ./.github/actions/setup-protoc
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
+          install-buf: "true"
           cache-suffix: emulation
-      - name: Install Python Dependencies
-        run: |
-          pip install -r requirements/runtime.txt
-          pip install nanopb==0.4.9.1 black
       - name: Install Emulation Tools
-        run: |
-          bash tools/ci/apt_update_with_fallback.sh g++ socat gcc-avr avr-libc
-      - name: Install Arduino CLI and AVR core metadata
-        run: |
-          mkdir -p "$GITHUB_WORKSPACE/bin"
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
-          echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
-          export PATH="$GITHUB_WORKSPACE/bin:$PATH"
-          arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
-          arduino-cli core install arduino:avr
-      - name: Generate Protocol Bindings
-        run: |
-          python tools/protocol/generate.py \
-            --spec tools/protocol/cloud_gateway.proto \
-            --py mcubridge/mcubridge/protocol/protocol.py \
-            --cpp mcubridge-library-arduino/src/protocol/rpc_protocol.h \
-            --py-client mcubridge-client-examples/mcubridge_client/protocol.py
-      - name: Install Arduino Dependencies
-        run: |
-          ./mcubridge-library-arduino/tools/install.sh
+        run: bash tools/ci/apt_update_with_fallback.sh socat
+      - name: Download shared emulator binaries and board metadata
+        uses: actions/download-artifact@v8
+        with:
+          name: arduino-emulation-binaries
+          path: build/emulation
+      - name: Make downloaded emulator binaries executable
+        run: chmod +x build/emulation/bridge_emulator build/emulation/bridge_control_emulator
       - name: Download standalone Gateway binary
         uses: actions/download-artifact@v7
         with:
@@ -321,38 +423,41 @@ jobs:
           path: build/mcubridge-gateway
       - name: Make Gateway binary executable
         run: chmod +x build/mcubridge-gateway/mcubridge-gateway-cpp
-      - name: Compile & Run Emulation
+      - name: Run Emulation
         run: |
-          ./tools/ci/compile_emulator.sh
-          PYTHONPATH=.:mcubridge:mcubridge-client-examples:mcubridge-gateway python -u tools/emulation/emulation_runner.py \
-            --firmware ${{ matrix.firmware }} \
+          tox -e e2e -- --firmware "${{ matrix.firmware }}" \
             ${{ matrix.scripts }}
 
   protocol-fuzzing:
     name: Protocol Stress Test (Fuzzing)
     runs-on: ubuntu-26.04
-    needs: [tox-checks]
+    needs: [tox-checks, arduino-emulation-build]
     timeout-minutes: 10
+    env:
+      MCUBRIDGE_EMULATOR_BINARY: ${{ github.workspace }}/build/emulation/bridge_control_emulator
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: ./.github/actions/setup-arduino-cache
       - uses: ./.github/actions/setup-protoc
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
+          install-buf: "true"
           cache-suffix: fuzz
       - name: Install Emulation Tools
-        run: |
-          bash tools/ci/apt_update_with_fallback.sh g++ socat gcc-avr avr-libc
-      - name: Install Arduino CLI and AVR core
-        run: |
-          mkdir -p "$GITHUB_WORKSPACE/bin"
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
-          echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
-          export PATH="$GITHUB_WORKSPACE/bin:$PATH"
-          arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
-          arduino-cli core install arduino:avr
+        run: bash tools/ci/apt_update_with_fallback.sh socat
+      - name: Download shared emulator binaries
+        uses: actions/download-artifact@v8
+        with:
+          name: arduino-emulation-binaries
+          path: build/emulation
+      - name: Make downloaded emulator executable
+        run: chmod +x build/emulation/bridge_control_emulator
       - name: Run Fuzzing Campaign
         run: tox -e fuzz
 
@@ -364,15 +469,24 @@ jobs:
     env:
       SIMAVR_METRICS_DIR: simavr-logs
       CONSOLIDATE_EMULATION_SUMMARY: "1"
+      MCUBRIDGE_GATEWAY_BINARY: ${{ github.workspace }}/build/mcubridge-gateway/mcubridge-gateway-cpp
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
       - uses: ./.github/actions/setup-ccache
       - uses: ./.github/actions/setup-arduino-cache
+        with:
+          cache-scope: avr
       - uses: ./.github/actions/setup-protoc
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
+          install-buf: "true"
           cache-suffix: simavr
       - name: Setup Arduino CLI & Tools
         run: |
@@ -422,14 +536,23 @@ jobs:
     env:
       RENODE_METRICS_DIR: renode-logs
       CONSOLIDATE_EMULATION_SUMMARY: "1"
+      MCUBRIDGE_GATEWAY_BINARY: ${{ github.workspace }}/build/mcubridge-gateway/mcubridge-gateway-cpp
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
       - uses: ./.github/actions/setup-arduino-cache
+        with:
+          cache-scope: samd
       - uses: ./.github/actions/setup-protoc
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
+          install-buf: "true"
           cache-suffix: renode
       - name: Setup Arduino CLI & Tools
         run: |
@@ -477,14 +600,23 @@ jobs:
     env:
       QEMU_METRICS_DIR: qemu-logs
       CONSOLIDATE_EMULATION_SUMMARY: "1"
+      MCUBRIDGE_GATEWAY_BINARY: ${{ github.workspace }}/build/mcubridge-gateway/mcubridge-gateway-cpp
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
       - uses: ./.github/actions/setup-arduino-cache
+        with:
+          cache-scope: esp32
       - uses: ./.github/actions/setup-protoc
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
+          install-buf: "true"
           cache-suffix: qemu-esp32
       - name: Setup Arduino CLI & Tools
         run: |
@@ -495,17 +627,16 @@ jobs:
         run: |
           arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
           bash tools/ci/install_espressif_core.sh
-          python -m pip install pyserial esptool
       - name: Cache Espressif QEMU
         id: cache-qemu-esp32
         uses: actions/cache@v6
         with:
           path: /opt/qemu-esp32
-          key: qemu-xtensa-softmmu-9.2.2-20260417-x86_64
+          key: qemu-xtensa-softmmu-9.2.2-20261109-x86_64
       - name: Install Espressif QEMU
         if: steps.cache-qemu-esp32.outputs.cache-hit != 'true'
         run: |
-          QEMU_URL="https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20260417/qemu-xtensa-softmmu-esp_develop_9.2.2_20260417-x86_64-linux-gnu.tar.xz"
+          QEMU_URL="https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20261109/qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz"
           if curl -fsSL -o /tmp/qemu-esp32.tar.xz "$QEMU_URL"; then
             sudo mkdir -p /opt/qemu-esp32
             sudo tar -xf /tmp/qemu-esp32.tar.xz -C /opt/qemu-esp32 --strip-components=1
@@ -551,15 +682,24 @@ jobs:
     timeout-minutes: 25
     env:
       CONSOLIDATE_EMULATION_SUMMARY: "1"
+      MCUBRIDGE_GATEWAY_BINARY: ${{ github.workspace }}/build/mcubridge-gateway/mcubridge-gateway-cpp
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
       - uses: ./.github/actions/setup-ccache
       - uses: ./.github/actions/setup-arduino-cache
+        with:
+          cache-scope: all
       - uses: ./.github/actions/setup-protoc
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
+          install-buf: "true"
           cache-suffix: fleet-mesh
       - name: Setup System Packages & Tools
         run: |
@@ -581,11 +721,11 @@ jobs:
         uses: actions/cache@v6
         with:
           path: /opt/qemu-esp32
-          key: qemu-xtensa-softmmu-9.2.2-20260417-x86_64
+          key: qemu-xtensa-softmmu-9.2.2-20261109-x86_64
       - name: Install Espressif QEMU
         if: steps.cache-qemu-esp32.outputs.cache-hit != 'true'
         run: |
-          QEMU_URL="https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20260417/qemu-xtensa-softmmu-esp_develop_9.2.2_20260417-x86_64-linux-gnu.tar.xz"
+          QEMU_URL="https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20261109/qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz"
           if curl -fsSL -o /tmp/qemu-esp32.tar.xz "$QEMU_URL"; then
             sudo mkdir -p /opt/qemu-esp32
             sudo tar -xf /tmp/qemu-esp32.tar.xz -C /opt/qemu-esp32 --strip-components=1
@@ -612,35 +752,67 @@ jobs:
   gateway-cpp:
     name: Standalone Pigweed Linux Gateway
     runs-on: ubuntu-26.04
+    needs: [prepare-runtime]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - uses: bazel-contrib/setup-bazel@0.15.0
       - uses: ./.github/actions/setup-protoc
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
+          install-buf: "true"
           cache-suffix: gateway
       - name: Install Gateway build dependencies
-        run: |
-          bash tools/ci/apt_update_with_fallback.sh build-essential cmake ninja-build libssl-dev protobuf-compiler python3-venv
-          python3 -m venv .venv-gateway
-          . .venv-gateway/bin/activate
-          python -m pip install --upgrade pip
-          python -m pip install "pigweed==0.0.24" "protobuf==5.28.3"
+        run: bash tools/ci/apt_update_with_fallback.sh build-essential libssl-dev
       - name: Generate daemon protocol bindings for Gateway tests
         run: tox -e protocol
-      - name: Configure standalone Gateway
+      - name: Run Gateway Pigweed native unit tests
+        run: bazel test --test_output=errors //mcubridge-gateway-cpp:gateway_core_test
+      - name: Record Gateway Pigweed unit-test coverage
         run: |
-          . .venv-gateway/bin/activate
-          cmake -S mcubridge-gateway-cpp -B build/mcubridge-gateway -G Ninja -DENABLE_COVERAGE=ON
-      - name: Build standalone Gateway
+          # Instrument the pw_cc_test target as well as its production-code
+          # dependencies. Run the binary directly so GCC writes .gcda files
+          # beside Bazel's .gcno objects, which the Gateway gcovr step scans.
+          bazel build \
+            --strategy=CppCompile=local \
+            --collect_code_coverage \
+            --instrument_test_targets \
+            --instrumentation_filter='^//mcubridge-gateway-cpp[/:]' \
+            --copt=-fprofile-abs-path \
+            //mcubridge-gateway-cpp:gateway_core_test
+          BAZEL_BIN="$(bazel info bazel-bin)"
+          chmod -R u+w "$BAZEL_BIN/mcubridge-gateway-cpp/_objs"
+          TEST_BINARY="$BAZEL_BIN/mcubridge-gateway-cpp/gateway_core_test"
+          test -x "$TEST_BINARY"
+          "$TEST_BINARY"
+          GCDA_FILE="$(find "$BAZEL_BIN/mcubridge-gateway-cpp/_objs" -type f -name '*.gcda' -print -quit)"
+          if [ -z "$GCDA_FILE" ]; then
+            echo "::error::Gateway Pigweed unit tests did not produce GCC coverage data"
+            exit 1
+          fi
+          echo "Gateway Pigweed unit-test coverage data: $GCDA_FILE"
+      - name: Build Gateway binary, dist tar, and OCI image with Bazel
         run: |
-          . .venv-gateway/bin/activate
-          cmake --build build/mcubridge-gateway --parallel 2
-      - name: Verify Gateway CMake install and packaging
+          bazel build \
+            //mcubridge-gateway-cpp:mcubridge-gateway-cpp \
+            //mcubridge-gateway-cpp:gateway_dist_tar \
+            //mcubridge-gateway-cpp:mcubridge-gateway-image
+          mkdir -p build/mcubridge-gateway
+          install -m 0755 \
+            bazel-bin/mcubridge-gateway-cpp/mcubridge-gateway-cpp \
+            build/mcubridge-gateway/mcubridge-gateway-cpp
+      - name: Verify Gateway Bazel packaging tarball
         run: |
-          cmake --install build/mcubridge-gateway --prefix build/mcubridge-gateway-stage/usr/local
+          rm -rf build/mcubridge-gateway-stage
+          mkdir -p build/mcubridge-gateway-stage
+          tar -xf bazel-bin/mcubridge-gateway-cpp/gateway_dist_tar.tar -C build/mcubridge-gateway-stage
           test -x build/mcubridge-gateway-stage/usr/local/bin/mcubridge-gateway-cpp
           test -f build/mcubridge-gateway-stage/usr/local/share/mcubridge-gateway/mcubridge-gateway.service
           test -f build/mcubridge-gateway-stage/usr/local/share/mcubridge-gateway/mcubridge-gateway.env.example
@@ -652,23 +824,38 @@ jobs:
           path: build/mcubridge-gateway/mcubridge-gateway-cpp
           if-no-files-found: error
           retention-days: 1
-      - name: Test Gateway TLS identity and session isolation
+      - name: Build instrumented Gateway and run TLS & packaging tests
         run: |
+          # GCC 15 + -ffile-prefix-map can emit relative paths that gcovr 8.8 cannot resolve.
+          bazel build \
+            --strategy=CppCompile=local \
+            --collect_code_coverage \
+            --instrument_test_targets \
+            --instrumentation_filter='^//mcubridge-gateway-cpp[/:]' \
+            --copt=-fprofile-abs-path \
+            //mcubridge-gateway-cpp:mcubridge-gateway-cpp
+          chmod -R u+w "$(bazel info bazel-bin)/mcubridge-gateway-cpp/_objs" || true
           export PYTHONPATH=.:mcubridge
-          .tox/protocol/bin/pytest mcubridge-gateway-cpp/tests -vv --timeout=30 --timeout-method=thread
-      - name: Build Linux Gateway with Bazel
-        run: |
-          bazel build //mcubridge-gateway-cpp:mcubridge-gateway-cpp
-          bazel-bin/mcubridge-gateway-cpp/mcubridge-gateway-cpp --help
-      - name: Build Linux Gateway OCI image with Bazel
-        run: |
-          bazel build //mcubridge-gateway-cpp:mcubridge-gateway-image
+          export MCUBRIDGE_GATEWAY_BINARY="$PWD/bazel-bin/mcubridge-gateway-cpp/mcubridge-gateway-cpp"
+          .tox/protocol/bin/pytest mcubridge-gateway-cpp/integration_tests -vv --timeout=30 --timeout-method=thread
       - name: Generate Gateway Coverage Report
         run: |
-          . .venv-gateway/bin/activate
           python -m pip install "gcovr==8.8"
           mkdir -p coverage/gateway
-          gcovr -r . build/mcubridge-gateway --filter 'mcubridge-gateway-cpp/src/' --txt coverage/gateway/summary.txt --html-details coverage/gateway/index.html --print-summary
+          EXECUTION_ROOT="$(bazel info execution_root)"
+          BAZEL_BIN="$(bazel info bazel-bin)"
+          GCOV_EXECUTABLE="$(command -v gcov)"
+          test -n "$EXECUTION_ROOT"
+          test -n "$BAZEL_BIN"
+          test -x "$GCOV_EXECUTABLE"
+          gcovr -r . "$BAZEL_BIN/mcubridge-gateway-cpp/_objs" \
+            --gcov-object-directory "$EXECUTION_ROOT" \
+            --gcov-executable "$GCOV_EXECUTABLE" \
+            -j 1 \
+            --filter 'mcubridge-gateway-cpp/src/' \
+            --txt coverage/gateway/summary.txt \
+            --html-details coverage/gateway/index.html \
+            --print-summary
       - name: Upload Gateway Coverage
         if: always()
         uses: actions/upload-artifact@v7
@@ -690,7 +877,18 @@ jobs:
   coverage-report:
     name: Final Summary
     runs-on: ubuntu-26.04
-    needs: [unified-tests, gateway-cpp, arduino-examples, arduino-emulation, protocol-fuzzing, simavr-emulation, renode-emulation, qemu-esp32-emulation, fleet-mesh-emulation]
+    needs:
+      [
+        unified-tests,
+        gateway-cpp,
+        arduino-examples,
+        arduino-emulation,
+        protocol-fuzzing,
+        simavr-emulation,
+        renode-emulation,
+        qemu-esp32-emulation,
+        fleet-mesh-emulation,
+      ]
     # Publish the consolidated report on every successful CI event,
     # including pull requests, so the tested head exposes its own measurements.
     if: ${{ success() && !cancelled() }}
@@ -700,9 +898,17 @@ jobs:
         with:
           submodules: recursive
       - uses: ./.github/actions/setup-protoc
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
+          install-buf: "true"
           cache-suffix: summary
+      - name: Generate protocol bindings for reporting
+        run: tox -e protocol
 
       - name: Download Python Coverage
         uses: actions/download-artifact@v8
@@ -790,8 +996,7 @@ jobs:
       - name: Generate Coverage Summary
         run: |
           python -m pip install --upgrade pip setuptools
-          pip install coverage
-          python tools/protocol/generate.py --spec tools/protocol/cloud_gateway.proto --py mcubridge/mcubridge/protocol/protocol.py --cpp mcubridge-library-arduino/src/protocol/rpc_protocol.h --py-client mcubridge-client-examples/mcubridge_client/protocol.py
+          python -m pip install -r requirements/runtime.txt coverage
           echo "## 📊 Test & Coverage Summary" >> "$GITHUB_STEP_SUMMARY"
           if [ -f coverage/python/.coverage ]; then
             echo "### 🐍 Python Coverage (coverage.py native)" >> "$GITHUB_STEP_SUMMARY"
@@ -887,14 +1092,9 @@ jobs:
         env:
           PYTHONPATH: .:mcubridge:mcubridge-client-examples:typings
         run: |
-          # 1. Mandatory Protocol Generation (Required for imports)
-          pip install jinja2 nanopb==0.4.9.1 black httpx
-          python tools/protocol/generate.py \
-            --spec tools/protocol/cloud_gateway.proto \
-            --py mcubridge/mcubridge/protocol/protocol.py \
-            --py-client mcubridge-client-examples/mcubridge_client/protocol.py
-
-          # 2. Performance benchmark
+          # Generated protocol sources are already present from the tested checkout.
+          # Reuse them for profiling; dependency packages were installed once above.
+          # Performance benchmark
           python tools/profiling/benchmark_performance.py \
            --iterations 2000 \
            --json coverage/protocol-benchmark.json

@@ -64,7 +64,9 @@ async def test_serial_transport_acknowledge(tmp_path: Path) -> None:
     transport, state, mock_serial = _make_transport(tmp_path)
 
     spec = protocol.get_operation("rpc.pb.GpioService/DigitalRead")
-    assert spec is not None and spec.service_id is not None and spec.method_id is not None
+    assert spec is not None
+    assert spec.service_id is not None
+    assert spec.method_id is not None
     await transport.send_rpc_message(spec, call_id=42, status=Status.OK)
     assert mock_serial.write.called
 

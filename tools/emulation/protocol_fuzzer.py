@@ -10,7 +10,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+import os
+import shutil
 import subprocess
+import tempfile
 from typing import Annotated, Any, ClassVar, cast
 
 import hypothesis.stateful as h_stateful
@@ -27,6 +30,44 @@ from mcubridge.transport.serial import resolve_serial_url
 from tools.emulation.process_utils import terminate_process_tree, wait_for_path_ready
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def resolve_emulator_binary() -> Path:
+    """Resolve a shared prebuilt emulator or build the Bazel target as a fallback."""
+    configured_binary = os.environ.get("MCUBRIDGE_EMULATOR_BINARY")
+    if configured_binary:
+        emulator_bin = Path(configured_binary)
+        if not emulator_bin.is_absolute():
+            emulator_bin = REPO_ROOT / emulator_bin
+        if not emulator_bin.is_file():
+            raise FileNotFoundError(f"Configured protocol-fuzzer emulator does not exist: {emulator_bin}")
+        return emulator_bin
+
+    emulator_bin = REPO_ROOT / "bazel-bin" / "mcubridge-library-arduino" / "bridge_control_emulator"
+    if emulator_bin.is_file():
+        return emulator_bin
+
+    bazel = shutil.which("bazel")
+    if bazel is None:
+        raise RuntimeError(
+            "Bazel is required for emulator fuzzing; install Bazel/Bazelisk "
+            "or provide the repository's Bazel toolchain."
+        )
+
+    subprocess.run(
+        [
+            bazel,
+            "build",
+            "--config=arduino_host",
+            "//mcubridge-library-arduino:bridge_control_emulator",
+        ],
+        cwd=str(REPO_ROOT),
+        check=True,
+    )
+    if not emulator_bin.is_file():
+        raise FileNotFoundError(f"Bazel build completed without producing the expected emulator: {emulator_bin}")
+    return emulator_bin
+
 
 run_state_machine_as_test: Callable[[type[RuleBasedStateMachine]], None] = cast(
     Any, h_stateful
@@ -186,27 +227,29 @@ def main(
     fuzz_pty: Path | None = None
     target_port = port
     if emulator:
-        compile_script = REPO_ROOT / "tools" / "ci" / "compile_emulator.sh"
-        emulator_bin = REPO_ROOT / "mcubridge-library-arduino" / "tests" / "bridge_control_emulator"
-        if not emulator_bin.exists() and compile_script.exists():
-            subprocess.run(["bash", str(compile_script)], cwd=str(REPO_ROOT), check=True)
+        emulator_bin = resolve_emulator_binary()
         fuzz_pty = Path("/tmp/ttyBRIDGE_FUZZ")
         fuzz_pty.unlink(missing_ok=True)
-        socat_proc = subprocess.Popen(
-            [
-                "socat",
-                "-d",
-                "-d",
-                f"PTY,link={fuzz_pty},raw,echo=0",
-                f'EXEC:"{emulator_bin}",pty,raw,echo=0',
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            cwd=str(REPO_ROOT),
-        )
-        if not wait_for_path_ready(fuzz_pty, timeout=4.0, interval=0.2):
-            terminate_process_tree([socat_proc], timeout=2.0)
-            raise RuntimeError("PTY device never appeared")
+        with tempfile.TemporaryFile() as socat_stderr:
+            socat_proc = subprocess.Popen(
+                [
+                    "socat",
+                    "-d",
+                    "-d",
+                    f"PTY,link={fuzz_pty},raw,echo=0",
+                    f'EXEC:"{emulator_bin}",pty,raw,echo=0',
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=socat_stderr,
+                cwd=str(REPO_ROOT),
+            )
+            if not wait_for_path_ready(fuzz_pty, timeout=4.0, interval=0.2):
+                terminate_process_tree([socat_proc], timeout=2.0)
+                socat_stderr.seek(0)
+                diagnostics = socat_stderr.read().decode("utf-8").strip()
+                fuzz_pty.unlink(missing_ok=True)
+                detail = f"; socat diagnostics: {diagnostics}" if diagnostics else ""
+                raise RuntimeError(f"PTY device never appeared at {fuzz_pty}{detail}")
         target_port = str(fuzz_pty)
 
     logger.info("starting_fuzzer_state_machine", port=target_port, baudrate=baud, steps=count)

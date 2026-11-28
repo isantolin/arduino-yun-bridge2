@@ -130,7 +130,7 @@ class TestAccessor : public BridgeClass {
       _pin_subscriptions[idx].last_value = val;
     }
   }
-  void setSubscriptionLastReportMs(size_t idx, uint16_t ms) {
+  void setSubscriptionLastReportMs(size_t idx, uint32_t ms) {
     if (idx < _pin_subscriptions.size()) {
       _pin_subscriptions[idx].last_report_ms = ms;
     }
@@ -172,9 +172,17 @@ class TestAccessor : public BridgeClass {
     return _writeEncryptedHdlcFrame(address, data);
   }
   bool invokeDecryptHdlcFrame(uint64_t address,
-                              pw::span<const uint8_t> envelope,
-                              pw::span<const uint8_t>& plaintext) {
+                              pw::span<uint8_t> envelope,
+                              pw::span<uint8_t>& plaintext) {
     return _decryptHdlcFrame(address, envelope, plaintext);
+  }
+
+  pw::ByteSpan mutableHdlcFrameData(const pw::hdlc::Frame& frame) {
+    return _mutableHdlcFrameData(frame);
+  }
+
+  pw::Result<pw::hdlc::Frame> processHdlcByte(uint8_t byte) {
+    return _hdlc_decoder.Process(static_cast<pw::ByteSpan::element_type>(byte));
   }
   pw::Status invokeChannelSend(pw::ConstByteSpan packet) {
     return _rpc_channel_output.Send(packet);

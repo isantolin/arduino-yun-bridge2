@@ -103,8 +103,8 @@ bool compute_hmac_sha256(pw::span<const uint8_t> key,
   bool ok = wc_HmacSetKey(&hmac, WC_SHA256, key.data(),
                           static_cast<word32>(key.size())) == 0;
   if (ok) {
-    ok = wc_HmacUpdate(&hmac, input.data(), static_cast<word32>(input.size())) ==
-         0;
+    ok = wc_HmacUpdate(&hmac, input.data(),
+                       static_cast<word32>(input.size())) == 0;
   }
 #if defined(WOLF_CRYPTO_CB)
   // Crypto callbacks may retain the key pointer; keep the caller's buffer

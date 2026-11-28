@@ -40,7 +40,7 @@ BINARY = Path(
         "MCUBRIDGE_GATEWAY_BINARY",
         os.environ.get(
             "GATEWAY_BIN",
-            REPO_ROOT / "build/mcubridge-gateway/mcubridge-gateway-cpp",
+            REPO_ROOT / "bazel-bin/mcubridge-gateway-cpp/mcubridge-gateway-cpp",
         ),
     )
 )

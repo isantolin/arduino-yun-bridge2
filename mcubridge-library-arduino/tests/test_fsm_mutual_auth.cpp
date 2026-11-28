@@ -4,11 +4,11 @@
 #define ETL_FORCE_STD_INITIALIZER_LIST
 #endif
 #include <etl/array.h>
-#include "pw_unit_test/framework.h"
 
 #include "Bridge.h"
 #include "BridgeTestInterface.h"
 #include "fsm/bridge_fsm.h"
+#include "pw_unit_test/framework.h"
 #include "test_support.h"
 
 // Global stubs for host environment
@@ -58,7 +58,8 @@ TEST(FsmMutualAuth, FsmHandshakeTimeoutToFault) {
   reset_bridge_core(Bridge, stream);
   auto& ba = TestAccessor::create(Bridge);
   ba.trigger(bridge::fsm::EvHandshakeStart());
-  EXPECT_EQ(static_cast<int>(bridge::fsm::StateId::HANDSHAKE), static_cast<int>(ba.get_state_id()));
+  EXPECT_EQ(static_cast<int>(bridge::fsm::StateId::HANDSHAKE),
+            static_cast<int>(ba.get_state_id()));
   ba.trigger(bridge::fsm::EvTimeout());
   // Fail-safe requirement: EvTimeout during handshake must transition to FAULT
   EXPECT_TRUE(ba.isFault());
@@ -71,12 +72,14 @@ TEST(FsmMutualAuth, FsmBaudrateChangeRoundTrip) {
   ba.setSynchronized();
 
   ba.trigger(bridge::fsm::EvBaudrateChange());
-  EXPECT_EQ(static_cast<int>(bridge::fsm::StateId::CHANGING_BAUDRATE), static_cast<int>(ba.get_state_id()));
+  EXPECT_EQ(static_cast<int>(bridge::fsm::StateId::CHANGING_BAUDRATE),
+            static_cast<int>(ba.get_state_id()));
   // The link remains logically synchronized while the baudrate is changing.
   EXPECT_TRUE(ba.isSynchronized());
 
   ba.trigger(bridge::fsm::EvBaudrateApplied());
-  EXPECT_EQ(static_cast<int>(bridge::fsm::StateId::SYNCHRONIZED), static_cast<int>(ba.get_state_id()));
+  EXPECT_EQ(static_cast<int>(bridge::fsm::StateId::SYNCHRONIZED),
+            static_cast<int>(ba.get_state_id()));
   EXPECT_TRUE(ba.isSynchronized());
 }
 
@@ -87,7 +90,8 @@ TEST(FsmMutualAuth, FsmBootloaderEntryAndReset) {
   ba.setSynchronized();
 
   ba.trigger(bridge::fsm::EvEnterBootloader());
-  EXPECT_EQ(static_cast<int>(bridge::fsm::StateId::ENTERING_BOOTLOADER), static_cast<int>(ba.get_state_id()));
+  EXPECT_EQ(static_cast<int>(bridge::fsm::StateId::ENTERING_BOOTLOADER),
+            static_cast<int>(ba.get_state_id()));
   EXPECT_TRUE(!ba.isSynchronized());
 
   ba.trigger(bridge::fsm::EvReset());
@@ -133,14 +137,16 @@ TEST(FsmMutualAuth, FsmTimeoutFromBaudrateChangeAndBootloader) {
   ba.setSynchronized();
 
   ba.trigger(bridge::fsm::EvBaudrateChange());
-  EXPECT_EQ(static_cast<int>(bridge::fsm::StateId::CHANGING_BAUDRATE), static_cast<int>(ba.get_state_id()));
+  EXPECT_EQ(static_cast<int>(bridge::fsm::StateId::CHANGING_BAUDRATE),
+            static_cast<int>(ba.get_state_id()));
   ba.trigger(bridge::fsm::EvTimeout());
   EXPECT_TRUE(ba.isFault());
 
   ba.trigger(bridge::fsm::EvReset());
   ba.setSynchronized();
   ba.trigger(bridge::fsm::EvEnterBootloader());
-  EXPECT_EQ(static_cast<int>(bridge::fsm::StateId::ENTERING_BOOTLOADER), static_cast<int>(ba.get_state_id()));
+  EXPECT_EQ(static_cast<int>(bridge::fsm::StateId::ENTERING_BOOTLOADER),
+            static_cast<int>(ba.get_state_id()));
   ba.trigger(bridge::fsm::EvTimeout());
   EXPECT_TRUE(ba.isFault());
 }

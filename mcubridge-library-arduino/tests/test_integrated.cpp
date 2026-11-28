@@ -4,10 +4,10 @@
 #define ETL_FORCE_STD_INITIALIZER_LIST
 #endif
 #include <etl/array.h>
-#include "pw_unit_test/framework.h"
 
 #include "Bridge.h"
 #include "BridgeTestInterface.h"
+#include "pw_unit_test/framework.h"
 #include "services/Console.h"
 #include "services/DataStore.h"
 #include "services/FileSystem.h"
@@ -79,4 +79,3 @@ TEST(Integrated, Components) {
 }
 
 }  // namespace
-

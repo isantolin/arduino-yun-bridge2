@@ -8,10 +8,10 @@
 #include <Arduino.h>
 #include <etl/array.h>
 #include <pw_span/span.h>
-#include "pw_unit_test/framework.h"
 
 #include "Bridge.h"
 #include "BridgeTestInterface.h"
+#include "pw_unit_test/framework.h"
 #include "test_support.h"
 
 // [SIL-2] Global stub definitions for host environment
@@ -45,7 +45,8 @@ TEST(ArduinoHarden, BridgeMalformedRpcPacket) {
 
   ba.feedHdlcBytes(pw::span<const uint8_t>(frame_buf.data(), frame_len));
 
-  EXPECT_EQ(static_cast<int>(pw::Status::InvalidArgument().code()), static_cast<int>(s_captured_harden_status.code()));
+  EXPECT_EQ(static_cast<int>(pw::Status::InvalidArgument().code()),
+            static_cast<int>(s_captured_harden_status.code()));
   Bridge.onStatus(BridgeClass::StatusHandler());
 }
 
@@ -204,4 +205,3 @@ TEST(ArduinoHarden, BridgeNonceReuseAttack) {
   ba.feedHdlcBytes(pw::span<const uint8_t>(frame_buf.data(), len));
   EXPECT_TRUE(ba.isSynchronized());
 }
-

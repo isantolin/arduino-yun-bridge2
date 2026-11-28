@@ -8,9 +8,9 @@
 #endif
 
 #include <etl/algorithm.h>
-#include <string.h>
 #include <etl/array.h>
 #include <pw_span/span.h>
+#include <string.h>
 
 #if defined(min)
 #undef min
@@ -19,12 +19,12 @@
 #undef max
 #endif
 
-#include "pw_unit_test/framework.h"
 #include <wolfssl/wolfcrypt/misc.h>
 #include <wolfssl/wolfcrypt/settings.h>
 
 #include "../src/security/security.h"
 #include "protocol/rpc_protocol.h"
+#include "pw_unit_test/framework.h"
 
 namespace {
 
@@ -99,23 +99,23 @@ TEST(ArduinoCryptoHarden, HandshakeTagGenerationRejectsInvalidBuffers) {
 
 TEST(ArduinoCryptoHarden, HandshakeTagGenerationAndVerification) {
   etl::array<uint8_t, rpc::RPC_HANDSHAKE_TAG_LENGTH> generated_tag = {};
-  EXPECT_TRUE(rpc::security::handshake_generate_tag(
-      kSecret, kHandshakeNonce, generated_tag));
+  EXPECT_TRUE(rpc::security::handshake_generate_tag(kSecret, kHandshakeNonce,
+                                                    generated_tag));
 
   EXPECT_TRUE(rpc::security::handshake_verify_tag(kSecret, kHandshakeNonce,
-                                                       generated_tag));
+                                                  generated_tag));
 
   etl::array<uint8_t, rpc::RPC_HANDSHAKE_TAG_LENGTH> tampered_tag =
       generated_tag;
   tampered_tag[0] ^= 0x01U;
-  EXPECT_FALSE(rpc::security::handshake_verify_tag(
-      kSecret, kHandshakeNonce, tampered_tag));
+  EXPECT_FALSE(rpc::security::handshake_verify_tag(kSecret, kHandshakeNonce,
+                                                   tampered_tag));
 
   etl::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> modified_nonce =
       kHandshakeNonce;
   modified_nonce[modified_nonce.size() - 1U] ^= 0x80U;
   EXPECT_FALSE(rpc::security::handshake_verify_tag(kSecret, modified_nonce,
-                                                        generated_tag));
+                                                   generated_tag));
 
   constexpr etl::array<uint8_t, 13U> kWrongSecret = {
       {'w', 'r', 'o', 'n', 'g', '-', 's', 'e', 'c', 'r', 'e', 't', '!'}};
@@ -140,39 +140,46 @@ TEST(ArduinoCryptoHarden, CtMemcmpReturnsNonzeroForHighBitMismatch) {
   etl::array<uint8_t, 4U> received = {};
   received[2] = 0x80U;
 
-  EXPECT_EQ(0, ConstantCompare(expected.data(), expected.data(), expected.size()));
-  EXPECT_NE(0, ConstantCompare(expected.data(), received.data(), received.size()));
+  EXPECT_EQ(0,
+            ConstantCompare(expected.data(), expected.data(), expected.size()));
+  EXPECT_NE(0,
+            ConstantCompare(expected.data(), received.data(), received.size()));
 }
 
 TEST(ArduinoCryptoHarden, HandshakeTagKnownAnswer) {
   etl::array<uint8_t, rpc::RPC_HANDSHAKE_TAG_LENGTH> actual_tag = {};
-  EXPECT_TRUE(rpc::security::handshake_generate_tag(
-      kVectorSecret, kVectorNonce, actual_tag));
-  EXPECT_EQ(0, memcmp(kExpectedTag.data(), actual_tag.data(), kExpectedTag.size()));
-  EXPECT_TRUE(rpc::security::handshake_verify_tag(
-      kVectorSecret, kVectorNonce, kExpectedTag));
+  EXPECT_TRUE(rpc::security::handshake_generate_tag(kVectorSecret, kVectorNonce,
+                                                    actual_tag));
+  EXPECT_EQ(
+      0, memcmp(kExpectedTag.data(), actual_tag.data(), kExpectedTag.size()));
+  EXPECT_TRUE(rpc::security::handshake_verify_tag(kVectorSecret, kVectorNonce,
+                                                  kExpectedTag));
 
   etl::array<uint8_t, rpc::RPC_HANDSHAKE_TAG_LENGTH> response_tag = {};
   EXPECT_TRUE(rpc::security::handshake_generate_response_tag(
       kVectorSecret, kVectorNonce, kVectorMcuNonce, response_tag));
-  EXPECT_EQ(0, memcmp(kExpectedResponseTag.data(), response_tag.data(), response_tag.size()));
-  EXPECT_FALSE(etl::equal(actual_tag.begin(), actual_tag.end(), response_tag.begin()));
+  EXPECT_EQ(0, memcmp(kExpectedResponseTag.data(), response_tag.data(),
+                      response_tag.size()));
+  EXPECT_FALSE(
+      etl::equal(actual_tag.begin(), actual_tag.end(), response_tag.begin()));
 }
 
 TEST(ArduinoCryptoHarden, LongHandshakeSecretKnownAnswer) {
   etl::array<uint8_t, 64U> secret = {};
   secret.fill(static_cast<uint8_t>('A'));
   etl::array<uint8_t, rpc::RPC_HANDSHAKE_TAG_LENGTH> request_tag = {};
-  EXPECT_TRUE(rpc::security::handshake_generate_tag(
-      secret, kLongHandshakeNonce, request_tag));
-  EXPECT_EQ(0, memcmp(kExpectedLongHandshakeTag.data(), request_tag.data(), request_tag.size()));
-  EXPECT_TRUE(rpc::security::handshake_verify_tag(
-      secret, kLongHandshakeNonce, kExpectedLongHandshakeTag));
+  EXPECT_TRUE(rpc::security::handshake_generate_tag(secret, kLongHandshakeNonce,
+                                                    request_tag));
+  EXPECT_EQ(0, memcmp(kExpectedLongHandshakeTag.data(), request_tag.data(),
+                      request_tag.size()));
+  EXPECT_TRUE(rpc::security::handshake_verify_tag(secret, kLongHandshakeNonce,
+                                                  kExpectedLongHandshakeTag));
 
   etl::array<uint8_t, rpc::RPC_HANDSHAKE_TAG_LENGTH> response_tag = {};
   EXPECT_TRUE(rpc::security::handshake_generate_response_tag(
       secret, kLongHandshakeNonce, kLongMcuNonce, response_tag));
-  EXPECT_EQ(0, memcmp(kExpectedLongHandshakeResponseTag.data(), response_tag.data(), response_tag.size()));
+  EXPECT_EQ(0, memcmp(kExpectedLongHandshakeResponseTag.data(),
+                      response_tag.data(), response_tag.size()));
 
   constexpr etl::array<uint8_t, rpc::RPC_AEAD_KEY_SIZE> kExpectedHostToMcu = {
       0x36U, 0x53U, 0xCAU, 0x7EU, 0x5FU, 0x20U, 0xB5U, 0x58U,
@@ -185,10 +192,13 @@ TEST(ArduinoCryptoHarden, LongHandshakeSecretKnownAnswer) {
       0x4DU, 0xB7U, 0x01U, 0x9DU, 0x08U, 0x78U, 0x60U, 0x76U,
       0xF6U, 0xB5U, 0x57U, 0xF1U, 0xA4U, 0x7FU, 0x9CU, 0xBEU};
   etl::array<uint8_t, rpc::RPC_AEAD_KEY_SIZE * 2U> session_keys = {};
-  EXPECT_TRUE(rpc::security::derive_session_keys(
-      secret, kLongHandshakeNonce, kLongMcuNonce, session_keys));
-  EXPECT_EQ(0, memcmp(kExpectedHostToMcu.data(), session_keys.data(), kExpectedHostToMcu.size()));
-  EXPECT_EQ(0, memcmp(kExpectedMcuToHost.data(), session_keys.data() + kExpectedHostToMcu.size(), kExpectedMcuToHost.size()));
+  EXPECT_TRUE(rpc::security::derive_session_keys(secret, kLongHandshakeNonce,
+                                                 kLongMcuNonce, session_keys));
+  EXPECT_EQ(0, memcmp(kExpectedHostToMcu.data(), session_keys.data(),
+                      kExpectedHostToMcu.size()));
+  EXPECT_EQ(0, memcmp(kExpectedMcuToHost.data(),
+                      session_keys.data() + kExpectedHostToMcu.size(),
+                      kExpectedMcuToHost.size()));
 }
 
 TEST(ArduinoCryptoHarden, SessionKeyDerivationKnownAnswer) {
@@ -205,21 +215,27 @@ TEST(ArduinoCryptoHarden, SessionKeyDerivationKnownAnswer) {
   etl::array<uint8_t, rpc::RPC_AEAD_KEY_SIZE * 2U> session_keys = {};
   EXPECT_TRUE(rpc::security::derive_session_keys(
       kVectorSecret, kVectorNonce, kVectorMcuNonce, session_keys));
-  EXPECT_EQ(0, memcmp(kExpectedHostToMcu.data(), session_keys.data(), kExpectedHostToMcu.size()));
-  EXPECT_EQ(0, memcmp(kExpectedMcuToHost.data(), session_keys.data() + kExpectedHostToMcu.size(), kExpectedMcuToHost.size()));
+  EXPECT_EQ(0, memcmp(kExpectedHostToMcu.data(), session_keys.data(),
+                      kExpectedHostToMcu.size()));
+  EXPECT_EQ(0, memcmp(kExpectedMcuToHost.data(),
+                      session_keys.data() + kExpectedHostToMcu.size(),
+                      kExpectedMcuToHost.size()));
 }
 
 TEST(ArduinoCryptoHarden, McuNonceKnownAnswerAndCounterUniqueness) {
   const etl::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> zero_counter{};
   etl::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> nonce_a{};
-  EXPECT_TRUE(rpc::security::derive_mcu_nonce(kVectorSecret, zero_counter, nonce_a));
-  EXPECT_EQ(0, memcmp(kExpectedMcuNonceZeroCounter.data(), nonce_a.data(), nonce_a.size()));
+  EXPECT_TRUE(
+      rpc::security::derive_mcu_nonce(kVectorSecret, zero_counter, nonce_a));
+  EXPECT_EQ(0, memcmp(kExpectedMcuNonceZeroCounter.data(), nonce_a.data(),
+                      nonce_a.size()));
 
   // A different handshake counter (last byte) must give a different nonce.
   etl::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> next_counter{};
   next_counter[rpc::RPC_HANDSHAKE_NONCE_LENGTH - 1U] = 1U;
   etl::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> nonce_b{};
-  EXPECT_TRUE(rpc::security::derive_mcu_nonce(kVectorSecret, next_counter, nonce_b));
+  EXPECT_TRUE(
+      rpc::security::derive_mcu_nonce(kVectorSecret, next_counter, nonce_b));
   EXPECT_FALSE(etl::equal(nonce_a.begin(), nonce_a.end(), nonce_b.begin()));
 }
 
@@ -254,8 +270,8 @@ TEST(ArduinoCryptoHarden, CryptoPublicApiRejectsInvalidDimensions) {
       pw::span<const uint8_t>(), handshake_nonce, handshake_tag));
   EXPECT_FALSE(rpc::security::handshake_generate_tag(
       kSecret, short_handshake_nonce, handshake_tag));
-  EXPECT_FALSE(rpc::security::handshake_generate_tag(
-      kSecret, handshake_nonce, short_handshake_tag));
+  EXPECT_FALSE(rpc::security::handshake_generate_tag(kSecret, handshake_nonce,
+                                                     short_handshake_tag));
 
   EXPECT_FALSE(rpc::security::handshake_generate_response_tag(
       pw::span<const uint8_t>(), handshake_nonce, handshake_nonce,
@@ -268,10 +284,10 @@ TEST(ArduinoCryptoHarden, CryptoPublicApiRejectsInvalidDimensions) {
       kSecret, handshake_nonce, handshake_nonce, short_handshake_tag));
 
   etl::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> mcu_nonce{};
-  EXPECT_FALSE(rpc::security::derive_mcu_nonce(
-      pw::span<const uint8_t>(), handshake_nonce, mcu_nonce));
-  EXPECT_FALSE(rpc::security::derive_mcu_nonce(
-      kSecret, short_handshake_nonce, mcu_nonce));
+  EXPECT_FALSE(rpc::security::derive_mcu_nonce(pw::span<const uint8_t>(),
+                                               handshake_nonce, mcu_nonce));
+  EXPECT_FALSE(rpc::security::derive_mcu_nonce(kSecret, short_handshake_nonce,
+                                               mcu_nonce));
   EXPECT_FALSE(rpc::security::derive_mcu_nonce(
       kSecret, handshake_nonce,
       pw::span<uint8_t>(mcu_nonce.data(), mcu_nonce.size() - 1U)));
@@ -280,16 +296,16 @@ TEST(ArduinoCryptoHarden, CryptoPublicApiRejectsInvalidDimensions) {
       pw::span<const uint8_t>(), handshake_nonce, handshake_tag));
   EXPECT_FALSE(rpc::security::handshake_verify_tag(
       kSecret, short_handshake_nonce, handshake_tag));
-  EXPECT_FALSE(rpc::security::handshake_verify_tag(
-      kSecret, handshake_nonce, short_handshake_tag));
+  EXPECT_FALSE(rpc::security::handshake_verify_tag(kSecret, handshake_nonce,
+                                                   short_handshake_tag));
 
   EXPECT_FALSE(rpc::security::aead_encrypt(
       short_key, aead_nonce, pw::span<const uint8_t>(), input, output, tag));
   EXPECT_FALSE(rpc::security::aead_encrypt(
       key, short_aead_nonce, pw::span<const uint8_t>(), input, output, tag));
   EXPECT_FALSE(rpc::security::aead_encrypt(key, aead_nonce,
-                                                pw::span<const uint8_t>(),
-                                                input, output, short_aead_tag));
+                                           pw::span<const uint8_t>(), input,
+                                           output, short_aead_tag));
   EXPECT_FALSE(rpc::security::aead_encrypt(
       key, aead_nonce, pw::span<const uint8_t>(), input,
       pw::span<uint8_t>(output.data(), input.size() - 1U), tag));
@@ -299,8 +315,8 @@ TEST(ArduinoCryptoHarden, CryptoPublicApiRejectsInvalidDimensions) {
   EXPECT_FALSE(rpc::security::aead_decrypt(
       key, short_aead_nonce, pw::span<const uint8_t>(), input, tag, output));
   EXPECT_FALSE(rpc::security::aead_decrypt(key, aead_nonce,
-                                                pw::span<const uint8_t>(),
-                                                input, short_aead_tag, output));
+                                           pw::span<const uint8_t>(), input,
+                                           short_aead_tag, output));
   EXPECT_FALSE(rpc::security::aead_decrypt(
       key, aead_nonce, pw::span<const uint8_t>(), input, tag,
       pw::span<uint8_t>(output.data(), input.size() - 1U)));
@@ -317,12 +333,12 @@ TEST(ArduinoCryptoHarden, AeadEmptyPayloadAndAadEdgeCases) {
   EXPECT_TRUE(rpc::security::aead_decrypt(
       key, nonce, pw::span<const uint8_t>(&aad_byte, 1U),
       pw::span<const uint8_t>(), tag, pw::span<uint8_t>()));
-  EXPECT_TRUE(rpc::security::aead_encrypt(
-      key, nonce, pw::span<const uint8_t>(), pw::span<const uint8_t>(),
-      pw::span<uint8_t>(), tag));
-  EXPECT_TRUE(rpc::security::aead_decrypt(
-      key, nonce, pw::span<const uint8_t>(), pw::span<const uint8_t>(), tag,
-      pw::span<uint8_t>()));
+  EXPECT_TRUE(rpc::security::aead_encrypt(key, nonce, pw::span<const uint8_t>(),
+                                          pw::span<const uint8_t>(),
+                                          pw::span<uint8_t>(), tag));
+  EXPECT_TRUE(rpc::security::aead_decrypt(key, nonce, pw::span<const uint8_t>(),
+                                          pw::span<const uint8_t>(), tag,
+                                          pw::span<uint8_t>()));
 }
 
 namespace {
@@ -368,14 +384,20 @@ bool assert_chunked_matches_one_shot(pw::span<const uint8_t> aad,
   EXPECT_TRUE(rpc::security::aead_encrypt_chunked(
       key, nonce, aad, plaintext, rpc::security::AeadOutputSink(sink_fn)));
 
-  EXPECT_EQ(static_cast<uint32_t>(plaintext.size() + rpc::RPC_AEAD_TAG_SIZE), static_cast<uint32_t>(collector.size));
+  EXPECT_EQ(static_cast<uint32_t>(plaintext.size() + rpc::RPC_AEAD_TAG_SIZE),
+            static_cast<uint32_t>(collector.size));
   if (!plaintext.empty()) {
-    EXPECT_EQ(0, memcmp(expected_ciphertext.data(), collector.bytes.data(), plaintext.size()));
+    EXPECT_EQ(0, memcmp(expected_ciphertext.data(), collector.bytes.data(),
+                        plaintext.size()));
   }
-  EXPECT_EQ(0, memcmp(expected_tag.data(), collector.bytes.data() + plaintext.size(), expected_tag.size()));
+  EXPECT_EQ(
+      0, memcmp(expected_tag.data(), collector.bytes.data() + plaintext.size(),
+                expected_tag.size()));
   return collector.size == plaintext.size() + rpc::RPC_AEAD_TAG_SIZE &&
-         memcmp(expected_ciphertext.data(), collector.bytes.data(), plaintext.size()) == 0 &&
-         memcmp(expected_tag.data(), collector.bytes.data() + plaintext.size(), expected_tag.size()) == 0;
+         memcmp(expected_ciphertext.data(), collector.bytes.data(),
+                plaintext.size()) == 0 &&
+         memcmp(expected_tag.data(), collector.bytes.data() + plaintext.size(),
+                expected_tag.size()) == 0;
 }
 
 }  // namespace
@@ -389,7 +411,8 @@ TEST(ArduinoCryptoHarden, AeadEncryptChunkedMatchesOneShot) {
   aad.fill(0xA5U);
 
   EXPECT_TRUE(assert_chunked_matches_one_shot(aad, plaintext));
-  EXPECT_TRUE(assert_chunked_matches_one_shot(pw::span<const uint8_t>(), plaintext));
+  EXPECT_TRUE(
+      assert_chunked_matches_one_shot(pw::span<const uint8_t>(), plaintext));
   EXPECT_TRUE(assert_chunked_matches_one_shot(aad, pw::span<const uint8_t>()));
 }
 
@@ -439,4 +462,3 @@ TEST(ArduinoCryptoHarden, CryptographicSelfTestsRun) {
   EXPECT_TRUE(rpc::security::run_cryptographic_self_tests());
 }
 #endif
-

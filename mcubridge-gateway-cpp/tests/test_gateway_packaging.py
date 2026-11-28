@@ -15,18 +15,17 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 GATEWAY_DIR = REPO_ROOT / "mcubridge-gateway-cpp"
 GATEWAY_MAIN = GATEWAY_DIR / "src" / "gateway_main.cc"
-CMAKELISTS = GATEWAY_DIR / "CMakeLists.txt"
+BUILD_BAZEL = GATEWAY_DIR / "BUILD.bazel"
 DOCKERFILE = GATEWAY_DIR / "Dockerfile"
 DOCKERIGNORE = GATEWAY_DIR / "Dockerfile.dockerignore"
 SYSTEMD_UNIT = GATEWAY_DIR / "deploy" / "mcubridge-gateway.service"
 ENV_EXAMPLE = GATEWAY_DIR / "deploy" / "mcubridge-gateway.env.example"
 BUILD_APK_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "build-apk.yml"
-SETUP_PROTOC_ACTION = REPO_ROOT / ".github" / "actions" / "setup-protoc" / "action.yml"
 
 BINARY = Path(
     os.environ.get(
         "MCUBRIDGE_GATEWAY_BINARY",
-        REPO_ROOT / "build/mcubridge-gateway/mcubridge-gateway-cpp",
+        REPO_ROOT / "bazel-bin/mcubridge-gateway-cpp/mcubridge-gateway-cpp",
     )
 )
 
@@ -56,30 +55,24 @@ def _extract_pinned_versions() -> dict[str, str]:
     return pinned
 
 
-def test_cmake_defines_gnu_install_rules() -> None:
-    content = CMAKELISTS.read_text(encoding="utf-8")
-    assert "include(GNUInstallDirs)" in content
-    assert "install(TARGETS mcubridge-gateway-cpp" in content
-    assert "${CMAKE_INSTALL_BINDIR}" in content
-    assert "deploy/mcubridge-gateway.service" in content
-    assert "deploy/mcubridge-gateway.env.example" in content
-    assert "${CMAKE_INSTALL_DATADIR}/mcubridge-gateway" in content
+def test_bazel_defines_gateway_dist_and_oci_targets() -> None:
+    content = BUILD_BAZEL.read_text(encoding="utf-8")
+    assert 'name = "mcubridge-gateway-cpp"' in content
+    assert 'name = "gateway_layer"' in content
+    assert 'package_dir = "/usr/local/bin"' in content
+    assert 'name = "gateway_deploy_layer"' in content
+    assert 'deploy/mcubridge-gateway.service' in content
+    assert 'deploy/mcubridge-gateway.env.example' in content
+    assert 'package_dir = "/usr/local/share/mcubridge-gateway"' in content
+    assert 'name = "gateway_dist_tar"' in content
+    assert 'name = "mcubridge-gateway-image"' in content
 
 
 def test_dockerfile_is_hardened_multistage_and_matches_cli() -> None:
     content = DOCKERFILE.read_text(encoding="utf-8")
     cli_flags = _extract_cli_flags_from_source()
     default_port = _extract_default_port_from_source()
-    pinned = _extract_pinned_versions()
-
-    assert re.search(r"^FROM\s+\S+\s+AS\s+builder$", content, re.MULTILINE)
-    assert re.search(r"^FROM\s+\S+\s+AS\s+runtime$", content, re.MULTILINE)
-    protoc_match = re.search(r"default:\s*'([^']+)'", SETUP_PROTOC_ACTION.read_text(encoding="utf-8"))
-    assert protoc_match is not None, "Could not locate default protoc version in setup-protoc action"
-    assert f"ARG PROTOC_VERSION={protoc_match.group(1)}" in content
-    assert f'"pigweed=={pinned["pigweed"]}"' in content
-    assert f'"protobuf=={pinned["protobuf"]}"' in content
-    assert "cmake --install" in content
+    assert "bazel build -c opt //mcubridge-gateway-cpp:mcubridge-gateway-cpp" in content
     assert "USER mcubridge:mcubridge" in content
     assert f"EXPOSE {default_port}/tcp" in content
     assert "STOPSIGNAL SIGTERM" in content
@@ -94,6 +87,8 @@ def test_dockerfile_dockerignore_scopes_context_without_affecting_apk_feed() -> 
     content = DOCKERIGNORE.read_text(encoding="utf-8")
     lines = [line.strip() for line in content.splitlines() if line.strip() and not line.strip().startswith("#")]
     assert lines[0] == "*"
+    assert "!MODULE.bazel" in lines
+    assert "!mcubridge-gateway-cpp/BUILD.bazel" in lines
     assert "!mcubridge-gateway-cpp/**" in lines or "!mcubridge-gateway-cpp/src/**" in lines
     assert "!tools/protocol/**" in lines
     assert "!third_party/pigweed/**" in lines

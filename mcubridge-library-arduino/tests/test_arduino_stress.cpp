@@ -7,10 +7,10 @@
 #endif
 #include <Arduino.h>
 #include <etl/array.h>
-#include "pw_unit_test/framework.h"
 
 #include "Bridge.h"
 #include "BridgeTestInterface.h"
+#include "pw_unit_test/framework.h"
 #include "test_support.h"
 
 // [SIL-2] Global stub definitions for host environment
@@ -93,4 +93,3 @@ TEST(ArduinoStress, BridgeFsmIllegalTransitions) {
 }
 
 }  // namespace
-

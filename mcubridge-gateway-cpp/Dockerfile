@@ -2,57 +2,49 @@
 # Multi-stage production OCI image for the standalone Pigweed Linux Gateway
 # (ADR-0003 / ADR-0007).
 #
-# Build from repository root (required for third_party/pigweed and tools/protocol):
+# Build from repository root (required for MODULE.bazel, third_party/pigweed,
+# tools/bazel, and tools/protocol):
 #   docker build -f mcubridge-gateway-cpp/Dockerfile -t mcubridge-gateway:latest .
 
 FROM debian:bookworm-slim AS builder
 
-ARG PROTOC_VERSION=28.3
+ARG BAZELISK_VERSION=v1.31.0
+ARG BAZELISK_SHA256_AMD64=37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1
+ARG BAZELISK_SHA256_ARM64=202bd85dfd6b427187ffa0cf4892dbae7796ddd37a66f69c75519260492c4aaf
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential \
       ca-certificates \
-      cmake \
       curl \
       libssl-dev \
-      ninja-build \
+      patch \
       python3 \
-      python3-venv \
-      unzip \
     && rm -rf /var/lib/apt/lists/* \
     && arch="$(dpkg --print-architecture)" \
     && case "${arch}" in \
-         amd64) protoc_arch="x86_64" ;; \
-         arm64) protoc_arch="aarch_64" ;; \
+         amd64) bazelisk_sha256="${BAZELISK_SHA256_AMD64}" ;; \
+         arm64) bazelisk_sha256="${BAZELISK_SHA256_ARM64}" ;; \
          *) echo "Unsupported architecture: ${arch}" >&2; exit 1 ;; \
        esac \
-    && curl -fsSL -o /tmp/protoc.zip \
-      "https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/protoc-${PROTOC_VERSION}-linux-${protoc_arch}.zip" \
-    && unzip -o /tmp/protoc.zip -d /usr/local bin/protoc 'include/*' \
-    && rm -f /tmp/protoc.zip \
-    && protoc --version
-
-# Match repository-pinned Pigweed and Protobuf codegen versions (pyproject.toml).
-RUN python3 -m venv /opt/venv \
-    && /opt/venv/bin/pip install --no-cache-dir \
-      "pigweed==0.0.24" \
-      "protobuf==5.28.3"
-
-ENV PATH="/opt/venv/bin:${PATH}"
+    && curl -fsSL -o /usr/local/bin/bazel \
+      "https://github.com/bazelbuild/bazelisk/releases/download/${BAZELISK_VERSION}/bazelisk-linux-${arch}" \
+    && echo "${bazelisk_sha256}  /usr/local/bin/bazel" | sha256sum -c - \
+    && chmod 0755 /usr/local/bin/bazel
 
 WORKDIR /src
+COPY .bazelignore .bazelrc BUILD.bazel MODULE.bazel /src/
 COPY third_party/pigweed /src/third_party/pigweed
+COPY tools/bazel /src/tools/bazel
 COPY tools/protocol /src/tools/protocol
 COPY mcubridge-gateway-cpp /src/mcubridge-gateway-cpp
 
-RUN cmake -S /src/mcubridge-gateway-cpp \
-      -B /tmp/build-gateway \
-      -G Ninja \
-      -DCMAKE_BUILD_TYPE=Release \
-    && cmake --build /tmp/build-gateway \
-    && cmake --install /tmp/build-gateway --prefix /out \
-    && strip --strip-unneeded /out/bin/mcubridge-gateway-cpp
+RUN bazel build -c opt //mcubridge-gateway-cpp:mcubridge-gateway-cpp \
+    && install -D -m 0755 \
+      bazel-bin/mcubridge-gateway-cpp/mcubridge-gateway-cpp \
+      /out/bin/mcubridge-gateway-cpp \
+    && strip --strip-unneeded /out/bin/mcubridge-gateway-cpp \
+    && bazel shutdown
 
 FROM debian:bookworm-slim AS runtime
 

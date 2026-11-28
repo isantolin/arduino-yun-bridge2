@@ -2,12 +2,12 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
-#include "pw_unit_test/framework.h"
 
 #include "pb_decode.h"
 #include "pb_encode.h"
 #include "protocol/mcu_wire.pb.h"
 #include "protocol/rpc_protocol.h"
+#include "pw_unit_test/framework.h"
 
 // Global stubs
 Stream* g_arduino_stream_delegate = nullptr;
@@ -302,4 +302,3 @@ TEST(RpcStructs, AllWireMessagesRoundtrip) {
 
   EXPECT_EQ(34, count);
 }
-

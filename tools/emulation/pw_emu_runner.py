@@ -84,7 +84,8 @@ class PwEmuTargetProfile:
 def resolve_gateway_binary() -> Path:
     """Return the standalone gateway ELF binary path used to detokenize ``pw_metric`` names."""
     return Path(
-        os.environ.get("MCUBRIDGE_GATEWAY_BINARY") or _REPO_ROOT / "build/mcubridge-gateway/mcubridge-gateway-cpp"
+        os.environ.get("MCUBRIDGE_GATEWAY_BINARY")
+        or _REPO_ROOT / "bazel-bin/mcubridge-gateway-cpp/mcubridge-gateway-cpp"
     )
 
 

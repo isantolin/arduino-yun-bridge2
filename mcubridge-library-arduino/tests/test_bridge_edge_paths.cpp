@@ -736,7 +736,8 @@ TEST_F(BridgeEdgePathsFixture, ArchitecturalExtensionsEdgePaths) {
 
   bridge::test::fault::advance_clock_ms(50U);
   ba.setSubscriptionLastValue(0, 0);
-  ba.invokeSubscriptionTask();  // diff < hysteresis with non-zero last_report_ms
+  ba.invokeSubscriptionTask();  // diff < hysteresis with non-zero
+                                // last_report_ms
 
   ba.setSubscriptionActive(0, false);
   ba.invokeSubscriptionTask();  // !sub.active
@@ -1414,7 +1415,8 @@ TEST_F(BridgeEdgePathsFixture,
   Mailbox.registerMessageCallback(MailboxClass::MessageCallback());
 
   // 6. Plaintext LinkReset on unsynchronized authenticated link is accepted
-  // without entering safe state (unlike client-bound packets or arbitrary RPCs).
+  // without entering safe state (unlike client-bound packets or arbitrary
+  // RPCs).
   reset_bridge_core(Bridge, stream, 0U, "shared-secret");
   auto& auth_ba = TestAccessor::create(Bridge);
   EXPECT_FALSE(auth_ba.isSynchronized());

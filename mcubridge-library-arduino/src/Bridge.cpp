@@ -190,10 +190,8 @@ class GpioRpcService final
     // Observation-only mode samples the physical pin without changing its
     // direction, pull-up configuration, or output latch.
     pw::digital_io::ArduinoDigitalInOut input(
-        static_cast<uint8_t>(request.pin),
-        false,
-        pw::digital_io::State::kInactive,
-        false);
+        static_cast<uint8_t>(request.pin), false,
+        pw::digital_io::State::kInactive, false);
     (void)input.Enable();
     auto value = input.GetState();
     response.value =
@@ -205,9 +203,10 @@ class GpioRpcService final
   pw::Status AnalogRead(const rpc_pb_PinRead& request,
                         rpc_pb_AnalogReadResponse& response) {
     if (!isValidDigitalPin(request.pin)) return pw::Status::InvalidArgument();
-    pw::analog::ArduinoAnalogInput input(
-        static_cast<uint8_t>(request.pin), bridge::config::ADC_MAX_SAMPLE);
-    auto sample = input.TryReadUntil(pw::chrono::SystemClock::time_point::max());
+    pw::analog::ArduinoAnalogInput input(static_cast<uint8_t>(request.pin),
+                                         bridge::config::ADC_MAX_SAMPLE);
+    auto sample =
+        input.TryReadUntil(pw::chrono::SystemClock::time_point::max());
     if (sample.ok()) {
       response.value = static_cast<uint32_t>(sample.value());
     }
@@ -1095,8 +1094,8 @@ pw::Status BridgeClass::_handleDigitalWrite(const rpc_pb_DigitalWrite& m) {
 pw::Status BridgeClass::_handleAnalogWrite(const rpc_pb_AnalogWrite& m) {
   if (!isValidDigitalOutputPin(m.pin)) return pw::Status::InvalidArgument();
   const uint8_t pin = static_cast<uint8_t>(m.pin);
-  const uint8_t duty = static_cast<uint8_t>(
-      etl::clamp<uint32_t>(m.value, 0UL, 255UL));
+  const uint8_t duty =
+      static_cast<uint8_t>(etl::clamp<uint32_t>(m.value, 0UL, 255UL));
   // Pigweed pw_analog models ADC inputs only; Arduino PWM remains the
   // platform-owned output peripheral until an upstream PWM API exists.
   ::analogWrite(pin, static_cast<int>(duty));
@@ -1142,10 +1141,9 @@ void BridgeClass::_handlePinSubscribe(
       pw::digital_io::ArduinoDigitalIn input(
           pin, m.mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP);
       (void)input.Enable();
-      g_pin_runtime_modes[pin] =
-          m.mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP
-              ? PinRuntimeMode::kInputPullup
-              : PinRuntimeMode::kInput;
+      g_pin_runtime_modes[pin] = m.mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP
+                                     ? PinRuntimeMode::kInputPullup
+                                     : PinRuntimeMode::kInput;
     }
     it->mode = static_cast<uint8_t>(m.mode);
     it->interval_ms = static_cast<uint16_t>(m.interval_ms);
@@ -1246,42 +1244,41 @@ void BridgeClass::_handleLinkReset() {
 void BridgeClass::_subscriptionTask() {
   if (!isSynchronized()) return;
   const uint32_t now = bridge::hal::nowMillis();
-  etl::for_each(_pin_subscriptions.begin(), _pin_subscriptions.end(),
-                [this, now](PinSubscription& sub) {
-                  if (!sub.active) return;
-                  if (now - sub.last_report_ms >= sub.interval_ms) {
-                    uint16_t val = 0U;
-                    if (sub.mode == rpc_pb_PinModeType_PIN_INPUT ||
-                        sub.mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP) {
-                      pw::digital_io::ArduinoDigitalIn input(
-                          sub.pin,
-                          sub.mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP,
-                          false);
-                      (void)input.Enable();
-                      auto state = input.GetState();
-                      val = (state.ok() &&
-                             state.value() == pw::digital_io::State::kActive)
-                                ? 1U
-                                : 0U;
-                    } else {
-                      pw::analog::ArduinoAnalogInput input(
-                          sub.pin, bridge::config::ADC_MAX_SAMPLE);
-                      auto sample = input.TryReadUntil(
-                          pw::chrono::SystemClock::time_point::max());
-                      val = sample.ok() ? static_cast<uint16_t>(sample.value())
-                                        : 0U;
-                    }
-                    const uint16_t diff =
-                        (val > sub.last_value)
-                            ? static_cast<uint16_t>(val - sub.last_value)
-                            : static_cast<uint16_t>(sub.last_value - val);
-                    if (diff >= sub.hysteresis || sub.last_report_ms == 0) {
-                      sub.last_value = val;
-                      sub.last_report_ms = now;
-                      (void)sendPinEvent(sub.pin, val);
-                    }
-                  }
-                });
+  etl::for_each(
+      _pin_subscriptions.begin(), _pin_subscriptions.end(),
+      [this, now](PinSubscription& sub) {
+        if (!sub.active) return;
+        if (now - sub.last_report_ms >= sub.interval_ms) {
+          uint16_t val = 0U;
+          if (sub.mode == rpc_pb_PinModeType_PIN_INPUT ||
+              sub.mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP) {
+            pw::digital_io::ArduinoDigitalIn input(
+                sub.pin, sub.mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP,
+                false);
+            (void)input.Enable();
+            auto state = input.GetState();
+            val =
+                (state.ok() && state.value() == pw::digital_io::State::kActive)
+                    ? 1U
+                    : 0U;
+          } else {
+            pw::analog::ArduinoAnalogInput input(
+                sub.pin, bridge::config::ADC_MAX_SAMPLE);
+            auto sample =
+                input.TryReadUntil(pw::chrono::SystemClock::time_point::max());
+            val = sample.ok() ? static_cast<uint16_t>(sample.value()) : 0U;
+          }
+          const uint16_t diff =
+              (val > sub.last_value)
+                  ? static_cast<uint16_t>(val - sub.last_value)
+                  : static_cast<uint16_t>(sub.last_value - val);
+          if (diff >= sub.hysteresis || sub.last_report_ms == 0) {
+            sub.last_value = val;
+            sub.last_report_ms = now;
+            (void)sendPinEvent(sub.pin, val);
+          }
+        }
+      });
 }
 
 bool BridgeClass::sendPinEvent(uint8_t pin, uint16_t value) {

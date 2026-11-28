@@ -1,8 +1,23 @@
-load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 
 package(default_visibility = ["//visibility:public"])
+
+cc_library(
+    name = "pw_rpc_config",
+    defines = [
+        "PW_RPC_ENCODING_BUFFER_SIZE_BYTES=2048",
+    ],
+)
+
+cc_library(
+    name = "pw_log_basic_config",
+    defines = [
+        "PW_LOG_SHOW_MODULE=1",
+        "PW_LOG_BASIC_ENTRY_SIZE=256",
+    ],
+)
 
 cc_binary(
     name = "mcubridge-gateway-cpp",
@@ -11,9 +26,6 @@ cc_binary(
         "-Wall",
         "-Wextra",
         "-Wpedantic",
-    ],
-    defines = [
-        "PW_RPC_ENCODING_BUFFER_SIZE_BYTES=2048",
     ],
     linkopts = [
         "-lssl",

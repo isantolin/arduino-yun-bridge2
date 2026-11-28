@@ -49,8 +49,8 @@ def test_bazel_defines_gateway_dist_and_oci_targets() -> None:
     assert 'name = "gateway_layer"' in content
     assert 'package_dir = "/usr/local/bin"' in content
     assert 'name = "gateway_deploy_layer"' in content
-    assert 'deploy/mcubridge-gateway.service' in content
-    assert 'deploy/mcubridge-gateway.env.example' in content
+    assert "deploy/mcubridge-gateway.service" in content
+    assert "deploy/mcubridge-gateway.env.example" in content
     assert 'package_dir = "/usr/local/share/mcubridge-gateway"' in content
     assert 'name = "gateway_dist_tar"' in content
     assert 'name = "mcubridge-gateway-image"' in content

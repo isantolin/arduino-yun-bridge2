@@ -1,3 +1,4 @@
+load("@pigweed//pw_unit_test:pw_cc_test.bzl", "pw_cc_test")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
@@ -19,6 +20,37 @@ cc_library(
     ],
 )
 
+cc_library(
+    name = "gateway_core",
+    hdrs = ["src/gateway_core.h"],
+    includes = ["src"],
+    linkopts = ["-lssl", "-lcrypto"],
+    deps = [
+        "@pigweed//pw_assert:check",
+        "@pigweed//pw_bytes",
+        "@pigweed//pw_result",
+        "@pigweed//pw_status",
+        "@pigweed//pw_stream",
+        "@pigweed//pw_string:builder",
+        "@pigweed//pw_sync:lock_annotations",
+        "@pigweed//pw_sync:mutex",
+        "@pigweed//pw_sync:scoped_locker",
+        "@pigweed//pw_transfer",
+    ],
+)
+
+pw_cc_test(
+    name = "gateway_core_test",
+    size = "small",
+    srcs = ["tests/gateway_core_test.cc"],
+    deps = [
+        ":gateway_core",
+        "@pigweed//pw_assert:backend_impl",
+        "@pigweed//pw_log:backend_impl",
+        "@pigweed//pw_unit_test",
+    ],
+)
+
 cc_binary(
     name = "mcubridge-gateway-cpp",
     srcs = ["src/gateway_main.cc"],
@@ -33,6 +65,7 @@ cc_binary(
         "-lpthread",
     ],
     deps = [
+        ":gateway_core",
         "//tools/protocol:gateway_control_pwpb_rpc",
         "@pigweed//pw_assert:backend_impl",
         "@pigweed//pw_assert:check",

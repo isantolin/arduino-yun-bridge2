@@ -1,0 +1,254 @@
+#include <array>
+#include <cstddef>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "gateway_core.h"
+#include "pw_string/string_builder.h"
+#include "pw_unit_test/framework.h"
+
+namespace {
+namespace gateway = mcubridge::gateway::core;
+
+class TemporaryDirectory {
+ public:
+  TemporaryDirectory() {
+    char pattern[] = "/tmp/mcubridge-gateway-test-XXXXXX";
+    char* created = ::mkdtemp(pattern);
+    if (created != nullptr) path_ = created;
+  }
+  TemporaryDirectory(const TemporaryDirectory&) = delete;
+  TemporaryDirectory& operator=(const TemporaryDirectory&) = delete;
+  ~TemporaryDirectory() {
+    if (!path_.empty()) {
+      std::error_code error;
+      std::filesystem::remove_all(path_, error);
+    }
+  }
+  const std::filesystem::path& path() const { return path_; }
+
+ private:
+  std::filesystem::path path_;
+};
+
+bool WriteTextFile(const std::filesystem::path& path,
+                   const std::string& contents) {
+  std::ofstream output(path);
+  output << contents;
+  return output.good();
+}
+
+TEST(GatewayPrincipalIdTest, AcceptsValidIdentifiers) {
+  EXPECT_TRUE(gateway::IsValidPrincipalId("device-01"));
+  EXPECT_TRUE(gateway::IsValidPrincipalId("operator_01"));
+  EXPECT_TRUE(gateway::IsValidPrincipalId("A9"));
+  EXPECT_TRUE(gateway::IsValidPrincipalId(std::string(128, 'a')));
+}
+
+TEST(GatewayPrincipalIdTest, RejectsInvalidIdentifiers) {
+  EXPECT_FALSE(gateway::IsValidPrincipalId(""));
+  EXPECT_FALSE(gateway::IsValidPrincipalId("-device"));
+  EXPECT_FALSE(gateway::IsValidPrincipalId("_device"));
+  EXPECT_FALSE(gateway::IsValidPrincipalId("device.name"));
+  EXPECT_FALSE(gateway::IsValidPrincipalId("device/name"));
+  EXPECT_FALSE(gateway::IsValidPrincipalId("device name"));
+  EXPECT_FALSE(gateway::IsValidPrincipalId(std::string(129, 'a')));
+}
+
+TEST(GatewayAclTest, EmptyPathDeniesAllDispatches) {
+  pw::StringBuffer<256> error;
+  auto acl = gateway::GatewayAcl::Load("", error);
+  ASSERT_TRUE(acl.ok());
+  EXPECT_EQ(acl->size(), 0U);
+  EXPECT_FALSE(acl->Allows("operator-01", "device-01",
+                           "rpc.pb.SystemService/GetVersion"));
+}
+
+TEST(GatewayAclTest, LoadsCommentsAndMatchesExactRules) {
+  TemporaryDirectory temp;
+  ASSERT_FALSE(temp.path().empty());
+  const auto path = temp.path() / "gateway.acl";
+  ASSERT_TRUE(WriteTextFile(
+      path,
+      "# client device operation\n"
+      "\n"
+      "operator-01 device-01 rpc.pb.SystemService/GetVersion # comment\n"
+      "operator-02 device-02 rpc.pb.GpioService/DigitalWrite\n"));
+  pw::StringBuffer<256> error;
+  auto acl = gateway::GatewayAcl::Load(path.string(), error);
+  ASSERT_TRUE(acl.ok());
+  EXPECT_EQ(acl->size(), 2U);
+  EXPECT_TRUE(acl->Allows("operator-01", "device-01",
+                          "rpc.pb.SystemService/GetVersion"));
+  EXPECT_FALSE(acl->Allows("operator-01", "device-02",
+                           "rpc.pb.SystemService/GetVersion"));
+  EXPECT_FALSE(acl->Allows("operator-01", "device-01",
+                           "rpc.pb.GpioService/DigitalWrite"));
+}
+
+TEST(GatewayAclTest, WildcardsMatchWholeFieldsOnly) {
+  TemporaryDirectory temp;
+  ASSERT_FALSE(temp.path().empty());
+  const auto path = temp.path() / "gateway.acl";
+  ASSERT_TRUE(WriteTextFile(
+      path,
+      "operator-01 * rpc.pb.SystemService/GetVersion\n"
+      "operator-02 device-02 *\n"
+      "operator-03 device-* *\n"));
+  pw::StringBuffer<256> error;
+  auto acl = gateway::GatewayAcl::Load(path.string(), error);
+  ASSERT_TRUE(acl.ok());
+  EXPECT_TRUE(acl->Allows("operator-01", "device-99",
+                          "rpc.pb.SystemService/GetVersion"));
+  EXPECT_FALSE(acl->Allows("operator-01", "device-99",
+                           "rpc.pb.SystemService/Ping"));
+  EXPECT_TRUE(acl->Allows("operator-02", "device-02",
+                          "rpc.pb.SystemService/Ping"));
+  EXPECT_FALSE(acl->Allows("operator-02", "device-03",
+                           "rpc.pb.SystemService/Ping"));
+  EXPECT_FALSE(acl->Allows("operator-03", "device-01",
+                           "rpc.pb.SystemService/Ping"));
+}
+
+TEST(GatewayAclTest, RejectsMalformedRulesAndWildcardClient) {
+  TemporaryDirectory temp;
+  ASSERT_FALSE(temp.path().empty());
+  const auto path = temp.path() / "gateway.acl";
+  pw::StringBuffer<256> error;
+  ASSERT_TRUE(WriteTextFile(path, "operator-01 device-01\n"));
+  EXPECT_FALSE(gateway::GatewayAcl::Load(path.string(), error).ok());
+  ASSERT_TRUE(WriteTextFile(
+      path, "* device-01 rpc.pb.SystemService/GetVersion\n"));
+  EXPECT_FALSE(gateway::GatewayAcl::Load(path.string(), error).ok());
+  ASSERT_TRUE(WriteTextFile(
+      path, "operator-01 device-01 rpc.pb.SystemService/GetVersion extra\n"));
+  EXPECT_FALSE(gateway::GatewayAcl::Load(path.string(), error).ok());
+}
+
+TEST(GatewayAclTest, MissingFileReturnsFailure) {
+  TemporaryDirectory temp;
+  ASSERT_FALSE(temp.path().empty());
+  pw::StringBuffer<256> error;
+  auto acl = gateway::GatewayAcl::Load(
+      (temp.path() / "missing.acl").string(), error);
+  EXPECT_FALSE(acl.ok());
+}
+
+TEST(ClientSessionRegistryTest, RejectsDuplicatesAndProtectsCurrentOwner) {
+  gateway::ClientSessionRegistry registry;
+  int first_session = 0;
+  int second_session = 0;
+  EXPECT_TRUE(registry.Register("operator-01", &first_session).ok());
+  EXPECT_FALSE(registry.Register("operator-01", &second_session).ok());
+  EXPECT_EQ(registry.size(), 1U);
+  registry.Unregister("operator-01", &second_session);
+  EXPECT_EQ(registry.size(), 1U);
+  registry.Unregister("operator-01", &first_session);
+  EXPECT_EQ(registry.size(), 0U);
+}
+
+TEST(GatewayStagingTest, CreatesPrivateClientAndDeviceDirectories) {
+  TemporaryDirectory temp;
+  ASSERT_FALSE(temp.path().empty());
+  const auto root = temp.path() / "staging";
+  pw::StringBuffer<256> error;
+  ASSERT_TRUE(gateway::PrepareStagingRoot(root, error).ok());
+  for (const auto& path : {root, root / "clients", root / "devices"}) {
+    struct stat info {};
+    ASSERT_EQ(::stat(path.c_str(), &info), 0);
+    EXPECT_EQ(info.st_mode & 0777, 0700);
+  }
+}
+
+TEST(GatewayStagingTest, RejectsSymlinkedStagingRoot) {
+  TemporaryDirectory temp;
+  ASSERT_FALSE(temp.path().empty());
+  const auto target = temp.path() / "target";
+  const auto link = temp.path() / "staging-link";
+  std::filesystem::create_directories(target);
+  std::filesystem::create_directory_symlink(target, link);
+  pw::StringBuffer<256> error;
+  EXPECT_FALSE(gateway::PrepareStagingRoot(link, error).ok());
+}
+
+TEST(GatewayFileStorageTest, ReadsFileWithinConfiguredBound) {
+  TemporaryDirectory temp;
+  ASSERT_FALSE(temp.path().empty());
+  const auto path = temp.path() / "payload.bin";
+  ASSERT_TRUE(WriteTextFile(path, "abc"));
+  auto bytes = gateway::ReadBoundedFile(path, 3U);
+  ASSERT_TRUE(bytes.ok());
+  ASSERT_EQ(bytes->size(), 3U);
+  EXPECT_EQ((*bytes)[0], static_cast<std::byte>('a'));
+  EXPECT_EQ((*bytes)[1], static_cast<std::byte>('b'));
+  EXPECT_EQ((*bytes)[2], static_cast<std::byte>('c'));
+}
+
+TEST(GatewayFileStorageTest, RejectsMissingAndOversizedFiles) {
+  TemporaryDirectory temp;
+  ASSERT_FALSE(temp.path().empty());
+  EXPECT_FALSE(gateway::ReadBoundedFile(temp.path() / "missing.bin", 4U).ok());
+  const auto path = temp.path() / "oversized.bin";
+  ASSERT_TRUE(WriteTextFile(path, "12345"));
+  EXPECT_FALSE(gateway::ReadBoundedFile(path, 4U).ok());
+}
+
+TEST(GatewayFileStorageTest, AtomicWriteReplacesTargetAndCanBeReadBack) {
+  TemporaryDirectory temp;
+  ASSERT_FALSE(temp.path().empty());
+  const std::array<std::byte, 4> first = {
+      static_cast<std::byte>('t'), static_cast<std::byte>('e'),
+      static_cast<std::byte>('s'), static_cast<std::byte>('t')};
+  const auto target = temp.path() / "payload.bin";
+  ASSERT_TRUE(gateway::WriteAtomicFile(temp.path(), "payload.bin", first).ok());
+  ASSERT_TRUE(std::filesystem::exists(target));
+  EXPECT_FALSE(std::filesystem::exists(temp.path() / ".payload.bin.tmp"));
+  auto initial = gateway::ReadBoundedFile(target, 4U);
+  ASSERT_TRUE(initial.ok());
+  ASSERT_EQ(initial->size(), 4U);
+  EXPECT_EQ((*initial)[0], first[0]);
+
+  const std::array<std::byte, 2> second = {
+      static_cast<std::byte>('o'), static_cast<std::byte>('k')};
+  ASSERT_TRUE(gateway::WriteAtomicFile(temp.path(), "payload.bin", second).ok());
+  auto replaced = gateway::ReadBoundedFile(target, 2U);
+  ASSERT_TRUE(replaced.ok());
+  ASSERT_EQ(replaced->size(), 2U);
+  EXPECT_EQ((*replaced)[0], second[0]);
+  EXPECT_EQ((*replaced)[1], second[1]);
+}
+
+TEST(BoundedFileTransferHandlerTest, RejectsPathTraversal) {
+  TemporaryDirectory temp;
+  ASSERT_FALSE(temp.path().empty());
+  gateway::BoundedFileTransferHandler handler(
+      7U, temp.path(), "../outside.bin", 16U);
+  EXPECT_FALSE(handler.PrepareRead().ok());
+  EXPECT_FALSE(handler.PrepareWrite().ok());
+}
+
+TEST(BoundedFileTransferHandlerTest, RejectsFilesLargerThanResourceLimit) {
+  TemporaryDirectory temp;
+  ASSERT_FALSE(temp.path().empty());
+  ASSERT_TRUE(WriteTextFile(temp.path() / "payload.bin", "12345"));
+  gateway::BoundedFileTransferHandler handler(7U, temp.path(), "payload.bin",
+                                               4U);
+  EXPECT_FALSE(handler.PrepareRead().ok());
+}
+
+TEST(BoundedFileTransferHandlerTest, PreparesAndClosesValidRead) {
+  TemporaryDirectory temp;
+  ASSERT_FALSE(temp.path().empty());
+  ASSERT_TRUE(WriteTextFile(temp.path() / "payload.bin", "data"));
+  gateway::BoundedFileTransferHandler handler(7U, temp.path(), "payload.bin",
+                                               4U);
+  ASSERT_TRUE(handler.PrepareRead().ok());
+  EXPECT_EQ(handler.ResourceSize(), 4U);
+  handler.FinalizeRead(pw::OkStatus());
+}
+
+}  // namespace

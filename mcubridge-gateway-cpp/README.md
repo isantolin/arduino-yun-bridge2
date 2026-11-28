@@ -62,6 +62,20 @@ Build the optimized Gateway binary, deployment tarball, and OCI image:
       //mcubridge-gateway-cpp:gateway_dist_tar \
       //mcubridge-gateway-cpp:mcubridge-gateway-image
 
+Run the native Gateway core tests (Pigweed `pw_unit_test`):
+
+    bazel test --test_output=errors //mcubridge-gateway-cpp:gateway_core_test
+
+These tests cover principal identifiers, ACL parsing and matching, session
+registration ownership, private staging-directory policy, bounded file I/O,
+and file-transfer path/size validation.
+
+The Python suites under `tests/` remain complementary integration and
+packaging checks: they start the real Gateway process and exercise TLS 1.3,
+mTLS, HDLC/pw_rpc dispatch, live metrics, Docker, and systemd contracts. Those
+process- and deployment-level checks are not unit tests and are not represented
+as `pw_unit_test` cases.
+
 The `gateway_dist_tar` target packages:
 - `/usr/local/bin/mcubridge-gateway-cpp`
 - `/usr/local/share/mcubridge-gateway/mcubridge-gateway.service`

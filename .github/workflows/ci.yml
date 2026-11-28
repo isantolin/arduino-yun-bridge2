@@ -773,6 +773,8 @@ jobs:
         run: bash tools/ci/apt_update_with_fallback.sh build-essential libssl-dev
       - name: Generate daemon protocol bindings for Gateway tests
         run: tox -e protocol
+      - name: Run Gateway Pigweed native unit tests
+        run: bazel test --test_output=errors //mcubridge-gateway-cpp:gateway_core_test
       - name: Build Gateway binary, dist tar, and OCI image with Bazel
         run: |
           bazel build \

@@ -348,7 +348,7 @@ class BridgeClass {
 
   void _watchdogTask();
   void _serialTask();
-  void _timerTask();
+  static void _timerTask();
   void _subscriptionTask();
   void _sendFlowControl(bool xoff);
   void _emitStackWatermarkLog();

@@ -217,32 +217,30 @@ def main(
     socat_proc: subprocess.Popen[bytes] | None = None
     fuzz_pty: Path | None = None
     target_port = port
-    socat_stderr = None
     if emulator:
         emulator_bin = _resolve_emulator_binary()
         fuzz_pty = Path("/tmp/ttyBRIDGE_FUZZ")
         fuzz_pty.unlink(missing_ok=True)
-        socat_stderr = tempfile.TemporaryFile()
-        socat_proc = subprocess.Popen(
-            [
-                "socat",
-                "-d",
-                "-d",
-                f"PTY,link={fuzz_pty},raw,echo=0",
-                f'EXEC:"{emulator_bin}",pty,raw,echo=0',
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=socat_stderr,
-            cwd=str(REPO_ROOT),
-        )
-        if not wait_for_path_ready(fuzz_pty, timeout=4.0, interval=0.2):
-            terminate_process_tree([socat_proc], timeout=2.0)
-            socat_stderr.seek(0)
-            diagnostics = socat_stderr.read().decode("utf-8").strip()
-            socat_stderr.close()
-            fuzz_pty.unlink(missing_ok=True)
-            detail = f"; socat diagnostics: {diagnostics}" if diagnostics else ""
-            raise RuntimeError(f"PTY device never appeared at {fuzz_pty}{detail}")
+        with tempfile.TemporaryFile() as socat_stderr:
+            socat_proc = subprocess.Popen(
+                [
+                    "socat",
+                    "-d",
+                    "-d",
+                    f"PTY,link={fuzz_pty},raw,echo=0",
+                    f'EXEC:"{emulator_bin}",pty,raw,echo=0',
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=socat_stderr,
+                cwd=str(REPO_ROOT),
+            )
+            if not wait_for_path_ready(fuzz_pty, timeout=4.0, interval=0.2):
+                terminate_process_tree([socat_proc], timeout=2.0)
+                socat_stderr.seek(0)
+                diagnostics = socat_stderr.read().decode("utf-8").strip()
+                fuzz_pty.unlink(missing_ok=True)
+                detail = f"; socat diagnostics: {diagnostics}" if diagnostics else ""
+                raise RuntimeError(f"PTY device never appeared at {fuzz_pty}{detail}")
         target_port = str(fuzz_pty)
 
     logger.info("starting_fuzzer_state_machine", port=target_port, baudrate=baud, steps=count)
@@ -257,8 +255,6 @@ def main(
     finally:
         if socat_proc is not None:
             terminate_process_tree([socat_proc], timeout=2.0)
-        if socat_stderr is not None and not socat_stderr.closed:
-            socat_stderr.close()
         if fuzz_pty is not None:
             fuzz_pty.unlink(missing_ok=True)
 

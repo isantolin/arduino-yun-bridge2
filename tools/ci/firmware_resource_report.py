@@ -58,9 +58,7 @@ def parse_avr_sections(output: str) -> dict[str, int]:
         raise ValueError("avr-size output is missing one of .text, .data, or .bss")
     return {
         "elf_flash_used_bytes": sections["text"] + sections["data"],
-        "elf_static_ram_used_bytes": (
-            sections["data"] + sections["bss"] + sections.get("noinit", 0)
-        ),
+        "elf_static_ram_used_bytes": (sections["data"] + sections["bss"] + sections.get("noinit", 0)),
         "elf_text_bytes": sections["text"],
         "elf_data_bytes": sections["data"],
         "elf_bss_bytes": sections["bss"],
@@ -91,17 +89,13 @@ def parse_stack_usage(directory: Path) -> dict[str, Any]:
             "stack_usage_dynamic_entries": 0,
             "stack_usage_max_frame_bytes": None,
             "stack_usage_max_frame_function": None,
-            "stack_usage_scope": (
-                "no GCC .su records found; runtime stack peak is not measured"
-            ),
+            "stack_usage_scope": ("no GCC .su records found; runtime stack peak is not measured"),
         }
 
     largest = max(entries, key=lambda entry: entry[0])
     return {
         "stack_usage_entries": len(entries),
-        "stack_usage_dynamic_entries": sum(
-            1 for _, _, qualifier in entries if qualifier != "static"
-        ),
+        "stack_usage_dynamic_entries": sum(1 for _, _, qualifier in entries if qualifier != "static"),
         "stack_usage_max_frame_bytes": largest[0],
         "stack_usage_max_frame_function": largest[1],
         "stack_usage_scope": (
@@ -133,10 +127,7 @@ def measure(
         "stack_usage_dynamic_entries": 0,
         "stack_usage_max_frame_bytes": None,
         "stack_usage_max_frame_function": None,
-        "stack_usage_scope": (
-            "per-function stack frames are not supplied; runtime stack peak "
-            "is not measured"
-        ),
+        "stack_usage_scope": ("per-function stack frames are not supplied; runtime stack peak " "is not measured"),
     }
 
     if stack_usage_dir is not None:
@@ -173,14 +164,10 @@ def main() -> int:
         args.stack_usage_dir,
     )
     if args.require_stack_usage and report["stack_usage_entries"] == 0:
-        raise ValueError(
-            "GCC -fstack-usage was enabled but no .su records were found"
-        )
+        raise ValueError("GCC -fstack-usage was enabled but no .su records were found")
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(
-        json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
+    args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0
 

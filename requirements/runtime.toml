@@ -344,7 +344,7 @@ rationale = "Formal YAML parser for workflow frontmatter and configuration audit
 [[dev_dependency]]
 name = "types-pyyaml"
 pip = "types-PyYAML==6.0.12.20261113"
-check_latest = true
+check_latest = false
 rationale = "Type stubs for PyYAML workflow and configuration auditing"
 
 [[dev_dependency]]

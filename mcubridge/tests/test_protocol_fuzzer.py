@@ -9,7 +9,7 @@ import pytest
 from tools.emulation import protocol_fuzzer
 
 
-def testresolve_emulator_binary_uses_existing_bazel_output(
+def test_resolve_emulator_binary_uses_existing_bazel_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(protocol_fuzzer, "REPO_ROOT", tmp_path)
@@ -25,10 +25,11 @@ def testresolve_emulator_binary_uses_existing_bazel_output(
     assert protocol_fuzzer.resolve_emulator_binary() == emulator
 
 
-def testresolve_emulator_binary_builds_missing_bazel_target(
+def test_resolve_emulator_binary_builds_missing_bazel_target(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(protocol_fuzzer, "REPO_ROOT", tmp_path)
+
     def find_bazel(_name: str) -> str:
         return "/usr/bin/bazel"
 
@@ -60,10 +61,11 @@ def testresolve_emulator_binary_builds_missing_bazel_target(
     ]
 
 
-def testresolve_emulator_binary_fails_clearly_without_bazel(
+def test_resolve_emulator_binary_fails_clearly_without_bazel(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(protocol_fuzzer, "REPO_ROOT", tmp_path)
+
     def find_missing_bazel(_name: str) -> None:
         return None
 

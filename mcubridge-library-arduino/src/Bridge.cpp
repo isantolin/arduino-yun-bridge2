@@ -1,5 +1,7 @@
 #define PW_LOG_MODULE_NAME "BRG"
 
+#include <chrono>
+
 #include "Bridge.h"
 
 #include <etl/algorithm.h>
@@ -1054,15 +1056,15 @@ void BridgeClass::_handleSetBaudrate(const rpc_pb_SetBaudratePacket& msg) {
   if (msg.baudrate == 0 || msg.baudrate == _pending_baudrate) return;
   _pending_baudrate = msg.baudrate;
   _fsm.receive(bridge::fsm::EvBaudrateChange());
-  _baudrate_timer.InvokeAfter(pw::chrono::SystemClock::duration(
-      bridge::config::BAUDRATE_CHANGE_DELAY_MS));
+  _baudrate_timer.InvokeAfter(pw::chrono::SystemClock::for_at_least(
+      std::chrono::milliseconds(bridge::config::BAUDRATE_CHANGE_DELAY_MS)));
 }
 
 void BridgeClass::_handleEnterBootloader(const rpc_pb_EnterBootloader& msg) {
   if (msg.magic == rpc::RPC_BOOTLOADER_MAGIC) {
     _fsm.receive(bridge::fsm::EvEnterBootloader());
-    _bootloader_timer.InvokeAfter(pw::chrono::SystemClock::duration(
-        bridge::config::BOOTLOADER_DELAY_MS));
+    _bootloader_timer.InvokeAfter(pw::chrono::SystemClock::for_at_least(
+        std::chrono::milliseconds(bridge::config::BOOTLOADER_DELAY_MS)));
   }
 }
 
@@ -1257,8 +1259,8 @@ void BridgeClass::_handleLinkReset() {
   _setFlag(FLAG_TX_ENABLED, true);
   _fsm.receive(bridge::fsm::EvReset());
   _notifyObservers(bridge::SystemEvent::UNSYNCHRONIZED);
-  _handshake_timer.InvokeAfter(
-      pw::chrono::SystemClock::duration(_response_timeout_ms));
+  _handshake_timer.InvokeAfter(pw::chrono::SystemClock::for_at_least(
+      std::chrono::milliseconds(_response_timeout_ms)));
 }
 
 void BridgeClass::_subscriptionTask() {

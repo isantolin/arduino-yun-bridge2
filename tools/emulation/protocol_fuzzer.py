@@ -68,6 +68,7 @@ def resolve_emulator_binary() -> Path:
         raise FileNotFoundError(f"Bazel build completed without producing the expected emulator: {emulator_bin}")
     return emulator_bin
 
+
 run_state_machine_as_test: Callable[[type[RuleBasedStateMachine]], None] = cast(
     Any, h_stateful
 ).run_state_machine_as_test

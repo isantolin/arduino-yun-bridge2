@@ -451,7 +451,6 @@ TEST_F(BridgeEdgePathsFixture, TimerLinkAndBootloaderEdges) {
   BiStream stream;
   reset_bridge_core(Bridge, stream, 0, nullptr);
   auto& ba = TestAccessor::create(Bridge);
-  ba.setTimerLastTick(1);
   ba.invokeTimerTask();
 
   constexpr uint32_t kSysSvc = pw::tokenizer::Hash("rpc.pb.SystemService");
@@ -834,8 +833,7 @@ TEST_F(BridgeEdgePathsFixture, AllTimersAndEtlErrorCoverage) {
   reset_bridge_core(Bridge, stream, 0, nullptr);
   auto& ba = TestAccessor::create(Bridge);
   ba.startTimersForCoverage();
-  ba.setTimerLastTick(bridge::hal::nowMillis() - 300000U);
-  ba.invokeTimerTask();
+  ba.advanceTimerClock(300000U);
 
   // Exercise weak etl::handle_error definition
   etl::exception sim_exc("sim_error", "test", 1);
@@ -850,9 +848,7 @@ TEST_F(BridgeEdgePathsFixture, BootloaderTimerAndHalCoverage) {
     reset_bridge_core(Bridge, stream, 0, nullptr);
     auto& ba = TestAccessor::create(Bridge);
     ba.startBootloaderTimerForCoverage();
-    ba.setTimerLastTick(bridge::hal::nowMillis() -
-                        bridge::config::BOOTLOADER_DELAY_MS - 100U);
-    ba.invokeTimerTask();
+    ba.advanceTimerClock(bridge::config::BOOTLOADER_DELAY_MS + 100U);
     _exit(1);
   }
   int status = 0;

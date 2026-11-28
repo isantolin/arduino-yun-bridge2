@@ -57,6 +57,9 @@
 #endif
 
 #include <pw_analog_avr/analog_input.h>
+#include <pw_chrono/system_clock.h>
+#include <pw_chrono/system_timer.h>
+#include <pw_chrono_avr/system_timer.h>
 #include <pw_digital_io_avr/digital_io.h>
 #include <pw_spi_avr/initiator.h>
 #include <wolfssl.h>
@@ -75,7 +78,6 @@
 
 #include <etl/algorithm.h>
 #include <etl/array.h>
-#include <etl/callback_timer.h>
 #include <etl/debounce.h>
 #include <etl/delegate.h>
 #include <etl/string_view.h>
@@ -322,6 +324,11 @@ class BridgeClass {
   pw::transfer::Thread<1, 1> _transfer_thread;
   pw::transfer::TransferService _transfer_service;
   pw::transfer::Client _transfer_client;
+  // Upstream Pigweed timers use the Port's fixed-allocation cooperative
+  // SystemTimer backend. They are polled from BridgeClass::process().
+  pw::chrono::SystemTimer _baudrate_timer;
+  pw::chrono::SystemTimer _bootloader_timer;
+  pw::chrono::SystemTimer _handshake_timer;
   pw::rpc::NanopbServerWriter<rpc_pb_PinUpdateEvent> _pin_stream_writer{};
   bool _rpc_services_registered{false};
   bool _rpc_plaintext_response{false};
@@ -365,10 +372,8 @@ class BridgeClass {
     }
   }
 
-  uint32_t _timer_last_tick_ms = 0;
   uint32_t _last_reported_stack_used = 0;
   uint8_t _state_flags{0};
-  etl::callback_timer<bridge::scheduler::NUMBER_OF_TIMERS> _timers;
   uint32_t _wcet_max_micros = 0;
 
   struct PinSubscription {

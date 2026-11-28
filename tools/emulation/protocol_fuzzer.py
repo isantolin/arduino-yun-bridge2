@@ -238,7 +238,7 @@ def main(
         if not wait_for_path_ready(fuzz_pty, timeout=4.0, interval=0.2):
             terminate_process_tree([socat_proc], timeout=2.0)
             socat_stderr.seek(0)
-            diagnostics = socat_stderr.read().decode("utf-8", errors="replace").strip()
+            diagnostics = socat_stderr.read().decode("utf-8").strip()
             socat_stderr.close()
             fuzz_pty.unlink(missing_ok=True)
             detail = f"; socat diagnostics: {diagnostics}" if diagnostics else ""

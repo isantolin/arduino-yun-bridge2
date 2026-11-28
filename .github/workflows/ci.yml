@@ -504,11 +504,11 @@ jobs:
         uses: actions/cache@v6
         with:
           path: /opt/qemu-esp32
-          key: qemu-xtensa-softmmu-9.2.2-20260417-x86_64
+          key: qemu-xtensa-softmmu-9.2.2-20261109-x86_64
       - name: Install Espressif QEMU
         if: steps.cache-qemu-esp32.outputs.cache-hit != 'true'
         run: |
-          QEMU_URL="https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20260417/qemu-xtensa-softmmu-esp_develop_9.2.2_20260417-x86_64-linux-gnu.tar.xz"
+          QEMU_URL="https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20261109/qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz"
           if curl -fsSL -o /tmp/qemu-esp32.tar.xz "$QEMU_URL"; then
             sudo mkdir -p /opt/qemu-esp32
             sudo tar -xf /tmp/qemu-esp32.tar.xz -C /opt/qemu-esp32 --strip-components=1
@@ -584,11 +584,11 @@ jobs:
         uses: actions/cache@v6
         with:
           path: /opt/qemu-esp32
-          key: qemu-xtensa-softmmu-9.2.2-20260417-x86_64
+          key: qemu-xtensa-softmmu-9.2.2-20261109-x86_64
       - name: Install Espressif QEMU
         if: steps.cache-qemu-esp32.outputs.cache-hit != 'true'
         run: |
-          QEMU_URL="https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20260417/qemu-xtensa-softmmu-esp_develop_9.2.2_20260417-x86_64-linux-gnu.tar.xz"
+          QEMU_URL="https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20261109/qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz"
           if curl -fsSL -o /tmp/qemu-esp32.tar.xz "$QEMU_URL"; then
             sudo mkdir -p /opt/qemu-esp32
             sudo tar -xf /tmp/qemu-esp32.tar.xz -C /opt/qemu-esp32 --strip-components=1

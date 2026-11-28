@@ -12,7 +12,7 @@ registry.
 
 `pw_transfer` is also upstream. The repository is already pinned to
 `third_party/avr_pigweed_port` commit
-`5ec5c3d623cefcf86a1cd5eb1fd93d6fd0113c32`. That revision includes the
+`bd7b891f12c680f24c6ebbf17a0f073e91f1da9d`. That revision includes the
 idempotent Pigweed patch workflow and simavr stack-low-water context. This PR
 does not add further `pw_emu` integration; it only consumes the existing
 stack instrumentation for resource measurements.

@@ -93,7 +93,7 @@ oci.pull(
         "linux/amd64",
         "linux/arm64",
     ],
-    tag = "bookworm-slim",
+    digest = "sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e",
 )
 use_repo(
     oci,

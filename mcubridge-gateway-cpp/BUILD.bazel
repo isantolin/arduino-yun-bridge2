@@ -76,6 +76,9 @@ pkg_tar(
         "deploy/mcubridge-gateway.service",
     ],
     package_dir = "/usr/local/share/mcubridge-gateway",
+    # gateway_layer already adds the shared /usr and /usr/local directories.
+    # Keep this layer file-only so merging it does not duplicate directory entries.
+    create_parents = False,
 )
 
 pkg_tar(

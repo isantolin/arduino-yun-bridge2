@@ -429,7 +429,16 @@ BridgeClass::BridgeClass(Stream& stream)
                        pw::ByteSpan(_transfer_encode_storage.data(),
                                     _transfer_encode_storage.size())),
       _transfer_service(_transfer_thread, 256),
-      _transfer_client(_rpc_client, 1, _transfer_thread, 256) {
+      _transfer_client(_rpc_client, 1, _transfer_thread, 256),
+      _baudrate_timer([this](pw::chrono::SystemClock::time_point) {
+        _onBaudrateChange();
+      }),
+      _bootloader_timer([](pw::chrono::SystemClock::time_point) {
+        bridge::hal::enterBootloader();
+      }),
+      _handshake_timer([this](pw::chrono::SystemClock::time_point) {
+        _onHandshakeTimeout();
+      }) {
 #if defined(ARDUINO_ARCH_AVR)
   pw_assert_avr_SetPanicHook(BridgePanicHook);
 #endif
@@ -595,16 +604,9 @@ void BridgeClass::begin(uint32_t baudrate, const char* secret) {
 
   if (baudrate > 0 && _hardware_serial) _hardware_serial->begin(baudrate);
   _setFlag(FLAG_TX_ENABLED, true);
-  _timers.clear();
-  _timers.register_timer([]() { Bridge._onBaudrateChange(); },
-                         bridge::config::BAUDRATE_CHANGE_DELAY_MS,
-                         etl::timer::mode::SINGLE_SHOT);
-  _timers.register_timer([]() { bridge::hal::enterBootloader(); },
-                         bridge::config::BOOTLOADER_DELAY_MS,
-                         etl::timer::mode::SINGLE_SHOT);
-  _timers.register_timer([]() { Bridge._onHandshakeTimeout(); },
-                         _response_timeout_ms, etl::timer::mode::SINGLE_SHOT);
-  _timers.enable(true);
+  _baudrate_timer.Cancel();
+  _bootloader_timer.Cancel();
+  _handshake_timer.Cancel();
 }
 
 void BridgeClass::process() {
@@ -951,13 +953,7 @@ void BridgeClass::_emitStackWatermarkLog() {
 }
 
 void BridgeClass::_timerTask() {
-  const uint32_t now = bridge::hal::nowMillis();
-  if (_timer_last_tick_ms == 0) _timer_last_tick_ms = now;
-  const uint32_t elapsed = now - _timer_last_tick_ms;
-  if (elapsed > 0) {
-    _timers.tick(elapsed);
-    _timer_last_tick_ms = now;
-  }
+  (void)pw::chrono::avr::PollSystemTimers();
 }
 
 bool BridgeClass::isSynchronized() const { return _fsm.isSynchronized(); }

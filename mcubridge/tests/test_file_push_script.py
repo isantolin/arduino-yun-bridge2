@@ -27,15 +27,13 @@ cli_main = cast(Callable[..., None], _file_push.main)
 
 def test_ubus_client_helpers_branches() -> None:
     """Cover all branches of ubus_connection and unwrap_ubus_response."""
-    with pytest.raises(RuntimeError, match="unavailable"):
-        with ubus_connection(None):
-            pass
+    with pytest.raises(RuntimeError, match="unavailable"), ubus_connection(None):
+        pass
 
     mock_fail: Any = MagicMock()
     mock_fail.connect.return_value = False
-    with pytest.raises(OSError, match="did not return True"):
-        with ubus_connection(mock_fail):
-            pass
+    with pytest.raises(OSError, match="did not return True"), ubus_connection(mock_fail):
+        pass
 
     mock_ok: Any = MagicMock()
     mock_ok.connect.return_value = True

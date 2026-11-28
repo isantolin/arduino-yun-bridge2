@@ -58,10 +58,7 @@ logger = structlog.get_logger("pw_emu_runner")
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _METRIC_SERVICES = PwRpcServices(
-    [
-        PwRpcService.from_descriptor(desc)
-        for desc in cast(Any, metric_service_pb2).DESCRIPTOR.services_by_name.values()
-    ]
+    [PwRpcService.from_descriptor(desc) for desc in cast(Any, metric_service_pb2).DESCRIPTOR.services_by_name.values()]
 )
 
 
@@ -405,9 +402,7 @@ def run_pw_emu_session(
                 after_reset=after_reset,
             )
         return (
-            ok
-            and audit_post_execution_status()
-            and audit_gateway_pw_metrics(min_dispatches=1 if test_scripts else 0)
+            ok and audit_post_execution_status() and audit_gateway_pw_metrics(min_dispatches=1 if test_scripts else 0)
         )
     finally:
         procs: list[subprocess.Popen[Any]] = [p for p in (daemon_proc, gateway_proc) if p is not None]

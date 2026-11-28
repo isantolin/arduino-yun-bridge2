@@ -206,14 +206,18 @@ def benchmark_rpc_frames(iterations: int = 20_000) -> list[BenchmarkMetric]:
     """Benchmark full RPC frame construction and parsing with Pigweed HDLC."""
     msg = pb.DigitalWrite(pin=13, value=1)
     operation = protocol.get_operation("rpc.pb.GpioService/DigitalWrite")
-    assert operation is not None and operation.service_id is not None and operation.method_id is not None
+    assert operation is not None
+    assert operation.service_id is not None
+    assert operation.method_id is not None
 
     # 1. Build Frame
     start = time.perf_counter()
     raw_frames = [
         ui_frame(
             protocol.HDLC_ADDRESS_RPC,
-            pw_packets.encode_request(RpcIds(protocol.HDLC_ADDRESS_RPC, operation.service_id, operation.method_id, i), msg),
+            pw_packets.encode_request(
+                RpcIds(protocol.HDLC_ADDRESS_RPC, operation.service_id, operation.method_id, i), msg
+            ),
         )
         for i in range(iterations)
     ]

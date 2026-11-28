@@ -1562,7 +1562,9 @@ async def test_retired_mcu_file_write_reports_unimplemented_on_its_call(
     before = svc.state.unknown_command_count
 
     await svc.handle_mcu_frame((service_id, method_id), 17, b"")
-    mock_serial.send_rpc_message.assert_awaited_once_with((service_id, method_id), call_id=17, status=Status.UNIMPLEMENTED)
+    mock_serial.send_rpc_message.assert_awaited_once_with(
+        (service_id, method_id), call_id=17, status=Status.UNIMPLEMENTED
+    )
     assert svc.state.unknown_command_count == before + 1
     assert svc.state.unknown_command_last_id == method_id
 
@@ -2177,6 +2179,7 @@ async def test_file_upload_without_serial_reports_unavailable(
     svc.config.file_system_root = str(tmp_path)
     svc.serial = None
     status_reported = asyncio.Event()
+
     async def report_status(*_args: Any) -> None:
         status_reported.set()
 

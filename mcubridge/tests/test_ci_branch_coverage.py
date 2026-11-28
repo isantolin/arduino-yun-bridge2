@@ -370,5 +370,3 @@ def test_operation_spec_and_protocol_builder_branches(mock_bridge_service: Bridg
     ubus_svc = UbusService(mock_bridge_service)
     ubus_defs = protocol.build_ubus_methods(ubus_svc, None)
     assert isinstance(ubus_defs, dict)
-
-

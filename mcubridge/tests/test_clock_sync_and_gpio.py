@@ -324,7 +324,9 @@ async def test_clock_sync_fsm_lifecycle() -> None:
         # Successful sync -> synchronized
         state.mcu_capabilities = {"clock_sync": True}
         now_us = time.time_ns() // 1000
-        mock_serial.invoke_rpc.return_value = mcu_wire_pb2.ClockSyncResponse(host_time_us=now_us - 100, mcu_time_us=1000)
+        mock_serial.invoke_rpc.return_value = mcu_wire_pb2.ClockSyncResponse(
+            host_time_us=now_us - 100, mcu_time_us=1000
+        )
         await clock.sync_now()
         assert clock.fsm.current_state_value == "synchronized"
 

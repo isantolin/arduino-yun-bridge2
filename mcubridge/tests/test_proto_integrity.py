@@ -581,9 +581,10 @@ def test_mcu_wire_options_and_telemetry_contract_ssot() -> None:
         assert msg_desc is not None, f"mcu_wire.options references unknown message: {msg_name}"
         field_desc = msg_desc.fields_by_name.get(field_name)
         assert field_desc is not None, f"mcu_wire.options references unknown field: {msg_name}.{field_name}"
-        assert field_desc.type in (FieldDescriptor.TYPE_BYTES, FieldDescriptor.TYPE_STRING), (
-            f"mcu_wire.options max_size applied to non-bytes/string field: {msg_name}.{field_name}"
-        )
+        assert field_desc.type in (
+            FieldDescriptor.TYPE_BYTES,
+            FieldDescriptor.TYPE_STRING,
+        ), f"mcu_wire.options max_size applied to non-bytes/string field: {msg_name}.{field_name}"
         parsed_limits[(msg_name, field_name)] = max_size
 
     assert parsed_limits[("LinkSync", "nonce")] == protocol.HANDSHAKE_NONCE_LENGTH
@@ -591,16 +592,10 @@ def test_mcu_wire_options_and_telemetry_contract_ssot() -> None:
     assert parsed_limits[("LinkSync", "mcu_nonce")] == protocol.HANDSHAKE_NONCE_LENGTH
 
     gw_proto = (repo_root / "tools/protocol/gateway/gateway_control.proto").read_text(encoding="utf-8")
-    gw_block = re.search(r"message\s+TelemetryReport\s*\{([^}]*)\}", gw_proto, re.S)
+    gw_block = re.search(r"message\s+TelemetryReport\s*\{([^}]*)\}", gw_proto, re.DOTALL)
     assert gw_block is not None, "TelemetryReport missing from gateway_control.proto"
-    gw_fields = {
-        name: int(num)
-        for name, num in re.findall(r"bytes\s+(\w+)\s*=\s*(\d+)\s*;", gw_block.group(1))
-    }
-    cloud_fields = {
-        field.name: field.number
-        for field in cloud_gateway_pb2.TelemetryReport.DESCRIPTOR.fields
-    }
-    assert gw_fields == cloud_fields, (
-        f"gateway_control.proto TelemetryReport {gw_fields} diverges from cloud_gateway.proto {cloud_fields}"
-    )
+    gw_fields = {name: int(num) for name, num in re.findall(r"bytes\s+(\w+)\s*=\s*(\d+)\s*;", gw_block.group(1))}
+    cloud_fields = {field.name: field.number for field in cloud_gateway_pb2.TelemetryReport.DESCRIPTOR.fields}
+    assert (
+        gw_fields == cloud_fields
+    ), f"gateway_control.proto TelemetryReport {gw_fields} diverges from cloud_gateway.proto {cloud_fields}"

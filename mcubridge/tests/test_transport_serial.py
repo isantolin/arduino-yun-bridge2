@@ -637,7 +637,9 @@ async def test_send_rpc_message_typed_request_and_sequence_property(
         mock_serial.flush = MagicMock()
         transport.serial = mock_serial
 
-        ok = await transport.send_rpc_message("rpc.pb.GpioService/DigitalWrite", pb.DigitalWrite(pin=pin, value=value), call_id=seq_id)
+        ok = await transport.send_rpc_message(
+            "rpc.pb.GpioService/DigitalWrite", pb.DigitalWrite(pin=pin, value=value), call_id=seq_id
+        )
         assert ok is True
         assert mock_serial.write.called
         written_data: bytes = mock_serial.write.call_args[0][0]
@@ -1495,7 +1497,9 @@ async def test_mcu_rpc_response_routes_to_pigweed_client_without_local_call_tabl
     transport.rpc_client = cast(Any, MagicMock(process_packet=process_packet))
 
     spec = protocol.get_operation("rpc.pb.ClockSyncService/ClockSync")
-    assert spec is not None and spec.service_id is not None and spec.method_id is not None
+    assert spec is not None
+    assert spec.service_id is not None
+    assert spec.method_id is not None
     packet = RpcPacket(
         type=PacketType.RESPONSE,
         channel_id=protocol.HDLC_ADDRESS_RPC,
@@ -1540,9 +1544,7 @@ async def test_serial_transport_records_retry_failure_and_latency_metrics(
 
     # 2. Unary RPC retry + timeout updates serial_retries and serial_failures
     assert (
-        await transport.invoke_rpc(
-            transport.rpcs.rpc.pb.SystemService.GetVersion, pb.SubscribeRequest(), timeout=0.01
-        )
+        await transport.invoke_rpc(transport.rpcs.rpc.pb.SystemService.GetVersion, pb.SubscribeRequest(), timeout=0.01)
         is False
     )
     assert runtime_state.metrics.serial_retries == 1
@@ -1568,9 +1570,7 @@ async def test_serial_transport_records_retry_failure_and_latency_metrics(
 
     loopback = SerialTransport(runtime_config, runtime_state, service=None, rpc_packet_writer=loopback_writer)
     loopback.serial = mock_serial
-    resp = await loopback.invoke_rpc(
-        loopback.rpcs.rpc.pb.SystemService.GetVersion, pb.SubscribeRequest(), timeout=1.0
-    )
+    resp = await loopback.invoke_rpc(loopback.rpcs.rpc.pb.SystemService.GetVersion, pb.SubscribeRequest(), timeout=1.0)
     assert isinstance(resp, pb.VersionResponse)
     assert resp.major == 2
     assert runtime_state.metrics.rpc_latency_ms > 0.0
@@ -1639,10 +1639,13 @@ async def test_rpc_status_requires_the_incoming_call_id(
     writer = AsyncMock(return_value=True)
     transport = SerialTransport(runtime_config, runtime_state, None, rpc_packet_writer=writer)
 
-    assert await transport.send_rpc_message(
-        "rpc.pb.SystemService/GetVersion",
-        status=Status.UNAVAILABLE,
-    ) is False
+    assert (
+        await transport.send_rpc_message(
+            "rpc.pb.SystemService/GetVersion",
+            status=Status.UNAVAILABLE,
+        )
+        is False
+    )
     writer.assert_not_awaited()
 
 
@@ -1676,10 +1679,13 @@ async def test_rpc_rejects_a_protobuf_message_with_the_wrong_method_type(
     mock_serial.is_open = True
     transport.serial = mock_serial
 
-    assert await transport.send_rpc_message(
-        "rpc.pb.SystemService/GetVersion",
-        pb.PinUpdateEvent(),
-    ) is False
+    assert (
+        await transport.send_rpc_message(
+            "rpc.pb.SystemService/GetVersion",
+            pb.PinUpdateEvent(),
+        )
+        is False
+    )
     mock_serial.write.assert_not_called()
 
 

@@ -9,7 +9,7 @@ import pytest
 from tools.emulation import protocol_fuzzer
 
 
-def test_resolve_emulator_binary_uses_existing_bazel_output(
+def testresolve_emulator_binary_uses_existing_bazel_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(protocol_fuzzer, "REPO_ROOT", tmp_path)
@@ -22,14 +22,17 @@ def test_resolve_emulator_binary_uses_existing_bazel_output(
 
     monkeypatch.setattr(protocol_fuzzer.shutil, "which", unexpected_bazel_lookup)
 
-    assert protocol_fuzzer._resolve_emulator_binary() == emulator
+    assert protocol_fuzzer.resolve_emulator_binary() == emulator
 
 
-def test_resolve_emulator_binary_builds_missing_bazel_target(
+def testresolve_emulator_binary_builds_missing_bazel_target(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(protocol_fuzzer, "REPO_ROOT", tmp_path)
-    monkeypatch.setattr(protocol_fuzzer.shutil, "which", lambda _name: "/usr/bin/bazel")
+    def find_bazel(_name: str) -> str:
+        return "/usr/bin/bazel"
+
+    monkeypatch.setattr(protocol_fuzzer.shutil, "which", find_bazel)
     commands: list[tuple[list[str], str, bool]] = []
 
     def fake_run(command: list[str], *, cwd: str, check: bool) -> None:
@@ -40,7 +43,7 @@ def test_resolve_emulator_binary_builds_missing_bazel_target(
 
     monkeypatch.setattr(protocol_fuzzer.subprocess, "run", fake_run)
 
-    resolved = protocol_fuzzer._resolve_emulator_binary()
+    resolved = protocol_fuzzer.resolve_emulator_binary()
 
     assert resolved.is_file()
     assert commands == [
@@ -57,11 +60,14 @@ def test_resolve_emulator_binary_builds_missing_bazel_target(
     ]
 
 
-def test_resolve_emulator_binary_fails_clearly_without_bazel(
+def testresolve_emulator_binary_fails_clearly_without_bazel(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(protocol_fuzzer, "REPO_ROOT", tmp_path)
-    monkeypatch.setattr(protocol_fuzzer.shutil, "which", lambda _name: None)
+    def find_missing_bazel(_name: str) -> None:
+        return None
+
+    monkeypatch.setattr(protocol_fuzzer.shutil, "which", find_missing_bazel)
 
     with pytest.raises(RuntimeError, match="Bazel is required"):
-        protocol_fuzzer._resolve_emulator_binary()
+        protocol_fuzzer.resolve_emulator_binary()

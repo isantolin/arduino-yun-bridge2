@@ -80,6 +80,23 @@ cc_library(
 )
 
 cc_library(
+    name = "pw_chrono_avr_system_timer",
+    srcs = ["pw_chrono_avr/src/system_timer.cpp"],
+    hdrs = glob([
+        "pw_chrono_avr/public/**/*.h",
+        "pw_chrono_avr/public_overrides/**/*.h",
+    ]),
+    includes = [
+        "pw_chrono_avr/public",
+        "pw_chrono_avr/public_overrides",
+    ],
+    deps = [
+        "@pigweed//pw_chrono:system_clock",
+        "@pigweed//pw_function",
+    ],
+)
+
+cc_library(
     name = "pw_log_avr",
     srcs = ["pw_log_avr/src/log_avr.cpp"],
     hdrs = [
@@ -150,6 +167,16 @@ def _avr_pigweed_host_impl(rctx):
     rctx.file(
         "pw_transfer/public/pw_transfer/cooperative_handler_registration.h",
         rctx.read(registration),
+    )
+
+    chrono_avr_root = _child_path(root, "third_party/avr_pigweed_port/pw_chrono_avr")
+    if not chrono_avr_root.exists:
+        fail("third_party/avr_pigweed_port/pw_chrono_avr is missing.")
+    _copy_tree(chrono_avr_root.get_child("public"), "pw_chrono_avr/public")
+    _copy_tree(chrono_avr_root.get_child("public_overrides"), "pw_chrono_avr/public_overrides")
+    rctx.file(
+        "pw_chrono_avr/src/system_timer.cpp",
+        rctx.read(_child_path(chrono_avr_root, "src/system_timer.cpp")),
     )
 
     log_avr_root = _child_path(root, "third_party/avr_pigweed_port/pw_log_avr")

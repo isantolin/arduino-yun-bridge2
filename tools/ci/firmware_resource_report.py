@@ -173,7 +173,9 @@ def main() -> int:
         args.stack_usage_dir,
     )
     if args.require_stack_usage and report["stack_usage_entries"] == 0:
-        raise ValueError("GCC -fstack-usage was enabled but no .su records were found")
+        raise ValueError(
+            "GCC -fstack-usage was enabled but no .su records were found"
+        )
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(

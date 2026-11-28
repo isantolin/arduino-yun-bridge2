@@ -70,6 +70,10 @@ These tests cover principal identifiers, ACL parsing and matching, session
 registration ownership, private staging-directory policy, bounded file I/O,
 and file-transfer path/size validation.
 
+The Gateway CI job also builds and executes this native test binary with GCC
+coverage instrumentation. Its execution data is included in the same Gateway
+C++ gcovr report as the real-process integration tests.
+
 The Python suites under `integration_tests/` remain complementary integration
 and packaging checks: they start the real Gateway process and exercise TLS 1.3,
 mTLS, HDLC/pw_rpc dispatch, live metrics, Docker, and systemd contracts. Those

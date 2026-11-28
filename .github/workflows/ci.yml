@@ -775,6 +775,22 @@ jobs:
         run: tox -e protocol
       - name: Run Gateway Pigweed native unit tests
         run: bazel test --test_output=errors //mcubridge-gateway-cpp:gateway_core_test
+      - name: Record Gateway Pigweed unit-test coverage
+        run: |
+          # Instrument the pw_cc_test target as well as its production-code
+          # dependencies. Run the binary directly so GCC writes .gcda files
+          # beside Bazel's .gcno objects, which the Gateway gcovr step scans.
+          bazel build \
+            --collect_code_coverage \
+            --instrument_test_targets \
+            --instrumentation_filter='^//mcubridge-gateway-cpp[/:]' \
+            --copt=-fprofile-abs-path \
+            //mcubridge-gateway-cpp:gateway_core_test
+          BAZEL_BIN="$(bazel info bazel-bin)"
+          chmod -R u+w "$BAZEL_BIN/mcubridge-gateway-cpp/_objs"
+          TEST_BINARY="$BAZEL_BIN/mcubridge-gateway-cpp/gateway_core_test"
+          test -x "$TEST_BINARY"
+          "$TEST_BINARY"
       - name: Build Gateway binary, dist tar, and OCI image with Bazel
         run: |
           bazel build \

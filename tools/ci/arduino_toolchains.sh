@@ -38,6 +38,8 @@ PW_COOPERATIVE_DEFINES=(
 PW_COOPERATIVE_DEFS="${PW_COOPERATIVE_DEFINES[*]}"
 
 PW_CHRONO_ARDUINO_INC_FLAGS=(
+    -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_avr/public_overrides"
+    -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_avr/public"
     -I"${PW_CHRONO_ARDUINO_DIR}/public_overrides"
     -I"${PW_ROOT}/pw_chrono/public"
 )
@@ -46,6 +48,8 @@ PW_CHRONO_ARDUINO_SRCS=(
 )
 
 PW_CHRONO_STL_INC_FLAGS=(
+    -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_avr/public_overrides"
+    -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_avr/public"
     -I"${PW_ROOT}/pw_chrono_stl/clock_public_overrides"
     -I"${PW_ROOT}/pw_chrono_stl/public"
     -I"${PW_ROOT}/pw_chrono/public"

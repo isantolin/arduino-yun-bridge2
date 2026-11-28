@@ -31,7 +31,6 @@ jobs:
       matrix:
         env:
           [
-            protocol,
             deps-sync,
             luci,
             cppcheck,
@@ -39,38 +38,24 @@ jobs:
             lint,
             agent-parity,
             codebase-auditor,
-            py,
-            arduino,
           ]
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: bazel-contrib/setup-bazel@0.15.0
-        if: matrix.env == 'arduino'
-      - name: Enforce upstream Pigweed RPC and transfer
-        if: matrix.env == 'arduino'
-        run: bash tools/ci/check_avr_pigweed_upstream_only.sh
-      - uses: ./.github/actions/setup-ccache
-        if: matrix.env == 'arduino'
       - uses: ./.github/actions/setup-arduino-cache
-        if: matrix.env == 'cppcheck' || matrix.env == 'lint' || matrix.env == 'arduino'
-      - uses: ./.github/actions/setup-protoc
+        if: matrix.env == 'cppcheck' || matrix.env == 'lint'
+        with:
+          cache-scope: avr
       - uses: ./.github/actions/setup-python-tox
         with:
-          install-system-deps: "true"
+          install-buf: ${{ matrix.env == 'lint' }}
           cache-suffix: ${{ matrix.env }}
-      - name: Install System Dependencies
-        if: matrix.env == 'cppcheck' || matrix.env == 'typecheck' || matrix.env == 'protocol' || matrix.env == 'lint' || matrix.env == 'py' || matrix.env == 'codebase-auditor' || matrix.env == 'arduino'
-        run: |
-          bash tools/ci/apt_update_with_fallback.sh cppcheck unzip clang-tidy
-          sudo npm install -g --allow-scripts=@bufbuild/buf @bufbuild/buf
-          python -m pip install semgrep vulture pytest pyrefly types-psutil==7.2.2.20261111 types-pexpect==4.9.0.20260518 types-pyserial==3.5.0.20261030 types-PyYAML==6.0.12.20261113 flake8 ruff pyelftools
-      - name: Install Build Tools
-        if: matrix.env == 'arduino'
-        run: bash tools/ci/apt_update_with_fallback.sh --no-install-recommends g++ make gcc-avr avr-libc
+      - name: Install Static Analysis Tools
+        if: matrix.env == 'cppcheck' || matrix.env == 'lint'
+        run: bash tools/ci/apt_update_with_fallback.sh cppcheck clang-tidy
       - name: Install Arduino CLI and AVR core metadata
-        if: matrix.env == 'cppcheck' || matrix.env == 'lint' || matrix.env == 'arduino'
+        if: matrix.env == 'cppcheck' || matrix.env == 'lint'
         run: |
           mkdir -p "$GITHUB_WORKSPACE/bin"
           BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
@@ -123,6 +108,8 @@ jobs:
         with:
           submodules: recursive
       - uses: ./.github/actions/setup-arduino-cache
+        with:
+          cache-scope: all
       - uses: ./.github/actions/setup-protoc
       - name: Setup Arduino CLI
         run: |
@@ -150,9 +137,8 @@ jobs:
           arduino-cli lib install WiFiNINA "FlashStorage@1.0.0"
       - uses: ./.github/actions/setup-python-tox
         with:
+          install-buf: "true"
           cache-suffix: arduino-examples
-      - name: Install ESP32 build dependency
-        run: python -m pip install pyserial
       - name: Compile Examples
         run: |
           mkdir -p arduino-build
@@ -229,9 +215,12 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.15.0
       - uses: ./.github/actions/setup-ccache
       - uses: ./.github/actions/setup-arduino-cache
+        with:
+          cache-scope: avr
       - uses: ./.github/actions/setup-protoc
       - uses: ./.github/actions/setup-python-tox
         with:
+          install-buf: "true"
           cache-suffix: coverage
       - name: Install Build Tools
         run: |
@@ -245,6 +234,8 @@ jobs:
           arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
           arduino-cli core install arduino:avr
           arduino-cli lib install "Embedded Template Library ETL"
+      - name: Enforce upstream Pigweed RPC and transfer
+        run: bash tools/ci/check_avr_pigweed_upstream_only.sh
       - name: Run All Tests with Coverage
         run: tox -e coverage
       - name: Upload Python Coverage
@@ -263,10 +254,66 @@ jobs:
           path: coverage/arduino
           if-no-files-found: ignore
 
+  arduino-emulation-build:
+    name: Build shared Arduino host emulation binaries
+    runs-on: ubuntu-26.04
+    needs: [tox-checks]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: bazel-contrib/setup-bazel@0.15.0
+      - uses: ./.github/actions/setup-protoc
+      - uses: ./.github/actions/setup-python-tox
+        with:
+          install-buf: "true"
+          cache-suffix: emulation-build
+      - uses: ./.github/actions/setup-arduino-cache
+        with:
+          cache-scope: avr
+      - name: Install Arduino CLI and AVR core
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/bin"
+          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
+          echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
+          export PATH="$GITHUB_WORKSPACE/bin:$PATH"
+          arduino-cli core update-index || {
+            mkdir -p "$HOME/.arduino15"
+            curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"
+          }
+          arduino-cli core install arduino:avr
+      - name: Generate protocol bindings and verify they are current
+        run: |
+          tox -e protocol
+          git diff --exit-code
+      - name: Compile both host emulators once
+        run: |
+          bazel build --config=arduino_host \
+            //mcubridge-library-arduino:bridge_emulator \
+            //mcubridge-library-arduino:bridge_control_emulator
+          mkdir -p build/emulation-artifacts
+          install -m 0755 bazel-bin/mcubridge-library-arduino/bridge_emulator build/emulation-artifacts/bridge_emulator
+          install -m 0755 bazel-bin/mcubridge-library-arduino/bridge_control_emulator build/emulation-artifacts/bridge_control_emulator
+      - name: Generate the AVR board metadata required by the emulation runner
+        run: |
+          mkdir -p build/emulation-artifacts
+          .tox/protocol/bin/python tools/arduino_core_metadata.py \
+            --fqbn arduino:avr:mega \
+            --json-output build/emulation-artifacts/arduino_core_metadata.json
+          test -s build/emulation-artifacts/arduino_core_metadata.json
+      - name: Upload shared emulator binaries and board metadata
+        uses: actions/upload-artifact@v7
+        with:
+          name: arduino-emulation-binaries
+          path: build/emulation-artifacts/
+          if-no-files-found: error
+          retention-days: 1
+
   arduino-emulation:
     name: Arduino Emulation (${{ matrix.name }})
     runs-on: ubuntu-26.04
-    needs: [tox-checks, gateway-cpp]
+    needs: [tox-checks, gateway-cpp, arduino-emulation-build]
     env:
       MCUBRIDGE_GATEWAY_BINARY: ${{ github.workspace }}/build/mcubridge-gateway/mcubridge-gateway-cpp
     strategy:
@@ -274,7 +321,7 @@ jobs:
       matrix:
         include:
           - name: Full Firmware
-            firmware: bazel-bin/mcubridge-library-arduino/bridge_emulator
+            firmware: build/emulation/bridge_emulator
             scripts: >-
               mcubridge-client-examples/tests/test_smoke_connection.py
               mcubridge-client-examples/examples/led13_test.py
@@ -288,7 +335,7 @@ jobs:
               mcubridge-client-examples/examples/spi_test.py
               mcubridge-client-examples/tests/test_gateway_northbound.py
           - name: Control Sketch
-            firmware: bazel-bin/mcubridge-library-arduino/bridge_control_emulator
+            firmware: build/emulation/bridge_control_emulator
             scripts: >-
               mcubridge-client-examples/tests/test_smoke_connection.py
               mcubridge-client-examples/examples/led13_test.py
@@ -300,37 +347,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: ./.github/actions/setup-ccache
-      - uses: ./.github/actions/setup-arduino-cache
-      - uses: ./.github/actions/setup-protoc
       - uses: ./.github/actions/setup-python-tox
         with:
           cache-suffix: emulation
-      - name: Install Python Dependencies
-        run: |
-          pip install -r requirements/runtime.txt
-          pip install nanopb==0.4.9.1 black
       - name: Install Emulation Tools
-        run: |
-          bash tools/ci/apt_update_with_fallback.sh g++ socat gcc-avr avr-libc
-      - name: Install Arduino CLI and AVR core metadata
-        run: |
-          mkdir -p "$GITHUB_WORKSPACE/bin"
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
-          echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
-          export PATH="$GITHUB_WORKSPACE/bin:$PATH"
-          arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
-          arduino-cli core install arduino:avr
-      - name: Generate Protocol Bindings
-        run: |
-          python tools/protocol/generate.py \
-            --spec tools/protocol/cloud_gateway.proto \
-            --py mcubridge/mcubridge/protocol/protocol.py \
-            --cpp mcubridge-library-arduino/src/protocol/rpc_protocol.h \
-            --py-client mcubridge-client-examples/mcubridge_client/protocol.py
-      - name: Install Arduino Dependencies
-        run: |
-          ./mcubridge-library-arduino/tools/install.sh
+        run: bash tools/ci/apt_update_with_fallback.sh socat
+      - name: Download shared emulator binaries and board metadata
+        uses: actions/download-artifact@v8
+        with:
+          name: arduino-emulation-binaries
+          path: build/emulation
+      - name: Make downloaded emulator binaries executable
+        run: chmod +x build/emulation/bridge_emulator build/emulation/bridge_control_emulator
       - name: Download standalone Gateway binary
         uses: actions/download-artifact@v7
         with:
@@ -338,42 +366,34 @@ jobs:
           path: build/mcubridge-gateway
       - name: Make Gateway binary executable
         run: chmod +x build/mcubridge-gateway/mcubridge-gateway-cpp
-      - uses: bazel-contrib/setup-bazel@0.15.0
-      - name: Compile & Run Emulation
+      - name: Run Emulation
         run: |
-          bazel build --config=arduino_host \
-            //mcubridge-library-arduino:bridge_emulator \
-            //mcubridge-library-arduino:bridge_control_emulator
-          PYTHONPATH=.:mcubridge:mcubridge-client-examples:mcubridge-gateway python -u tools/emulation/emulation_runner.py \
-            --firmware ${{ matrix.firmware }} \
+          tox -e e2e -- --firmware "${{ matrix.firmware }}" \
             ${{ matrix.scripts }}
 
   protocol-fuzzing:
     name: Protocol Stress Test (Fuzzing)
     runs-on: ubuntu-26.04
-    needs: [tox-checks]
+    needs: [tox-checks, arduino-emulation-build]
     timeout-minutes: 10
+    env:
+      MCUBRIDGE_EMULATOR_BINARY: ${{ github.workspace }}/build/emulation/bridge_control_emulator
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: bazel-contrib/setup-bazel@0.15.0
-      - uses: ./.github/actions/setup-arduino-cache
-      - uses: ./.github/actions/setup-protoc
       - uses: ./.github/actions/setup-python-tox
         with:
           cache-suffix: fuzz
       - name: Install Emulation Tools
-        run: |
-          bash tools/ci/apt_update_with_fallback.sh g++ socat gcc-avr avr-libc
-      - name: Install Arduino CLI and AVR core
-        run: |
-          mkdir -p "$GITHUB_WORKSPACE/bin"
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
-          echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
-          export PATH="$GITHUB_WORKSPACE/bin:$PATH"
-          arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
-          arduino-cli core install arduino:avr
+        run: bash tools/ci/apt_update_with_fallback.sh socat
+      - name: Download shared emulator binaries
+        uses: actions/download-artifact@v8
+        with:
+          name: arduino-emulation-binaries
+          path: build/emulation
+      - name: Make downloaded emulator executable
+        run: chmod +x build/emulation/bridge_control_emulator
       - name: Run Fuzzing Campaign
         run: tox -e fuzz
 
@@ -392,9 +412,12 @@ jobs:
           submodules: recursive
       - uses: ./.github/actions/setup-ccache
       - uses: ./.github/actions/setup-arduino-cache
+        with:
+          cache-scope: avr
       - uses: ./.github/actions/setup-protoc
       - uses: ./.github/actions/setup-python-tox
         with:
+          install-buf: "true"
           cache-suffix: simavr
       - name: Setup Arduino CLI & Tools
         run: |
@@ -450,9 +473,12 @@ jobs:
         with:
           submodules: recursive
       - uses: ./.github/actions/setup-arduino-cache
+        with:
+          cache-scope: samd
       - uses: ./.github/actions/setup-protoc
       - uses: ./.github/actions/setup-python-tox
         with:
+          install-buf: "true"
           cache-suffix: renode
       - name: Setup Arduino CLI & Tools
         run: |
@@ -506,9 +532,12 @@ jobs:
         with:
           submodules: recursive
       - uses: ./.github/actions/setup-arduino-cache
+        with:
+          cache-scope: esp32
       - uses: ./.github/actions/setup-protoc
       - uses: ./.github/actions/setup-python-tox
         with:
+          install-buf: "true"
           cache-suffix: qemu-esp32
       - name: Setup Arduino CLI & Tools
         run: |
@@ -582,9 +611,12 @@ jobs:
           submodules: recursive
       - uses: ./.github/actions/setup-ccache
       - uses: ./.github/actions/setup-arduino-cache
+        with:
+          cache-scope: all
       - uses: ./.github/actions/setup-protoc
       - uses: ./.github/actions/setup-python-tox
         with:
+          install-buf: "true"
           cache-suffix: fleet-mesh
       - name: Setup System Packages & Tools
         run: |
@@ -646,6 +678,7 @@ jobs:
       - uses: ./.github/actions/setup-protoc
       - uses: ./.github/actions/setup-python-tox
         with:
+          install-buf: "true"
           cache-suffix: gateway
       - name: Install Gateway build dependencies
         run: bash tools/ci/apt_update_with_fallback.sh build-essential libssl-dev

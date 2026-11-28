@@ -33,7 +33,7 @@ TEST(ArduinoHarden, BridgeMalformedRpcPacket) {
   ba.setSynchronized();
 
   s_captured_harden_status = pw::OkStatus();
-  Bridge.onStatus(BridgeClass::StatusHandler::create<&capture_harden_status>());
+  Bridge.onStatus(BridgeClass::StatusHandler{&capture_harden_status});
 
   // Send invalid varint/protobuf byte sequence on address 1 (RPC)
   const uint8_t malformed_rpc[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};

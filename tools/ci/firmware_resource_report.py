@@ -127,7 +127,7 @@ def measure(
         "stack_usage_dynamic_entries": 0,
         "stack_usage_max_frame_bytes": None,
         "stack_usage_max_frame_function": None,
-        "stack_usage_scope": ("per-function stack frames are not supplied; runtime stack peak " "is not measured"),
+        "stack_usage_scope": "per-function frames only; not call-chain or runtime peak",
     }
 
     if stack_usage_dir is not None:

@@ -89,20 +89,20 @@ enum class PinRuntimeMode : uint8_t {
 etl::array<PinRuntimeMode, NUM_DIGITAL_PINS> g_pin_runtime_modes{};
 
 bool isValidDigitalPin(uint32_t pin) {
-  if (pin >= NUM_DIGITAL_PINS) return false;
 #if defined(ARDUINO_ARCH_ESP32)
-  return digitalPinIsValid(static_cast<uint8_t>(pin));
+  return pin < NUM_DIGITAL_PINS &&
+         digitalPinIsValid(static_cast<uint8_t>(pin));
 #else
-  return true;
+  return pin < NUM_DIGITAL_PINS;
 #endif
 }
 
 bool isValidDigitalOutputPin(uint32_t pin) {
-  if (!isValidDigitalPin(pin)) return false;
 #if defined(ARDUINO_ARCH_ESP32)
-  return digitalPinCanOutput(static_cast<uint8_t>(pin));
+  return isValidDigitalPin(pin) &&
+         digitalPinCanOutput(static_cast<uint8_t>(pin));
 #else
-  return true;
+  return isValidDigitalPin(pin);
 #endif
 }
 

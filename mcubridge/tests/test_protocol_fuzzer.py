@@ -9,9 +9,7 @@ import pytest
 from tools.emulation import protocol_fuzzer
 
 
-def test_resolve_emulator_binary_uses_configured_artifact(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_resolve_emulator_binary_uses_configured_artifact(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(protocol_fuzzer, "REPO_ROOT", tmp_path)
     emulator = tmp_path / "shared-build/bridge_control_emulator"
     emulator.parent.mkdir(parents=True)
@@ -25,9 +23,8 @@ def test_resolve_emulator_binary_uses_configured_artifact(
 
     assert protocol_fuzzer.resolve_emulator_binary() == emulator
 
-def test_resolve_emulator_binary_uses_existing_bazel_output(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+
+def test_resolve_emulator_binary_uses_existing_bazel_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(protocol_fuzzer, "REPO_ROOT", tmp_path)
     emulator = tmp_path / "bazel-bin/mcubridge-library-arduino/bridge_control_emulator"
     emulator.parent.mkdir(parents=True)
@@ -41,9 +38,7 @@ def test_resolve_emulator_binary_uses_existing_bazel_output(
     assert protocol_fuzzer.resolve_emulator_binary() == emulator
 
 
-def test_resolve_emulator_binary_builds_missing_bazel_target(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_resolve_emulator_binary_builds_missing_bazel_target(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(protocol_fuzzer, "REPO_ROOT", tmp_path)
 
     def find_bazel(_name: str) -> str:
@@ -77,9 +72,7 @@ def test_resolve_emulator_binary_builds_missing_bazel_target(
     ]
 
 
-def test_resolve_emulator_binary_fails_clearly_without_bazel(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_resolve_emulator_binary_fails_clearly_without_bazel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(protocol_fuzzer, "REPO_ROOT", tmp_path)
 
     def find_missing_bazel(_name: str) -> None:

@@ -357,6 +357,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - uses: bazel-contrib/setup-bazel@0.15.0
       - uses: ./.github/actions/setup-arduino-cache
       - uses: ./.github/actions/setup-protoc
       - uses: ./.github/actions/setup-python-tox
@@ -691,7 +692,16 @@ jobs:
         run: |
           python -m pip install "gcovr==8.8"
           mkdir -p coverage/gateway
-          gcovr -r . "$(bazel info bazel-bin)/mcubridge-gateway-cpp/_objs" \
+          EXECUTION_ROOT="$(bazel info execution_root)"
+          BAZEL_BIN="$(bazel info bazel-bin)"
+          GCOV_EXECUTABLE="$(command -v gcov)"
+          test -n "$EXECUTION_ROOT"
+          test -n "$BAZEL_BIN"
+          test -x "$GCOV_EXECUTABLE"
+          gcovr -r . "$BAZEL_BIN/mcubridge-gateway-cpp/_objs" \
+            --gcov-object-directory "$EXECUTION_ROOT" \
+            --gcov-executable "$GCOV_EXECUTABLE" \
+            --gcov-parallel 1 \
             --filter 'mcubridge-gateway-cpp/src/' \
             --txt coverage/gateway/summary.txt \
             --html-details coverage/gateway/index.html \

@@ -75,11 +75,11 @@ def parse_stack_usage(directory: Path) -> dict[str, Any]:
     entries: list[tuple[int, str, str]] = []
     for path in sorted(directory.rglob("*.su")):
         for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-            fields = line.rsplit("\\t", 2)
+            fields = line.rsplit("\t", 2)
             if len(fields) != 3 or not fields[1].isdigit():
                 continue
             location, size_text, qualifier = fields
-            match = re.match(r"^.*?:\\d+:\\d+:(.+)$", location)
+            match = re.match(r"^.*?:\d+:\d+:(.+)$", location)
             function = match.group(1) if match else location
             entries.append((int(size_text), function, qualifier))
 

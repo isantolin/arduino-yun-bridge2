@@ -21,6 +21,7 @@ build --@pigweed//pw_assert:backend_impl=@pigweed//pw_assert_basic:impl
 build:arduino_host --@pigweed//pw_log:backend=@avr_pigweed_host//:pw_log_avr
 build:arduino_host --@pigweed//pw_log:backend_impl=@avr_pigweed_host//:pw_log_avr_impl
 build:arduino_host --@pigweed//pw_chrono:system_clock_backend=//tools/pw_chrono_arduino:host_system_clock
+build:arduino_host --@pigweed//pw_chrono:system_timer_backend=@avr_pigweed_host//:pw_chrono_avr_system_timer
 
 coverage --combined_report=lcov
 coverage --instrumentation_filter="^//mcubridge-gateway-cpp[/:],^//mcubridge-library-arduino[/:]"

@@ -31,7 +31,7 @@ from tools.emulation.process_utils import terminate_process_tree, wait_for_path_
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def _resolve_emulator_binary() -> Path:
+def resolve_emulator_binary() -> Path:
     """Build and resolve the Bazel-owned control emulator used by protocol fuzzing."""
     emulator_bin = REPO_ROOT / "bazel-bin" / "mcubridge-library-arduino" / "bridge_control_emulator"
     if emulator_bin.is_file():
@@ -218,7 +218,7 @@ def main(
     fuzz_pty: Path | None = None
     target_port = port
     if emulator:
-        emulator_bin = _resolve_emulator_binary()
+        emulator_bin = resolve_emulator_binary()
         fuzz_pty = Path("/tmp/ttyBRIDGE_FUZZ")
         fuzz_pty.unlink(missing_ok=True)
         with tempfile.TemporaryFile() as socat_stderr:

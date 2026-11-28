@@ -17,7 +17,8 @@ Checks: >
   performance-move-const-arg
 
 WarningsAsErrors: >
-  cppcoreguidelines-no-malloc
+  cppcoreguidelines-no-malloc,
+  readability-simplify-boolean-expr
 
 HeaderFilterRegex: 'mcubridge-library-arduino/src/(Bridge|core/|services/|protocol/rpc_).*'
 FormatStyle: file

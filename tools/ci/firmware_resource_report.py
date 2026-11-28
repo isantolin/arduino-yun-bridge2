@@ -74,7 +74,7 @@ def parse_stack_usage(directory: Path) -> dict[str, Any]:
     """
     entries: list[tuple[int, str, str]] = []
     for path in sorted(directory.rglob("*.su")):
-        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        for line in path.read_text(encoding="utf-8").splitlines():
             fields = line.rsplit("\t", 2)
             if len(fields) != 3 or not fields[1].isdigit():
                 continue

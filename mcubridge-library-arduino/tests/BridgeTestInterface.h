@@ -5,6 +5,8 @@
 #define BRIDGE_ENABLE_TEST_INTERFACE
 #endif
 
+#include <chrono>
+
 #include <pw_rpc/internal/packet.h>
 #include <pw_span/span.h>
 
@@ -106,14 +108,19 @@ class TestAccessor : public BridgeClass {
   void invokeSendFlowControl(bool xoff) { _sendFlowControl(xoff); }
 
   void startTimersForCoverage() {
-    _timers.start(bridge::scheduler::TIMER_HANDSHAKE_TIMEOUT);
-    _timers.start(bridge::scheduler::TIMER_BAUDRATE_CHANGE);
+    _handshake_timer.InvokeAfter(std::chrono::milliseconds(_response_timeout_ms));
+    _baudrate_timer.InvokeAfter(
+        std::chrono::milliseconds(bridge::config::BAUDRATE_CHANGE_DELAY_MS));
   }
   void startBootloaderTimerForCoverage() {
-    _timers.start(bridge::scheduler::TIMER_BOOTLOADER_DELAY);
+    _bootloader_timer.InvokeAfter(
+        std::chrono::milliseconds(bridge::config::BOOTLOADER_DELAY_MS));
+  }
+  void advanceTimerClock(uint32_t delta_ms) {
+    ::delay(delta_ms);
+    _timerTask();
   }
   void setSerialTaskXoffSent(bool value) { _setFlag(FLAG_SERIAL_XOFF, value); }
-  void setTimerLastTick(uint32_t tick) { _timer_last_tick_ms = tick; }
   void setHardwareSerial(HardwareSerial* serial) { _hardware_serial = serial; }
   HardwareSerial* hardwareSerial() const { return _hardware_serial; }
 

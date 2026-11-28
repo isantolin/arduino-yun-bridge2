@@ -52,6 +52,12 @@ from `avr-size -A` on the linked ELF. The report is uploaded with the
 `arduino-logs` CI artifact for the Mega 2560 BridgeControl firmware and the
 dedicated upstream `pw_transfer` API probe.
 
+AVR builds also parse GCC `.su` files emitted by `-fstack-usage`. The JSON
+records the largest individual function frame, its function name, the number
+of records, and the number of non-static (dynamic/bounded) records. This is
+compiler-derived per-function data; it is not a cumulative call-chain maximum
+and must not be interpreted as the runtime stack peak.
+
 The static `resource_report.json` intentionally leaves
 `runtime_stack_peak_bytes` null because it is generated before execution.
 Runtime stack watermarks are measured during actual emulator execution across

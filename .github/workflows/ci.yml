@@ -47,9 +47,11 @@ jobs:
         if: matrix.env == 'cppcheck' || matrix.env == 'lint'
         with:
           cache-scope: avr
+      - uses: ./.github/actions/setup-protoc
+        if: matrix.env == 'lint' || matrix.env == 'typecheck' || matrix.env == 'codebase-auditor'
       - uses: ./.github/actions/setup-python-tox
         with:
-          install-buf: ${{ matrix.env == 'lint' }}
+          install-buf: ${{ (matrix.env == 'lint' || matrix.env == 'typecheck' || matrix.env == 'codebase-auditor') && 'true' || 'false' }}
           cache-suffix: ${{ matrix.env }}
       - name: Install Static Analysis Tools
         if: matrix.env == 'cppcheck' || matrix.env == 'lint'
@@ -347,8 +349,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - uses: ./.github/actions/setup-protoc
       - uses: ./.github/actions/setup-python-tox
         with:
+          install-buf: "true"
           cache-suffix: emulation
       - name: Install Emulation Tools
         run: bash tools/ci/apt_update_with_fallback.sh socat
@@ -382,8 +386,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - uses: ./.github/actions/setup-protoc
       - uses: ./.github/actions/setup-python-tox
         with:
+          install-buf: "true"
           cache-suffix: fuzz
       - name: Install Emulation Tools
         run: bash tools/ci/apt_update_with_fallback.sh socat
@@ -548,7 +554,6 @@ jobs:
         run: |
           arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
           bash tools/ci/install_espressif_core.sh
-          python -m pip install pyserial esptool
       - name: Cache Espressif QEMU
         id: cache-qemu-esp32
         uses: actions/cache@v6
@@ -782,7 +787,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: ./.github/actions/setup-protoc
       - uses: ./.github/actions/setup-python-tox
         with:
           cache-suffix: summary
@@ -873,8 +877,7 @@ jobs:
       - name: Generate Coverage Summary
         run: |
           python -m pip install --upgrade pip setuptools
-          pip install coverage
-          python tools/protocol/generate.py --spec tools/protocol/cloud_gateway.proto --py mcubridge/mcubridge/protocol/protocol.py --cpp mcubridge-library-arduino/src/protocol/rpc_protocol.h --py-client mcubridge-client-examples/mcubridge_client/protocol.py
+          python -m pip install -r requirements/runtime.txt coverage
           echo "## 📊 Test & Coverage Summary" >> "$GITHUB_STEP_SUMMARY"
           if [ -f coverage/python/.coverage ]; then
             echo "### 🐍 Python Coverage (coverage.py native)" >> "$GITHUB_STEP_SUMMARY"
@@ -970,14 +973,9 @@ jobs:
         env:
           PYTHONPATH: .:mcubridge:mcubridge-client-examples:typings
         run: |
-          # 1. Mandatory Protocol Generation (Required for imports)
-          pip install jinja2 nanopb==0.4.9.1 black httpx
-          python tools/protocol/generate.py \
-            --spec tools/protocol/cloud_gateway.proto \
-            --py mcubridge/mcubridge/protocol/protocol.py \
-            --py-client mcubridge-client-examples/mcubridge_client/protocol.py
-
-          # 2. Performance benchmark
+          # Generated protocol sources are already present from the tested checkout.
+          # Reuse them for profiling; dependency packages were installed once above.
+          # Performance benchmark
           python tools/profiling/benchmark_performance.py \
            --iterations 2000 \
            --json coverage/protocol-benchmark.json

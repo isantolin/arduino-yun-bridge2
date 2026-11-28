@@ -155,6 +155,7 @@ PW_PIGWEED_SRCS=(
     "$PW_ROOT/pw_metric/metric_service_pwpb.cc"
     "$PW_ROOT/pw_stream/memory_stream.cc"
     "$PW_ROOT/pw_digital_io/digital_io.cc"
+    "$TOOLCHAIN_REPO_ROOT/third_party/avr_pigweed_port/pw_chrono_avr/src/system_timer.cpp"
 )
 
 # Stages cooperative pw_transfer plus the selected Pigweed hardware backends
@@ -187,7 +188,10 @@ stage_cooperative_pw_transfer() {
         pw_digital_io/digital_io.h \
         pw_digital_io_avr/digital_io.h \
         pw_analog/analog_input.h \
-        pw_analog_avr/analog_input.h; do
+        pw_analog_avr/analog_input.h \
+        pw_chrono_avr/system_timer.h \
+        pw_chrono_backend/system_timer_native.h \
+        pw_chrono_backend/system_timer_inline.h; do
         if [ ! -f "${export_src}/${req_hdr}" ]; then
             echo "ERROR: exported Pigweed transfer/log/peripheral header missing: ${export_src}/${req_hdr}" >&2
             return 1

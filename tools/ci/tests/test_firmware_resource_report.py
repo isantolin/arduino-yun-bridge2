@@ -42,8 +42,8 @@ def test_rejects_incomplete_avr_sections() -> None:
 
 def test_summarizes_gcc_per_function_stack_usage(tmp_path) -> None:
     (tmp_path / "Bridge.su").write_text(
-        "Bridge.cpp:10:4:BridgeClass::process\\t32\\tstatic\\n"
-        "Bridge.cpp:20:2:BridgeClass::callback\\t48\\tdynamic,bounded\\n",
+        "Bridge.cpp:10:4:BridgeClass::process\t32\tstatic\n"
+        "Bridge.cpp:20:2:BridgeClass::callback\t48\tdynamic,bounded\n",
         encoding="utf-8",
     )
     report = parse_stack_usage(tmp_path)

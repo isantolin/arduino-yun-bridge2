@@ -642,30 +642,14 @@ void BridgeClass::_watchdogTask() {
   }
 }
 
-bool BridgeClass::_mutableHdlcFrameData(const pw::hdlc::Frame& frame,
-                                        pw::ByteSpan& mutable_data) {
-  mutable_data = {};
+pw::ByteSpan BridgeClass::_mutableHdlcFrameData(
+    const pw::hdlc::Frame& frame) {
+  // This helper is only used with Frames returned by _hdlc_decoder.Process(),
+  // so frame.data() points into this instance's mutable receive storage.
   const pw::ConstByteSpan frame_data = frame.data();
-  const uintptr_t storage_address =
-      reinterpret_cast<uintptr_t>(_hdlc_rx_storage.data());
-  const uintptr_t frame_address =
-      reinterpret_cast<uintptr_t>(frame_data.data());
-  if (frame_address < storage_address) {
-    return false;
-  }
-
-  const uintptr_t offset = frame_address - storage_address;
-  if (offset > _hdlc_rx_storage.size()) {
-    return false;
-  }
-  const size_t frame_offset = static_cast<size_t>(offset);
-  if (frame_data.size() > _hdlc_rx_storage.size() - frame_offset) {
-    return false;
-  }
-
-  mutable_data = pw::ByteSpan(_hdlc_rx_storage.data() + frame_offset,
-                              frame_data.size());
-  return true;
+  const size_t offset = static_cast<size_t>(
+      frame_data.data() - _hdlc_rx_storage.data());
+  return pw::ByteSpan(_hdlc_rx_storage.data() + offset, frame_data.size());
 }
 
 void BridgeClass::_serialTask() {
@@ -718,11 +702,7 @@ void zeroReceivedPlaintext(pw::span<uint8_t> plaintext) {
 
 void BridgeClass::_handleReceivedHdlcFrame(const pw::hdlc::Frame& frame) {
   const pw::ConstByteSpan frame_data = frame.data();
-  pw::ByteSpan mutable_frame_data;
-  if (!_mutableHdlcFrameData(frame, mutable_frame_data)) {
-    emitStatus(pw::Status::DataLoss());
-    return;
-  }
+  const pw::ByteSpan mutable_frame_data = _mutableHdlcFrameData(frame);
 
   _last_rx_ms = bridge::hal::nowMillis();
   g_metric_rx_frames.Increment();

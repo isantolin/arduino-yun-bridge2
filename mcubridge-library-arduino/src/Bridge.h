@@ -284,8 +284,7 @@ class BridgeClass {
   void _initObservers();
   void _clearObservers();
   void _notifyObservers(bridge::SystemEvent event);
-  bool _mutableHdlcFrameData(const pw::hdlc::Frame& frame,
-                             pw::ByteSpan& mutable_data);
+  pw::ByteSpan _mutableHdlcFrameData(const pw::hdlc::Frame& frame);
   void _handleReceivedHdlcFrame(const pw::hdlc::Frame& frame);
   bool _writeHdlcFrame(uint64_t address, pw::span<const uint8_t> data,
                        bool plaintext = false);

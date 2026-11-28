@@ -349,8 +349,8 @@ TEST_F(BridgeEdgePathsFixture, MutableHdlcFrameViewAliasesDecoderStorage) {
   ASSERT_TRUE(decoded.ok());
 
   const pw::ConstByteSpan frame_data = decoded.value().data();
-  pw::ByteSpan mutable_data;
-  ASSERT_TRUE(ba.mutableHdlcFrameData(decoded.value(), mutable_data));
+  const pw::ByteSpan mutable_data =
+      ba.mutableHdlcFrameData(decoded.value());
   ASSERT_EQ(frame_data.size(), mutable_data.size());
   ASSERT_EQ(reinterpret_cast<uintptr_t>(frame_data.data()),
             reinterpret_cast<uintptr_t>(mutable_data.data()));

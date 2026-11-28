@@ -177,9 +177,8 @@ class TestAccessor : public BridgeClass {
     return _decryptHdlcFrame(address, envelope, plaintext);
   }
 
-  bool mutableHdlcFrameData(const pw::hdlc::Frame& frame,
-                            pw::ByteSpan& mutable_data) {
-    return _mutableHdlcFrameData(frame, mutable_data);
+  pw::ByteSpan mutableHdlcFrameData(const pw::hdlc::Frame& frame) {
+    return _mutableHdlcFrameData(frame);
   }
 
   pw::Result<pw::hdlc::Frame> processHdlcByte(uint8_t byte) {

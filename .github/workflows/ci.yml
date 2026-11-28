@@ -22,16 +22,43 @@ jobs:
   # ═══════════════════════════════════════════════════════════════════════════
   # STAGE 1: Fast Checks & Unit Tests (Matrix)
   # ═══════════════════════════════════════════════════════════════════════════
+  prepare-runtime:
+    name: Prepare and validate runtime dependency lockfile
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Python for dependency manifest
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements/runtime.toml
+      - name: Install dependency manifest tooling
+        run: python -m pip install packaging==26.4 typer==0.29.3 tenacity==9.2.1 httpx==0.29.0
+      - name: Generate and validate runtime dependency lockfile
+        run: |
+          python tools/audit/sync_runtime_deps.py
+          python tools/audit/sync_runtime_deps.py --check --check-latest
+          test -s requirements/runtime.txt
+      - name: Upload runtime dependency lockfile
+        uses: actions/upload-artifact@v7
+        with:
+          name: runtime-dependencies
+          path: requirements/runtime.txt
+          if-no-files-found: error
+          retention-days: 1
+
   tox-checks:
     name: Tox (${{ matrix.env }})
     runs-on: ubuntu-26.04
+    needs: [prepare-runtime]
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         env:
           [
-            deps-sync,
             luci,
             cppcheck,
             typecheck,
@@ -49,6 +76,11 @@ jobs:
           cache-scope: avr
       - uses: ./.github/actions/setup-protoc
         if: matrix.env == 'lint' || matrix.env == 'typecheck' || matrix.env == 'codebase-auditor'
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: ${{ (matrix.env == 'lint' || matrix.env == 'typecheck' || matrix.env == 'codebase-auditor') && 'true' || 'false' }}
@@ -137,6 +169,11 @@ jobs:
           done
           arduino-cli lib install "Embedded Template Library ETL"
           arduino-cli lib install WiFiNINA "FlashStorage@1.0.0"
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "true"
@@ -220,6 +257,11 @@ jobs:
         with:
           cache-scope: avr
       - uses: ./.github/actions/setup-protoc
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "true"
@@ -267,6 +309,11 @@ jobs:
           submodules: recursive
       - uses: bazel-contrib/setup-bazel@0.15.0
       - uses: ./.github/actions/setup-protoc
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "true"
@@ -350,6 +397,11 @@ jobs:
         with:
           submodules: recursive
       - uses: ./.github/actions/setup-protoc
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "true"
@@ -387,6 +439,11 @@ jobs:
         with:
           submodules: recursive
       - uses: ./.github/actions/setup-protoc
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "true"
@@ -421,6 +478,11 @@ jobs:
         with:
           cache-scope: avr
       - uses: ./.github/actions/setup-protoc
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "true"
@@ -482,6 +544,11 @@ jobs:
         with:
           cache-scope: samd
       - uses: ./.github/actions/setup-protoc
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "true"
@@ -541,6 +608,11 @@ jobs:
         with:
           cache-scope: esp32
       - uses: ./.github/actions/setup-protoc
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "true"
@@ -619,6 +691,11 @@ jobs:
         with:
           cache-scope: all
       - uses: ./.github/actions/setup-protoc
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "true"
@@ -674,6 +751,7 @@ jobs:
   gateway-cpp:
     name: Standalone Pigweed Linux Gateway
     runs-on: ubuntu-26.04
+    needs: [prepare-runtime]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -681,6 +759,11 @@ jobs:
           submodules: recursive
       - uses: bazel-contrib/setup-bazel@0.15.0
       - uses: ./.github/actions/setup-protoc
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "true"
@@ -788,6 +871,11 @@ jobs:
         with:
           submodules: recursive
       - uses: ./.github/actions/setup-protoc
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "true"

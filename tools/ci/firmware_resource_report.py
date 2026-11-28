@@ -160,6 +160,7 @@ def main() -> int:
     parser.add_argument("--elf", type=Path)
     parser.add_argument("--size-tool")
     parser.add_argument("--stack-usage-dir", type=Path)
+    parser.add_argument("--require-stack-usage", action="store_true")
     args = parser.parse_args()
 
     report = measure(
@@ -169,6 +170,9 @@ def main() -> int:
         args.size_tool,
         args.stack_usage_dir,
     )
+    if args.require_stack_usage and report["stack_usage_entries"] == 0:
+        raise ValueError("GCC -fstack-usage was enabled but no .su records were found")
+
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2, sort_keys=True))

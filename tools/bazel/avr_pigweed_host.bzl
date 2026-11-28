@@ -92,6 +92,10 @@ cc_library(
     ],
     deps = [
         "@pigweed//pw_chrono:system_clock",
+        # Export the upstream facade header consumed by
+        # pw_chrono_avr/system_timer.h without depending on the selected
+        # system_timer backend (which would create a dependency cycle).
+        "@pigweed//pw_chrono:system_timer.facade",
         "@pigweed//pw_function",
     ],
 )

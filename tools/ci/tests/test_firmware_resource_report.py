@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from tools.ci.firmware_resource_report import (
@@ -40,7 +42,7 @@ def test_rejects_incomplete_avr_sections() -> None:
         parse_avr_sections(".text 100 0\n.data 10 100\n")
 
 
-def test_summarizes_gcc_per_function_stack_usage(tmp_path) -> None:
+def test_summarizes_gcc_per_function_stack_usage(tmp_path: Path) -> None:
     (tmp_path / "Bridge.su").write_text(
         "Bridge.cpp:10:4:BridgeClass::process\t32\tstatic\n"
         "Bridge.cpp:20:2:BridgeClass::callback\t48\tdynamic,bounded\n",

@@ -182,7 +182,7 @@ async def _drain_thread_task[T](worker: asyncio.Task[T]) -> T:
     outcome = joined.result()[0]
     if isinstance(outcome, BaseException):
         raise outcome
-    return cast(T, outcome)
+    return outcome
 
 
 async def _run_blocking_worker[T](function: Callable[..., T], *args: Any, **kwargs: Any) -> T:
@@ -427,7 +427,7 @@ class SerialTransport:
 
             try:
                 async with asyncio.TaskGroup() as tg:
-                    serial_dev = cast(serial.Serial, self.serial)
+                    serial_dev = self.serial
                     read_task = tg.create_task(self.read_loop(serial_dev), name="mcubridge-serial-read")
                     stop_task = tg.create_task(self.stop_event.wait(), name="mcubridge-serial-stop")
 

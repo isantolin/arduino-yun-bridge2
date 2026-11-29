@@ -34,7 +34,7 @@ def test_decode_tokenized_log_payload_without_failure_callback() -> None:
         def detokenize(self, _data: bytes) -> FailedDetokenizedMessage:
             return FailedDetokenizedMessage()
 
-    assert decode_tokenized_log_payload(b"\\xff", cast(Any, FailedDetokenizer())) == "undecoded"
+    assert decode_tokenized_log_payload(b"\xff", cast(Any, FailedDetokenizer())) == "undecoded"
 
 
 def _make_config() -> RuntimeConfig:

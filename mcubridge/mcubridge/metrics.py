@@ -97,7 +97,6 @@ async def publish_metrics(
                     ConnectionError,
                     OSError,
                     RuntimeError,
-                    TimeoutError,
                     ValueError,
                 ) as exc:
                     state.mcu_pigweed_metrics.clear()

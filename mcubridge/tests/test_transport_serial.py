@@ -1961,7 +1961,11 @@ async def test_pw_transfer_session_reset_waits_for_active_transfer_worker(
     transfer = asyncio.create_task(transport.transfer_read(0x4D454741))
     assert await asyncio.to_thread(started.wait, 1.0)
 
-    reset = asyncio.create_task(transport._reset_transfer_session())
+    reset_transfer_session = cast(
+        Callable[[], Coroutine[Any, Any, None]],
+        _private_attribute(transport, "_reset_transfer_session"),
+    )
+    reset = asyncio.create_task(reset_transfer_session())
     await asyncio.sleep(0)
     assert not reset.done()
     assert _private_attribute(transport, "_transfer_manager") is manager

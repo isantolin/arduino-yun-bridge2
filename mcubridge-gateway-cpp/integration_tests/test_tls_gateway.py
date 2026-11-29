@@ -602,7 +602,9 @@ class GatewayTlsIdentityTests(unittest.TestCase):
         dev_peer = _TlsRpcPeer(self.gateway.connect(self.certs.valid_cert, self.certs.valid_key))
         client_peer = _TlsRpcPeer(self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key))
         try:
-            report_method = dev_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry
+            report_method = (
+                dev_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry
+            )
             expected_blobs = {
                 "daemon_metrics_blob": b"m" * 2048,
                 "system_status_blob": b"s" * 2048,
@@ -642,8 +644,8 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key)
         )
         payloads = {
-            "daemon_metrics_blob": b"\\x7e" * 2048,
-            "system_status_blob": b"\\x7d" * 2048,
+            "daemon_metrics_blob": bytes([0x7E]) * 2048,
+            "system_status_blob": bytes([0x7D]) * 2048,
             "bridge_snapshot_blob": b"b" * 2048,
             "handshake_snapshot_blob": b"h" * 2048,
         }
@@ -654,8 +656,12 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             assert report.response.acknowledged
             self.gateway.wait_for("device=device-01 event=telemetry_reported")
 
-            get_telemetry = client_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.GatewayControl.GetTelemetry
-            result = get_telemetry(gateway_control_pb2.GetTelemetryRequest(target_device_id="device-01"))
+            get_telemetry = (
+                client_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.GatewayControl.GetTelemetry
+            )
+            result = get_telemetry(
+                gateway_control_pb2.GetTelemetryRequest(target_device_id="device-01")
+            )
             assert not client_peer.errors
             assert result.status == pw_status.Status.OK
             for field, payload in payloads.items():
@@ -668,7 +674,9 @@ class GatewayTlsIdentityTests(unittest.TestCase):
 
     def test_gateway_control_get_telemetry_denies_before_snapshot_lookup(self) -> None:
         """An unauthorized query is denied even when its target has no stored snapshot."""
-        client_peer = _TlsRpcPeer(self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key))
+        client_peer = _TlsRpcPeer(
+            self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key)
+        )
         try:
             get_telemetry = (
                 client_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.GatewayControl.GetTelemetry

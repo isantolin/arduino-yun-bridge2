@@ -523,6 +523,13 @@ void BridgeClass::setStream(HardwareSerial& serial) {
 }
 
 void BridgeClass::_initializeRuntime() {
+  // Reinitialization must invalidate callbacks from the previous runtime,
+  // including when begin() exits early during validation or registration.
+  _baudrate_timer.Cancel();
+  _bootloader_timer.Cancel();
+  _handshake_timer.Cancel();
+  _pending_baudrate = 0U;
+
   g_pin_runtime_modes.fill(PinRuntimeMode::kInput);
   _initObservers();
   _state_flags = 0U;

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import ANY, AsyncMock, MagicMock, patch
@@ -2372,7 +2372,9 @@ async def test_file_upload_without_serial_reports_unavailable(
     report_status_mock.assert_awaited_once_with(Status.UNAVAILABLE, 31, request)
 
 
-async def test_shutdown_drains_fallback_background_tasks(mock_bridge_service: BridgeService) -> None:
+async def test_shutdown_drains_fallback_background_tasks(
+    mock_bridge_service: BridgeService, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Tasks created outside the daemon TaskGroup cannot outlive runtime shutdown."""
     svc = mock_bridge_service
     started = asyncio.Event()
@@ -2392,7 +2394,8 @@ async def test_shutdown_drains_fallback_background_tasks(mock_bridge_service: Br
     task.add_done_callback(background_tasks.discard)
     await started.wait()
 
-    await svc._drain_background_tasks()
+    monkeypatch.setattr(protocol, "build_supervised_tasks", lambda *_args, **_kwargs: [])
+    await svc.run()
 
     assert task.cancelled()
     assert finalized.is_set()

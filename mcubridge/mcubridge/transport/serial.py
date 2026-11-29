@@ -259,9 +259,7 @@ class SerialTransport:
             candidate_paths.append(Path(env_path))
         candidate_paths.extend(DEFAULT_TOKEN_DATABASE_CANDIDATES)
         for path in candidate_paths:
-            if path.is_file() or (
-                path.is_dir() and any(path.rglob("*.pw_tokenizer.csv"))
-            ):
+            if path.is_file() or (path.is_dir() and any(path.rglob("*.pw_tokenizer.csv"))):
                 try:
                     dt = detokenize.Detokenizer(path)
                     logger.info("Loaded Pigweed tokenizer database", path=str(path))

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from tools.ci.check_token_database import read_entries
 
 
@@ -27,9 +29,5 @@ def test_directory_database_requires_token_csv_files(tmp_path: Path) -> None:
     empty = tmp_path / "empty"
     empty.mkdir()
 
-    try:
+    with pytest.raises(FileNotFoundError, match="No \\*.pw_tokenizer\\.csv files found"):
         read_entries([empty])
-    except FileNotFoundError as exc:
-        assert "No *.pw_tokenizer.csv files found" in str(exc)
-    else:
-        raise AssertionError("empty directory database must be rejected")

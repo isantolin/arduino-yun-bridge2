@@ -599,8 +599,12 @@ class GatewayTlsIdentityTests(unittest.TestCase):
 
     def test_gateway_control_get_telemetry_returns_authorized_snapshot(self) -> None:
         """An explicitly authorized client can read the latest device telemetry snapshot."""
-        dev_peer = _TlsRpcPeer(self.gateway.connect(self.certs.valid_cert, self.certs.valid_key))
-        client_peer = _TlsRpcPeer(self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key))
+        dev_peer = _TlsRpcPeer(
+            self.gateway.connect(self.certs.valid_cert, self.certs.valid_key)
+        )
+        client_peer = _TlsRpcPeer(
+            self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key)
+        )
         try:
             report_method = (
                 dev_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry
@@ -624,10 +628,22 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             )
             assert not client_peer.errors
             assert result.status == pw_status.Status.OK
-            assert result.response.daemon_metrics_blob == expected_blobs["daemon_metrics_blob"]
-            assert result.response.system_status_blob == expected_blobs["system_status_blob"]
-            assert result.response.bridge_snapshot_blob == expected_blobs["bridge_snapshot_blob"]
-            assert result.response.handshake_snapshot_blob == expected_blobs["handshake_snapshot_blob"]
+            assert (
+                result.response.daemon_metrics_blob
+                == expected_blobs["daemon_metrics_blob"]
+            )
+            assert (
+                result.response.system_status_blob
+                == expected_blobs["system_status_blob"]
+            )
+            assert (
+                result.response.bridge_snapshot_blob
+                == expected_blobs["bridge_snapshot_blob"]
+            )
+            assert (
+                result.response.handshake_snapshot_blob
+                == expected_blobs["handshake_snapshot_blob"]
+            )
             assert result.response.captured_at_unix_ms > 0
         finally:
             client_peer.close()
@@ -650,7 +666,9 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             "handshake_snapshot_blob": b"h" * 2048,
         }
         try:
-            report_method = dev_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry
+            report_method = (
+                dev_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry
+            )
             report = report_method(gateway_control_pb2.TelemetryReport(**payloads))
             assert report.status == pw_status.Status.OK
             assert report.response.acknowledged

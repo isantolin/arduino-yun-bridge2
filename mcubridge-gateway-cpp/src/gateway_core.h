@@ -46,6 +46,20 @@ constexpr size_t kFileStagingMaxBytes = 1024U * 1024U;
 // Must equal the MCU EEPROM resource size (EEPROM minus the 16-byte ADR-0005
 // boot-epoch reservation).
 constexpr size_t kEepromResourceBytes = 4080U;
+
+template <typename RegisterHandler, typename Rollback>
+bool RegisterRequiredTransferHandlers(size_t required_count,
+                                      RegisterHandler&& register_handler,
+                                      Rollback&& rollback) {
+  for (size_t index = 0; index < required_count; ++index) {
+    if (!register_handler(index)) {
+      rollback();
+      return false;
+    }
+  }
+  return true;
+}
+
 constexpr std::string_view kFileStagingName = "staging.bin";
 constexpr std::string_view kEepromStagingName = "eeprom.bin";
 

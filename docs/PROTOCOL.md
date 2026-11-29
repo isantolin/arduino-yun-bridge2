@@ -829,6 +829,20 @@ El Cloud Gateway standalone en C++ (`mcubridge-gateway-cpp`) expone el servicio 
 [Cliente Externo / CLI]
 ```
 
+#### Consulta de telemetría por dispositivo
+
+`GatewayControl.GetTelemetry` devuelve el último snapshot recibido por `DeviceTelemetry.ReportTelemetry`, sin requerir que el dispositivo siga conectado. La consulta verifica primero la ACL con la operación exacta:
+
+`mcubridge.gateway.GatewayControl/GetTelemetry`
+
+Ejemplo de regla:
+
+```text
+operator-01 yun-01 mcubridge.gateway.GatewayControl/GetTelemetry
+```
+
+La autorización es independiente de `Dispatch`; una regla para `Dispatch` no habilita la lectura de telemetría. El Gateway limita cada blob a 2048 bytes, conserva hasta 128 dispositivos y expira snapshots diez minutos después de su recepción (las consultas no renuevan el TTL). Al alcanzar el límite, elimina el snapshot menos recientemente consultado. La respuesta incluye `captured_at_unix_ms`, calculado al recibir el reporte.
+
 #### Operaciones Soportadas en `GatewayControl.Dispatch`
 
 El servicio despacha operaciones mapeadas a los servicios Pigweed / Nanopb canónicos:

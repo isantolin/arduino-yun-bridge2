@@ -214,7 +214,7 @@ TEST(TelemetrySnapshotStoreTest, AcceptsMaximumAggregatePayload) {
   snapshot.handshake_snapshot.assign(gateway::kMaxTelemetryBlobBytes, 'h');
   const auto now = gateway::TelemetrySnapshotStore::Clock::now();
 
-  EXPECT_EQ(store.Update("device-max", snapshot, now), pw::OkStatus());
+  EXPECT_TRUE(store.Update("device-max", snapshot, now).ok());
   auto retrieved = store.Get("device-max", now);
   ASSERT_TRUE(retrieved.ok());
   const size_t aggregate_bytes =

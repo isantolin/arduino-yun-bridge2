@@ -116,7 +116,7 @@ e876a3ae,          ,"","Call %p
 	Endpoint: %p
 	Call ID:  %8u
 	Channel:  %8u
-	Service:  %8u
+	Service:  %08x
 	Method:   %08x
 	State:    %8x
 	Cleanup:  %8s

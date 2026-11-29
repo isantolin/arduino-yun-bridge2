@@ -42,15 +42,9 @@ def main() -> int:
     extra = bundled - firmware
     print("::error::Bundled Pigweed token database differs from the firmware ELF.")
     for (token, flags, domain, message), count in missing.most_common(20):
-        print(
-            f"Missing {token:08x} flags={flags!r} domain={domain!r} "
-            f"message={message!r} count={count}"
-        )
+        print(f"Missing {token:08x} flags={flags!r} domain={domain!r} " f"message={message!r} count={count}")
     for (token, flags, domain, message), count in extra.most_common(20):
-        print(
-            f"Extra {token:08x} flags={flags!r} domain={domain!r} "
-            f"message={message!r} count={count}"
-        )
+        print(f"Extra {token:08x} flags={flags!r} domain={domain!r} " f"message={message!r} count={count}")
     return 1
 
 

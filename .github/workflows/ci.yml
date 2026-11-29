@@ -218,11 +218,13 @@ jobs:
             --bundled mcubridge/mcubridge/tokens.csv \
             --firmware arduino-logs/arduino-avr-mega/BridgeControl/tokens.csv
       - name: Cache Bloaty (Pigweed pw_bloat)
+        if: always()
         uses: actions/cache@v6
         with:
           path: ${{ github.workspace }}/bin/bloaty
           key: bloaty-${{ runner.os }}-${{ hashFiles('tools/ci/install_bloaty.sh') }}
       - name: Install Bloaty (Pigweed pw_bloat)
+        if: always()
         run: |
           BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_bloaty.sh
           echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH

@@ -130,7 +130,8 @@ void OnPwTransferServerEnd(uint32_t session_id, pw::Status status) {
   }
   if (status.ok()) {
     g_metric_pw_transfer_server_completions.Increment();
-  } else if (status.code() == pw::Status::Aborted().code()) {
+  } else if (status.code() == pw::Status::Aborted().code() ||
+             status.code() == pw::Status::Cancelled().code()) {
     g_metric_pw_transfer_server_aborts.Increment();
   } else {
     g_metric_pw_transfer_server_failures.Increment();

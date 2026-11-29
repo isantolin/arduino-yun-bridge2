@@ -953,8 +953,11 @@ class GatewayTlsIdentityTests(unittest.TestCase):
 
             client_peer.close()
             client_closed = True
-            self.gateway.wait_for("client=operator-01 event=session_closed")
+            # Unblock the client-side send callback before waiting for server
+            # teardown: the session's transmit worker may be waiting for this
+            # callback to return before it can finish closing the socket.
             release_first_send.set()
+            self.gateway.wait_for("client=operator-01 event=session_closed")
             worker.join(timeout=5.0)
             assert not worker.is_alive()
             assert transfer_errors

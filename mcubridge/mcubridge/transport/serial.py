@@ -464,17 +464,19 @@ class SerialTransport:
                         except (OSError, RuntimeError, ValueError, TypeError) as e:
                             logger.error("Error during transport disconnect cleanup", error=str(e))
         finally:
-            # Cancel and drain all client RPC writer tasks while the old session is
-            # still identifiable; no task may outlive the serial connection.
-            await self.reset(close_output=True)
-            self.state.serial_writer = None
-            if self.serial:
-                await self._close_serial_handle(self.serial, "cleanup")
-                self.serial = None
-            # A pw_transfer Manager is bound to the old RPC/serial session. Do not
-            # allow it to survive reconnect; wait for any shielded worker to finish
-            # before dropping it so the AVR's single transfer role cannot overlap.
-            await self._reset_transfer_session()
+            # Teardown must complete even when the connection task is cancelled.
+            with anyio.CancelScope(shield=True):
+                # Cancel and drain all client RPC writer tasks while the old session
+                # is still identifiable; no task may outlive the serial connection.
+                await self.reset(close_output=True)
+                self.state.serial_writer = None
+                if self.serial:
+                    await self._close_serial_handle(self.serial, "cleanup")
+                    self.serial = None
+                # A pw_transfer Manager is bound to the old RPC/serial session. Do not
+                # allow it to survive reconnect; wait for any shielded worker to finish
+                # before dropping it so the AVR's single transfer role cannot overlap.
+                await self._reset_transfer_session()
 
     async def _close_serial_handle(self, serial_port: serial.Serial, context: str) -> None:
         """Cancel pending pyserial I/O and close the port on a worker thread."""
@@ -505,9 +507,10 @@ class SerialTransport:
 
     async def stop(self) -> None:
         self.stop_event.set()
-        await self.reset(close_output=True)
-        if self.serial:
-            await self._close_serial_handle(self.serial, "stop")
+        with anyio.CancelScope(shield=True):
+            await self.reset(close_output=True)
+            if self.serial:
+                await self._close_serial_handle(self.serial, "stop")
 
     async def feed_data(self, data: bytes | memoryview) -> None:
         """Feed incoming serial bytes into the HDLC frame decoder and dispatch valid frames."""

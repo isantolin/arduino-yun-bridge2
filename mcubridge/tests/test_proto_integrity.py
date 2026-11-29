@@ -313,7 +313,7 @@ def test_pre_sync_command_set_matches_schema_metadata() -> None:
 
 
 def test_pw_services_integrity() -> None:
-    """Verify application and upstream Pigweed transfer descriptors are registered."""
+    """Verify application, transfer, and metric descriptors are registered."""
     assert len(protocol.PW_SERVICES) >= 6
     for service in protocol.PW_SERVICES:
         assert len(service.methods) > 0
@@ -324,6 +324,10 @@ def test_pw_services_integrity() -> None:
     assert methods["Read"].type.name == "BIDIRECTIONAL_STREAMING"
     assert methods["Write"].type.name == "BIDIRECTIONAL_STREAMING"
     assert methods["GetResourceStatus"].type.name == "UNARY"
+
+    metric_service = protocol.PW_SERVICES["pw.metric.proto.MetricService"]
+    assert set(metric_service.methods) == {"Get"}
+    assert metric_service.methods["Get"].type.name == "SERVER_STREAMING"
 
 
 def test_pw_transfer_service_resolves_through_daemon_rpc_client() -> None:

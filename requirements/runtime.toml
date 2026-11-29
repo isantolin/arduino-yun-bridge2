@@ -206,7 +206,7 @@ rationale = "LGPL-2.1 SAMD21 NVM row storage for the persisted link boot epoch (
 
 [[dev_dependency]]
 name = "coverage"
-pip = "coverage==7.17.5"
+pip = "coverage==7.18.0"
 rationale = "Strict code coverage measurement and reporting tool"
 
 [[dev_dependency]]

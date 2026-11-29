@@ -511,7 +511,14 @@ async def verify_eeprom_interruption_recovery(node: NodeRuntime, log_collector: 
             if interrupted_write.done():
                 try:
                     result = interrupted_write.result()
-                except (asyncio.CancelledError, OSError, RuntimeError, TimeoutError, ConnectionError, ValueError) as exc:
+                except (
+                    asyncio.CancelledError,
+                    OSError,
+                    RuntimeError,
+                    TimeoutError,
+                    ConnectionError,
+                    ValueError,
+                ) as exc:
                     logger.error(
                         "EEPROM write failed before the forced interruption",
                         node=node.name,

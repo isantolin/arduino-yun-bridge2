@@ -479,11 +479,30 @@ class GatewayTransportSession : public SessionControl {
 
     RegisterRpcServices();
     services_registered_.store(true);
-    RegisterTransferHandler(default_transfer_handler_,
-                            default_handler_registered_);
-    RegisterTransferHandler(file_transfer_handler_, file_handler_registered_);
-    RegisterTransferHandler(eeprom_transfer_handler_,
-                            eeprom_handler_registered_);
+    const bool handlers_registered =
+        RegisterTransferHandler(default_transfer_handler_,
+                                default_handler_registered_) &&
+        RegisterTransferHandler(file_transfer_handler_,
+                                file_handler_registered_) &&
+        RegisterTransferHandler(eeprom_transfer_handler_,
+                                eeprom_handler_registered_);
+    if (!handlers_registered) {
+      // A session without every advertised resource is only partially usable.
+      // Fail closed instead of accepting RPC traffic and letting clients see
+      // unexplained NOT_FOUND responses from an incompletely initialized
+      // TransferService.
+      PW_LOG_ERROR(
+          "%s=%s event=session_start_failed "
+          "reason=transfer_handler_registration",
+          peer_role_.data(), peer_id_.c_str());
+      stopping_.store(true);
+      socket_.Stop();
+      tx_writer_.Stop();
+      TerminateTransfer();
+      UnregisterServices();
+      RemoveStagingDirectory(staging_dir_);
+      return;
+    }
 
     tx_worker_ = pw::thread::Thread(thread_options, [this] { TransmitLoop(); });
     PW_LOG_INFO("%s=%s event=session_open", peer_role_.data(),
@@ -509,13 +528,14 @@ class GatewayTransportSession : public SessionControl {
     if (tx_worker_.joinable()) tx_worker_.join();
   }
 
-  void RegisterTransferHandler(pw::transfer::Handler& handler,
+  bool RegisterTransferHandler(pw::transfer::Handler& handler,
                                std::atomic<bool>& registered) {
-    if (transfer_service_.RegisterHandler(handler)) {
-      registered.store(true);
-    } else {
+    if (!transfer_service_.RegisterHandler(handler)) {
       LogHandlerRegistrationFailure(peer_role_, peer_id_, handler);
+      return false;
     }
+    registered.store(true);
+    return true;
   }
 
   void UnregisterTransferHandlers() {

@@ -27,7 +27,7 @@
 3f8b7123,          ,"","Transfer %u waiting for offset %u, ignoring %u"
 3feabc16,          ,"","Chunk received, type: %u, session id: %u, protocol version: %u,
 resource id: %u, desired session id: %d, offset: %u, size: %u,
-window end offset: %u, remaining bytes: %d, status: %d (skipped %d, %d/s)"
+window end offset: %u, remaining bytes: %d, status: %d (skipped %d or more, %d/s)"
 40847f6c,          ,"","Chunk received, type: %u, session id: %u, protocol version: %u,
 resource id: %u, desired session id: %d, offset: %u, size: %u,
 window end offset: %u, remaining bytes: %d, status: %d (skipped %d or more, %d/s)"
@@ -144,3 +144,8 @@ fcf5f432,          ,"","Transfer %lu transmitter sent invalid end offset of %u, 
 0c6a2c31,          ,"metrics","free_memory_bytes"
 0e4c6110,          ,"metrics","stack_used_bytes"
 40f0f38f,          ,"metrics","bridge"
+04ac312f,          ,"metrics","pw_transfer_server_duration_ms"
+0ca0a4b2,          ,"metrics","pw_transfer_server_failures"
+0cdd8a68,          ,"metrics","pw_transfer_server_starts"
+0d27d8f6,          ,"metrics","pw_transfer_server_aborts"
+0df35475,          ,"metrics","pw_transfer_server_completions"

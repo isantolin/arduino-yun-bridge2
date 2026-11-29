@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import anyio
@@ -428,13 +429,14 @@ async def test_mcu_metric_service_to_daemon_cloud_enqueue_pipeline(
     from mcubridge.transport import serial as serial_module
 
     monkeypatch.setattr(RuntimeState, "is_synchronized", property(lambda _self: True))
-    monkeypatch.setattr(
-        serial_module.metric_parser,
-        "parse_metrics",
-        lambda _rpcs, _detokenizer, _timeout: {
-            "bridge": {"tx_frames": 23, "wcet_us": 4.5, "ready": True}
-        },
-    )
+    def fake_parse_metrics(
+        _rpcs: Any,
+        _detokenizer: Any,
+        _timeout: Any,
+    ) -> dict[str, dict[str, int | float | bool]]:
+        return {"bridge": {"tx_frames": 23, "wcet_us": 4.5, "ready": True}}
+
+    monkeypatch.setattr(serial_module.metric_parser, "parse_metrics", fake_parse_metrics)
     runtime_state.cloud_topic_prefix = "integration/prefix"
     config = RuntimeConfig()
     transport = SerialTransport(config, runtime_state, None)

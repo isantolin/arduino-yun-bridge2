@@ -2392,8 +2392,7 @@ async def test_shutdown_drains_fallback_background_tasks(mock_bridge_service: Br
     task.add_done_callback(background_tasks.discard)
     await started.wait()
 
-    drain = cast(Callable[[], Coroutine[Any, Any, None]], service_state["_drain_background_tasks"])
-    await drain()
+    await svc._drain_background_tasks()
 
     assert task.cancelled()
     assert finalized.is_set()

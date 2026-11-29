@@ -64,7 +64,11 @@ async def test_tokenized_stack_watermark_roundtrip_to_stack_metrics(
 
     state = RuntimeState()
     try:
-        transport = SerialTransport(RuntimeConfig(), state, None)
+        config = RuntimeConfig()
+        # This fixture sends a plaintext HDLC log frame; keep the transport in
+        # the explicitly unencrypted mode rather than inheriting CI/UCI secrets.
+        config.serial_shared_secret = b""
+        transport = SerialTransport(config, state, None)
         payload = encode_token_and_args(token, 1824, 26112)
         decoded = transport.decode_log_payload(payload)
         assert decoded == "MCU_STACK_WATERMARK arch=SAMD21 used=1824 budget=26112"

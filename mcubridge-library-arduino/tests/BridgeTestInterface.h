@@ -98,6 +98,7 @@ class TestAccessor : public BridgeClass {
   }
 
   void setPendingBaudrate(uint32_t b) { _pending_baudrate = b; }
+  uint32_t pendingBaudrate() const { return _pending_baudrate; }
   void onBaudrateChange() { _onBaudrateChange(); }
   void invokeWatchdog() { _watchdogTask(); }
   void invokeSerialTask() { _serialTask(); }

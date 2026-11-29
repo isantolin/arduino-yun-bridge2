@@ -614,7 +614,7 @@ def test_gateway_connection_close_unblocks_reader_without_lock_deadlock(
             ready_sock.close()
 
     fake_sock = _BlockingRecvSocket()
-    monkeypatch.setattr(socket, "create_connection", lambda *_args, **_kwargs: fake_sock)
+    monkeypatch.setattr(socket, "create_connection", _fake_create_connection(fake_sock))
     conn = GatewayConnection("127.0.0.1", 8443)
     try:
         peer_sock.sendall(b"wake-reader")

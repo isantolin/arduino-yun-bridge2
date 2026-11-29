@@ -1805,7 +1805,8 @@ async def test_eeprom_write_recovers_after_partial_failure_with_full_rewrite(
     """A retry after a partial EEPROM write must resend the complete image from offset zero."""
     svc = mock_bridge_service
     assert svc.serial is not None
-    monkeypatch.setattr(svc, "cloud_transfer_read", AsyncMock(return_value=_EEPROM_IMAGE))
+    staged_image = AsyncMock(return_value=_EEPROM_IMAGE)
+    monkeypatch.setattr(svc, "cloud_transfer_read", staged_image)
     program = AsyncMock(side_effect=[RuntimeError("transfer aborted after partial programming"), None])
     monkeypatch.setattr(svc.serial, "transfer_write", program)
 
@@ -1819,6 +1820,7 @@ async def test_eeprom_write_recovers_after_partial_failure_with_full_rewrite(
 
     assert recovered.success is True
     assert recovered.bytes_transferred == len(_EEPROM_IMAGE)
+    assert staged_image.await_count == 2
     assert program.await_count == 2
     assert program.await_args_list[0].args == (protocol.EEPROM_TRANSFER_RESOURCE_ID, _EEPROM_IMAGE)
     assert program.await_args_list[1].args == (protocol.EEPROM_TRANSFER_RESOURCE_ID, _EEPROM_IMAGE)

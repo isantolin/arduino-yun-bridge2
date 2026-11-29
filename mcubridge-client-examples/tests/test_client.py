@@ -587,6 +587,48 @@ async def test_gateway_client_all_convenience_methods(monkeypatch: pytest.Monkey
     assert isinstance(res_boot, mcu_wire_pb2.Empty)
 
 
+def test_gateway_connection_close_unblocks_reader_without_lock_deadlock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ready_sock, peer_sock = socket.socketpair()
+    entered_recv = threading.Event()
+    shutdown_event = threading.Event()
+
+    class _BlockingRecvSocket:
+        def setblocking(self, _flag: bool) -> None:
+            return None
+
+        def fileno(self) -> int:
+            return ready_sock.fileno()
+
+        def recv(self, _size: int) -> bytes:
+            entered_recv.set()
+            if not shutdown_event.wait(timeout=5.0):
+                raise TimeoutError("reader was not interrupted by socket shutdown")
+            raise OSError("socket shut down")
+
+        def shutdown(self, _how: int) -> None:
+            shutdown_event.set()
+
+        def close(self) -> None:
+            ready_sock.close()
+
+    fake_sock = _BlockingRecvSocket()
+    monkeypatch.setattr(socket, "create_connection", lambda *_args, **_kwargs: fake_sock)
+    conn = GatewayConnection("127.0.0.1", 8443)
+    try:
+        peer_sock.sendall(b"wake-reader")
+        assert entered_recv.wait(timeout=1.0), "reader did not enter recv()"
+        started = time.monotonic()
+        conn.close()
+        assert time.monotonic() - started < 1.0
+        assert not conn.reader_thread.is_alive()
+        assert shutdown_event.is_set()
+    finally:
+        conn.close()
+        peer_sock.close()
+
+
 def test_gateway_connection_reader_eof(monkeypatch: pytest.MonkeyPatch) -> None:
     sock_srv, sock_cli = socket.socketpair()
     monkeypatch.setattr(socket, "create_connection", _fake_create_connection(sock_cli))

@@ -14,6 +14,7 @@ from pw_hdlc.encode import ui_frame
 from pw_rpc import callback_client, ids as pw_ids, packets as pw_packets
 from pw_rpc.client import Client as PwRpcClient
 from pw_rpc.descriptors import Channel as PwRpcChannel
+from pw_hdlc.encode import ui_frame
 from pw_rpc.internal.packet_pb2 import PacketType, RpcPacket
 from mcubridge.config.settings import RuntimeConfig
 from mcubridge.protocol import mcu_wire_pb2 as pb
@@ -272,25 +273,36 @@ async def test_read_mcu_pigweed_metrics_flattens_tree(
 
 
 async def test_metric_service_stream_responses_route_to_upstream_pw_rpc_client(
-    runtime_config: RuntimeConfig,
-    runtime_state: RuntimeState,
+    mock_serial_setup: tuple[SerialTransport, RuntimeState, MagicMock],
     mocker: MockerFixture,
 ) -> None:
     """MetricService is not an application OperationSpec, but is a registered pw_rpc client."""
-    transport = SerialTransport(runtime_config, runtime_state, None)
-    pkt = RpcPacket(
+    transport, _state, mock_serial = mock_serial_setup
+    mock_serial.is_open = True
+    service_id = pw_ids.calculate("pw.metric.proto.MetricService")
+    method_id = pw_ids.calculate("Get")
+    request = RpcPacket(
+        type=PacketType.REQUEST,
+        channel_id=protocol.HDLC_ADDRESS_RPC,
+        service_id=service_id,
+        method_id=method_id,
+        call_id=41,
+    )
+    transport.queue_rpc_packet(request.SerializeToString())
+
+    response = RpcPacket(
         type=PacketType.SERVER_STREAM,
         channel_id=protocol.HDLC_ADDRESS_RPC,
-        service_id=pw_ids.calculate("pw.metric.proto.MetricService"),
-        method_id=pw_ids.calculate("Get"),
+        service_id=service_id,
+        method_id=method_id,
         call_id=41,
         payload=b"metric-response",
     )
-    transport._active_client_route_keys.add(transport._rpc_packet_key(pkt))
     process_packet = mocker.patch.object(transport.rpc_client, "process_packet", return_value=Status.OK)
 
-    assert await transport._route_to_pigweed_client(pkt, None, b"encoded-metric-response")
-    process_packet.assert_called_once_with(b"encoded-metric-response")
+    await transport.feed_data(ui_frame(protocol.HDLC_ADDRESS_RPC, response.SerializeToString()))
+
+    process_packet.assert_called_once_with(response.SerializeToString())
 
 
 async def test_pw_transfer_manager_reads_and_writes_with_offsets(

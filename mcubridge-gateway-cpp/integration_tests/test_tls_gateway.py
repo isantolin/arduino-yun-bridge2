@@ -698,9 +698,7 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             self.gateway.wait_for("device=device-01 event=telemetry_reported")
 
             get_telemetry = client_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.GatewayControl.GetTelemetry
-            result = get_telemetry(
-                gateway_control_pb2.GetTelemetryRequest(target_device_id="device-01")
-            )
+            result = get_telemetry(gateway_control_pb2.GetTelemetryRequest(target_device_id="device-01"))
             assert not client_peer.errors
             assert result.status == pw_status.Status.OK
             assert result.response.daemon_metrics_blob == encoded_metrics

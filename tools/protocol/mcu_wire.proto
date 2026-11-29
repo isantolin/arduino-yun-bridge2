@@ -315,6 +315,8 @@ message DaemonMetrics {
   uint64 pw_transfer_failures = 44;
   uint64 pw_transfer_aborts = 45;
   double pw_transfer_duration_ms = 46;
+  uint64 pw_log_frames_received = 47;
+  uint64 pw_log_detokenize_failures = 48;
 }
 
 message SubscribeRequest {}

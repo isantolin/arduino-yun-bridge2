@@ -1975,3 +1975,37 @@ async def test_pw_transfer_session_reset_waits_for_active_transfer_worker(
     await reset
     assert _private_attribute(transport, "_transfer_manager") is None
     assert runtime_state.metrics.pw_transfer_reads == 1
+
+async def test_reset_drains_rpc_writer_tasks_and_rejects_late_output(
+    runtime_config: RuntimeConfig, runtime_state: RuntimeState
+) -> None:
+    """Session teardown must not leave RPC writers running or accept late packets."""
+    writer_started = asyncio.Event()
+    writer_cancelled = asyncio.Event()
+
+    async def blocking_writer(_packet: bytes) -> bool:
+        writer_started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            writer_cancelled.set()
+            raise
+
+    transport = SerialTransport(runtime_config, runtime_state, None, rpc_packet_writer=blocking_writer)
+    packet = _make_rpc_packet(PacketType.REQUEST, call_id=901)
+
+    transport.queue_rpc_packet(packet)
+    await asyncio.wait_for(writer_started.wait(), timeout=1.0)
+    assert len(transport._rpc_write_tasks) == 1
+
+    await transport.reset()
+
+    assert writer_cancelled.is_set()
+    assert not transport._rpc_write_tasks
+    assert transport._rpc_output_enabled is False
+
+    # A callback already queued by a Pigweed worker after reset must be ignored.
+    transport.queue_rpc_packet(packet)
+    await asyncio.sleep(0)
+    assert not transport._rpc_write_tasks
+

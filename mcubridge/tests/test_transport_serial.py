@@ -280,10 +280,13 @@ async def test_metric_service_stream_responses_route_to_upstream_pw_rpc_client(
     mocker: MockerFixture,
 ) -> None:
     """MetricService is not an application OperationSpec, but is a registered pw_rpc client."""
+    runtime_config.serial_shared_secret = b""
+    runtime_config.allow_insecure_link = True
     transport = SerialTransport(runtime_config, runtime_state, None)
     mock_serial = MagicMock(spec=serial.Serial)
     mock_serial.is_open = True
     transport.serial = mock_serial
+    runtime_state.serial_tx_allowed.set()
     service_id = pw_ids.calculate("pw.metric.proto.MetricService")
     method_id = pw_ids.calculate("Get")
     request = RpcPacket(
@@ -304,7 +307,6 @@ async def test_metric_service_stream_responses_route_to_upstream_pw_rpc_client(
         payload=b"metric-response",
     )
     process_packet = mocker.patch.object(transport.rpc_client, "process_packet", return_value=Status.OK)
-    transport._active_client_route_keys.add(transport._rpc_packet_key(request))
 
     await transport.feed_data(ui_frame(protocol.HDLC_ADDRESS_RPC, response.SerializeToString()))
 

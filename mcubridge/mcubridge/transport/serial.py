@@ -804,8 +804,6 @@ class SerialTransport:
                     logger.debug("pw_metric worker ended after caller cancellation", error=str(exc))
                 raise
 
-            if not isinstance(tree, dict):
-                return {}
             return flatten_pigweed_metric_tree(tree)
 
     def _get_transfer_manager(self) -> PwTransferManager:

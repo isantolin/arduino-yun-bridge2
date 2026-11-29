@@ -958,6 +958,12 @@ class GatewayTlsIdentityTests(unittest.TestCase):
                 "telemetry_reports_total": 0,
                 "client_rejections_total": 0,
                 "acl_denials_total": 0,
+                "pw_transfer_server_starts": 0,
+                "pw_transfer_server_completions": 0,
+                "pw_transfer_server_failures": 0,
+                "pw_transfer_server_aborts": 0,
+                "pw_transfer_server_active": 0,
+                "pw_transfer_server_duration_ms": 0,
             }
 
             # Trigger a rejected peer connection (missing URI SAN).
@@ -1022,6 +1028,15 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             assert ok_res.status == pw_status.Status.OK
             assert ok_res.response.response_payload == b"rpc.pb.SystemService/Ping"
 
+            # Exercise both server-side transfer directions on the client session.
+            transfer_manager = PwTransferManager(
+                client_peer.rpc_client.channel(1).rpcs.pw.transfer.Transfer,
+                default_response_timeout_s=5.0,
+            )
+            transfer_payload = b"gateway transfer metrics"
+            transfer_manager.write(2, transfer_payload)
+            assert transfer_manager.read(2) == transfer_payload
+
             active_metrics = self._fetch_metrics(client_peer)
             assert active_metrics["gateway"] == {
                 "device_sessions_opened": 1,
@@ -1034,6 +1049,12 @@ class GatewayTlsIdentityTests(unittest.TestCase):
                 "telemetry_reports_total": 1,
                 "client_rejections_total": 1,
                 "acl_denials_total": 1,
+                "pw_transfer_server_starts": 2,
+                "pw_transfer_server_completions": 2,
+                "pw_transfer_server_failures": 0,
+                "pw_transfer_server_aborts": 0,
+                "pw_transfer_server_active": 0,
+                "pw_transfer_server_duration_ms": active_metrics["gateway"]["pw_transfer_server_duration_ms"],
             }
 
             # Close device session and verify active gauge drops while monotonic counter remains.

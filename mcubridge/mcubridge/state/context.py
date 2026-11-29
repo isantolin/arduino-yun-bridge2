@@ -643,6 +643,8 @@ class RuntimeState:
             pw_transfer_failures=self.metrics.pw_transfer_failures,
             pw_transfer_aborts=self.metrics.pw_transfer_aborts,
             pw_transfer_duration_ms=self.metrics.pw_transfer_duration_ms,
+            pw_log_frames_received=self.metrics.pw_log_frames_received,
+            pw_log_detokenize_failures=self.metrics.pw_log_detokenize_failures,
         )
 
     def build_status_snapshot(self) -> cloud_gateway_pb2.BridgeStatus:

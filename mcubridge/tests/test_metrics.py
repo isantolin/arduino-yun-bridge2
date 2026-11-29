@@ -353,6 +353,7 @@ async def test_publish_bridge_snapshots_missing_intervals(runtime_state: Runtime
     assert calls >= 1
 
 
+
 async def test_mcu_metric_reader_errors_are_reported_without_stale_samples(
     runtime_state: RuntimeState,
     monkeypatch: pytest.MonkeyPatch,

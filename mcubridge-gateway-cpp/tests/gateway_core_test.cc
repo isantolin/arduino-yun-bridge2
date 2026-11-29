@@ -199,7 +199,7 @@ TEST(TelemetrySnapshotStoreTest, StoresAndRetrievesBoundedSnapshot) {
   auto result = store.Get("device-01", now);
   ASSERT_TRUE(result.ok());
   ASSERT_EQ(result->daemon_metrics.size(), 2U);
-  EXPECT_EQ(result->daemon_metrics[0], std::byte{1});
+  EXPECT_EQ(std::to_integer<unsigned>(result->daemon_metrics[0]), 1U);
   EXPECT_EQ(result->captured_at_unix_ms, 1234U);
 }
 

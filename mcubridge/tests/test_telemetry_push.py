@@ -76,6 +76,7 @@ async def test_pure_telemetry_push_mode(
     kwargs = svc.send_cloud_telemetry.await_args.kwargs
     assert kwargs.get(telemetry_field) == payload
 
+
 async def test_send_cloud_telemetry_rejects_oversized_blob(
     test_config: RuntimeConfig, mock_bridge_state: RuntimeState
 ) -> None:

@@ -447,7 +447,8 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             try:
                 received = client.recv(1)
             except (ssl.SSLError, OSError):
-                received = b""            finally:
+                received = b""
+            finally:
                 client.close()
             assert received == b""
         self.gateway.wait_for("event=client_rejected reason=tls_handshake_failed")
@@ -894,7 +895,8 @@ class GatewayTlsIdentityTests(unittest.TestCase):
         self.gateway.wait_for("client=operator-01 event=session_open")
         self.gateway.wait_for("client=operator-02 event=session_open")
 
-        first_packet_sent = threading.Event()        release_first_send = threading.Event()
+        first_packet_sent = threading.Event()
+        release_first_send = threading.Event()
         original_send = client_peer.send_packet
 
         def gated_send(payload: bytes) -> None:

@@ -284,14 +284,14 @@ class TelemetrySnapshotStore {
       auto oldest = snapshots_.begin();
       for (auto candidate = snapshots_.begin(); candidate != snapshots_.end();
            ++candidate) {
-        if (candidate->second.updated_at < oldest->second.updated_at) {
+        if (candidate->second.last_access < oldest->second.last_access) {
           oldest = candidate;
         }
       }
       snapshots_.erase(oldest);
     }
     snapshots_.insert_or_assign(
-        key, Entry{std::move(snapshot), now});
+        key, Entry{std::move(snapshot), now, now});
     return pw::OkStatus();
   }
 
@@ -302,7 +302,7 @@ class TelemetrySnapshotStore {
     PruneExpiredLocked(now);
     const auto it = snapshots_.find(std::string(device_id));
     if (it == snapshots_.end()) return pw::Status::NotFound();
-    it->second.updated_at = now;
+    it->second.last_access = now;
     return it->second.snapshot;
   }
 
@@ -315,12 +315,13 @@ class TelemetrySnapshotStore {
  private:
   struct Entry {
     TelemetrySnapshot snapshot;
-    TimePoint updated_at;
+    TimePoint received_at;
+    TimePoint last_access;
   };
 
   void PruneExpiredLocked(TimePoint now) PW_EXCLUSIVE_LOCKS_REQUIRED(mutex_) {
     for (auto it = snapshots_.begin(); it != snapshots_.end();) {
-      if (now - it->second.updated_at > kTelemetrySnapshotTtl) {
+      if (now - it->second.received_at > kTelemetrySnapshotTtl) {
         it = snapshots_.erase(it);
       } else {
         ++it;

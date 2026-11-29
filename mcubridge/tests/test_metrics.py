@@ -128,6 +128,25 @@ def test_mcu_metric_snapshot_respects_nanopb_bounds(runtime_state: RuntimeState)
                for sample in snapshot.mcu_pigweed_metrics)
 
 
+def test_mcu_metric_snapshot_truncates_strings_and_skips_nonfinite_values(
+    runtime_state: RuntimeState,
+) -> None:
+    """Nanopb string limits are enforced and NaN is not serialized as a metric."""
+    runtime_state.mcu_pigweed_metrics = {
+        "p" * 110: "x" * 100,
+        "bridge.nan": float("nan"),
+    }
+    runtime_state.mcu_pigweed_metrics_status = "ok"
+
+    snapshot = runtime_state.build_metrics_snapshot()
+
+    assert len(snapshot.mcu_pigweed_metrics) == 1
+    sample = snapshot.mcu_pigweed_metrics[0]
+    assert len(sample.path.encode("utf-8")) == 96
+    assert len(sample.text_value.encode("utf-8")) == 64
+    assert sample.WhichOneof("value") == "text_value"
+
+
 async def test_publish_bridge_snapshots_emits_summary_and_handshake(
     runtime_state: RuntimeState, mocker: MockerFixture
 ) -> None:

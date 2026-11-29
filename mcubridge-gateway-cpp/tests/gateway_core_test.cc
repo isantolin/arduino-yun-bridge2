@@ -377,6 +377,27 @@ TEST(BoundedFileTransferHandlerTest, RejectsFilesLargerThanResourceLimit) {
   EXPECT_FALSE(handler.PrepareRead().ok());
 }
 
+TEST(BoundedFileTransferHandlerTest, CancelledWritePreservesPublishedFile) {
+  TemporaryDirectory temp;
+  ASSERT_FALSE(temp.path().empty());
+  const auto target = temp.path() / "payload.bin";
+  ASSERT_TRUE(WriteTextFile(target, "previous-complete-image"));
+
+  gateway::BoundedFileTransferHandler handler(
+      7U, temp.path(), "payload.bin", 64U);
+  ASSERT_TRUE(handler.PrepareWrite().ok());
+
+  EXPECT_EQ(handler.FinalizeWrite(pw::Status::Cancelled()),
+            pw::Status::Cancelled());
+
+  auto preserved = gateway::ReadBoundedFile(target, 64U);
+  ASSERT_TRUE(preserved.ok());
+  const std::string contents(
+      reinterpret_cast<const char*>(preserved->data()), preserved->size());
+  EXPECT_EQ(contents, "previous-complete-image");
+  EXPECT_FALSE(std::filesystem::exists(temp.path() / ".payload.bin.tmp"));
+}
+
 TEST(BoundedFileTransferHandlerTest, PreparesAndClosesValidRead) {
   TemporaryDirectory temp;
   ASSERT_FALSE(temp.path().empty());

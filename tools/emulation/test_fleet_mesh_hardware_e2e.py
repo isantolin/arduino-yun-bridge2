@@ -173,6 +173,11 @@ def wait_for_firmware_uart_ready(port: str, timeout: float) -> bool:
     call_id = 0
     next_probe = 0.0
     deadline = time.monotonic() + timeout
+    rx_bytes = 0
+    decoded_frames = 0
+    invalid_frames = 0
+    rpc_responses = 0
+    first_rx = bytearray()
 
     try:
         ser.dtr = False
@@ -216,14 +221,26 @@ def wait_for_firmware_uart_ready(port: str, timeout: float) -> bool:
                     raise OSError("Partial write while probing MCU UART readiness")
                 pending_sync = (call_id, nonce)
 
-            for frame in decoder.process(ser.read(512)):
-                if not frame.ok() or frame.address != protocol.HDLC_ADDRESS_RPC:
+            received = ser.read(512)
+            if received:
+                rx_bytes += len(received)
+                if len(first_rx) < 64:
+                    first_rx.extend(received[: 64 - len(first_rx)])
+            frames = decoder.process(received)
+            decoded_frames += len(frames)
+            for frame in frames:
+                if not frame.ok():
+                    invalid_frames += 1
+                    continue
+                if frame.address != protocol.HDLC_ADDRESS_RPC:
                     continue
                 response = RpcPacket()
                 try:
                     response.ParseFromString(frame.data)
                 except DecodeError:
                     continue
+                if response.type == PacketType.RESPONSE:
+                    rpc_responses += 1
                 if pending_sync is None or response.call_id != pending_sync[0] or response.type != PacketType.RESPONSE:
                     continue
 
@@ -256,6 +273,16 @@ def wait_for_firmware_uart_ready(port: str, timeout: float) -> bool:
     finally:
         ser.close()
 
+    logger.error(
+        "Firmware UART did not complete authenticated LinkSync",
+        port=port,
+        rx_bytes=rx_bytes,
+        decoded_frames=decoded_frames,
+        invalid_frames=invalid_frames,
+        rpc_responses=rpc_responses,
+        first_rx_hex=first_rx.hex(),
+        pending_call_id=pending_sync[0] if pending_sync is not None else None,
+    )
     return False
 
 

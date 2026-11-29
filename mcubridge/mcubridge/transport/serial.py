@@ -427,7 +427,7 @@ class SerialTransport:
 
             try:
                 async with asyncio.TaskGroup() as tg:
-                    serial_dev = self.serial
+                    serial_dev = cast(serial.Serial, self.serial)
                     read_task = tg.create_task(self.read_loop(serial_dev), name="mcubridge-serial-read")
                     stop_task = tg.create_task(self.stop_event.wait(), name="mcubridge-serial-stop")
 

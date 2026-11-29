@@ -6,9 +6,11 @@ import asyncio
 import functools
 import inspect
 import logging
+import os
 import operator
 import stat
 import time
+import uuid
 from collections.abc import Awaitable, Callable, Coroutine
 from pathlib import Path
 from typing import Any, ClassVar, Final, cast
@@ -681,8 +683,18 @@ class BridgeService:
                 logger.error("Disk usage check failed", error=str(exc))
             ap = anyio.Path(path)
             await ap.parent.mkdir(parents=True, exist_ok=True)
-            await ap.write_bytes(data)
-            return True
+            # Publish complete files atomically: readers never observe a
+            # partially written destination after cancellation or I/O failure.
+            temporary_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+            try:
+                await anyio.Path(temporary_path).write_bytes(data)
+                await anyio.to_thread.run_sync(os.replace, temporary_path, path)
+                return True
+            finally:
+                try:
+                    await anyio.Path(temporary_path).unlink()
+                except FileNotFoundError:
+                    pass
 
     def get_cloud_transfer_manager(self) -> PwTransferManager:
         if self.cloud_rpc_client is None:

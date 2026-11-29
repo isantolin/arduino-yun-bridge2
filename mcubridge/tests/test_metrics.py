@@ -60,6 +60,45 @@ async def test_publish_metrics_publishes_snapshot(runtime_state: RuntimeState, m
     assert decoded.watchdog_interval == 7.5
 
 
+async def test_publish_metrics_includes_typed_mcu_pigweed_samples(
+    runtime_state: RuntimeState,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """MCU pw_metric samples are carried in the daemon's typed telemetry snapshot."""
+    monkeypatch.setattr(RuntimeState, "is_synchronized", property(lambda _self: True))
+    event = asyncio.Event()
+    captured: dict[str, cloud_gateway_pb2.CloudQueuedPublish] = {}
+
+    async def fake_enqueue(message: cloud_gateway_pb2.CloudQueuedPublish) -> None:
+        captured["message"] = message
+        event.set()
+
+    async def read_metrics() -> dict[str, object]:
+        return {"bridge": {"tx_frames": 19, "wcet_ms": 1.25, "enabled": True}}
+
+    task = asyncio.create_task(
+        publish_metrics(
+            runtime_state,
+            fake_enqueue,
+            interval=0.01,
+            min_interval=0.01,
+            mcu_metrics_reader=read_metrics,
+        )
+    )
+    with anyio.fail_after(0.5):
+        await event.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    decoded = mcu_wire_pb2.DaemonMetrics.FromString(captured["message"].payload)
+    assert decoded.mcu_pigweed_metrics_status == "ok"
+    samples = {sample.path: sample for sample in decoded.mcu_pigweed_metrics}
+    assert samples["bridge.tx_frames"].int_value == 19
+    assert samples["bridge.wcet_ms"].float_value == 1.25
+    assert samples["bridge.enabled"].bool_value is True
+
+
 async def test_publish_bridge_snapshots_emits_summary_and_handshake(
     runtime_state: RuntimeState, mocker: MockerFixture
 ) -> None:

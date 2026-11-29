@@ -394,12 +394,27 @@ class DeviceTelemetryService final
     : public mcubridge::gateway::pw_rpc::pwpb::DeviceTelemetry::Service<
           DeviceTelemetryService> {
  public:
-  DeviceTelemetryService(const std::string& device_id, GatewayMetrics& metrics)
-      : device_id_(device_id), metrics_(metrics) {}
+  DeviceTelemetryService(const std::string& device_id, GatewayMetrics& metrics,
+                         TelemetrySnapshotStore& snapshots)
+      : device_id_(device_id), metrics_(metrics), snapshots_(snapshots) {}
 
   pw::Status ReportTelemetry(
       const mcubridge::gateway::pwpb::TelemetryReport::Message& request,
       mcubridge::gateway::pwpb::TelemetryResponse::Message& response) {
+    TelemetrySnapshot snapshot;
+    snapshot.daemon_metrics.assign(request.daemon_metrics_blob.begin(),
+                                   request.daemon_metrics_blob.end());
+    snapshot.system_status.assign(request.system_status_blob.begin(),
+                                  request.system_status_blob.end());
+    snapshot.bridge_snapshot.assign(request.bridge_snapshot_blob.begin(),
+                                    request.bridge_snapshot_blob.end());
+    snapshot.handshake_snapshot.assign(request.handshake_snapshot_blob.begin(),
+                                       request.handshake_snapshot_blob.end());
+    snapshot.captured_at_unix_ms = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch())
+            .count());
+    PW_TRY(snapshots_.Update(device_id_, std::move(snapshot)));
     metrics_.telemetry_reports_total.Increment();
     PW_LOG_INFO(
         "device=%s event=telemetry_reported metrics_bytes=%zu status_bytes=%zu",
@@ -412,6 +427,7 @@ class DeviceTelemetryService final
  private:
   const std::string& device_id_;
   GatewayMetrics& metrics_;
+  TelemetrySnapshotStore& snapshots_;
 };
 
 void LogHandlerRegistrationFailure(std::string_view role,
@@ -657,7 +673,8 @@ class GatewaySession final
       public std::enable_shared_from_this<GatewaySession> {
  public:
   GatewaySession(SSL* ssl, int fd, std::string device_id,
-                 DeviceSessionRegistry& registry, GatewayMetrics& metrics)
+                 DeviceSessionRegistry& registry, GatewayMetrics& metrics,
+                 TelemetrySnapshotStore& snapshots)
       : GatewayTransportSession(ssl, fd, "device", device_id,
                                 DeviceStagingDir(device_id),
                                 /*log_tx_frames=*/false),
@@ -666,7 +683,7 @@ class GatewaySession final
         client_channels_{pw::rpc::Channel::Create<1>(&channel_output_)},
         rpc_client_(client_channels_),
         device_id_(std::move(device_id)),
-        telemetry_service_(device_id_, metrics_),
+        telemetry_service_(device_id_, metrics_, snapshots),
         edge_control_client_(rpc_client_, 1) {}
   GatewaySession(const GatewaySession&) = delete;
   GatewaySession& operator=(const GatewaySession&) = delete;
@@ -848,11 +865,13 @@ class GatewayControlService final
  public:
   GatewayControlService(DeviceSessionRegistry& devices,
                         ClientSessionRegistry& clients, const GatewayAcl& acl,
-                        GatewayMetrics& metrics, std::string client_id)
+                        GatewayMetrics& metrics, TelemetrySnapshotStore& snapshots,
+                        std::string client_id)
       : devices_(devices),
         clients_(clients),
         acl_(acl),
         metrics_(metrics),
+        snapshots_(snapshots),
         client_id_(std::move(client_id)) {}
 
   pw::Status Health(
@@ -875,6 +894,33 @@ class GatewayControlService final
       metrics_.dispatches_failed.Increment();
     }
     return status;
+  }
+
+  pw::Status GetTelemetry(
+      const mcubridge::gateway::pwpb::GetTelemetryRequest::Message& request,
+      mcubridge::gateway::pwpb::TelemetrySnapshotResponse::Message& response) {
+    const std::string target_id(request.target_device_id);
+    constexpr std::string_view operation =
+        "mcubridge.gateway.GatewayControl/GetTelemetry";
+    // Check authorization before looking up the snapshot to avoid leaking
+    // whether a device has recently reported telemetry.
+    if (!acl_.Allows(client_id_, target_id, operation)) {
+      metrics_.acl_denials_total.Increment();
+      PW_LOG_WARN("client=%s event=telemetry_query_denied target=%s",
+                  client_id_.c_str(), target_id.c_str());
+      return pw::Status::PermissionDenied();
+    }
+    PW_TRY_ASSIGN(TelemetrySnapshot snapshot, snapshots_.Get(target_id));
+    response.daemon_metrics_blob.assign(snapshot.daemon_metrics.begin(),
+                                        snapshot.daemon_metrics.end());
+    response.system_status_blob.assign(snapshot.system_status.begin(),
+                                        snapshot.system_status.end());
+    response.bridge_snapshot_blob.assign(snapshot.bridge_snapshot.begin(),
+                                          snapshot.bridge_snapshot.end());
+    response.handshake_snapshot_blob.assign(snapshot.handshake_snapshot.begin(),
+                                             snapshot.handshake_snapshot.end());
+    response.captured_at_unix_ms = snapshot.captured_at_unix_ms;
+    return pw::OkStatus();
   }
 
  private:
@@ -1005,6 +1051,7 @@ class GatewayControlService final
   ClientSessionRegistry& clients_;
   const GatewayAcl& acl_;
   GatewayMetrics& metrics_;
+  TelemetrySnapshotStore& snapshots_;
   std::string client_id_;
 };
 
@@ -1013,14 +1060,14 @@ class GatewayClientSession final : public GatewayTransportSession {
   GatewayClientSession(SSL* ssl, int fd, std::string client_id,
                        DeviceSessionRegistry& devices,
                        ClientSessionRegistry& clients, const GatewayAcl& acl,
-                       GatewayMetrics& metrics)
+                       GatewayMetrics& metrics, TelemetrySnapshotStore& snapshots)
       : GatewayTransportSession(ssl, fd, "client", client_id,
                                 ClientStagingDir(client_id),
                                 /*log_tx_frames=*/true),
         clients_(clients),
         metrics_(metrics),
         client_id_(std::move(client_id)),
-        control_service_(devices, clients, acl, metrics, client_id_),
+        control_service_(devices, clients, acl, metrics, snapshots, client_id_),
         metric_service_(metrics.root_metrics, metrics.root_groups) {}
   GatewayClientSession(const GatewayClientSession&) = delete;
   GatewayClientSession& operator=(const GatewayClientSession&) = delete;
@@ -1074,12 +1121,13 @@ struct SessionTask {
   SessionTask(int client_fd, SSL_CTX* tls_context,
               DeviceSessionRegistry& device_registry,
               ClientSessionRegistry& client_registry, const GatewayAcl& acl,
-              GatewayMetrics& metrics)
+              GatewayMetrics& metrics, TelemetrySnapshotStore& telemetry_snapshots)
       : context(tls_context),
         devices(device_registry),
         clients(client_registry),
         acl_ref(acl),
         metrics_ref(metrics),
+        telemetry_snapshots_ref(telemetry_snapshots),
         fd(client_fd) {}
 
   void Stop() PW_LOCKS_EXCLUDED(mutex) {
@@ -1147,7 +1195,8 @@ struct SessionTask {
     std::shared_ptr<SessionControl> active_session;
     if (identity->role == PeerRole::kDevice) {
       active_session = std::make_shared<GatewaySession>(
-          ssl, client_fd, std::move(identity->id), devices, metrics_ref);
+          ssl, client_fd, std::move(identity->id), devices, metrics_ref,
+          telemetry_snapshots_ref);
     } else {
       active_session = std::make_shared<GatewayClientSession>(
           ssl, client_fd, std::move(identity->id), devices, clients, acl_ref,
@@ -1167,6 +1216,7 @@ struct SessionTask {
   ClientSessionRegistry& clients;
   const GatewayAcl& acl_ref;
   GatewayMetrics& metrics_ref;
+  TelemetrySnapshotStore& telemetry_snapshots_ref;
   std::atomic<bool> done{false};
   pw::sync::Mutex mutex;
   int fd PW_GUARDED_BY(mutex) = -1;
@@ -1388,6 +1438,7 @@ int main(int argc, char** argv) {
   DeviceSessionRegistry device_registry;
   ClientSessionRegistry client_registry;
   GatewayMetrics gateway_metrics;
+  TelemetrySnapshotStore telemetry_snapshots;
   std::vector<std::unique_ptr<SessionTask>> tasks;
   const int listener = startup->listener;
   PW_LOG_INFO(
@@ -1419,7 +1470,7 @@ int main(int argc, char** argv) {
     }
     auto task = std::make_unique<SessionTask>(
         client_fd, startup->tls_context.get(), device_registry, client_registry,
-        startup->acl, gateway_metrics);
+        startup->acl, gateway_metrics, telemetry_snapshots);
     SessionTask* task_ptr = task.get();
     task->worker = pw::thread::Thread(pw::thread::stl::Options(),
                                       [task_ptr] { task_ptr->Run(); });

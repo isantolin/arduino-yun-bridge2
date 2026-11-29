@@ -265,7 +265,14 @@ class SerialTransport:
 
     def decode_log_payload(self, frame_data: bytes) -> str:
         """Detokenize a Pigweed log payload or preserve printable UTF-8 diagnostic text."""
-        return decode_tokenized_log_payload(frame_data, self.detokenizer)
+        return decode_tokenized_log_payload(
+            frame_data,
+            self.detokenizer,
+            on_decode_failure=self._record_pw_log_decode_failure,
+        )
+
+    def _record_pw_log_decode_failure(self) -> None:
+        self.state.metrics.pw_log_detokenize_failures += 1
 
     def switch_local_baudrate(self, target_baud: int) -> None:
         try:

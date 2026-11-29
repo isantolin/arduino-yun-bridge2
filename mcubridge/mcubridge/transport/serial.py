@@ -840,12 +840,39 @@ class SerialTransport:
                 raise
 
     async def transfer_read(self, resource_id: int, *, offset: int = 0) -> bytes:
-        """Read an MCU transfer resource without blocking the asyncio serial loop."""
-        return await self._run_transfer_in_worker(lambda mgr: mgr.read(resource_id, initial_offset=offset))
+        """Read an MCU transfer resource and account for Pigweed transfer telemetry."""
+        started = time.monotonic()
+        try:
+            data = await self._run_transfer_in_worker(lambda mgr: mgr.read(resource_id, initial_offset=offset))
+        except asyncio.CancelledError:
+            self.state.metrics.pw_transfer_aborts += 1
+            raise
+        except Exception:
+            self.state.metrics.pw_transfer_failures += 1
+            raise
+        else:
+            self.state.metrics.pw_transfer_reads += 1
+            self.state.metrics.pw_transfer_bytes_read += len(data)
+            return data
+        finally:
+            self.state.metrics.pw_transfer_duration_ms += (time.monotonic() - started) * 1000.0
 
     async def transfer_write(self, resource_id: int, data: bytes, *, offset: int = 0) -> None:
-        """Write an MCU transfer resource without blocking the asyncio serial loop."""
-        await self._run_transfer_in_worker(lambda mgr: mgr.write(resource_id, data, initial_offset=offset))
+        """Write an MCU transfer resource and account for Pigweed transfer telemetry."""
+        started = time.monotonic()
+        try:
+            await self._run_transfer_in_worker(lambda mgr: mgr.write(resource_id, data, initial_offset=offset))
+        except asyncio.CancelledError:
+            self.state.metrics.pw_transfer_aborts += 1
+            raise
+        except Exception:
+            self.state.metrics.pw_transfer_failures += 1
+            raise
+        else:
+            self.state.metrics.pw_transfer_writes += 1
+            self.state.metrics.pw_transfer_bytes_written += len(data)
+        finally:
+            self.state.metrics.pw_transfer_duration_ms += (time.monotonic() - started) * 1000.0
 
     async def _invoke_unary_once(
         self,

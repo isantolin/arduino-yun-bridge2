@@ -851,7 +851,7 @@ TEST_F(BridgeEdgePathsFixture, ReinitializationCancelsPendingTimers) {
   ba.setPendingBaudrate(57600U);
   char oversized_secret[256];
   memset(oversized_secret, 'x', sizeof(oversized_secret));
-  oversized_secret[sizeof(oversized_secret) - 1U] = '\\0';
+  oversized_secret[sizeof(oversized_secret) - 1U] = '\0';
   Bridge.begin(0U, oversized_secret);  // Fail after runtime reinitialization.
 
   EXPECT_EQ(0U, ba.pendingBaudrate());
@@ -870,7 +870,7 @@ TEST_F(BridgeEdgePathsFixture, ReinitializationCancelsBootloaderTimer) {
     ba.startBootloaderTimerForCoverage();
     char oversized_secret[256];
     memset(oversized_secret, 'x', sizeof(oversized_secret));
-    oversized_secret[sizeof(oversized_secret) - 1U] = '\\0';
+    oversized_secret[sizeof(oversized_secret) - 1U] = '\0';
     Bridge.begin(0U, oversized_secret);  // Early return must cancel old timer.
     ba.advanceTimerClock(bridge::config::BOOTLOADER_DELAY_MS + 100U);
     _exit(1);

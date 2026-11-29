@@ -619,7 +619,16 @@ void BridgeClass::begin(uint32_t baudrate, const char* secret) {
     return;
   }
 
-  if (baudrate > 0 && _hardware_serial) _hardware_serial->begin(baudrate);
+  if (baudrate > 0 && _hardware_serial) {
+#if defined(ARDUINO_ARCH_ESP32)
+    // ESP32-S3 Nano routes UART0 through the board's remapped RX/TX pins.
+    // Pass them explicitly: relying on the SoC defaults can leave the
+    // HardwareSerial driver detached from the board UART pins.
+    _hardware_serial->begin(baudrate, SERIAL_8N1, RX, TX);
+#else
+    _hardware_serial->begin(baudrate);
+#endif
+  }
   _setFlag(FLAG_TX_ENABLED, true);
   _baudrate_timer.Cancel();
   _bootloader_timer.Cancel();

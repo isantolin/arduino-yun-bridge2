@@ -75,7 +75,7 @@ _HANDSHAKE_RAW_NAMES: Final[frozenset[str]] = frozenset(
 )
 _SERIAL_STATUS_CODES: Final[frozenset[int]] = SERIAL_FAILURE_STATUS_CODES | SERIAL_SUCCESS_STATUS_CODES
 _STREAM_EVENT_QUEUE_MAX: Final[int] = 64
-_TRANSFER_CHUNK_SIZE_BYTES: Final[int] = 128
+_TRANSFER_CHUNK_SIZE_BYTES: Final[int] = 64
 
 DEFAULT_TOKEN_DATABASE_CANDIDATES: Final[tuple[Path, ...]] = (
     Path("/etc/mcubridge/token_databases"),

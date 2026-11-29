@@ -626,6 +626,13 @@ class RuntimeState:
             mcu_status_counts=mcu_status_counts,
             mcu_pigweed_metrics=pigweed_metric_samples,
             mcu_pigweed_metrics_status=self.mcu_pigweed_metrics_status,
+            pw_transfer_reads=self.metrics.pw_transfer_reads,
+            pw_transfer_writes=self.metrics.pw_transfer_writes,
+            pw_transfer_bytes_read=self.metrics.pw_transfer_bytes_read,
+            pw_transfer_bytes_written=self.metrics.pw_transfer_bytes_written,
+            pw_transfer_failures=self.metrics.pw_transfer_failures,
+            pw_transfer_aborts=self.metrics.pw_transfer_aborts,
+            pw_transfer_duration_ms=self.metrics.pw_transfer_duration_ms,
         )
 
     def build_status_snapshot(self) -> cloud_gateway_pb2.BridgeStatus:

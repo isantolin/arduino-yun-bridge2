@@ -257,7 +257,7 @@ AVR_DOUBLE_CONFIG='#if defined(__AVR__) && !defined(PB_CONVERT_DOUBLE_FLOAT)
 if ! grep -qF "$AVR_DOUBLE_CONFIG" "$NANOPB_HEADER"; then
     tmp_header=$(mktemp "${NANOPB_HEADER}.XXXXXX")
     {
-        printf '%s\\n\\n' "$AVR_DOUBLE_CONFIG"
+        printf '%s\n\n' "$AVR_DOUBLE_CONFIG"
         cat "$NANOPB_HEADER"
     } > "$tmp_header"
     mv "$tmp_header" "$NANOPB_HEADER"

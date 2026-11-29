@@ -19,7 +19,7 @@ import os
 import socket
 from pathlib import Path
 import time
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Mapping
 from typing import Any, Final, Protocol, cast
 
 import anyio
@@ -133,8 +133,9 @@ def flatten_pigweed_metric_tree(tree: Any) -> dict[str, Any]:
     flattened: dict[str, Any] = {}
 
     def _visit(node: Any, prefix: str) -> None:
-        if isinstance(node, dict):
-            for key, value in node.items():
+        if isinstance(node, Mapping):
+            mapping = cast(Mapping[str, Any], node)
+            for key, value in mapping.items():
                 path = f"{prefix}.{key}" if prefix else str(key)
                 _visit(value, path)
         elif prefix and isinstance(node, (bool, int, float, str)):
@@ -786,8 +787,12 @@ class SerialTransport:
 
         async with self._metric_read_lock:
             rpcs = self.rpc_client.channel(protocol.HDLC_ADDRESS_RPC).rpcs
-            worker = asyncio.create_task(
+            worker_coro = cast(
+                Coroutine[Any, Any, dict[str, Any]],
                 asyncio.to_thread(metric_parser.parse_metrics, rpcs, self.detokenizer, timeout_s),
+            )
+            worker: asyncio.Task[dict[str, Any]] = asyncio.create_task(
+                worker_coro,
                 name="mcubridge-pw-metric-read",
             )
             try:

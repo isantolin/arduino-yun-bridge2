@@ -12,8 +12,12 @@ on:
     paths:
       - '1_compile.sh'
       - 'mcubridge/Makefile'
+      - 'mcubridge/mcubridge/**'
+      - 'mcubridge/tokens.csv'
+      - 'mcubridge/pyproject.toml'
+      - 'mcubridge/requirements*.txt'
       - 'feeds/**'
-      - 'requirements/runtime.toml'
+      - 'requirements/**'
       - 'tools/audit/sync_runtime_deps.py'
       - 'tools/protocol/**'
       - 'tools/ci/apt_update_with_fallback.sh'

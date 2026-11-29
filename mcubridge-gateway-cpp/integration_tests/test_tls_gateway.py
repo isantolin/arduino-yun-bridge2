@@ -601,14 +601,13 @@ class GatewayTlsIdentityTests(unittest.TestCase):
         client_peer = _TlsRpcPeer(self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key))
         try:
             report_method = dev_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry
-            report = report_method(
-                gateway_control_pb2.TelemetryReport(
-                    daemon_metrics_blob=b"metrics-snapshot",
-                    system_status_blob=b"system-snapshot",
-                    bridge_snapshot_blob=b"bridge-snapshot",
-                    handshake_snapshot_blob=b"handshake-snapshot",
-                )
-            )
+            expected_blobs = {
+                "daemon_metrics_blob": b"m" * 2048,
+                "system_status_blob": b"s" * 2048,
+                "bridge_snapshot_blob": b"b" * 2048,
+                "handshake_snapshot_blob": b"h" * 2048,
+            }
+            report = report_method(gateway_control_pb2.TelemetryReport(**expected_blobs))
             assert report.status == pw_status.Status.OK
             assert report.response.acknowledged
             self.gateway.wait_for("device=device-01 event=telemetry_reported")
@@ -617,10 +616,10 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             result = get_telemetry(gateway_control_pb2.GetTelemetryRequest(target_device_id="device-01"))
             assert not client_peer.errors
             assert result.status == pw_status.Status.OK
-            assert result.response.daemon_metrics_blob == b"metrics-snapshot"
-            assert result.response.system_status_blob == b"system-snapshot"
-            assert result.response.bridge_snapshot_blob == b"bridge-snapshot"
-            assert result.response.handshake_snapshot_blob == b"handshake-snapshot"
+            assert result.response.daemon_metrics_blob == expected_blobs["daemon_metrics_blob"]
+            assert result.response.system_status_blob == expected_blobs["system_status_blob"]
+            assert result.response.bridge_snapshot_blob == expected_blobs["bridge_snapshot_blob"]
+            assert result.response.handshake_snapshot_blob == expected_blobs["handshake_snapshot_blob"]
             assert result.response.captured_at_unix_ms > 0
         finally:
             client_peer.close()

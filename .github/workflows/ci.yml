@@ -211,6 +211,11 @@ jobs:
             echo "::error::Missing or empty Pigweed pw_tokenizer database: arduino-logs/arduino-avr-mega/BridgeControl/tokens.csv"
             exit 1
           fi
+          if ! cmp -s arduino-logs/arduino-avr-mega/BridgeControl/tokens.csv mcubridge/mcubridge/tokens.csv; then
+            echo "::error::Bundled daemon token database is stale; regenerate it from the BridgeControl firmware ELF."
+            diff -u mcubridge/mcubridge/tokens.csv arduino-logs/arduino-avr-mega/BridgeControl/tokens.csv || true
+            exit 1
+          fi
       - name: Cache Bloaty (Pigweed pw_bloat)
         uses: actions/cache@v6
         with:

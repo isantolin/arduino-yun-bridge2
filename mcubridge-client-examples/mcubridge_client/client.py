@@ -144,19 +144,19 @@ class GatewayConnection:
     def close(self) -> None:
         logger.info("Gateway connection: closing", reader_alive=self.reader_thread.is_alive())
         self.running = False
+        # Shutdown must happen before join and outside _io_lock: the reader may
+        # be blocked inside SSLSocket.recv() while holding that lock. shutdown()
+        # interrupts the pending read and lets the reader release the lock.
+        self._closed = True
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)
+        except OSError as exc:
+            logger.debug("Socket shutdown error ignored", error=str(exc))
         self.reader_thread.join(timeout=2)
-        with self._io_lock:
-            self._closed = True
-            # shutdown() sends EOF immediately so the Gateway releases the
-            # client principal before any subsequent session with the same ID.
-            try:
-                self.sock.shutdown(socket.SHUT_RDWR)
-            except OSError as exc:
-                logger.debug("Socket shutdown error ignored", error=str(exc))
-            try:
-                self.sock.close()
-            except OSError as exc:
-                logger.debug("Socket close error ignored", error=str(exc))
+        try:
+            self.sock.close()
+        except OSError as exc:
+            logger.debug("Socket close error ignored", error=str(exc))
         logger.info("Gateway connection: closed", reader_alive=self.reader_thread.is_alive())
 
 

@@ -38,6 +38,20 @@ from .storage import LmdbCache, LmdbDeque
 
 logger = structlog.get_logger("mcubridge.state")
 
+def _truncate_utf8(value: str, max_bytes: int) -> str:
+    """Truncate UTF-8 text at a code-point boundary without suppressing decode errors."""
+    encoded = value.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return value
+    truncated = encoded[:max_bytes]
+    while truncated:
+        try:
+            return truncated.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            truncated = truncated[: exc.start]
+    return ""
+
+
 
 def terminate_pid_tree(pid: int, timeout: float = float(protocol.PROCESS_KILL_TIMEOUT_SECONDS)) -> None:
     """Recursively terminate an arbitrary process tree by root PID. [SIL-2]"""
@@ -566,7 +580,7 @@ class RuntimeState:
         metric_items = sorted(self.mcu_pigweed_metrics.items())
         metrics_truncated = len(metric_items) > 32
         for path, value in metric_items[:32]:
-            path = path.encode("utf-8")[:96].decode("utf-8", errors="ignore")
+            path = _truncate_utf8(path, 96)
             if not path:
                 continue
             if isinstance(value, bool):
@@ -576,7 +590,7 @@ class RuntimeState:
             elif isinstance(value, float) and math.isfinite(value):
                 sample = mcu_wire_pb2.PigweedMetricSample(path=path, float_value=value)
             elif isinstance(value, str):
-                text_value = value.encode("utf-8")[:64].decode("utf-8", errors="ignore")
+                text_value = _truncate_utf8(value, 64)
                 sample = mcu_wire_pb2.PigweedMetricSample(path=path, text_value=text_value)
             else:
                 continue

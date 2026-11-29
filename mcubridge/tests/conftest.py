@@ -376,6 +376,7 @@ def mock_serial() -> AsyncMock:
     mock = AsyncMock()
     mock.invoke_rpc = AsyncMock(return_value=True)
     mock.send_console = AsyncMock(return_value=True)
+    mock.read_mcu_pigweed_metrics = AsyncMock(return_value={})
     mock.rpc_channel = MagicMock()
     mock.rpc_channel.method.side_effect = str
     mock.rpcs = MagicMock()

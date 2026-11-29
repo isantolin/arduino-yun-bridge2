@@ -326,8 +326,9 @@ def test_pw_services_integrity() -> None:
     assert methods["GetResourceStatus"].type.name == "UNARY"
 
     metric_service = protocol.PW_SERVICES["pw.metric.proto.MetricService"]
-    assert set(metric_service.methods) == {"Get"}
-    assert metric_service.methods["Get"].type.name == "SERVER_STREAMING"
+    metric_methods = {method.name: method for method in metric_service.methods}
+    assert set(metric_methods) == {"Get"}
+    assert metric_methods["Get"].type.name == "SERVER_STREAMING"
 
 
 def test_pw_transfer_service_resolves_through_daemon_rpc_client() -> None:
@@ -594,6 +595,7 @@ def test_mcu_wire_options_and_telemetry_contract_ssot() -> None:
     assert parsed_limits[("LinkSync", "nonce")] == protocol.HANDSHAKE_NONCE_LENGTH
     assert parsed_limits[("LinkSync", "tag")] == protocol.HANDSHAKE_TAG_LENGTH
     assert parsed_limits[("LinkSync", "mcu_nonce")] == protocol.HANDSHAKE_NONCE_LENGTH
+    assert parsed_counts[("DaemonMetrics", "mcu_pigweed_metrics")] == 32
 
     gw_proto = (repo_root / "tools/protocol/gateway/gateway_control.proto").read_text(encoding="utf-8")
     gw_block = re.search(r"message\s+TelemetryReport\s*\{([^}]*)\}", gw_proto, re.DOTALL)

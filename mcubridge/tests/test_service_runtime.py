@@ -283,7 +283,7 @@ async def test_runtime_service_run_and_teardown_exceptions(mock_bridge_service: 
     mock_spool.close.side_effect = OSError("spool close error")
     service.cloud_spool = mock_spool
 
-    mock_cache = AsyncMock()
+    mock_cache = MagicMock()
     mock_cache.close.side_effect = lmdb.Error("db error")
     state.datastore_cache = mock_cache
 

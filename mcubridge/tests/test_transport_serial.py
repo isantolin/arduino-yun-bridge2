@@ -253,12 +253,15 @@ def test_serial_transport_switch_local_baudrate_error(
 
 
 async def test_read_mcu_pigweed_metrics_flattens_tree(
-    mock_serial_setup: tuple[SerialTransport, RuntimeState, MagicMock],
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Read upstream MetricService data on a worker and flatten tokenized paths."""
-    transport, _state, mock_serial = mock_serial_setup
+    transport = SerialTransport(runtime_config, runtime_state, None)
+    mock_serial = MagicMock(spec=serial.Serial)
     mock_serial.is_open = True
+    transport.serial = mock_serial
 
     def parse_metrics(_rpcs: object, _detokenizer: object, timeout_s: float) -> dict[str, object]:
         assert timeout_s == 0.25
@@ -272,12 +275,15 @@ async def test_read_mcu_pigweed_metrics_flattens_tree(
 
 
 async def test_metric_service_stream_responses_route_to_upstream_pw_rpc_client(
-    mock_serial_setup: tuple[SerialTransport, RuntimeState, MagicMock],
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
     mocker: MockerFixture,
 ) -> None:
     """MetricService is not an application OperationSpec, but is a registered pw_rpc client."""
-    transport, _state, mock_serial = mock_serial_setup
+    transport = SerialTransport(runtime_config, runtime_state, None)
+    mock_serial = MagicMock(spec=serial.Serial)
     mock_serial.is_open = True
+    transport.serial = mock_serial
     service_id = pw_ids.calculate("pw.metric.proto.MetricService")
     method_id = pw_ids.calculate("Get")
     request = RpcPacket(

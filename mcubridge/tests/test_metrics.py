@@ -82,7 +82,7 @@ async def test_publish_metrics_includes_typed_mcu_pigweed_samples(
         event.set()
 
     async def read_metrics() -> dict[str, object]:
-        return {"bridge": {"tx_frames": 19, "wcet_ms": 1.25, "enabled": True}}
+        return {"bridge.tx_frames": 19, "bridge.wcet_ms": 1.25, "bridge.enabled": True}
 
     task = asyncio.create_task(
         publish_metrics(

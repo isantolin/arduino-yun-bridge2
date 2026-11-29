@@ -92,7 +92,7 @@ def test_pw_log_plain_text_fallback_and_binary_decode_failure_are_counted() -> N
         assert transport.decode_log_payload(b"plain diagnostic\n") == "plain diagnostic"
         assert state.metrics.pw_log_detokenize_failures == 0
 
-        undecodable = transport.decode_log_payload(b"\\x00\\xff")
+        undecodable = transport.decode_log_payload(b"\x00\xff")
         assert undecodable
         assert state.metrics.pw_log_detokenize_failures == 1
     finally:
@@ -114,7 +114,7 @@ def test_pw_tokenizer_loads_multi_target_database_directory(
     for filename, message in formats.items():
         token = pw_tokenizer_65599_hash(message)
         (database / filename).write_text(
-            f'{token:08x},          ,"","{message}"\\n',
+            f'{token:08x},          ,"","{message}"\n',
             encoding="utf-8",
         )
         encoded.append((token, message))

@@ -252,6 +252,25 @@ def test_serial_transport_switch_local_baudrate_error(
         switch_baud(99999999)
 
 
+async def test_read_mcu_pigweed_metrics_flattens_tree(
+    mock_serial_setup: tuple[SerialTransport, RuntimeState, MagicMock],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Read upstream MetricService data on a worker and flatten tokenized paths."""
+    transport, _state, mock_serial = mock_serial_setup
+    mock_serial.is_open = True
+
+    def parse_metrics(_rpcs: object, _detokenizer: object, timeout_s: float) -> dict[str, object]:
+        assert timeout_s == 0.25
+        return {"bridge": {"tx_frames": 7, "timing": {"wcet_us": 12.5}}}
+
+    monkeypatch.setattr("mcubridge.transport.serial.metric_parser.parse_metrics", parse_metrics)
+    assert await transport.read_mcu_pigweed_metrics(timeout_s=0.25) == {
+        "bridge.tx_frames": 7,
+        "bridge.timing.wcet_us": 12.5,
+    }
+
+
 async def test_pw_transfer_manager_reads_and_writes_with_offsets(
     runtime_config: RuntimeConfig,
     runtime_state: RuntimeState,

@@ -13,7 +13,7 @@ import time
 from typing import Any, cast
 import unittest
 
-from mcubridge.protocol import protocol
+from mcubridge.protocol import mcu_wire_pb2, protocol
 from mcubridge.protocol.gateway import gateway_control_pb2
 import pw_hdlc.decode
 import pw_hdlc.encode
@@ -668,6 +668,57 @@ class GatewayTlsIdentityTests(unittest.TestCase):
         finally:
             client_peer.close()
             self.gateway.wait_for("client=operator-01 event=session_closed")
+
+    def test_gateway_round_trips_typed_pw_log_and_transfer_metrics(self) -> None:
+        """Typed daemon counters survive device ingestion and authorized Gateway retrieval."""
+        dev_peer = _TlsRpcPeer(self.gateway.connect(self.certs.valid_cert, self.certs.valid_key))
+        client_peer = _TlsRpcPeer(self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key))
+        try:
+            daemon_metrics = mcu_wire_pb2.DaemonMetrics(
+                pw_transfer_reads=3,
+                pw_transfer_writes=4,
+                pw_transfer_bytes_read=128,
+                pw_transfer_bytes_written=256,
+                pw_transfer_failures=2,
+                pw_transfer_aborts=1,
+                pw_transfer_duration_ms=17.5,
+                pw_log_frames_received=11,
+                pw_log_detokenize_failures=2,
+            )
+            encoded_metrics = daemon_metrics.SerializeToString()
+            report_method = dev_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry
+            report = report_method(
+                gateway_control_pb2.TelemetryReport(
+                    daemon_metrics_blob=encoded_metrics,
+                    system_status_blob=b"healthy",
+                )
+            )
+            assert report.status == pw_status.Status.OK
+            assert report.response.acknowledged
+            self.gateway.wait_for("device=device-01 event=telemetry_reported")
+
+            get_telemetry = client_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.GatewayControl.GetTelemetry
+            result = get_telemetry(
+                gateway_control_pb2.GetTelemetryRequest(target_device_id="device-01")
+            )
+            assert not client_peer.errors
+            assert result.status == pw_status.Status.OK
+            assert result.response.daemon_metrics_blob == encoded_metrics
+            received = mcu_wire_pb2.DaemonMetrics.FromString(result.response.daemon_metrics_blob)
+            assert received.pw_transfer_reads == 3
+            assert received.pw_transfer_writes == 4
+            assert received.pw_transfer_bytes_read == 128
+            assert received.pw_transfer_bytes_written == 256
+            assert received.pw_transfer_failures == 2
+            assert received.pw_transfer_aborts == 1
+            assert received.pw_transfer_duration_ms == 17.5
+            assert received.pw_log_frames_received == 11
+            assert received.pw_log_detokenize_failures == 2
+        finally:
+            client_peer.close()
+            dev_peer.close()
+            self.gateway.wait_for("client=operator-01 event=session_closed")
+            self.gateway.wait_for("device=device-01 event=session_closed")
 
     def _dispatch_status(self, target_device_id: str, operation: str) -> Any:
         client_peer = _TlsRpcPeer(self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key))

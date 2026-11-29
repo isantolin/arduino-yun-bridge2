@@ -100,3 +100,13 @@ The MCU `FileSystemService.Read` stream, the transitional unary `FileSystemServi
 - `FileSystemService.Remove` remains as the administrative unlink operation under `file_system_root`; it is not a content-transfer protocol. `Bridge.transferClient()` remains available for outgoing MCU `pw_transfer` operations.
 
 The Python daemon owns the edge MPU filesystem, and the standalone C++ service in `mcubridge-gateway-cpp` (ADR-0003) is the sole central Gateway implementation using upstream `pw::rpc::Server`, `pw::transfer::TransferService`, `pw_hdlc`, and mutually authenticated TLS 1.3 with SPIFFE URI-SAN identity extraction. Production distribution of `mcubridge-gateway-cpp` uses `cmake --install`, the hardened multi-stage OCI `mcubridge-gateway-cpp/Dockerfile`, and the sandboxed Linux `systemd` service under `mcubridge-gateway-cpp/deploy/`. All host, clang-tidy, emulator, and 32-bit firmware CI scripts share the single cooperative `pw_transfer`/`pw_log` staging helper `stage_cooperative_pw_transfer()` in `tools/ci/arduino_toolchains.sh`. Physical UART/HDLC testing against real hardware remains deferred as a separate hardware release gate.
+
+## Cancellation and session-lifecycle guarantees
+
+The daemon and serial transport treat cancellation as a resource-lifecycle boundary, not as permission to abandon background work:
+
+- Blocking pyserial operations run through shielded worker tasks. If the asyncio caller is cancelled, the transport drains the executor worker before propagating cancellation; a serial-open worker that completes during cancellation retains its handle so the session finalizer can close it.
+- RPC packet-writer tasks are cancelled and awaited during reset. The transport closes the RPC output gate before draining writers, so callbacks arriving late from Pigweed workers cannot enqueue packets into a disconnected or stopped session.
+- Serial disconnect, connect_and_run() finalization, and stop() all use the same reset/drain path. stop() does not return until active pw_transfer worker operations have completed and the transfer Manager has been reset.
+- Daemon fallback background tasks created outside the TaskGroup are cancelled and awaited during runtime shutdown; they cannot outlive the runtime cleanup sequence.
+- Regression tests cover repeated cancellation while a blocking serial read is active, RPC writer draining and rejection of late output, and fallback daemon task draining. These are host-level lifecycle tests; they do not certify physical UART/HDLC behavior or EEPROM power-loss semantics.

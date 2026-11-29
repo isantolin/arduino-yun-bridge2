@@ -579,19 +579,19 @@ class RuntimeState:
         pigweed_metric_samples: list[mcu_wire_pb2.PigweedMetricSample] = []
         metric_items = sorted(self.mcu_pigweed_metrics.items())
         metrics_truncated = len(metric_items) > 32
-        for path, value in metric_items[:32]:
-            path = _truncate_utf8(path, 96)
-            if not path:
+        for metric_path, value in metric_items[:32]:
+            metric_path = _truncate_utf8(metric_path, 96)
+            if not metric_path:
                 continue
             if isinstance(value, bool):
-                sample = mcu_wire_pb2.PigweedMetricSample(path=path, bool_value=value)
+                sample = mcu_wire_pb2.PigweedMetricSample(path=metric_path, bool_value=value)
             elif isinstance(value, int) and -(1 << 63) <= value < (1 << 63):
-                sample = mcu_wire_pb2.PigweedMetricSample(path=path, int_value=value)
+                sample = mcu_wire_pb2.PigweedMetricSample(path=metric_path, int_value=value)
             elif isinstance(value, float) and math.isfinite(value):
-                sample = mcu_wire_pb2.PigweedMetricSample(path=path, float_value=value)
+                sample = mcu_wire_pb2.PigweedMetricSample(path=metric_path, float_value=value)
             elif isinstance(value, str):
                 text_value = _truncate_utf8(value, 64)
-                sample = mcu_wire_pb2.PigweedMetricSample(path=path, text_value=text_value)
+                sample = mcu_wire_pb2.PigweedMetricSample(path=metric_path, text_value=text_value)
             else:
                 continue
             pigweed_metric_samples.append(sample)

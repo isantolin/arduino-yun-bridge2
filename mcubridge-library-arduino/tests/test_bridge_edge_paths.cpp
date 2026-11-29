@@ -841,6 +841,39 @@ TEST_F(BridgeEdgePathsFixture, AllTimersAndEtlErrorCoverage) {
   EXPECT_FALSE(ba.isTxEnabled());
 }
 
+TEST_F(BridgeEdgePathsFixture, ReinitializationCancelsPendingTimers) {
+  BiStream stream;
+  reset_bridge_core(Bridge, stream, 0, nullptr);
+  auto& ba = TestAccessor::create(Bridge);
+
+  ba.startTimersForCoverage();
+  ba.setPendingBaudrate(57600U);
+  ba.invokeInitializeRuntime();
+
+  EXPECT_EQ(0U, ba.pendingBaudrate());
+  ba.setIdle();
+  ba.setTxEnabled(true);
+  ba.advanceTimerClock(300000U);
+  EXPECT_TRUE(ba.isTxEnabled());
+}
+
+TEST_F(BridgeEdgePathsFixture, ReinitializationCancelsBootloaderTimer) {
+  const pid_t pid = fork();
+  if (pid == 0) {
+    BiStream stream;
+    reset_bridge_core(Bridge, stream, 0, nullptr);
+    auto& ba = TestAccessor::create(Bridge);
+    ba.startBootloaderTimerForCoverage();
+    ba.invokeInitializeRuntime();
+    ba.advanceTimerClock(bridge::config::BOOTLOADER_DELAY_MS + 100U);
+    _exit(1);
+  }
+  int status = 0;
+  waitpid(pid, &status, 0);
+  EXPECT_TRUE(WIFEXITED(status));
+  EXPECT_EQ(1, WEXITSTATUS(status));
+}
+
 TEST_F(BridgeEdgePathsFixture, BootloaderTimerAndHalCoverage) {
   pid_t pid = fork();
   if (pid == 0) {

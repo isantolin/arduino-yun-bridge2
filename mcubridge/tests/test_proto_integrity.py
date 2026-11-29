@@ -573,24 +573,29 @@ def test_mcu_wire_options_and_telemetry_contract_ssot() -> None:
     repo_root = Path(__file__).resolve().parent.parent.parent
     options_text = (repo_root / "tools/protocol/mcu_wire.options").read_text(encoding="utf-8")
     parsed_limits: dict[tuple[str, str], int] = {}
+    parsed_counts: dict[tuple[str, str], int] = {}
     for line in options_text.splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
-        match = re.match(r"^rpc\.pb\.(\w+)\.(\w+)\s+max_size:(\d+)$", stripped)
+        match = re.match(r"^rpc\.pb\.(\w+)\.(\w+)\s+max_(size|count):(\d+)$", stripped)
         assert match is not None, f"Unexpected mcu_wire.options entry: {stripped}"
-        msg_name, field_name, max_size_str = match.groups()
-        max_size = int(max_size_str)
-        assert max_size > 0, f"max_size must be positive for {msg_name}.{field_name}"
+        msg_name, field_name, option_kind, value_str = match.groups()
+        value = int(value_str)
+        assert value > 0, f"{option_kind} must be positive for {msg_name}.{field_name}"
         msg_desc = mcu_wire_pb2.DESCRIPTOR.message_types_by_name.get(msg_name)
         assert msg_desc is not None, f"mcu_wire.options references unknown message: {msg_name}"
         field_desc = msg_desc.fields_by_name.get(field_name)
         assert field_desc is not None, f"mcu_wire.options references unknown field: {msg_name}.{field_name}"
-        assert field_desc.type in (
-            FieldDescriptor.TYPE_BYTES,
-            FieldDescriptor.TYPE_STRING,
-        ), f"mcu_wire.options max_size applied to non-bytes/string field: {msg_name}.{field_name}"
-        parsed_limits[(msg_name, field_name)] = max_size
+        if option_kind == "size":
+            assert field_desc.type in (
+                FieldDescriptor.TYPE_BYTES,
+                FieldDescriptor.TYPE_STRING,
+            ), f"mcu_wire.options max_size applied to non-bytes/string field: {msg_name}.{field_name}"
+            parsed_limits[(msg_name, field_name)] = value
+        else:
+            assert field_desc.is_repeated, f"mcu_wire.options max_count applied to non-repeated field: {msg_name}.{field_name}"
+            parsed_counts[(msg_name, field_name)] = value
 
     assert parsed_limits[("LinkSync", "nonce")] == protocol.HANDSHAKE_NONCE_LENGTH
     assert parsed_limits[("LinkSync", "tag")] == protocol.HANDSHAKE_TAG_LENGTH

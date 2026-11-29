@@ -19,6 +19,7 @@ plugins:
     out: .
     exclude_types:
       - "rpc.pb.DaemonMetrics"
+      - "rpc.pb.PigweedMetricSample"
 
   # 4. Upstream Pigweed RPC server/client stubs for the MCU wire services.
   - local: ["python3", "protoc_gen_mcu_rpc.py"]

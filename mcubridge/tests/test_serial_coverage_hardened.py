@@ -248,14 +248,50 @@ async def test_serial_transport_detokenizer_with_database(tmp_path: Path, monkey
 
 
 @pytest.mark.asyncio
+async def test_serial_transport_loads_directory_token_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A packaged directory can combine token databases from multiple MCU targets."""
+    database_dir = tmp_path / "token_databases"
+    database_dir.mkdir()
+    (database_dir / "samd21.pw_tokenizer.csv").write_text('12345678,          ,"","SAMD21 booted"\n', encoding="utf-8")
+    monkeypatch.setenv("MCUBRIDGE_TOKEN_DATABASE", str(database_dir))
+
+    detokenizer = SerialTransport.init_detokenizer()
+
+    assert detokenizer.database is not None
+    assert "SAMD21 booted" in str(detokenizer.detokenize(b"\x78\x56\x34\x12"))
+
+
+@pytest.mark.asyncio
+async def test_serial_transport_loads_bundled_token_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The OpenWrt package carries the firmware-matched token database with the daemon."""
+    bundled_path = Path(__file__).resolve().parents[1] / "mcubridge" / "tokens.csv"
+    assert bundled_path.is_file()
+    monkeypatch.delenv("MCUBRIDGE_TOKEN_DATABASE", raising=False)
+    monkeypatch.setattr(
+        "mcubridge.transport.serial.DEFAULT_TOKEN_DATABASE_CANDIDATES",
+        (bundled_path,),
+    )
+
+    detokenizer = SerialTransport.init_detokenizer()
+
+    assert detokenizer.database is not None
+    assert len(detokenizer.database) >= 100
+
+
+@pytest.mark.asyncio
 async def test_serial_transport_detokenizer_invalid_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     bad_file = tmp_path / "invalid_tokens.csv"
     bad_file.write_text("invalid_not_hex,not_a_valid_token\n", encoding="utf-8")
     monkeypatch.setenv("MCUBRIDGE_TOKEN_DATABASE", str(bad_file))
 
+    bundled_path = Path(__file__).resolve().parents[1] / "mcubridge" / "tokens.csv"
+    monkeypatch.setattr(
+        "mcubridge.transport.serial.DEFAULT_TOKEN_DATABASE_CANDIDATES",
+        (bundled_path,),
+    )
     dt = SerialTransport.init_detokenizer()
-    assert dt is not None
-    assert dt.database is None or len(dt.database) == 0
+    assert dt.database is not None
+    assert len(dt.database) >= 100
 
 
 @pytest.mark.asyncio
@@ -269,7 +305,7 @@ async def test_serial_transport_feed_hdlc_log_frame(tmp_path: Path, monkeypatch:
     monkeypatch.setenv("MCUBRIDGE_TOKEN_DATABASE", str(csv_file))
 
     state = RuntimeState()
-    transport = SerialTransport(RuntimeConfig(), state, None)
+    transport = SerialTransport(RuntimeConfig(serial_shared_secret=b"", allow_insecure_link=True), state, None)
     # 4-byte little-endian token + ZigZag varint for int 42 (84 = 0x54)
     log_payload = token.to_bytes(4, "little") + b"\x54"
     log_frame = ui_frame(protocol.HDLC_ADDRESS_LOG, log_payload)
@@ -278,14 +314,18 @@ async def test_serial_transport_feed_hdlc_log_frame(tmp_path: Path, monkeypatch:
     assert transport.detokenizer is not None
     assert transport.detokenizer.database is not None
     assert transport.decode_log_payload(log_payload) == "Phase2 log value=42"
+    assert state.metrics.pw_log_frames_received == 1
+    assert state.metrics.pw_log_detokenize_failures == 0
 
     # Also verify plain ASCII runtime diagnostic frames (such as MCU_STACK_WATERMARK)
     ascii_payload = b"MCU_STACK_WATERMARK arch=SAMD21 used=1824 budget=26112"
     ascii_frame = ui_frame(protocol.HDLC_ADDRESS_LOG, ascii_payload)
     await transport.feed_data(ascii_frame)
     assert transport.decode_log_payload(ascii_payload) == ascii_payload.decode("utf-8")
+    assert state.metrics.pw_log_detokenize_failures == 0
     # And non-printable UTF-8 / non-UTF8 unknown binary payload fallbacks
     assert transport.decode_log_payload(b"\x01\x02\x03").startswith("$")
     binary_frame = ui_frame(protocol.HDLC_ADDRESS_LOG, b"\xff\xfe\xfd\xfc")
     await transport.feed_data(binary_frame)
+    assert state.metrics.pw_log_detokenize_failures == 2
     state.cleanup()

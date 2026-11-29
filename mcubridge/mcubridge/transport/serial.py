@@ -19,10 +19,11 @@ import os
 import socket
 from pathlib import Path
 import time
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Mapping
 from typing import Any, Final, Protocol, cast
 
 import anyio
+from pw_metric import metric_parser
 from pw_transfer.client import Error as PwTransferError, Manager as PwTransferManager
 import serial
 import structlog
@@ -32,6 +33,7 @@ from pw_hdlc.decode import Frame, FrameDecoder, FrameStatus
 from pw_hdlc.encode import ui_frame
 from pw_rpc import ids as pw_ids, packets as pw_packets
 from pw_rpc.callback_client.call import UnaryCall
+from pw_rpc.callback_client.errors import RpcError, RpcTimeout
 from pw_rpc.callback_client.impl import Impl as PwCallbackClientImpl
 from pw_rpc.client import Client as PwRpcClient
 from pw_rpc.descriptors import Channel as PwRpcChannel, Method as PwRpcMethod, RpcIds
@@ -73,12 +75,16 @@ _HANDSHAKE_RAW_NAMES: Final[frozenset[str]] = frozenset(
 )
 _SERIAL_STATUS_CODES: Final[frozenset[int]] = SERIAL_FAILURE_STATUS_CODES | SERIAL_SUCCESS_STATUS_CODES
 _STREAM_EVENT_QUEUE_MAX: Final[int] = 64
-_TRANSFER_CHUNK_SIZE_BYTES: Final[int] = 128
+_TRANSFER_CHUNK_SIZE_BYTES: Final[int] = 64
 
 DEFAULT_TOKEN_DATABASE_CANDIDATES: Final[tuple[Path, ...]] = (
+    Path("/etc/mcubridge/token_databases"),
+    Path("/usr/share/mcubridge/token_databases"),
     Path("/etc/mcubridge/tokens.csv"),
     Path("/etc/mcubridge/tokens.bin"),
     Path("/usr/share/mcubridge/tokens.csv"),
+    Path(__file__).resolve().parents[1] / "token_databases",
+    Path(__file__).resolve().parents[1] / "tokens.csv",
 )
 
 
@@ -110,6 +116,8 @@ def resolve_serial_url(port_str: str) -> str:
 def decode_tokenized_log_payload(
     frame_data: bytes,
     detokenizer: detokenize.Detokenizer,
+    *,
+    on_decode_failure: Callable[[], None] | None = None,
 ) -> str:
     """Detokenize a Pigweed log payload or preserve printable UTF-8 diagnostic text."""
     detokenized_msg = detokenizer.detokenize(frame_data)
@@ -118,11 +126,32 @@ def decode_tokenized_log_payload(
     try:
         candidate = frame_data.decode("utf-8")
     except UnicodeDecodeError:
+        if on_decode_failure is not None:
+            on_decode_failure()
         return str(detokenized_msg)
     stripped = candidate.rstrip("\r\n")
     if stripped and all(ch.isprintable() or ch in "\r\n\t" for ch in stripped):
         return stripped
+    if on_decode_failure is not None:
+        on_decode_failure()
     return str(detokenized_msg)
+
+
+def flatten_pigweed_metric_tree(tree: Any) -> dict[str, Any]:
+    """Flatten a nested pw_metric tree into stable dotted paths."""
+    flattened: dict[str, Any] = {}
+
+    def _visit(node: Any, prefix: str) -> None:
+        if isinstance(node, Mapping):
+            mapping = cast(Mapping[str, Any], node)
+            for key, value in mapping.items():
+                path = f"{prefix}.{key}" if prefix else key
+                _visit(value, path)
+        elif prefix and isinstance(node, (bool, int, float, str)):
+            flattened[prefix] = node
+
+    _visit(tree, "")
+    return flattened
 
 
 def cancel_rpc_call(call: Any, reason: str, **log_context: Any) -> bool:
@@ -208,6 +237,7 @@ class SerialTransport:
         self._stream_backpressure_drops: int = 0
         self._transfer_manager: PwTransferManager | None = None
         self._transfer_lock = asyncio.Lock()
+        self._metric_read_lock = asyncio.Lock()
         self.rpc_client = PwRpcClient(
             PwCallbackClientImpl(),
             [PwRpcChannel(protocol.HDLC_ADDRESS_RPC, self.queue_rpc_packet)],
@@ -229,7 +259,7 @@ class SerialTransport:
             candidate_paths.append(Path(env_path))
         candidate_paths.extend(DEFAULT_TOKEN_DATABASE_CANDIDATES)
         for path in candidate_paths:
-            if path.is_file():
+            if path.is_file() or (path.is_dir() and any(path.rglob("*.pw_tokenizer.csv"))):
                 try:
                     dt = detokenize.Detokenizer(path)
                     logger.info("Loaded Pigweed tokenizer database", path=str(path))
@@ -240,7 +270,14 @@ class SerialTransport:
 
     def decode_log_payload(self, frame_data: bytes) -> str:
         """Detokenize a Pigweed log payload or preserve printable UTF-8 diagnostic text."""
-        return decode_tokenized_log_payload(frame_data, self.detokenizer)
+        return decode_tokenized_log_payload(
+            frame_data,
+            self.detokenizer,
+            on_decode_failure=self._record_pw_log_decode_failure,
+        )
+
+    def _record_pw_log_decode_failure(self) -> None:
+        self.state.metrics.pw_log_detokenize_failures += 1
 
     def switch_local_baudrate(self, target_baud: int) -> None:
         try:
@@ -469,10 +506,9 @@ class SerialTransport:
 
         packet_key = self._rpc_packet_key(pkt)
         is_client_response = (
-            spec is not None
-            and spec.name not in _HANDSHAKE_RAW_NAMES
-            and pkt.type in (PacketType.RESPONSE, PacketType.SERVER_ERROR, PacketType.SERVER_STREAM)
+            pkt.type in (PacketType.RESPONSE, PacketType.SERVER_ERROR, PacketType.SERVER_STREAM)
             and packet_key in self._active_client_route_keys
+            and (spec is None or spec.name not in _HANDSHAKE_RAW_NAMES)
         )
         if not is_client_response:
             return False
@@ -579,6 +615,7 @@ class SerialTransport:
                     return
 
         if frame.address == protocol.HDLC_ADDRESS_LOG:
+            self.state.metrics.pw_log_frames_received += 1
             logger.info("MCU log", log=self.decode_log_payload(frame_data), raw=frame_data)
             return
 
@@ -754,6 +791,38 @@ class SerialTransport:
             label="pw_rpc",
         )
 
+    async def read_mcu_pigweed_metrics(self, timeout_s: float = 2.0) -> dict[str, Any]:
+        """Read the MCU's upstream MetricService without blocking the serial event loop.
+
+        Pigweed's metric_parser uses the synchronous pw_rpc client API. Run it on a
+        worker while the asyncio read loop continues dispatching its server-stream
+        responses. Keep the lock until the worker exits, even if its caller is
+        cancelled, so two MetricService.Get streams cannot overlap.
+        """
+        if self.serial is None or not self.serial.is_open:
+            raise ConnectionError("MCU metrics requested while the serial link is disconnected")
+
+        async with self._metric_read_lock:
+            rpcs = self.rpc_client.channel(protocol.HDLC_ADDRESS_RPC).rpcs
+            worker_coro = cast(
+                Coroutine[Any, Any, dict[str, Any]],
+                asyncio.to_thread(metric_parser.parse_metrics, rpcs, self.detokenizer, timeout_s),
+            )
+            worker: asyncio.Task[dict[str, Any]] = asyncio.create_task(
+                worker_coro,
+                name="mcubridge-pw-metric-read",
+            )
+            try:
+                tree = await asyncio.shield(worker)
+            except asyncio.CancelledError:
+                try:
+                    await asyncio.shield(worker)
+                except (RpcError, RpcTimeout, OSError, RuntimeError, ValueError) as exc:
+                    logger.debug("pw_metric worker ended after caller cancellation", error=str(exc))
+                raise
+
+            return flatten_pigweed_metric_tree(tree)
+
     def _get_transfer_manager(self) -> PwTransferManager:
         """Return the single upstream pw_transfer manager for the MCU RPC channel."""
         if self._transfer_manager is None:
@@ -788,12 +857,39 @@ class SerialTransport:
                 raise
 
     async def transfer_read(self, resource_id: int, *, offset: int = 0) -> bytes:
-        """Read an MCU transfer resource without blocking the asyncio serial loop."""
-        return await self._run_transfer_in_worker(lambda mgr: mgr.read(resource_id, initial_offset=offset))
+        """Read an MCU transfer resource and account for Pigweed transfer telemetry."""
+        started = time.monotonic()
+        try:
+            data = await self._run_transfer_in_worker(lambda mgr: mgr.read(resource_id, initial_offset=offset))
+        except asyncio.CancelledError:
+            self.state.metrics.pw_transfer_aborts += 1
+            raise
+        except Exception:
+            self.state.metrics.pw_transfer_failures += 1
+            raise
+        else:
+            self.state.metrics.pw_transfer_reads += 1
+            self.state.metrics.pw_transfer_bytes_read += len(data)
+            return data
+        finally:
+            self.state.metrics.pw_transfer_duration_ms += (time.monotonic() - started) * 1000.0
 
     async def transfer_write(self, resource_id: int, data: bytes, *, offset: int = 0) -> None:
-        """Write an MCU transfer resource without blocking the asyncio serial loop."""
-        await self._run_transfer_in_worker(lambda mgr: mgr.write(resource_id, data, initial_offset=offset))
+        """Write an MCU transfer resource and account for Pigweed transfer telemetry."""
+        started = time.monotonic()
+        try:
+            await self._run_transfer_in_worker(lambda mgr: mgr.write(resource_id, data, initial_offset=offset))
+        except asyncio.CancelledError:
+            self.state.metrics.pw_transfer_aborts += 1
+            raise
+        except Exception:
+            self.state.metrics.pw_transfer_failures += 1
+            raise
+        else:
+            self.state.metrics.pw_transfer_writes += 1
+            self.state.metrics.pw_transfer_bytes_written += len(data)
+        finally:
+            self.state.metrics.pw_transfer_duration_ms += (time.monotonic() - started) * 1000.0
 
     async def _invoke_unary_once(
         self,

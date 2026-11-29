@@ -1,4 +1,5 @@
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
@@ -6,6 +7,8 @@
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utility>
+#include <vector>
 
 #include "gateway_core.h"
 #include "pw_string/string_builder.h"
@@ -90,6 +93,28 @@ TEST(GatewayAclTest, LoadsCommentsAndMatchesExactRules) {
                            "rpc.pb.GpioService/DigitalWrite"));
 }
 
+
+TEST(GatewayAclTest, TelemetryQueryRequiresExplicitDeviceRule) {
+  TemporaryDirectory temp;
+  ASSERT_FALSE(temp.path().empty());
+  const auto path = temp.path() / "gateway.acl";
+  pw::StringBuffer<256> error;
+  ASSERT_TRUE(WriteTextFile(
+      path,
+      "operator-01 device-01 mcubridge.gateway.GatewayControl/GetTelemetry\n"));
+  auto acl = gateway::GatewayAcl::Load(path.string(), error);
+  ASSERT_TRUE(acl.ok());
+  EXPECT_TRUE(acl->Allows(
+      "operator-01", "device-01",
+      "mcubridge.gateway.GatewayControl/GetTelemetry"));
+  EXPECT_FALSE(acl->Allows(
+      "operator-01", "device-02",
+      "mcubridge.gateway.GatewayControl/GetTelemetry"));
+  EXPECT_FALSE(acl->Allows(
+      "operator-01", "device-01",
+      "mcubridge.gateway.GatewayControl/Dispatch"));
+}
+
 TEST(GatewayAclTest, WildcardsMatchWholeFieldsOnly) {
   TemporaryDirectory temp;
   ASSERT_FALSE(temp.path().empty());
@@ -136,6 +161,117 @@ TEST(GatewayAclTest, MissingFileReturnsFailure) {
   auto acl = gateway::GatewayAcl::Load(
       (temp.path() / "missing.acl").string(), error);
   EXPECT_FALSE(acl.ok());
+}
+
+
+TEST(TransferHandlerRegistrationTest, RollsBackAfterFirstRequiredFailure) {
+  std::vector<size_t> attempted;
+  std::vector<size_t> registered;
+  bool rolled_back = false;
+
+  const bool success = gateway::RegisterRequiredTransferHandlers(
+      3U,
+      [&](size_t index) {
+        attempted.push_back(index);
+        if (index == 1U) return false;
+        registered.push_back(index);
+        return true;
+      },
+      [&] {
+        rolled_back = true;
+        registered.clear();
+      });
+
+  EXPECT_FALSE(success);
+  EXPECT_TRUE(rolled_back);
+  ASSERT_EQ(attempted.size(), 2U);
+  EXPECT_EQ(attempted[0], 0U);
+  EXPECT_EQ(attempted[1], 1U);
+  EXPECT_TRUE(registered.empty());
+}
+
+
+TEST(TelemetrySnapshotStoreTest, StoresAndRetrievesBoundedSnapshot) {
+  gateway::TelemetrySnapshotStore store;
+  const auto now = gateway::TelemetrySnapshotStore::Clock::now();
+  gateway::TelemetrySnapshot snapshot;
+  snapshot.daemon_metrics = {std::byte{1}, std::byte{2}};
+  snapshot.captured_at_unix_ms = 1234U;
+  ASSERT_TRUE(store.Update("device-01", snapshot, now).ok());
+  auto result = store.Get("device-01", now);
+  ASSERT_TRUE(result.ok());
+  ASSERT_EQ(result->daemon_metrics.size(), 2U);
+  EXPECT_EQ(std::to_integer<unsigned>(result->daemon_metrics[0]), 1U);
+  EXPECT_EQ(result->captured_at_unix_ms, 1234U);
+}
+
+TEST(TelemetrySnapshotStoreTest, AcceptsMaximumAggregatePayload) {
+  gateway::TelemetrySnapshotStore store;
+  gateway::TelemetrySnapshot snapshot;
+  snapshot.daemon_metrics.assign(gateway::kMaxTelemetryBlobBytes, std::byte{0x6d});
+  snapshot.system_status.assign(gateway::kMaxTelemetryBlobBytes, std::byte{0x73});
+  snapshot.bridge_snapshot.assign(gateway::kMaxTelemetryBlobBytes, std::byte{0x62});
+  snapshot.handshake_snapshot.assign(gateway::kMaxTelemetryBlobBytes, std::byte{0x68});
+  const auto now = gateway::TelemetrySnapshotStore::Clock::now();
+
+  EXPECT_TRUE(store.Update("device-max", snapshot, now).ok());
+  auto retrieved = store.Get("device-max", now);
+  ASSERT_TRUE(retrieved.ok());
+  const size_t aggregate_bytes =
+      retrieved->daemon_metrics.size() + retrieved->system_status.size() +
+      retrieved->bridge_snapshot.size() + retrieved->handshake_snapshot.size();
+  EXPECT_EQ(aggregate_bytes, 4U * gateway::kMaxTelemetryBlobBytes);
+}
+
+TEST(TelemetrySnapshotStoreTest, RejectsOversizedPayload) {
+  gateway::TelemetrySnapshotStore store;
+  gateway::TelemetrySnapshot snapshot;
+  snapshot.daemon_metrics.resize(gateway::kMaxTelemetryBlobBytes + 1U);
+  EXPECT_FALSE(store.Update("device-01", std::move(snapshot)).ok());
+  EXPECT_EQ(store.size(), 0U);
+}
+
+TEST(TelemetrySnapshotStoreTest, ExpiresSnapshotsAtTtlBoundary) {
+  gateway::TelemetrySnapshotStore store;
+  const auto now = gateway::TelemetrySnapshotStore::Clock::now();
+  ASSERT_TRUE(store.Update("device-01", {}, now).ok());
+
+  const auto expires_at = now + gateway::kTelemetrySnapshotTtl;
+  EXPECT_EQ(store.size(expires_at), 0U);
+  EXPECT_FALSE(store.Get("device-01", expires_at).ok());
+}
+
+
+TEST(TelemetrySnapshotStoreTest, ReadsDoNotExtendSnapshotTtl) {
+  gateway::TelemetrySnapshotStore store;
+  const auto now = gateway::TelemetrySnapshotStore::Clock::now();
+  ASSERT_TRUE(store.Update("device-01", {}, now).ok());
+  ASSERT_TRUE(store.Get("device-01",
+                        now + std::chrono::minutes(9)).ok());
+  EXPECT_FALSE(store.Get("device-01",
+                         now + gateway::kTelemetrySnapshotTtl +
+                             std::chrono::milliseconds(1)).ok());
+}
+
+TEST(TelemetrySnapshotStoreTest, EvictsOldestWhenDeviceLimitIsReached) {
+  gateway::TelemetrySnapshotStore store;
+  const auto now = gateway::TelemetrySnapshotStore::Clock::now();
+  for (size_t i = 0; i < gateway::kMaxTelemetryDevices; ++i) {
+    gateway::TelemetrySnapshot snapshot;
+    ASSERT_TRUE(store.Update("device-" + std::to_string(i),
+                             std::move(snapshot),
+                             now + std::chrono::milliseconds(i)).ok());
+  }
+  ASSERT_EQ(store.size(now + std::chrono::minutes(1)),
+            gateway::kMaxTelemetryDevices);
+  ASSERT_TRUE(store.Update("device-new", {},
+                           now + std::chrono::minutes(2)).ok());
+  EXPECT_EQ(store.size(now + std::chrono::minutes(2)),
+            gateway::kMaxTelemetryDevices);
+  EXPECT_FALSE(store.Get("device-0",
+                         now + std::chrono::minutes(2)).ok());
+  EXPECT_TRUE(store.Get("device-new",
+                        now + std::chrono::minutes(2)).ok());
 }
 
 TEST(ClientSessionRegistryTest, RejectsDuplicatesAndProtectsCurrentOwner) {
@@ -214,7 +350,8 @@ TEST(GatewayFileStorageTest, AtomicWriteReplacesTargetAndCanBeReadBack) {
 
   const std::array<std::byte, 2> second = {
       static_cast<std::byte>('o'), static_cast<std::byte>('k')};
-  ASSERT_TRUE(gateway::WriteAtomicFile(temp.path(), "payload.bin", second).ok());
+  ASSERT_TRUE(
+      gateway::WriteAtomicFile(temp.path(), "payload.bin", second).ok());
   auto replaced = gateway::ReadBoundedFile(target, 2U);
   ASSERT_TRUE(replaced.ok());
   ASSERT_EQ(replaced->size(), 2U);

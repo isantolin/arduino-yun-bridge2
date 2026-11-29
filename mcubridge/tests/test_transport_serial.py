@@ -11,7 +11,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pw_hdlc.decode import FrameDecoder
 from pw_hdlc.encode import ui_frame
-from pw_rpc import callback_client, packets as pw_packets
+from pw_rpc import callback_client, ids as pw_ids, packets as pw_packets
 from pw_rpc.client import Client as PwRpcClient
 from pw_rpc.descriptors import Channel as PwRpcChannel
 from pw_rpc.internal.packet_pb2 import PacketType, RpcPacket
@@ -252,6 +252,67 @@ def test_serial_transport_switch_local_baudrate_error(
         switch_baud(99999999)
 
 
+async def test_read_mcu_pigweed_metrics_flattens_tree(
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Read upstream MetricService data on a worker and flatten tokenized paths."""
+    transport = SerialTransport(runtime_config, runtime_state, None)
+    mock_serial = MagicMock(spec=serial.Serial)
+    mock_serial.is_open = True
+    transport.serial = mock_serial
+
+    def parse_metrics(_rpcs: object, _detokenizer: object, timeout_s: float) -> dict[str, object]:
+        assert timeout_s == 0.25
+        return {"bridge": {"tx_frames": 7, "timing": {"wcet_us": 12.5}}}
+
+    monkeypatch.setattr("mcubridge.transport.serial.metric_parser.parse_metrics", parse_metrics)
+    assert await transport.read_mcu_pigweed_metrics(timeout_s=0.25) == {
+        "bridge.tx_frames": 7,
+        "bridge.timing.wcet_us": 12.5,
+    }
+
+
+async def test_metric_service_stream_responses_route_to_upstream_pw_rpc_client(
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
+    mocker: MockerFixture,
+) -> None:
+    """MetricService is not an application OperationSpec, but is a registered pw_rpc client."""
+    runtime_config.serial_shared_secret = b""
+    runtime_config.allow_insecure_link = True
+    transport = SerialTransport(runtime_config, runtime_state, None)
+    mock_serial = MagicMock(spec=serial.Serial)
+    mock_serial.is_open = True
+    transport.serial = mock_serial
+    runtime_state.serial_tx_allowed.set()
+    service_id = pw_ids.calculate("pw.metric.proto.MetricService")
+    method_id = pw_ids.calculate("Get")
+    request = RpcPacket(
+        type=PacketType.REQUEST,
+        channel_id=protocol.HDLC_ADDRESS_RPC,
+        service_id=service_id,
+        method_id=method_id,
+        call_id=41,
+    )
+    transport.queue_rpc_packet(request.SerializeToString())
+
+    response = RpcPacket(
+        type=PacketType.SERVER_STREAM,
+        channel_id=protocol.HDLC_ADDRESS_RPC,
+        service_id=service_id,
+        method_id=method_id,
+        call_id=41,
+        payload=b"metric-response",
+    )
+    process_packet = mocker.patch.object(transport.rpc_client, "process_packet", return_value=Status.OK)
+
+    await transport.feed_data(ui_frame(protocol.HDLC_ADDRESS_RPC, response.SerializeToString()))
+
+    process_packet.assert_called_once_with(response.SerializeToString())
+
+
 async def test_pw_transfer_manager_reads_and_writes_with_offsets(
     runtime_config: RuntimeConfig,
     runtime_state: RuntimeState,
@@ -280,8 +341,35 @@ async def test_pw_transfer_manager_reads_and_writes_with_offsets(
         initial_offset=23,
     )
     manager_factory.assert_called_once()
-    assert manager_factory.call_args.kwargs["max_chunk_size_bytes"] == 128
+    assert manager_factory.call_args.kwargs["max_chunk_size_bytes"] == 64
     assert manager_factory.call_args.args[0] is not None
+    assert runtime_state.metrics.pw_transfer_reads == 1
+    assert runtime_state.metrics.pw_transfer_writes == 1
+    assert runtime_state.metrics.pw_transfer_bytes_read == len(b"resource-data")
+    assert runtime_state.metrics.pw_transfer_bytes_written == len(b"payload")
+    assert runtime_state.metrics.pw_transfer_failures == 0
+    assert runtime_state.metrics.pw_transfer_duration_ms >= 0.0
+
+
+async def test_pw_transfer_failure_is_counted_in_daemon_metrics(
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
+    mocker: MockerFixture,
+) -> None:
+    manager = MagicMock()
+    manager.read.side_effect = OSError("transfer link lost")
+    mocker.patch("mcubridge.transport.serial.PwTransferManager", return_value=manager)
+    transport = SerialTransport(runtime_config, runtime_state, None)
+    mock_serial = MagicMock(spec=serial.Serial)
+    mock_serial.is_open = True
+    transport.serial = mock_serial
+
+    with pytest.raises(OSError, match="transfer link lost"):
+        await transport.transfer_read(0x4D454741)
+
+    assert runtime_state.metrics.pw_transfer_reads == 0
+    assert runtime_state.metrics.pw_transfer_failures == 1
+    assert runtime_state.metrics.pw_transfer_duration_ms >= 0.0
 
 
 async def test_pw_transfer_rejects_disconnected_serial_link(

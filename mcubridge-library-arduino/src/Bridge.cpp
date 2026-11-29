@@ -83,6 +83,62 @@ PW_METRIC_STATIC(g_bridge_metrics, g_metric_free_memory_bytes,
 PW_METRIC_STATIC(g_bridge_metrics, g_metric_stack_used_bytes,
                  "stack_used_bytes", 0U);
 
+PW_METRIC_STATIC(g_bridge_metrics, g_metric_pw_transfer_server_starts,
+                 "pw_transfer_server_starts", 0U);
+PW_METRIC_STATIC(g_bridge_metrics, g_metric_pw_transfer_server_completions,
+                 "pw_transfer_server_completions", 0U);
+PW_METRIC_STATIC(g_bridge_metrics, g_metric_pw_transfer_server_failures,
+                 "pw_transfer_server_failures", 0U);
+PW_METRIC_STATIC(g_bridge_metrics, g_metric_pw_transfer_server_aborts,
+                 "pw_transfer_server_aborts", 0U);
+PW_METRIC_STATIC(g_bridge_metrics, g_metric_pw_transfer_server_duration_ms,
+                 "pw_transfer_server_duration_ms", 0U);
+
+uint32_t g_active_transfer_session_id = 0U;
+pw::chrono::SystemClock::time_point g_active_transfer_started_at{};
+uint32_t g_pw_transfer_server_duration_ms = 0U;
+bool g_pw_transfer_server_active = false;
+
+void OnPwTransferServerStart(uint32_t session_id, uint32_t resource_id) {
+  (void)resource_id;
+  g_active_transfer_session_id = session_id;
+  g_active_transfer_started_at = pw::chrono::SystemClock::now();
+  g_pw_transfer_server_active = true;
+  g_metric_pw_transfer_server_starts.Increment();
+}
+
+void OnPwTransferServerEnd(uint32_t session_id, pw::Status status) {
+  if (!g_pw_transfer_server_active || session_id != g_active_transfer_session_id) {
+    g_metric_pw_transfer_server_failures.Increment();
+    return;
+  }
+  using Duration = pw::chrono::SystemClock::duration;
+  const auto elapsed = pw::chrono::SystemClock::now() -
+                       g_active_transfer_started_at;
+  if (elapsed.count() > 0) {
+    constexpr uint64_t kNumerator = 1000ULL * Duration::period::num;
+    constexpr uint64_t kDenominator = Duration::period::den;
+    const uint64_t elapsed_ms =
+        static_cast<uint64_t>(elapsed.count()) * kNumerator / kDenominator;
+    const uint64_t remaining_ms =
+        static_cast<uint64_t>(UINT32_MAX - g_pw_transfer_server_duration_ms);
+    g_pw_transfer_server_duration_ms =
+        elapsed_ms >= remaining_ms
+            ? UINT32_MAX
+            : g_pw_transfer_server_duration_ms + static_cast<uint32_t>(elapsed_ms);
+    g_metric_pw_transfer_server_duration_ms.Set(g_pw_transfer_server_duration_ms);
+  }
+  if (status.ok()) {
+    g_metric_pw_transfer_server_completions.Increment();
+  } else if (status.code() == pw::Status::Aborted().code() ||
+             status.code() == pw::Status::Cancelled().code()) {
+    g_metric_pw_transfer_server_aborts.Increment();
+  } else {
+    g_metric_pw_transfer_server_failures.Increment();
+  }
+  g_pw_transfer_server_active = false;
+}
+
 pw::metric::MetricService g_metric_service(pw::metric::global_metrics,
                                            pw::metric::global_groups);
 
@@ -439,8 +495,16 @@ BridgeClass::BridgeClass(Stream& stream)
                                     _transfer_chunk_storage.size()),
                        pw::ByteSpan(_transfer_encode_storage.data(),
                                     _transfer_encode_storage.size())),
-      _transfer_service(_transfer_thread, 256),
-      _transfer_client(_rpc_client, 1, _transfer_thread, 256),
+      _transfer_service(
+          _transfer_thread, kTransferChunkBufferSize,
+          [this](uint32_t session_id, uint32_t resource_id) {
+            OnPwTransferServerStart(session_id, resource_id);
+          },
+          [this](uint32_t session_id, pw::Status status) {
+            OnPwTransferServerEnd(session_id, status);
+          }),
+      _transfer_client(_rpc_client, 1, _transfer_thread,
+                       kTransferChunkBufferSize),
       _baudrate_timer([this](pw::chrono::SystemClock::time_point) {
         _onBaudrateChange();
       }),

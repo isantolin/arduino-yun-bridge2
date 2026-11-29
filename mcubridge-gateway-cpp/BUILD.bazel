@@ -8,7 +8,7 @@ package(default_visibility = ["//visibility:public"])
 cc_library(
     name = "pw_rpc_config",
     defines = [
-        "PW_RPC_ENCODING_BUFFER_SIZE_BYTES=2048",
+        "PW_RPC_ENCODING_BUFFER_SIZE_BYTES=9216",
     ],
 )
 
@@ -66,6 +66,7 @@ cc_binary(
     ],
     deps = [
         ":gateway_core",
+        ":pw_rpc_config",
         "//tools/protocol:gateway_control_pwpb_rpc",
         "@pigweed//pw_assert:backend_impl",
         "@pigweed//pw_assert:check",

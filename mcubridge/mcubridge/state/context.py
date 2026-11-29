@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import math
 import time
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, cast
 
+import lmdb
 import psutil
 import structlog
 from google.protobuf.json_format import ParseDict
@@ -36,6 +38,20 @@ from .metrics import DaemonMetrics
 from .storage import LmdbCache, LmdbDeque
 
 logger = structlog.get_logger("mcubridge.state")
+
+
+def _truncate_utf8(value: str, max_bytes: int) -> str:
+    """Truncate UTF-8 text at a code-point boundary without suppressing decode errors."""
+    encoded = value.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return value
+    truncated = encoded[:max_bytes]
+    while truncated:
+        try:
+            return truncated.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            truncated = truncated[: exc.start]
+    return ""
 
 
 def terminate_pid_tree(pid: int, timeout: float = float(protocol.PROCESS_KILL_TIMEOUT_SECONDS)) -> None:
@@ -234,6 +250,8 @@ class RuntimeState:
 
     def __init__(self, **kwargs: Any) -> None:
         self.metrics: DaemonMetrics = kwargs.get("metrics") or DaemonMetrics()
+        self.mcu_pigweed_metrics: dict[str, Any] = kwargs.get("mcu_pigweed_metrics") or {}
+        self.mcu_pigweed_metrics_status: str = kwargs.get("mcu_pigweed_metrics_status", "not_sampled")
         self.serial_writer: Any | None = kwargs.get("serial_writer")
         self.state: str = kwargs.get("state", "disconnected")
 
@@ -509,7 +527,7 @@ class RuntimeState:
         def _safe_close(resource: Any) -> None:
             try:
                 self._close_storage_resource(resource)
-            except (OSError, RuntimeError, AttributeError) as e:
+            except (lmdb.Error, OSError, RuntimeError, AttributeError) as e:
                 logger.debug("Resource closure notice during reconfiguration", error=e)
 
         _safe_close(self.mailbox_queue)
@@ -559,6 +577,28 @@ class RuntimeState:
             mcu_wire_pb2.McuStatusCount(status=status, count=count)
             for status, count in self.metrics.mcu_status_counts.items()
         ]
+        pigweed_metric_samples: list[mcu_wire_pb2.PigweedMetricSample] = []
+        metric_items = sorted(self.mcu_pigweed_metrics.items())
+        metrics_truncated = len(metric_items) > 32
+        for raw_path, value in metric_items[:32]:
+            metric_path = _truncate_utf8(raw_path, 96)
+            if not metric_path:
+                continue
+            if isinstance(value, bool):
+                sample = mcu_wire_pb2.PigweedMetricSample(path=metric_path, bool_value=value)
+            elif isinstance(value, int) and -(1 << 63) <= value < (1 << 63):
+                sample = mcu_wire_pb2.PigweedMetricSample(path=metric_path, int_value=value)
+            elif isinstance(value, float) and math.isfinite(value):
+                sample = mcu_wire_pb2.PigweedMetricSample(path=metric_path, float_value=value)
+            elif isinstance(value, str):
+                text_value = _truncate_utf8(value, 64)
+                sample = mcu_wire_pb2.PigweedMetricSample(path=metric_path, text_value=text_value)
+            else:
+                continue
+            pigweed_metric_samples.append(sample)
+        metric_status = self.mcu_pigweed_metrics_status
+        if metrics_truncated and metric_status == "ok":
+            metric_status = "truncated"
         try:
             uptime = max(0.0, time.time() - psutil.boot_time())
         except (AttributeError, OSError) as exc:
@@ -609,6 +649,17 @@ class RuntimeState:
             cloud_messages_published=self.metrics.cloud_messages_published,
             retries=retries,
             mcu_status_counts=mcu_status_counts,
+            mcu_pigweed_metrics=pigweed_metric_samples,
+            mcu_pigweed_metrics_status=metric_status,
+            pw_transfer_reads=self.metrics.pw_transfer_reads,
+            pw_transfer_writes=self.metrics.pw_transfer_writes,
+            pw_transfer_bytes_read=self.metrics.pw_transfer_bytes_read,
+            pw_transfer_bytes_written=self.metrics.pw_transfer_bytes_written,
+            pw_transfer_failures=self.metrics.pw_transfer_failures,
+            pw_transfer_aborts=self.metrics.pw_transfer_aborts,
+            pw_transfer_duration_ms=self.metrics.pw_transfer_duration_ms,
+            pw_log_frames_received=self.metrics.pw_log_frames_received,
+            pw_log_detokenize_failures=self.metrics.pw_log_detokenize_failures,
         )
 
     def build_status_snapshot(self) -> cloud_gateway_pb2.BridgeStatus:
@@ -733,7 +784,7 @@ class RuntimeState:
         for resource in (self.mailbox_queue, self.mailbox_incoming_queue, self.datastore_cache):
             try:
                 self._close_storage_resource(resource)
-            except (OSError, RuntimeError, AttributeError) as exc:
+            except (lmdb.Error, OSError, RuntimeError, AttributeError) as exc:
                 logger.debug("Storage resource closure notice during cleanup", error=str(exc))
 
         self.mailbox_queue = LmdbDeque(path=":memory:")
@@ -768,7 +819,7 @@ class RuntimeState:
         try:
             self.serial_tx_allowed.clear()
             self.link_sync_event.clear()
-        except (OSError, RuntimeError, AttributeError) as e:
+        except (lmdb.Error, OSError, RuntimeError, AttributeError) as e:
             logger.debug("State indicators cleanup notice", error=e)
 
 

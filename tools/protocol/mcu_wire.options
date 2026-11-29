@@ -17,3 +17,7 @@ rpc.pb.LinkSync.mcu_nonce                     max_size:16
 rpc.pb.SpiTransfer.data                       max_size:64
 rpc.pb.SpiTransferResponse.data               max_size:64
 rpc.pb.Capabilities.board_name                max_size:16
+rpc.pb.PigweedMetricSample.path                max_size:96
+rpc.pb.PigweedMetricSample.text_value          max_size:64
+rpc.pb.DaemonMetrics.mcu_pigweed_metrics       max_count:32
+rpc.pb.DaemonMetrics.mcu_pigweed_metrics_status max_size:24

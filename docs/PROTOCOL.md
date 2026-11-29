@@ -49,7 +49,7 @@ Este documento unifica y reemplaza documentación histórica y dispersa.
                       └────────────────────────────────────────────────────────┘
 
 Notas:
-- Central Server Gateway: opera como punto único de observabilidad, ingesta de telemetría y plano de control RPC northbound para toda la flota de dispositivos de borde (ADR-0003: binario standalone C++ `mcubridge-gateway-cpp`). Aloja `mcubridge.gateway.GatewayControl` (`Dispatch`, `Health`) para clientes externos tipados y `mcubridge.gateway.DeviceTelemetry` para ingesta de telemetría. Enruta llamadas al daemon de destino mediante `target_device_id` en `DispatchRequest`.
+- Central Server Gateway: opera como punto único de observabilidad, ingesta de telemetría y plano de control RPC northbound para toda la flota de dispositivos de borde (ADR-0003: binario standalone C++ `mcubridge-gateway-cpp`). Aloja `mcubridge.gateway.GatewayControl` (`Dispatch`, `Health`, `GetTelemetry`) para clientes externos tipados; `GetTelemetry` exige una regla ACL específica por cliente/dispositivo y sirve snapshots con TTL de 10 minutos, límite de 128 dispositivos y 2048 bytes por blob y `mcubridge.gateway.DeviceTelemetry` para ingesta de telemetría. Enruta llamadas al daemon de destino mediante `target_device_id` en `DispatchRequest`.
 - Edge Node (McuBridge): nodo liviano en modo "Pure Telemetry Push"; no expone puertos HTTP locales ni sockets abiertos sin autenticación. Mantiene una sesión HDLC/TLS saliente hacia el Gateway, reporta telemetría vía `DeviceTelemetry.ReportTelemetry` y aloja el servicio servidor `mcubridge.gateway.EdgeControl` (`Dispatch`) para ejecutar RPCs delegados (`operation="rpc.pb.<Service>/<Method>"`).
 - Local IPC en OpenWrt: comunicación local en el MPU a través de OpenWrt UBUS nativo (`ubus call mcubridge ...`) consumido por scripts del sistema, interfaces CGI y LuCI Web UI.
 - Serial HDLC + `pw_rpc`: multiplexa sobre un único enlace físico 3 canales lógicos HDLC (`HDLC_ADDRESS_RPC = 1` para `pw_rpc`, `HDLC_ADDRESS_LOG = 2` para logs tokenizados `pw_tokenizer` y `HDLC_ADDRESS_CONSOLE = 3` para el stream transparente de consola), incluyendo server-streaming en tiempo real (`rpc.pb.GpioService/SubscribePins` vía `Bridge.sendPinEvent`). El antiguo `rpc.pb.FileSystemService/Read` Nanopb fue eliminado. En ATmega2560, `Bridge.begin()` registra un handler upstream `pw_transfer` sobre los 4.096 bytes de EEPROM interna como recurso binario fijo `0x4D454741`. No es un filesystem: no hay rutas, nombres ni directorios. Las escrituras usan `EEPROM.update`, ventana de un byte y no son transaccionales. Para el filesystem local de OpenWrt Linux, el canal/proxy `pw_transfer` opera mediante `pw::transfer::TransferService` en el Gateway C++ (`BoundedFileTransferHandler` en recurso 2 `staging.bin`) y el cliente `PwTransferManager` en el daemon del MPU coordinado por `rpc.pb.FileTransferService` (`PushToLinux` / `FetchFromLinux`), garantizando transferencia en streaming acotada, validación de ruta `_get_safe_path` y control de cuota `write_with_quota`.
@@ -63,13 +63,17 @@ La **fuente de verdad machine-readable** del protocolo vive modularizada en `too
 ### Serialización de Payloads y Sobres RPC (`pw_rpc` + Protobuf)
 Todos los servicios y payloads del protocolo se definen en los schemas bajo `tools/protocol/` y se transportan dentro de sobres **`pw.rpc.internal.RpcPacket`** sobre tramas **`pw_hdlc`**.
 
-- **Python (daemon y clientes):** utiliza las clases tipadas nativas generadas por `google.protobuf` (`mcu_wire_pb2.py`, `config_schema_pb2.py`, `cloud_gateway_pb2.py`) y los módulos oficiales de Google Pigweed (`pw_hdlc`, `pw_rpc.packets`, `pw_rpc.descriptors.Services`, `pw_tokenizer.Detokenizer`), orquestados por `PW_SERVICES` y las tablas modulares de `protocol.py`.
+- **Python (daemon y clientes):** utiliza las clases tipadas nativas generadas por `google.protobuf` (`mcu_wire_pb2.py`, `config_schema_pb2.py`, `cloud_gateway_pb2.py`) y los módulos oficiales de Google Pigweed (`pw_hdlc`, `pw_rpc.packets`, `pw_rpc.descriptors.Services`, `pw_tokenizer.Detokenizer`, `pw_metric.metric_parser`), orquestados por `PW_SERVICES` y las tablas modulares de `protocol.py`. El daemon consulta `pw.metric.proto.MetricService/Get` del MCU y adjunta muestras tipadas al snapshot `DaemonMetrics`.
 - **C++ (MCU):** usa Nanopb (`mcu_wire.pb.h` / `config_schema.pb.h`) junto con los stubs generados por `tools/protocol/protoc_gen_mcu_rpc.py` (`mcu_wire.rpc.pb.h`, `pw_rpc.codegen_nanopb`) para codificar/decodificar payloads sin heap dinámico en runtime (`pb_encode` / `pb_decode_noinit`), manteniendo las restricciones estáticas de tamaño definidas en `mcu_wire.options` y `config_schema.options`.
+
+### Telemetría Pigweed (`pw_metric`, `pw_transfer`)
+
+El daemon consulta `pw.metric.proto.MetricService/Get` del MCU y agrega las muestras a `DaemonMetrics` con valores tipados y rutas jerárquicas. El mismo snapshot incluye contadores de transferencias del daemon: operaciones de lectura/escritura, bytes completados, fallos, cancelaciones y duración acumulada. Los campos de transferencia usan los números 40–46; las muestras MCU conservan los campos 38–39. El Gateway recibe el snapshot serializado en `TelemetryReport.daemon_metrics_blob`, conserva el último reporte por dispositivo en `TelemetrySnapshotStore` (máximo 128 dispositivos, 2048 bytes por blob y TTL de 10 minutos) y expone `GatewayControl.GetTelemetry`. La consulta requiere la regla ACL específica `mcubridge.gateway.GatewayControl/GetTelemetry`, independiente del permiso `Dispatch`; la autorización se verifica antes de consultar el almacenamiento.
 
 ### Despacho de Servicios `pw_rpc` (MCU y MPU)
 - **MCU (`pw::rpc::Server` + `pw::rpc::Client` + `pw::rpc::Channel`):** El firmware registra 6 servicios servidor generados por `protoc_gen_mcu_rpc.py` derivados de `rpc::pb::pw_rpc::nanopb::<Service>::Service<Impl>` (`GpioRpcService`, `SystemRpcService`, `ClockSyncRpcService`, `SpiRpcService`, `FileSystemRpcService`, `MailboxRpcService`) sobre `pw::rpc::Channel` (`BridgeClass::RpcChannelOutput`). `ProcessService` y `DataStoreService` exponen clientes generados `rpc::pb::pw_rpc::nanopb::<Service>::Client` para solicitudes iniciadas por el MCU hacia Linux. Todos los servicios y métodos se identifican en tiempo de compilación mediante hashes FNV-1a de 32 bits (`pw::tokenizer::Hash("rpc.pb.<Service>")` y `pw::tokenizer::Hash("<Method>")`). Además, registra el servicio upstream `pw.metric.proto.MetricService` (`pw_metric`, PWPB) sobre el mismo servidor RPC para exponer métricas estáticas del firmware; no sustituye ni duplica los seis servicios de aplicación.
 - **Contrato de tópicos público**: prefijo por defecto y tokens canónicos que impactan interoperabilidad (`CLOUD_DEFAULT_TOPIC_PREFIX`, `STATUS_REASON_*`).
-- **Catálogo Centralizado de Servicios y Operaciones (`PW_SERVICES` + `OPERATIONS` SSOT)**: En Python, `protocol.py` expone `PW_SERVICES` (`pw_rpc.descriptors.Services`) y tablas modulares inmutables (`OPERATIONS`, `RPC_SPECS`, `BY_COMMAND_ID`, `BY_RPC`, `BY_NAME`), resolviendo `service_id`, `method_id`, `request_type`, `response_type`, `cardinality` y `default_factory` directamente desde los descriptores de Pigweed/Protobuf en $O(1)$.
+- **Catálogo Centralizado de Servicios y Operaciones (`PW_SERVICES` + `OPERATIONS` SSOT)**: En Python, `protocol.py` expone `PW_SERVICES` (`pw_rpc.descriptors.Services`) desde los descriptores de aplicación, `pw_transfer` y `pw_metric.proto.MetricService`; las tablas `OPERATIONS` siguen limitadas a los contratos de aplicación. Los descriptores aportan `service_id`, `method_id`, `request_type`, `response_type` y `cardinality` sin duplicar el catálogo de métodos Pigweed.
 
 ### Determinismo C++17 y Zero-Cost Abstractions
 La librería C++ utiliza intensivamente `constexpr` e `if constexpr` (sin STL, `-DETL_NO_STL`) para:
@@ -824,6 +828,20 @@ El Cloud Gateway standalone en C++ (`mcubridge-gateway-cpp`) expone el servicio 
        ▼
 [Cliente Externo / CLI]
 ```
+
+#### Consulta de telemetría por dispositivo
+
+`GatewayControl.GetTelemetry` devuelve el último snapshot recibido por `DeviceTelemetry.ReportTelemetry`, sin requerir que el dispositivo siga conectado. La consulta verifica primero la ACL con la operación exacta:
+
+`mcubridge.gateway.GatewayControl/GetTelemetry`
+
+Ejemplo de regla:
+
+```text
+operator-01 yun-01 mcubridge.gateway.GatewayControl/GetTelemetry
+```
+
+La autorización es independiente de `Dispatch`; una regla para `Dispatch` no habilita la lectura de telemetría. El Gateway limita cada blob a 2048 bytes, conserva hasta 128 dispositivos y expira snapshots diez minutos después de su recepción (las consultas no renuevan el TTL). Al alcanzar el límite, elimina el snapshot menos recientemente consultado. La respuesta incluye `captured_at_unix_ms`, calculado al recibir el reporte.
 
 #### Operaciones Soportadas en `GatewayControl.Dispatch`
 

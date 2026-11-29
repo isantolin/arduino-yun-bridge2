@@ -5,9 +5,9 @@ McuBridge uses upstream Pigweed `pw_transfer` through the existing `pw_rpc` / HD
 ## Runtime ownership
 
 - `BridgeClass` owns one `pw::transfer::Thread<1, 1>`.
-- The transfer thread uses a 128-byte chunk buffer and an `RX_BUFFER_SIZE` encode buffer (256 bytes on AVR, 512 bytes on 32-bit targets), satisfying upstream's requirement that the encode buffer exceed the chunk buffer and cover the configured frame size.
+- The transfer thread uses a 64-byte chunk buffer and an `RX_BUFFER_SIZE` encode buffer (128 bytes on AVR, 512 bytes on 32-bit targets), satisfying upstream's requirement that the encode buffer exceed the chunk buffer and cover the configured frame size.
 - The Python protocol generator registers the upstream `pw.transfer.Transfer` descriptor from Pigweed's `pw_transfer.transfer_pb2`, so the daemon RPC client can resolve `Read`, `Write`, and `GetResourceStatus`.
-- `SerialTransport` lazily owns one `pw_transfer.Manager` for that RPC channel. Its `transfer_read()` and `transfer_write()` methods run the blocking Manager calls in worker threads and serialize them with one asyncio lock; the Manager's 128-byte chunk cap matches the MCU staging buffer.
+- `SerialTransport` lazily owns one `pw_transfer.Manager` for that RPC channel. Its `transfer_read()` and `transfer_write()` methods run the blocking Manager calls in worker threads and serialize them with one asyncio lock; the Manager's 64-byte chunk cap matches the MCU staging buffer.
 - The runtime maps the explicit path `mcu/eeprom` to resource `0x4D454741` on AVR. Other `mcu/*` paths are rejected instead of falling back to the removed path-based MCU RPC. Non-`mcu/*` paths continue to use the MPU's local filesystem.
 - The same thread is shared by `Bridge.transferService()` and `Bridge.transferClient()`.
 - `Bridge.process()` polls the thread with a bounded event budget (`_transfer_thread.Poll(2)`) after receiving serial/HDLC packets.

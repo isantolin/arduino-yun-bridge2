@@ -9,3 +9,9 @@ mcubridge.gateway.TelemetryReport.daemon_metrics_blob max_size:2048
 mcubridge.gateway.TelemetryReport.system_status_blob max_size:2048
 mcubridge.gateway.TelemetryReport.bridge_snapshot_blob max_size:2048
 mcubridge.gateway.TelemetryReport.handshake_snapshot_blob max_size:2048
+
+mcubridge.gateway.GetTelemetryRequest.target_device_id max_size:128
+mcubridge.gateway.TelemetrySnapshotResponse.daemon_metrics_blob max_size:2048
+mcubridge.gateway.TelemetrySnapshotResponse.system_status_blob max_size:2048
+mcubridge.gateway.TelemetrySnapshotResponse.bridge_snapshot_blob max_size:2048
+mcubridge.gateway.TelemetrySnapshotResponse.handshake_snapshot_blob max_size:2048

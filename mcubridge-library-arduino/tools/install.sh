@@ -246,6 +246,23 @@ install_nanopb_core() {
 
 install_nanopb_core
 
+# AVR uses 32-bit double while protobuf wire-format doubles remain fixed64.
+# Nanopb's opt-in conversion preserves the wire schema and converts at the
+# MCU boundary only. Keep this conditional in the vendored header so Arduino
+# IDE builds receive the same compatibility as CI builds.
+NANOPB_HEADER="${LIB_ROOT}/src/pb.h"
+AVR_DOUBLE_CONFIG='#if defined(__AVR__) && !defined(PB_CONVERT_DOUBLE_FLOAT)
+#define PB_CONVERT_DOUBLE_FLOAT 1
+#endif'
+if ! grep -qF "$AVR_DOUBLE_CONFIG" "$NANOPB_HEADER"; then
+    tmp_header=$(mktemp "${NANOPB_HEADER}.XXXXXX")
+    {
+        printf '%s\n\n' "$AVR_DOUBLE_CONFIG"
+        cat "$NANOPB_HEADER"
+    } > "$tmp_header"
+    mv "$tmp_header" "$NANOPB_HEADER"
+fi
+
 if [ ! -d "${LIB_ROOT}/src" ]; then
     echo "[ERROR] Source directory not found: ${LIB_ROOT}/src" >&2
     exit 1

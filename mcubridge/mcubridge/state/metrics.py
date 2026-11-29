@@ -24,6 +24,15 @@ class DaemonMetrics:
     serial_crc_errors: int = 0
     serial_latency_ms: float = 0.0
     rpc_latency_ms: float = 0.0
+    pw_transfer_reads: int = 0
+    pw_transfer_writes: int = 0
+    pw_transfer_bytes_read: int = 0
+    pw_transfer_bytes_written: int = 0
+    pw_transfer_failures: int = 0
+    pw_transfer_aborts: int = 0
+    pw_transfer_duration_ms: float = 0.0
+    pw_log_frames_received: int = 0
+    pw_log_detokenize_failures: int = 0
     mcu_status_counts: collections.Counter[str] = field(default_factory=_str_counter)
     uptime_seconds: float = 0.0
     link_state: str = "disconnected"

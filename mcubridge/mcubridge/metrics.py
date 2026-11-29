@@ -7,6 +7,7 @@ import math
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from pw_rpc.callback_client.errors import RpcError, RpcTimeout
 import structlog
 
 from .protocol import cloud_gateway_pb2
@@ -16,6 +17,7 @@ from .state.context import RuntimeState
 logger = structlog.get_logger("mcubridge.metrics")
 
 PublishEnqueue = Callable[[cloud_gateway_pb2.CloudQueuedPublish], Awaitable[None]]
+McuMetricsReader = Callable[[], Awaitable[dict[str, Any]]]
 
 
 def _build_telemetry_message(
@@ -68,8 +70,9 @@ async def publish_metrics(
     interval: float,
     *,
     min_interval: float = 5.0,
+    mcu_metrics_reader: McuMetricsReader | None = None,
 ) -> None:
-    """Publish runtime metrics to CLOUD at a fixed cadence.
+    """Publish runtime and upstream MCU Pigweed metrics to CLOUD at a fixed cadence.
 
     interval is sourced from RuntimeConfig.status_interval, which enforces
     status_interval > 0 natively at config-validation time, so no runtime guard is needed here.
@@ -78,6 +81,27 @@ async def publish_metrics(
     tick_seconds = max(1, math.ceil(max(min_interval, interval)))
 
     async def _metrics_tick() -> None:
+        if mcu_metrics_reader is not None:
+            if not state.is_synchronized:
+                state.mcu_pigweed_metrics.clear()
+                state.mcu_pigweed_metrics_status = "disconnected"
+            else:
+                try:
+                    state.mcu_pigweed_metrics = await mcu_metrics_reader()
+                    state.mcu_pigweed_metrics_status = "ok"
+                except asyncio.CancelledError:
+                    raise
+                except (
+                    RpcError,
+                    RpcTimeout,
+                    ConnectionError,
+                    OSError,
+                    RuntimeError,
+                    ValueError,
+                ) as exc:
+                    state.mcu_pigweed_metrics.clear()
+                    state.mcu_pigweed_metrics_status = type(exc).__name__
+                    logger.warning("Unable to collect MCU pw_metric snapshot", error=str(exc))
         try:
             await _emit_metrics_snapshot(state, enqueue)
         except asyncio.CancelledError:

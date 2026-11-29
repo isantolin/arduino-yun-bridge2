@@ -305,19 +305,18 @@ bool aead_encrypt_chunked(pw::span<const uint8_t> key,
 
   etl::array<uint8_t, kChunkSize> chunk = {};
   size_t offset = 0U;
-  const etl::array<uint8_t, kMaxChunks> passes{};
-  // Bounded pass count (SIL-2: no unbounded loops); passes beyond the end of
-  // the plaintext are no-ops, and the first failure stops the iteration.
-  ok = ok && etl::all_of(passes.begin(), passes.end(), [&](uint8_t) {
-         if (offset >= plaintext.size()) return true;
-         const size_t count = etl::min(chunk.size(), plaintext.size() - offset);
-         const bool encrypted =
-             wc_ChaCha20Poly1305_UpdateData(&aead, plaintext.data() + offset,
-                                            chunk.data(),
-                                            static_cast<word32>(count)) == 0;
-         offset += count;
-         return encrypted && sink(pw::span<const uint8_t>(chunk.data(), count));
-       });
+  // Bounded pass count (SIL-2: no unbounded loops). A counted loop avoids
+  // keeping a pass-count array alive on the already constrained AVR stack.
+  for (size_t pass = 0U; ok && pass < kMaxChunks; ++pass) {
+    if (offset >= plaintext.size()) break;
+    const size_t count = etl::min(chunk.size(), plaintext.size() - offset);
+    const bool encrypted =
+        wc_ChaCha20Poly1305_UpdateData(&aead, plaintext.data() + offset,
+                                       chunk.data(),
+                                       static_cast<word32>(count)) == 0;
+    offset += count;
+    ok = encrypted && sink(pw::span<const uint8_t>(chunk.data(), count));
+  }
 
   etl::array<uint8_t, RPC_AEAD_TAG_SIZE> tag = {};
   if (ok) {

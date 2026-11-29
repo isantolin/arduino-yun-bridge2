@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 from unittest.mock import AsyncMock, MagicMock
 
 import anyio
@@ -58,6 +59,111 @@ async def test_publish_metrics_publishes_snapshot(runtime_state: RuntimeState, m
     assert decoded.cloud_spool_failure_reason == "disk-full"
     assert decoded.watchdog_enabled is True
     assert decoded.watchdog_interval == 7.5
+    runtime_state.metrics.pw_transfer_reads = 2
+    runtime_state.metrics.pw_transfer_bytes_read = 1024
+    runtime_state.metrics.pw_transfer_failures = 1
+    transfer_snapshot = runtime_state.build_metrics_snapshot()
+    assert transfer_snapshot.pw_transfer_reads == 2
+    assert transfer_snapshot.pw_transfer_bytes_read == 1024
+    assert transfer_snapshot.pw_transfer_failures == 1
+
+
+async def test_publish_metrics_includes_typed_mcu_pigweed_samples(
+    runtime_state: RuntimeState,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """MCU pw_metric samples are carried in the daemon's typed telemetry snapshot."""
+    monkeypatch.setattr(RuntimeState, "is_synchronized", property(lambda _self: True))
+    event = asyncio.Event()
+    captured: dict[str, cloud_gateway_pb2.CloudQueuedPublish] = {}
+
+    async def fake_enqueue(message: cloud_gateway_pb2.CloudQueuedPublish) -> None:
+        captured["message"] = message
+        event.set()
+
+    async def read_metrics() -> dict[str, object]:
+        return {"bridge.tx_frames": 19, "bridge.wcet_ms": 1.25, "bridge.enabled": True}
+
+    task = asyncio.create_task(
+        publish_metrics(
+            runtime_state,
+            fake_enqueue,
+            interval=0.01,
+            min_interval=0.01,
+            mcu_metrics_reader=read_metrics,
+        )
+    )
+    with anyio.fail_after(0.5):
+        await event.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    decoded = mcu_wire_pb2.DaemonMetrics.FromString(captured["message"].payload)
+    assert decoded.mcu_pigweed_metrics_status == "ok"
+    samples = {sample.path: sample for sample in decoded.mcu_pigweed_metrics}
+    assert samples["bridge.tx_frames"].int_value == 19
+    assert samples["bridge.wcet_ms"].float_value == 1.25
+    assert samples["bridge.enabled"].bool_value is True
+
+
+def test_mcu_metric_snapshot_respects_nanopb_bounds(runtime_state: RuntimeState) -> None:
+    """MCU metric samples stay within the Nanopb count and string bounds."""
+    runtime_state.mcu_pigweed_metrics = {
+        **{f"bridge.metric_{index:02d}": index for index in range(40)},
+        "bridge.long_text": "x" * 100,
+        "bridge.nan": float("nan"),
+    }
+    runtime_state.mcu_pigweed_metrics_status = "ok"
+
+    snapshot = runtime_state.build_metrics_snapshot()
+
+    assert len(snapshot.mcu_pigweed_metrics) == 32
+    assert snapshot.mcu_pigweed_metrics_status == "truncated"
+    assert all(len(sample.path.encode("utf-8")) <= 96 for sample in snapshot.mcu_pigweed_metrics)
+    assert all(
+        sample.WhichOneof("value") != "text_value" or len(sample.text_value.encode("utf-8")) <= 64
+        for sample in snapshot.mcu_pigweed_metrics
+    )
+    assert all(
+        sample.WhichOneof("value") != "float_value" or math.isfinite(sample.float_value)
+        for sample in snapshot.mcu_pigweed_metrics
+    )
+
+
+def test_mcu_metric_snapshot_truncates_strings_and_skips_nonfinite_values(
+    runtime_state: RuntimeState,
+) -> None:
+    """Nanopb string limits are enforced and NaN is not serialized as a metric."""
+    runtime_state.mcu_pigweed_metrics = {
+        "p" * 110: "x" * 100,
+        "bridge.nan": float("nan"),
+    }
+    runtime_state.mcu_pigweed_metrics_status = "ok"
+
+    snapshot = runtime_state.build_metrics_snapshot()
+
+    assert len(snapshot.mcu_pigweed_metrics) == 1
+    sample = snapshot.mcu_pigweed_metrics[0]
+    assert len(sample.path.encode("utf-8")) == 96
+    assert len(sample.text_value.encode("utf-8")) == 64
+    assert sample.WhichOneof("value") == "text_value"
+
+
+def test_mcu_metric_snapshot_truncates_utf8_on_codepoint_boundary(runtime_state: RuntimeState) -> None:
+    """Nanopb byte limits never produce malformed UTF-8 strings."""
+    runtime_state.mcu_pigweed_metrics = {
+        "é" * 60: "界" * 30,
+    }
+    runtime_state.mcu_pigweed_metrics_status = "ok"
+
+    snapshot = runtime_state.build_metrics_snapshot()
+
+    sample = snapshot.mcu_pigweed_metrics[0]
+    assert len(sample.path.encode("utf-8")) <= 96
+    assert len(sample.text_value.encode("utf-8")) <= 64
+    assert sample.path.encode("utf-8").decode("utf-8") == sample.path
+    assert sample.text_value.encode("utf-8").decode("utf-8") == sample.text_value
 
 
 async def test_publish_bridge_snapshots_emits_summary_and_handshake(

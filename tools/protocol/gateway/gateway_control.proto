@@ -49,9 +49,22 @@ message TelemetryResponse {
   bool acknowledged = 1;
 }
 
+message GetTelemetryRequest {
+  string target_device_id = 1;
+}
+
+message TelemetrySnapshotResponse {
+  bytes daemon_metrics_blob = 1;
+  bytes system_status_blob = 2;
+  bytes bridge_snapshot_blob = 3;
+  bytes handshake_snapshot_blob = 4;
+  uint64 captured_at_unix_ms = 5;
+}
+
 service GatewayControl {
   rpc Health(HealthRequest) returns (HealthResponse);
   rpc Dispatch(DispatchRequest) returns (DispatchResponse);
+  rpc GetTelemetry(GetTelemetryRequest) returns (TelemetrySnapshotResponse);
 }
 
 service DeviceTelemetry {

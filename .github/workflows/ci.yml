@@ -182,8 +182,11 @@ jobs:
         run: |
           mkdir -p arduino-build
           tox -e arduino-examples -- arduino-build
-      - name: Test firmware resource report parser
-        run: .tox/arduino-examples/bin/pytest -n 0 tools/ci/tests/test_firmware_resource_report.py -q
+      - name: Test firmware resource and tokenizer database parsers
+        run: >-
+          .tox/arduino-examples/bin/pytest -n 0
+          tools/ci/tests/test_firmware_resource_report.py
+          tools/ci/tests/test_check_token_database.py -q
       - name: Compile BridgeControl for Arduino Mega 2560
         run: |
           MCUBRIDGE_PROTOCOL_GENERATED=1 PATH="$PWD/.tox/arduino-examples/bin:$PATH" bash tools/ci/compile_firmware.sh \
@@ -211,12 +214,17 @@ jobs:
             echo "::error::Missing or empty Pigweed pw_tokenizer database: arduino-logs/arduino-avr-mega/BridgeControl/tokens.csv"
             exit 1
           fi
+          python3 tools/ci/check_token_database.py \
+            --bundled mcubridge/mcubridge/tokens.csv \
+            --firmware arduino-logs/arduino-avr-mega/BridgeControl/tokens.csv
       - name: Cache Bloaty (Pigweed pw_bloat)
+        if: always()
         uses: actions/cache@v6
         with:
           path: ${{ github.workspace }}/bin/bloaty
           key: bloaty-${{ runner.os }}-${{ hashFiles('tools/ci/install_bloaty.sh') }}
       - name: Install Bloaty (Pigweed pw_bloat)
+        if: always()
         run: |
           BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_bloaty.sh
           echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
@@ -590,7 +598,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: firmware-resource-renode
-          path: build/renode/**/resource_report.json
+          path: |
+            build/renode/**/resource_report.json
+            build/renode/**/tokens.csv
           if-no-files-found: ignore
 
   qemu-esp32-emulation:
@@ -673,7 +683,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: firmware-resource-qemu
-          path: build/qemu/**/resource_report.json
+          path: |
+            build/qemu/**/resource_report.json
+            build/qemu/**/tokens.csv
           if-no-files-found: ignore
 
   fleet-mesh-emulation:

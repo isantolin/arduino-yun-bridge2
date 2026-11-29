@@ -35,6 +35,9 @@ missing-source = "ignore"
 where = ["mcubridge"]
 include = ["mcubridge*"]
 
+[tool.setuptools.package-data]
+mcubridge = ["tokens.csv", "token_databases/*.pw_tokenizer.csv"]
+
 [tool.pytest.ini_options]
 minversion = "7.0"
 addopts = "-ra -vv -n 5 --dist=loadscope --timeout=60 --timeout_method=thread -p no:platformdirs"

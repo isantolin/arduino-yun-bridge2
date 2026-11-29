@@ -24,7 +24,7 @@ from typing import Any, Final, Protocol, cast
 
 import anyio
 from pw_metric import metric_parser
-from pw_transfer.client import Error as PwTransferError, Manager as PwTransferManager
+from pw_transfer.client import Manager as PwTransferManager
 import serial
 import structlog
 import tenacity

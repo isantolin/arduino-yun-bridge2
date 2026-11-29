@@ -347,3 +347,71 @@ async def test_publish_bridge_snapshots_missing_intervals(runtime_state: Runtime
     with pytest.raises(asyncio.CancelledError):
         await task2
     assert calls >= 1
+
+
+async def test_mcu_metric_reader_errors_are_reported_without_stale_samples(
+    runtime_state: RuntimeState,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed MCU sample clears stale values and publishes an explicit status."""
+    monkeypatch.setattr(RuntimeState, "is_synchronized", property(lambda _self: True))
+    runtime_state.mcu_pigweed_metrics = {"bridge.old_sample": 99}
+    event = asyncio.Event()
+    captured: list[cloud_gateway_pb2.CloudQueuedPublish] = []
+
+    async def failing_reader() -> dict[str, object]:
+        raise ConnectionError("MCU link dropped during MetricService.Get")
+
+    async def enqueue(message: cloud_gateway_pb2.CloudQueuedPublish) -> None:
+        captured.append(message)
+        event.set()
+
+    task = asyncio.create_task(
+        publish_metrics(
+            runtime_state,
+            enqueue,
+            interval=0.01,
+            min_interval=0.01,
+            mcu_metrics_reader=failing_reader,
+        )
+    )
+    try:
+        with anyio.fail_after(1.5):
+            await event.wait()
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    assert len(captured) == 1
+    snapshot = mcu_wire_pb2.DaemonMetrics.FromString(captured[0].payload)
+    assert snapshot.mcu_pigweed_metrics_status == "ConnectionError"
+    assert not snapshot.mcu_pigweed_metrics
+    assert "bridge.old_sample" not in runtime_state.mcu_pigweed_metrics
+
+
+def test_log_and_transfer_counters_are_preserved_in_metrics_snapshot(
+    runtime_state: RuntimeState,
+) -> None:
+    """The consolidated daemon snapshot exports pw_log and pw_transfer outcomes."""
+    runtime_state.metrics.pw_log_frames_received = 11
+    runtime_state.metrics.pw_log_detokenize_failures = 2
+    runtime_state.metrics.pw_transfer_reads = 3
+    runtime_state.metrics.pw_transfer_writes = 4
+    runtime_state.metrics.pw_transfer_bytes_read = 128
+    runtime_state.metrics.pw_transfer_bytes_written = 256
+    runtime_state.metrics.pw_transfer_failures = 5
+    runtime_state.metrics.pw_transfer_aborts = 6
+    runtime_state.metrics.pw_transfer_duration_ms = 17.5
+
+    snapshot = runtime_state.build_metrics_snapshot()
+
+    assert snapshot.pw_log_frames_received == 11
+    assert snapshot.pw_log_detokenize_failures == 2
+    assert snapshot.pw_transfer_reads == 3
+    assert snapshot.pw_transfer_writes == 4
+    assert snapshot.pw_transfer_bytes_read == 128
+    assert snapshot.pw_transfer_bytes_written == 256
+    assert snapshot.pw_transfer_failures == 5
+    assert snapshot.pw_transfer_aborts == 6
+    assert snapshot.pw_transfer_duration_ms == 17.5

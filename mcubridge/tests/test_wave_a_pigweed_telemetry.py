@@ -76,7 +76,55 @@ async def test_tokenized_stack_watermark_roundtrip_to_stack_metrics(
         assert watermark["stack_budget_bytes"] == 26112
         assert watermark["stack_margin_bytes"] == 26112 - 1824
 
-        # Also exercise full HDLC channel decoding without raising.
+        # Also exercise full HDLC channel decoding and its frame accounting.
         await transport.feed_data(ui_frame(protocol.HDLC_ADDRESS_LOG, payload))
+        assert state.metrics.pw_log_frames_received == 1
+        assert state.metrics.pw_log_detokenize_failures == 0
+    finally:
+        state.cleanup()
+
+
+def test_pw_log_plain_text_fallback_and_binary_decode_failure_are_counted() -> None:
+    """Readable diagnostics survive fallback; undecodable binary increments the failure metric."""
+    state = RuntimeState()
+    try:
+        transport = SerialTransport(RuntimeConfig(), state, None)
+        assert transport.decode_log_payload(b"plain diagnostic\n") == "plain diagnostic"
+        assert state.metrics.pw_log_detokenize_failures == 0
+
+        undecodable = transport.decode_log_payload(b"\\x00\\xff")
+        assert undecodable
+        assert state.metrics.pw_log_detokenize_failures == 1
+    finally:
+        state.cleanup()
+
+
+def test_pw_tokenizer_loads_multi_target_database_directory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One detokenizer resolves tokens emitted by multiple supported firmware targets."""
+    database = tmp_path / "token_databases"
+    database.mkdir()
+    formats = {
+        "mega.pw_tokenizer.csv": "AVR Mega booted",
+        "samd.pw_tokenizer.csv": "SAMD21 booted",
+    }
+    encoded: list[tuple[int, str]] = []
+    for filename, message in formats.items():
+        token = pw_tokenizer_65599_hash(message)
+        (database / filename).write_text(
+            f'{token:08x},          ,"","{message}"\\n',
+            encoding="utf-8",
+        )
+        encoded.append((token, message))
+
+    monkeypatch.setenv("MCUBRIDGE_TOKEN_DATABASE", str(database))
+    state = RuntimeState()
+    try:
+        transport = SerialTransport(RuntimeConfig(), state, None)
+        for token, message in encoded:
+            assert transport.decode_log_payload(encode_token_and_args(token)) == message
+        assert state.metrics.pw_log_detokenize_failures == 0
     finally:
         state.cleanup()

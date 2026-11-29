@@ -92,11 +92,11 @@ PW_METRIC_STATIC(g_bridge_metrics, g_metric_pw_transfer_server_failures,
 PW_METRIC_STATIC(g_bridge_metrics, g_metric_pw_transfer_server_aborts,
                  "pw_transfer_server_aborts", 0U);
 PW_METRIC_STATIC(g_bridge_metrics, g_metric_pw_transfer_server_duration_ms,
-                 "pw_transfer_server_duration_ms", 0ULL);
+                 "pw_transfer_server_duration_ms", 0U);
 
 uint32_t g_active_transfer_session_id = 0U;
 pw::chrono::SystemClock::time_point g_active_transfer_started_at{};
-uint64_t g_pw_transfer_server_duration_ms = 0ULL;
+uint32_t g_pw_transfer_server_duration_ms = 0U;
 bool g_pw_transfer_server_active = false;
 
 void OnPwTransferServerStart(uint32_t session_id, uint32_t resource_id) {
@@ -120,7 +120,12 @@ void OnPwTransferServerEnd(uint32_t session_id, pw::Status status) {
     constexpr uint64_t kDenominator = Duration::period::den;
     const uint64_t elapsed_ms =
         static_cast<uint64_t>(elapsed.count()) * kNumerator / kDenominator;
-    g_pw_transfer_server_duration_ms += elapsed_ms;
+    const uint64_t remaining_ms =
+        static_cast<uint64_t>(UINT32_MAX - g_pw_transfer_server_duration_ms);
+    g_pw_transfer_server_duration_ms =
+        elapsed_ms >= remaining_ms
+            ? UINT32_MAX
+            : g_pw_transfer_server_duration_ms + static_cast<uint32_t>(elapsed_ms);
     g_metric_pw_transfer_server_duration_ms.Set(g_pw_transfer_server_duration_ms);
   }
   if (status.ok()) {

@@ -380,6 +380,16 @@ class BridgeService:
 
     # --- Lifecycle ---
 
+    async def _drain_background_tasks(self) -> None:
+        """Cancel and await fallback tasks created outside the daemon TaskGroup."""
+        self._tg = None
+        pending = tuple(self._background_tasks)
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        self._background_tasks.difference_update(pending)
+
     def cleanup(self) -> None:
         self.ubus_service.stop()
         self.clock_sync.fsm.disconnect()
@@ -1146,6 +1156,7 @@ class BridgeService:
                     except (lmdb.Error, OSError) as exc:
                         logger.debug("cloud_spool close failed during teardown", error=str(exc))
                     self.cloud_spool = None
+                await self._drain_background_tasks()
                 self.cleanup()
                 STATUS_FILE.unlink(missing_ok=True)
                 self.lifecycle_fsm.stop()

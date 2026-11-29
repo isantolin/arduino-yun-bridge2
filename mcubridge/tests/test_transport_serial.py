@@ -2037,3 +2037,38 @@ async def test_blocking_serial_worker_is_drained_after_repeated_cancellation() -
         await worker
     assert worker.cancelled()
 
+async def test_stop_waits_for_active_transfer_worker_before_returning(
+    runtime_config: RuntimeConfig, runtime_state: RuntimeState
+) -> None:
+    """stop() must not return while a blocking Pigweed transfer still owns its Manager."""
+    import threading
+
+    transport = SerialTransport(runtime_config, runtime_state, None)
+    mock_serial = MagicMock(spec=serial.Serial)
+    mock_serial.is_open = True
+    transport.serial = mock_serial
+
+    worker_started = threading.Event()
+    release_worker = threading.Event()
+
+    class BlockingTransferManager:
+        def read(self, _resource_id: int) -> bytes:
+            worker_started.set()
+            release_worker.wait(timeout=2.0)
+            return b"finished"
+
+    manager = BlockingTransferManager()
+    transport._transfer_manager = manager
+    transfer = asyncio.create_task(transport.transfer_read(0x4D454741))
+    assert await asyncio.to_thread(worker_started.wait, 1.0)
+
+    stop = asyncio.create_task(transport.stop())
+    await asyncio.sleep(0.05)
+    assert not stop.done()
+    assert transport._transfer_manager is manager
+
+    release_worker.set()
+    assert await transfer == b"finished"
+    await stop
+    assert transport._transfer_manager is None
+

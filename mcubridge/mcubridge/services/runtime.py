@@ -1306,11 +1306,7 @@ class BridgeService:
             "bridge_snapshot_blob": bridge_snapshot_blob,
             "handshake_snapshot_blob": handshake_snapshot_blob,
         }
-        oversized = {
-            name: len(blob)
-            for name, blob in blobs.items()
-            if len(blob) > MAX_CLOUD_TELEMETRY_BLOB_BYTES
-        }
+        oversized = {name: len(blob) for name, blob in blobs.items() if len(blob) > MAX_CLOUD_TELEMETRY_BLOB_BYTES}
         if oversized:
             logger.warning(
                 "Cloud telemetry rejected because a blob exceeds the Gateway limit",

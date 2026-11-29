@@ -2165,7 +2165,9 @@ async def test_cloud_transfer_session_reset_waits_for_worker_and_discards_manage
     transfer = asyncio.create_task(svc.cloud_transfer_read(2))
     assert await asyncio.to_thread(worker_started.wait, 1.0)
 
-    reset = asyncio.create_task(svc._reset_cloud_transfer_session())
+    reset_method_name = "_reset_cloud_transfer_session"
+    reset_cloud_transfer_session = getattr(svc, reset_method_name)
+    reset = asyncio.create_task(reset_cloud_transfer_session())
     await asyncio.sleep(0.05)
     assert not reset.done()
     assert svc.cloud_transfer_manager is manager

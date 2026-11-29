@@ -231,16 +231,14 @@ TEST(TelemetrySnapshotStoreTest, RejectsOversizedPayload) {
   EXPECT_EQ(store.size(), 0U);
 }
 
-TEST(TelemetrySnapshotStoreTest, ExpiresSnapshotsAfterTtl) {
+TEST(TelemetrySnapshotStoreTest, ExpiresSnapshotsAtTtlBoundary) {
   gateway::TelemetrySnapshotStore store;
   const auto now = gateway::TelemetrySnapshotStore::Clock::now();
   ASSERT_TRUE(store.Update("device-01", {}, now).ok());
-  EXPECT_EQ(store.size(now + gateway::kTelemetrySnapshotTtl +
-                       std::chrono::milliseconds(1)),
-            0U);
-  EXPECT_FALSE(store.Get("device-01",
-                         now + gateway::kTelemetrySnapshotTtl +
-                             std::chrono::milliseconds(1)).ok());
+
+  const auto expires_at = now + gateway::kTelemetrySnapshotTtl;
+  EXPECT_EQ(store.size(expires_at), 0U);
+  EXPECT_FALSE(store.Get("device-01", expires_at).ok());
 }
 
 

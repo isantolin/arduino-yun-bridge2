@@ -205,6 +205,24 @@ TEST(TelemetrySnapshotStoreTest, StoresAndRetrievesBoundedSnapshot) {
   EXPECT_EQ(result->captured_at_unix_ms, 1234U);
 }
 
+TEST(TelemetrySnapshotStoreTest, AcceptsMaximumAggregatePayload) {
+  gateway::TelemetrySnapshotStore store;
+  gateway::TelemetrySnapshot snapshot;
+  snapshot.daemon_metrics.assign(gateway::kMaxTelemetryBlobBytes, 'm');
+  snapshot.system_status.assign(gateway::kMaxTelemetryBlobBytes, 's');
+  snapshot.bridge_snapshot.assign(gateway::kMaxTelemetryBlobBytes, 'b');
+  snapshot.handshake_snapshot.assign(gateway::kMaxTelemetryBlobBytes, 'h');
+  const auto now = gateway::TelemetrySnapshotStore::Clock::now();
+
+  EXPECT_EQ(store.Update("device-max", snapshot, now), pw::OkStatus());
+  auto retrieved = store.Get("device-max", now);
+  ASSERT_TRUE(retrieved.ok());
+  const size_t aggregate_bytes =
+      retrieved->daemon_metrics.size() + retrieved->system_status.size() +
+      retrieved->bridge_snapshot.size() + retrieved->handshake_snapshot.size();
+  EXPECT_EQ(aggregate_bytes, 4U * gateway::kMaxTelemetryBlobBytes);
+}
+
 TEST(TelemetrySnapshotStoreTest, RejectsOversizedPayload) {
   gateway::TelemetrySnapshotStore store;
   gateway::TelemetrySnapshot snapshot;

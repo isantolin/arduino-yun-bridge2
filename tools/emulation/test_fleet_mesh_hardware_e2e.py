@@ -503,9 +503,7 @@ async def verify_eeprom_interruption_recovery(node: NodeRuntime, log_collector: 
             _channel,
             stub,
         ):
-            interrupted_write = asyncio.create_task(
-                stub.write_mcu_eeprom(_EEPROM_PROBE, timeout_ms=120000)
-            )
+            interrupted_write = asyncio.create_task(stub.write_mcu_eeprom(_EEPROM_PROBE, timeout_ms=120000))
             # The AVR EEPROM handler advertises a one-byte write window. A full
             # image takes seconds, so this leaves the transfer active before
             # deliberately dropping the daemon's serial session.

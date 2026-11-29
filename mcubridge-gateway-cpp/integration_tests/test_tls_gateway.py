@@ -74,6 +74,7 @@ class _TlsRpcPeer:
         *,
         default_unary_timeout_s: float = 5.0,
         on_server_packet: Callable[[Any], None] | None = None,
+        on_client_packet_sent: Callable[[bytes], None] | None = None,
     ) -> None:
         self._sock = sock
         self._sock.setblocking(False)
@@ -89,6 +90,7 @@ class _TlsRpcPeer:
             GATEWAY_SERVICES,
         )
         self._on_server_packet = on_server_packet
+        self._on_client_packet_sent = on_client_packet_sent
         self._thread = threading.Thread(target=self._reader, daemon=True)
         self._thread.start()
 
@@ -119,6 +121,8 @@ class _TlsRpcPeer:
                     select.select([self._sock], [], [], 0.05)
                 elif wait_write:
                     select.select([], [self._sock], [], 0.05)
+        if self._on_client_packet_sent is not None:
+            self._on_client_packet_sent(payload)
 
     def _reader(self) -> None:
         while self._running:
@@ -887,25 +891,22 @@ class GatewayTlsIdentityTests(unittest.TestCase):
 
     def test_client_transfer_disconnect_cleans_up_and_reconnects(self) -> None:
         """An interrupted transfer must release its session and active metric."""
-        client_peer = _TlsRpcPeer(
-            self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key),
-            default_unary_timeout_s=3.0,
-        )
-        observer_peer = _TlsRpcPeer(self.gateway.connect(self.certs.observer_cert, self.certs.observer_key))
-        self.gateway.wait_for("client=operator-01 event=session_open")
-        self.gateway.wait_for("client=operator-02 event=session_open")
-
         first_packet_sent = threading.Event()
         release_first_send = threading.Event()
-        original_send = client_peer.send_packet
 
-        def gated_send(payload: bytes) -> None:
-            original_send(payload)
+        def gate_first_packet(_payload: bytes) -> None:
             if not first_packet_sent.is_set():
                 first_packet_sent.set()
                 release_first_send.wait(timeout=10.0)
 
-        client_peer.send_packet = gated_send  # type: ignore[method-assign]
+        client_peer = _TlsRpcPeer(
+            self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key),
+            default_unary_timeout_s=3.0,
+            on_client_packet_sent=gate_first_packet,
+        )
+        observer_peer = _TlsRpcPeer(self.gateway.connect(self.certs.observer_cert, self.certs.observer_key))
+        self.gateway.wait_for("client=operator-01 event=session_open")
+        self.gateway.wait_for("client=operator-02 event=session_open")
         transfer_manager = PwTransferManager(
             client_peer.rpc_client.channel(1).rpcs.pw.transfer.Transfer,
             default_response_timeout_s=1.0,

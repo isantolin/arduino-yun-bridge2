@@ -138,6 +138,33 @@ TEST(GatewayAclTest, MissingFileReturnsFailure) {
   EXPECT_FALSE(acl.ok());
 }
 
+
+TEST(TransferHandlerRegistrationTest, RollsBackAfterFirstRequiredFailure) {
+  std::vector<size_t> attempted;
+  std::vector<size_t> registered;
+  bool rolled_back = false;
+
+  const bool success = gateway::RegisterRequiredTransferHandlers(
+      3U,
+      [&](size_t index) {
+        attempted.push_back(index);
+        if (index == 1U) return false;
+        registered.push_back(index);
+        return true;
+      },
+      [&] {
+        rolled_back = true;
+        registered.clear();
+      });
+
+  EXPECT_FALSE(success);
+  EXPECT_TRUE(rolled_back);
+  ASSERT_EQ(attempted.size(), 2U);
+  EXPECT_EQ(attempted[0], 0U);
+  EXPECT_EQ(attempted[1], 1U);
+  EXPECT_TRUE(registered.empty());
+}
+
 TEST(ClientSessionRegistryTest, RejectsDuplicatesAndProtectsCurrentOwner) {
   gateway::ClientSessionRegistry registry;
   int first_session = 0;

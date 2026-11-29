@@ -14,6 +14,7 @@ single central ProtobufGateway.
 from __future__ import annotations
 
 import asyncio
+import grpc
 import hmac
 import secrets
 import subprocess
@@ -353,7 +354,7 @@ async def get_node_version_with_reconnect(node: NodeRuntime) -> mcu_wire_pb2.Ver
                 major=response.major,
                 minor=response.minor,
             )
-        except (RuntimeError, TimeoutError, ConnectionError, OSError) as exc:
+        except (RuntimeError, OSError) as exc:
             logger.warning(
                 "GetVersion attempt failed; reconnecting with a fresh Gateway session...",
                 node=node.name,
@@ -511,14 +512,7 @@ async def verify_eeprom_interruption_recovery(node: NodeRuntime, log_collector: 
             if interrupted_write.done():
                 try:
                     result = interrupted_write.result()
-                except (
-                    asyncio.CancelledError,
-                    OSError,
-                    RuntimeError,
-                    TimeoutError,
-                    ConnectionError,
-                    ValueError,
-                ) as exc:
+                except (asyncio.CancelledError, OSError, RuntimeError, ValueError) as exc:
                     logger.error(
                         "EEPROM write failed before the forced interruption",
                         node=node.name,
@@ -538,7 +532,7 @@ async def verify_eeprom_interruption_recovery(node: NodeRuntime, log_collector: 
             if done:
                 try:
                     result = interrupted_write.result()
-                except (asyncio.CancelledError, Exception) as exc:
+                except (asyncio.CancelledError, grpc.aio.AioRpcError, OSError, RuntimeError, ValueError) as exc:
                     logger.info(
                         "Interrupted EEPROM RPC terminated with the daemon session",
                         node=node.name,
@@ -576,7 +570,7 @@ async def verify_eeprom_interruption_recovery(node: NodeRuntime, log_collector: 
         ):
             written = await stub.write_mcu_eeprom(_EEPROM_PROBE, timeout_ms=120000)
             image = await stub.read_mcu_eeprom(timeout_ms=120000)
-    except (RuntimeError, TimeoutError, ConnectionError, OSError, ValueError) as exc:
+    except (RuntimeError, OSError, ValueError) as exc:
         logger.error(
             "EEPROM recovery write/read failed after reconnect",
             node=node.name,

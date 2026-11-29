@@ -38,6 +38,7 @@ from .storage import LmdbCache, LmdbDeque
 
 logger = structlog.get_logger("mcubridge.state")
 
+
 def _truncate_utf8(value: str, max_bytes: int) -> str:
     """Truncate UTF-8 text at a code-point boundary without suppressing decode errors."""
     encoded = value.encode("utf-8")
@@ -50,7 +51,6 @@ def _truncate_utf8(value: str, max_bytes: int) -> str:
         except UnicodeDecodeError as exc:
             truncated = truncated[: exc.start]
     return ""
-
 
 
 def terminate_pid_tree(pid: int, timeout: float = float(protocol.PROCESS_KILL_TIMEOUT_SECONDS)) -> None:

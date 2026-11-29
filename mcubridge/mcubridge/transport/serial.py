@@ -136,7 +136,7 @@ def flatten_pigweed_metric_tree(tree: Any) -> dict[str, Any]:
         if isinstance(node, Mapping):
             mapping = cast(Mapping[str, Any], node)
             for key, value in mapping.items():
-                path = f"{prefix}.{key}" if prefix else str(key)
+                path = f"{prefix}.{key}" if prefix else key
                 _visit(value, path)
         elif prefix and isinstance(node, (bool, int, float, str)):
             flattened[prefix] = node

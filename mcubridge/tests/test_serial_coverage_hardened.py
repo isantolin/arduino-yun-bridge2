@@ -248,6 +248,23 @@ async def test_serial_transport_detokenizer_with_database(tmp_path: Path, monkey
 
 
 @pytest.mark.asyncio
+async def test_serial_transport_loads_bundled_token_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The OpenWrt package carries the firmware-matched token database with the daemon."""
+    bundled_path = Path(__file__).resolve().parents[1] / "mcubridge" / "tokens.csv"
+    assert bundled_path.is_file()
+    monkeypatch.delenv("MCUBRIDGE_TOKEN_DATABASE", raising=False)
+    monkeypatch.setattr(
+        "mcubridge.transport.serial.DEFAULT_TOKEN_DATABASE_CANDIDATES",
+        (bundled_path,),
+    )
+
+    detokenizer = SerialTransport.init_detokenizer()
+
+    assert detokenizer.database is not None
+    assert len(detokenizer.database) >= 100
+
+
+@pytest.mark.asyncio
 async def test_serial_transport_detokenizer_invalid_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     bad_file = tmp_path / "invalid_tokens.csv"
     bad_file.write_text("invalid_not_hex,not_a_valid_token\n", encoding="utf-8")

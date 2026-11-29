@@ -860,19 +860,18 @@ class SerialTransport:
                 # not expose a public per-operation abort. Drain the worker while
                 # retaining the lock, even if the caller is cancelled again, so no
                 # subsequent transfer can overlap this operation on the AVR.
-                while not worker.done():
+                drain = asyncio.gather(worker, return_exceptions=True)
+                while not drain.done():
                     try:
-                        await asyncio.shield(worker)
+                        await asyncio.shield(drain)
                     except asyncio.CancelledError:
                         continue
-                    except Exception as exc:
-                        logger.debug("pw_transfer worker ended after caller cancellation", error=str(exc))
-                        break
-                if worker.done() and not worker.cancelled():
-                    try:
-                        worker.result()
-                    except Exception as exc:
-                        logger.debug("pw_transfer worker failed after caller cancellation", error=str(exc))
+                outcomes = drain.result()
+                if outcomes and isinstance(outcomes[0], BaseException):
+                    logger.debug(
+                        "pw_transfer worker failed after caller cancellation",
+                        error=str(outcomes[0]),
+                    )
                 raise
 
     async def transfer_read(self, resource_id: int, *, offset: int = 0) -> bytes:

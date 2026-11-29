@@ -299,7 +299,7 @@ class SerialTransport:
             # iteration. Remove completed entries defensively if the loop is closing.
             self._rpc_write_tasks.difference_update(task for task in pending if task.done())
 
-    async def reset(self) -> None:
+    async def reset(self, *, close_output: bool = False) -> None:
         # Close the output gate before cancelling calls: a Pigweed callback may be
         # queued from its worker thread while teardown is beginning.
         self._rpc_output_enabled = False
@@ -310,6 +310,8 @@ class SerialTransport:
         self._active_client_route_keys.clear()
         self._stream_event_queue.clear()
         await self._drain_rpc_write_tasks()
+        if not close_output and not self.stop_event.is_set():
+            self._rpc_output_enabled = True
 
     def cancel_pin_stream(self) -> bool:
         """Explicitly cancel every active server-streaming RPC call."""
@@ -425,7 +427,7 @@ class SerialTransport:
         finally:
             # Cancel and drain all client RPC writer tasks while the old session is
             # still identifiable; no task may outlive the serial connection.
-            await self.reset()
+            await self.reset(close_output=True)
             self.state.serial_writer = None
             if self.serial:
                 await self._close_serial_handle(self.serial, "cleanup")
@@ -464,7 +466,7 @@ class SerialTransport:
 
     async def stop(self) -> None:
         self.stop_event.set()
-        await self.reset()
+        await self.reset(close_output=True)
         if self.serial:
             await self._close_serial_handle(self.serial, "stop")
 

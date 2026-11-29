@@ -120,7 +120,9 @@ def test_mcu_metric_snapshot_respects_nanopb_bounds(runtime_state: RuntimeState)
 
     assert len(snapshot.mcu_pigweed_metrics) == 32
     assert snapshot.mcu_pigweed_metrics_status == "truncated"
-    assert all(len(sample.path.encode("utf-8")) <= 96 for sample in snapshot.mcu_pigweed_metrics)
+    assert all(
+        len(sample.path.encode("utf-8")) <= 96 for sample in snapshot.mcu_pigweed_metrics
+    )
     assert all(
         sample.WhichOneof("value") != "text_value" or len(sample.text_value.encode("utf-8")) <= 64
         for sample in snapshot.mcu_pigweed_metrics

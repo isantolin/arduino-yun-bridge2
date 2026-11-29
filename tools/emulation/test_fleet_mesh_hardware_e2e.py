@@ -559,6 +559,9 @@ async def verify_eeprom_interruption_recovery(node: NodeRuntime, log_collector: 
     if not wait_for_node_ready(node.status_file, timeout=60.0):
         logger.error("Daemon did not recover synchronization after EEPROM interruption", node=node.name)
         return False
+    if await get_node_version_with_reconnect(node) is None:
+        logger.error("Gateway did not restore the device session after daemon reconnect", node=node.name)
+        return False
 
     logger.info("Rewriting complete EEPROM image after reconnect", node=node.name)
     try:

@@ -815,10 +815,21 @@ class SerialTransport:
             try:
                 tree = await asyncio.shield(worker)
             except asyncio.CancelledError:
-                try:
-                    await asyncio.shield(worker)
-                except (RpcError, RpcTimeout, OSError, RuntimeError, ValueError) as exc:
-                    logger.debug("pw_metric worker ended after caller cancellation", error=str(exc))
+                # The synchronous Pigweed metric parser runs in a worker thread;
+                # asyncio cannot stop it. Keep the metric lock until it exits,
+                # even when the caller receives repeated cancellation requests.
+                drain = asyncio.gather(worker, return_exceptions=True)
+                while not drain.done():
+                    try:
+                        await asyncio.shield(drain)
+                    except asyncio.CancelledError:
+                        continue
+                outcomes = drain.result()
+                if outcomes and isinstance(outcomes[0], BaseException):
+                    logger.debug(
+                        "pw_metric worker failed after caller cancellation",
+                        error=str(outcomes[0]),
+                    )
                 raise
 
             return flatten_pigweed_metric_tree(tree)

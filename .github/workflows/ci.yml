@@ -593,7 +593,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: firmware-resource-renode
-          path: build/renode/**/resource_report.json
+          path: |
+            build/renode/**/resource_report.json
+            build/renode/**/tokens.csv
           if-no-files-found: ignore
 
   qemu-esp32-emulation:
@@ -676,7 +678,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: firmware-resource-qemu
-          path: build/qemu/**/resource_report.json
+          path: |
+            build/qemu/**/resource_report.json
+            build/qemu/**/tokens.csv
           if-no-files-found: ignore
 
   fleet-mesh-emulation:

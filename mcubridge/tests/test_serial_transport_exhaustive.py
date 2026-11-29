@@ -180,16 +180,18 @@ async def test_pw_transfer_session_reset_waits_for_worker_and_recreates_manager(
 
     transfer = asyncio.create_task(transport.transfer_read(0x4D454741))
     assert await asyncio.to_thread(worker_started.wait, 1.0)
-    reset_transfer_session = getattr(transport, "_reset_transfer_session")
+    reset_method_name = "_reset_transfer_session"
+    reset_transfer_session = getattr(transport, reset_method_name)
     reset = asyncio.create_task(reset_transfer_session())
     await asyncio.sleep(0.05)
     assert not reset.done()
-    assert getattr(transport, "_transfer_manager") is instances[0]
+    manager_attribute = "_transfer_manager"
+    assert getattr(transport, manager_attribute) is instances[0]
 
     release_worker.set()
     assert await transfer == b"complete"
     await reset
-    assert getattr(transport, "_transfer_manager") is None
+    assert getattr(transport, manager_attribute) is None
 
     assert await transport.transfer_read(0x4D454741) == b"complete"
     assert len(instances) == 2

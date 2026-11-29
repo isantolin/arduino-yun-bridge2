@@ -72,7 +72,8 @@ constexpr uint64_t kRpcHdlcAddress = 1;
 constexpr uint32_t kTransferWindowBytes = 16U * 1024U;
 constexpr size_t kTransferChunkBytes = 1024U;
 constexpr size_t kRpcEncodeBytes = 2048U;
-constexpr size_t kHdlcDecodeBytes = 4096U;
+// TelemetryReport/GetTelemetry can carry four bounded 2 KiB blobs.
+constexpr size_t kHdlcDecodeBytes = 16U * 1024U;
 constexpr size_t kTxQueueBytes = 64U * 1024U;
 constexpr size_t kMaxSessions = 256U;
 std::filesystem::path g_staging_root;  // Set once in main() before sessions.

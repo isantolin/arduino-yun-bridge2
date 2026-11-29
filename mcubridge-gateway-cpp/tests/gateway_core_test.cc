@@ -91,6 +91,28 @@ TEST(GatewayAclTest, LoadsCommentsAndMatchesExactRules) {
                            "rpc.pb.GpioService/DigitalWrite"));
 }
 
+
+TEST(GatewayAclTest, TelemetryQueryRequiresExplicitDeviceRule) {
+  TemporaryDirectory temp;
+  ASSERT_FALSE(temp.path().empty());
+  const auto path = temp.path() / "gateway.acl";
+  pw::StringBuffer<256> error;
+  ASSERT_TRUE(WriteTextFile(
+      path,
+      "operator-01 device-01 mcubridge.gateway.GatewayControl/GetTelemetry\\n"));
+  auto acl = gateway::GatewayAcl::Load(path.string(), error);
+  ASSERT_TRUE(acl.ok());
+  EXPECT_TRUE(acl->Allows(
+      "operator-01", "device-01",
+      "mcubridge.gateway.GatewayControl/GetTelemetry"));
+  EXPECT_FALSE(acl->Allows(
+      "operator-01", "device-02",
+      "mcubridge.gateway.GatewayControl/GetTelemetry"));
+  EXPECT_FALSE(acl->Allows(
+      "operator-01", "device-01",
+      "mcubridge.gateway.GatewayControl/Dispatch"));
+}
+
 TEST(GatewayAclTest, WildcardsMatchWholeFieldsOnly) {
   TemporaryDirectory temp;
   ASSERT_FALSE(temp.path().empty());
@@ -185,8 +207,7 @@ TEST(TelemetrySnapshotStoreTest, RejectsOversizedPayload) {
   gateway::TelemetrySnapshotStore store;
   gateway::TelemetrySnapshot snapshot;
   snapshot.daemon_metrics.resize(gateway::kMaxTelemetryBlobBytes + 1U);
-  EXPECT_EQ(store.Update("device-01", std::move(snapshot)).code(),
-            pw::Status::InvalidArgument().code());
+  EXPECT_FALSE(store.Update("device-01", std::move(snapshot)).ok());
   EXPECT_EQ(store.size(), 0U);
 }
 

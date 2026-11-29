@@ -91,7 +91,15 @@ async def publish_metrics(
                     state.mcu_pigweed_metrics_status = "ok"
                 except asyncio.CancelledError:
                     raise
-                except (RpcError, RpcTimeout, ConnectionError, OSError, RuntimeError, TimeoutError, ValueError) as exc:
+                except (
+                    RpcError,
+                    RpcTimeout,
+                    ConnectionError,
+                    OSError,
+                    RuntimeError,
+                    TimeoutError,
+                    ValueError,
+                ) as exc:
                     state.mcu_pigweed_metrics.clear()
                     state.mcu_pigweed_metrics_status = type(exc).__name__
                     logger.warning("Unable to collect MCU pw_metric snapshot", error=str(exc))

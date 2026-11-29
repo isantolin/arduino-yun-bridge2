@@ -58,7 +58,7 @@ def test_protocol_dispatch_coverage(svc: tuple[BridgeService, RuntimeState, Asyn
     """Certifies that all known Operations have defined handlers or default fallbacks."""
     service, _state, _serial = svc
     dispatch = build_mcu_dispatch(service)
-    for rpc_name in BridgeService.LOCAL_RPC_HANDLERS:
+    for rpc_name in service.local_rpc_handlers:
         assert rpc_name in dispatch
         op = protocol.BY_NAME[rpc_name]
         if op.service_id is not None and op.method_id is not None:

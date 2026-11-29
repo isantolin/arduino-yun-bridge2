@@ -223,6 +223,18 @@ TEST(TelemetrySnapshotStoreTest, ExpiresSnapshotsAfterTtl) {
                              std::chrono::milliseconds(1)).ok());
 }
 
+
+TEST(TelemetrySnapshotStoreTest, ReadsDoNotExtendSnapshotTtl) {
+  gateway::TelemetrySnapshotStore store;
+  const auto now = gateway::TelemetrySnapshotStore::Clock::now();
+  ASSERT_TRUE(store.Update("device-01", {}, now).ok());
+  ASSERT_TRUE(store.Get("device-01",
+                        now + std::chrono::minutes(9)).ok());
+  EXPECT_FALSE(store.Get("device-01",
+                         now + gateway::kTelemetrySnapshotTtl +
+                             std::chrono::milliseconds(1)).ok());
+}
+
 TEST(TelemetrySnapshotStoreTest, EvictsOldestWhenDeviceLimitIsReached) {
   gateway::TelemetrySnapshotStore store;
   const auto now = gateway::TelemetrySnapshotStore::Clock::now();

@@ -74,7 +74,7 @@ async def test_pw_transfer_client_is_shared_and_nonblocking(
     assert len(instances) == 1
     manager = instances[0]
     assert isinstance(manager, FakeTransferManager)
-    assert manager.max_chunk_size_bytes == 128
+    assert manager.max_chunk_size_bytes == 64
     assert manager.manager_options == {
         "default_response_timeout_s": 2.0,
         "initial_response_timeout_s": 5.0,
@@ -96,7 +96,7 @@ async def test_pw_transfer_cancellation_keeps_role_lock_until_worker_finishes(
 
     class BlockingTransferManager:
         def __init__(self, _service: object, *, max_chunk_size_bytes: int, **_manager_options: object) -> None:
-            assert max_chunk_size_bytes == 128
+            assert max_chunk_size_bytes == 64
 
         def read(self, _resource_id: int, *, initial_offset: int = 0) -> bytes:
             assert initial_offset == 0

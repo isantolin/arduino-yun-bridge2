@@ -113,11 +113,15 @@ def resolve_serial_url(port_str: str) -> str:
 def decode_tokenized_log_payload(
     frame_data: bytes,
     detokenizer: detokenize.Detokenizer,
+    *,
+    on_decode_failure: Callable[[], None] | None = None,
 ) -> str:
     """Detokenize a Pigweed log payload or preserve printable UTF-8 diagnostic text."""
     detokenized_msg = detokenizer.detokenize(frame_data)
     if detokenized_msg.ok():
         return str(detokenized_msg)
+    if on_decode_failure is not None:
+        on_decode_failure()
     try:
         candidate = frame_data.decode("utf-8")
     except UnicodeDecodeError:

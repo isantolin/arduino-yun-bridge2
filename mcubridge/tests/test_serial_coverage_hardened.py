@@ -248,6 +248,24 @@ async def test_serial_transport_detokenizer_with_database(tmp_path: Path, monkey
 
 
 @pytest.mark.asyncio
+async def test_serial_transport_loads_directory_token_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A packaged directory can combine token databases from multiple MCU targets."""
+    database_dir = tmp_path / "token_databases"
+    database_dir.mkdir()
+    (database_dir / "samd21.pw_tokenizer.csv").write_text(
+        '12345678,          ,"","SAMD21 booted"\n', encoding="utf-8"
+    )
+    monkeypatch.setenv("MCUBRIDGE_TOKEN_DATABASE", str(database_dir))
+
+    detokenizer = SerialTransport.init_detokenizer()
+
+    assert detokenizer.database is not None
+    assert "SAMD21 booted" in str(detokenizer.detokenize(b"\x78\x56\x34\x12"))
+
+
+@pytest.mark.asyncio
 async def test_serial_transport_loads_bundled_token_database(monkeypatch: pytest.MonkeyPatch) -> None:
     """The OpenWrt package carries the firmware-matched token database with the daemon."""
     bundled_path = Path(__file__).resolve().parents[1] / "mcubridge" / "tokens.csv"

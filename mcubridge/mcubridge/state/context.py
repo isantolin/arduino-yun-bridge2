@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import math
 import time
 from enum import StrEnum
 from pathlib import Path
@@ -562,18 +563,27 @@ class RuntimeState:
             for status, count in self.metrics.mcu_status_counts.items()
         ]
         pigweed_metric_samples: list[mcu_wire_pb2.PigweedMetricSample] = []
-        for path, value in sorted(self.mcu_pigweed_metrics.items()):
+        metric_items = sorted(self.mcu_pigweed_metrics.items())
+        metrics_truncated = len(metric_items) > 32
+        for path, value in metric_items[:32]:
+            path = path.encode("utf-8")[:96].decode("utf-8", errors="ignore")
+            if not path:
+                continue
             if isinstance(value, bool):
                 sample = mcu_wire_pb2.PigweedMetricSample(path=path, bool_value=value)
             elif isinstance(value, int) and -(1 << 63) <= value < (1 << 63):
                 sample = mcu_wire_pb2.PigweedMetricSample(path=path, int_value=value)
-            elif isinstance(value, float):
+            elif isinstance(value, float) and math.isfinite(value):
                 sample = mcu_wire_pb2.PigweedMetricSample(path=path, float_value=value)
-            elif value is not None:
-                sample = mcu_wire_pb2.PigweedMetricSample(path=path, text_value=str(value))
+            elif isinstance(value, str):
+                text_value = value.encode("utf-8")[:64].decode("utf-8", errors="ignore")
+                sample = mcu_wire_pb2.PigweedMetricSample(path=path, text_value=text_value)
             else:
                 continue
             pigweed_metric_samples.append(sample)
+        metric_status = self.mcu_pigweed_metrics_status
+        if metrics_truncated and metric_status == "ok":
+            metric_status = "truncated"
         try:
             uptime = max(0.0, time.time() - psutil.boot_time())
         except (AttributeError, OSError) as exc:
@@ -625,7 +635,7 @@ class RuntimeState:
             retries=retries,
             mcu_status_counts=mcu_status_counts,
             mcu_pigweed_metrics=pigweed_metric_samples,
-            mcu_pigweed_metrics_status=self.mcu_pigweed_metrics_status,
+            mcu_pigweed_metrics_status=metric_status,
             pw_transfer_reads=self.metrics.pw_transfer_reads,
             pw_transfer_writes=self.metrics.pw_transfer_writes,
             pw_transfer_bytes_read=self.metrics.pw_transfer_bytes_read,

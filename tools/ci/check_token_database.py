@@ -23,9 +23,7 @@ def read_entries(paths: list[Path]) -> Counter[tuple[int, str, str, str]]:
                     if not row:
                         continue
                     if len(row) != 4:
-                        raise ValueError(
-                            f"{csv_path}:{line_number}: expected 4 CSV columns, found {len(row)}"
-                        )
+                        raise ValueError(f"{csv_path}:{line_number}: expected 4 CSV columns, found {len(row)}")
                     token = int(row[0].strip(), 16)
                     entries[(token, row[1].strip(), row[2], row[3])] += 1
     return entries

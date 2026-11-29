@@ -2371,6 +2371,7 @@ async def test_file_upload_without_serial_reports_unavailable(
 
     report_status_mock.assert_awaited_once_with(Status.UNAVAILABLE, 31, request)
 
+
 async def test_shutdown_drains_fallback_background_tasks(mock_bridge_service: BridgeService) -> None:
     """Tasks created outside the daemon TaskGroup cannot outlive runtime shutdown."""
     svc = mock_bridge_service

@@ -658,9 +658,7 @@ class GatewayTlsIdentityTests(unittest.TestCase):
 
     def test_gateway_control_get_telemetry_denies_before_snapshot_lookup(self) -> None:
         """An unauthorized query is denied even when its target has no stored snapshot."""
-        client_peer = _TlsRpcPeer(
-            self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key)
-        )
+        client_peer = _TlsRpcPeer(self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key))
         try:
             get_telemetry = client_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.GatewayControl.GetTelemetry
             result = get_telemetry(gateway_control_pb2.GetTelemetryRequest(target_device_id="missing-device"))

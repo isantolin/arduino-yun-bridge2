@@ -270,9 +270,14 @@ async def test_serial_transport_detokenizer_invalid_file(tmp_path: Path, monkeyp
     bad_file.write_text("invalid_not_hex,not_a_valid_token\n", encoding="utf-8")
     monkeypatch.setenv("MCUBRIDGE_TOKEN_DATABASE", str(bad_file))
 
+    bundled_path = Path(__file__).resolve().parents[1] / "mcubridge" / "tokens.csv"
+    monkeypatch.setattr(
+        "mcubridge.transport.serial.DEFAULT_TOKEN_DATABASE_CANDIDATES",
+        (bundled_path,),
+    )
     dt = SerialTransport.init_detokenizer()
-    assert dt is not None
-    assert dt.database is None or len(dt.database) == 0
+    assert dt.database is not None
+    assert len(dt.database) >= 100
 
 
 @pytest.mark.asyncio

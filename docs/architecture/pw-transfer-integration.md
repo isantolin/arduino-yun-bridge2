@@ -22,6 +22,18 @@ Bridge.transferService()
 Bridge.transferClient()
 ```
 
+## Cancellation, disconnect, and recovery lifecycle
+
+The transfer protocol is upstream Pigweed `pw_transfer` at every endpoint; cancellation handling below protects the runtime boundaries and does not introduce a second transfer protocol.
+
+- **Daemon serial channel:** the daemon owns one `pw_transfer.Manager` per RPC channel. Blocking Manager operations run in worker threads and are serialized by the channel lock. Cancelling the awaiting coroutine does not stop a blocking Manager call immediately; the runtime shields and drains the worker, and keeps the lock until that worker has exited. This prevents a second transfer from reusing the Manager or cooperative MCU transfer role while the first operation is still active. The Python Manager API used here does not expose a public immediate-abort handle, so disconnect cancellation may wait for the active retry/timeout path to finish.
+- **Cloud transfer worker:** cloud `pw_transfer` operations use the same shield-and-drain rule. Caller cancellation is propagated only after the blocking worker exits; the cloud transfer lock remains held for that entire interval. Session teardown cancels and gathers session tasks before resetting the Manager, so a reset cannot race an active worker.
+- **Gateway session teardown:** closing a transport stops the socket/writer and terminates the transfer thread. The Gateway reconciles the active-transfer gauge and abort count after joining the thread even when the normal transfer-end callback did not run. Staging data is only published after successful finalization; incomplete writes must not appear as completed files.
+- **Reconnect and EEPROM recovery:** an interrupted AVR EEPROM write is non-transactional and can leave a partially programmed image. Treat the whole exposed image as unknown, stage the complete desired image again, and issue a new write from offset 0. A successful recovery requires a complete read-back matching the staged image byte-for-byte; never resume from the last acknowledged chunk.
+- **Regression coverage in PR #168:** daemon tests cover cancellation while a cloud worker is active, lock retention, Manager reset ordering, worker failure during cancellation, and retry after an injected partial EEPROM write. Gateway TLS integration covers transfer disconnect cleanup and reconnect. Fleet Mesh emulation covers a full 4,080-byte EEPROM roundtrip, forced daemon termination during a second write, daemon reconnect, full rewrite, and exact read-back. These tests do not prove physical EEPROM power-loss behavior or real UART/HDLC operation.
+
+**Validation status:** these lifecycle additions are being developed in PR #168 and are not yet accepted as complete. At SHA `584d77ea5c082771e84cb953e87d45f8ab69b19a`, Tox lint failed because Black requested formatting of `tools/emulation/test_fleet_mesh_hardware_e2e.py`; the standalone Gateway job was still running. Re-check the latest PR head before treating the tests as passed.
+
 ## Registering an application resource
 
 On AVR, the EEPROM resource is registered automatically by `Bridge.begin()` as a hardware-specific `pw_transfer` resource. Its stable resource ID is `0x4D454741` and its resource size is 4,080 bytes (the last 16 bytes of the EEPROM hold the link boot epoch, ADR-0005). Applications can still register additional resources, provided handlers and backing streams have static or otherwise transfer-long lifetime. For example, a read-only in-memory resource can be registered after `Bridge.begin()`:

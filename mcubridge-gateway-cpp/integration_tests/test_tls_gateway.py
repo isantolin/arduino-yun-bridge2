@@ -1038,6 +1038,8 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             assert transfer_manager.read(2) == transfer_payload
 
             active_metrics = self._fetch_metrics(client_peer)
+            transfer_duration_ms = active_metrics["gateway"]["pw_transfer_server_duration_ms"]
+            assert transfer_duration_ms >= 0
             assert active_metrics["gateway"] == {
                 "device_sessions_opened": 1,
                 "client_sessions_opened": 1,
@@ -1054,7 +1056,7 @@ class GatewayTlsIdentityTests(unittest.TestCase):
                 "pw_transfer_server_failures": 0,
                 "pw_transfer_server_aborts": 0,
                 "pw_transfer_server_active": 0,
-                "pw_transfer_server_duration_ms": active_metrics["gateway"]["pw_transfer_server_duration_ms"],
+                "pw_transfer_server_duration_ms": transfer_duration_ms,
             }
 
             # Close device session and verify active gauge drops while monotonic counter remains.

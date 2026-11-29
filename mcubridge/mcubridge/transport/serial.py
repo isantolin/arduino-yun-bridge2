@@ -610,6 +610,7 @@ class SerialTransport:
                     return
 
         if frame.address == protocol.HDLC_ADDRESS_LOG:
+            self.state.metrics.pw_log_frames_received += 1
             logger.info("MCU log", log=self.decode_log_payload(frame_data), raw=frame_data)
             return
 

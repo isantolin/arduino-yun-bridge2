@@ -595,7 +595,7 @@ def test_mcu_wire_options_and_telemetry_contract_ssot() -> None:
             parsed_limits[(msg_name, field_name)] = value
         else:
             assert (
-                field_desc.is_repeated
+                field_desc.label == FieldDescriptor.LABEL_REPEATED
             ), f"mcu_wire.options max_count applied to non-repeated field: {msg_name}.{field_name}"
             parsed_counts[(msg_name, field_name)] = value
 

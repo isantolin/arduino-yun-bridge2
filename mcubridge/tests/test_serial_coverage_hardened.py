@@ -305,7 +305,7 @@ async def test_serial_transport_feed_hdlc_log_frame(tmp_path: Path, monkeypatch:
     monkeypatch.setenv("MCUBRIDGE_TOKEN_DATABASE", str(csv_file))
 
     state = RuntimeState()
-    transport = SerialTransport(RuntimeConfig(serial_shared_secret=b""), state, None)
+    transport = SerialTransport(RuntimeConfig(serial_shared_secret=b"", allow_insecure_link=True), state, None)
     # 4-byte little-endian token + ZigZag varint for int 42 (84 = 0x54)
     log_payload = token.to_bytes(4, "little") + b"\x54"
     log_frame = ui_frame(protocol.HDLC_ADDRESS_LOG, log_payload)

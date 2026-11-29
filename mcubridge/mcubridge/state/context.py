@@ -10,6 +10,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, cast
 
+import lmdb
 import psutil
 import structlog
 from google.protobuf.json_format import ParseDict
@@ -526,7 +527,7 @@ class RuntimeState:
         def _safe_close(resource: Any) -> None:
             try:
                 self._close_storage_resource(resource)
-            except (OSError, RuntimeError, AttributeError) as e:
+            except (lmdb.Error, OSError, RuntimeError, AttributeError) as e:
                 logger.debug("Resource closure notice during reconfiguration", error=e)
 
         _safe_close(self.mailbox_queue)
@@ -783,7 +784,7 @@ class RuntimeState:
         for resource in (self.mailbox_queue, self.mailbox_incoming_queue, self.datastore_cache):
             try:
                 self._close_storage_resource(resource)
-            except (OSError, RuntimeError, AttributeError) as exc:
+            except (lmdb.Error, OSError, RuntimeError, AttributeError) as exc:
                 logger.debug("Storage resource closure notice during cleanup", error=str(exc))
 
         self.mailbox_queue = LmdbDeque(path=":memory:")
@@ -818,7 +819,7 @@ class RuntimeState:
         try:
             self.serial_tx_allowed.clear()
             self.link_sync_event.clear()
-        except (OSError, RuntimeError, AttributeError) as e:
+        except (lmdb.Error, OSError, RuntimeError, AttributeError) as e:
             logger.debug("State indicators cleanup notice", error=e)
 
 

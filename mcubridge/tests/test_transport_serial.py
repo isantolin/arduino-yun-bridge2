@@ -304,6 +304,7 @@ async def test_metric_service_stream_responses_route_to_upstream_pw_rpc_client(
         payload=b"metric-response",
     )
     process_packet = mocker.patch.object(transport.rpc_client, "process_packet", return_value=Status.OK)
+    transport._active_client_route_keys.add(transport._rpc_packet_key(request))
 
     await transport.feed_data(ui_frame(protocol.HDLC_ADDRESS_RPC, response.SerializeToString()))
 

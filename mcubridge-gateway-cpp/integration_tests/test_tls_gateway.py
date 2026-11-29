@@ -581,9 +581,7 @@ class GatewayTlsIdentityTests(unittest.TestCase):
     def test_device_telemetry_reporting(self) -> None:
         dev_peer = _TlsRpcPeer(self.gateway.connect(self.certs.valid_cert, self.certs.valid_key))
         try:
-            report_method = (
-                dev_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry
-            )
+            report_method = dev_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry
             req = gateway_control_pb2.TelemetryReport(
                 daemon_metrics_blob=b"test_metrics_blob",
                 system_status_blob=b"test_status_blob",
@@ -599,16 +597,10 @@ class GatewayTlsIdentityTests(unittest.TestCase):
 
     def test_gateway_control_get_telemetry_returns_authorized_snapshot(self) -> None:
         """An explicitly authorized client can read the latest device telemetry snapshot."""
-        dev_peer = _TlsRpcPeer(
-            self.gateway.connect(self.certs.valid_cert, self.certs.valid_key)
-        )
-        client_peer = _TlsRpcPeer(
-            self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key)
-        )
+        dev_peer = _TlsRpcPeer(self.gateway.connect(self.certs.valid_cert, self.certs.valid_key))
+        client_peer = _TlsRpcPeer(self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key))
         try:
-            report_method = (
-                dev_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry
-            )
+            report_method = dev_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry
             expected_blobs = {
                 "daemon_metrics_blob": b"m" * 2048,
                 "system_status_blob": b"s" * 2048,
@@ -620,30 +612,14 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             assert report.response.acknowledged
             self.gateway.wait_for("device=device-01 event=telemetry_reported")
 
-            get_telemetry = (
-                client_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.GatewayControl.GetTelemetry
-            )
-            result = get_telemetry(
-                gateway_control_pb2.GetTelemetryRequest(target_device_id="device-01")
-            )
+            get_telemetry = client_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.GatewayControl.GetTelemetry
+            result = get_telemetry(gateway_control_pb2.GetTelemetryRequest(target_device_id="device-01"))
             assert not client_peer.errors
             assert result.status == pw_status.Status.OK
-            assert (
-                result.response.daemon_metrics_blob
-                == expected_blobs["daemon_metrics_blob"]
-            )
-            assert (
-                result.response.system_status_blob
-                == expected_blobs["system_status_blob"]
-            )
-            assert (
-                result.response.bridge_snapshot_blob
-                == expected_blobs["bridge_snapshot_blob"]
-            )
-            assert (
-                result.response.handshake_snapshot_blob
-                == expected_blobs["handshake_snapshot_blob"]
-            )
+            assert result.response.daemon_metrics_blob == expected_blobs["daemon_metrics_blob"]
+            assert result.response.system_status_blob == expected_blobs["system_status_blob"]
+            assert result.response.bridge_snapshot_blob == expected_blobs["bridge_snapshot_blob"]
+            assert result.response.handshake_snapshot_blob == expected_blobs["handshake_snapshot_blob"]
             assert result.response.captured_at_unix_ms > 0
         finally:
             client_peer.close()
@@ -653,12 +629,8 @@ class GatewayTlsIdentityTests(unittest.TestCase):
 
     def test_gateway_control_get_telemetry_handles_maximum_snapshot(self) -> None:
         """The largest bounded four-blob snapshot fits through TLS, HDLC, and pw_rpc."""
-        dev_peer = _TlsRpcPeer(
-            self.gateway.connect(self.certs.valid_cert, self.certs.valid_key)
-        )
-        client_peer = _TlsRpcPeer(
-            self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key)
-        )
+        dev_peer = _TlsRpcPeer(self.gateway.connect(self.certs.valid_cert, self.certs.valid_key))
+        client_peer = _TlsRpcPeer(self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key))
         payloads = {
             "daemon_metrics_blob": bytes([0x7E]) * 2048,
             "system_status_blob": bytes([0x7D]) * 2048,
@@ -666,20 +638,14 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             "handshake_snapshot_blob": b"h" * 2048,
         }
         try:
-            report_method = (
-                dev_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry
-            )
+            report_method = dev_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry
             report = report_method(gateway_control_pb2.TelemetryReport(**payloads))
             assert report.status == pw_status.Status.OK
             assert report.response.acknowledged
             self.gateway.wait_for("device=device-01 event=telemetry_reported")
 
-            get_telemetry = (
-                client_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.GatewayControl.GetTelemetry
-            )
-            result = get_telemetry(
-                gateway_control_pb2.GetTelemetryRequest(target_device_id="device-01")
-            )
+            get_telemetry = client_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.GatewayControl.GetTelemetry
+            result = get_telemetry(gateway_control_pb2.GetTelemetryRequest(target_device_id="device-01"))
             assert not client_peer.errors
             assert result.status == pw_status.Status.OK
             for field, payload in payloads.items():
@@ -696,12 +662,8 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key)
         )
         try:
-            get_telemetry = (
-                client_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.GatewayControl.GetTelemetry
-            )
-            result = get_telemetry(
-                gateway_control_pb2.GetTelemetryRequest(target_device_id="missing-device")
-            )
+            get_telemetry = client_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.GatewayControl.GetTelemetry
+            result = get_telemetry(gateway_control_pb2.GetTelemetryRequest(target_device_id="missing-device"))
             assert not client_peer.errors
             assert result.status == pw_status.Status.PERMISSION_DENIED
             self.gateway.wait_for("client=operator-01 event=telemetry_query_denied target=missing-device")
@@ -1037,9 +999,7 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             transfer_manager.write(2, transfer_payload)
             assert transfer_manager.read(2) == transfer_payload
             with pytest.raises(PwTransferError):
-                transfer_manager.write(
-                    EEPROM_RESOURCE_ID, b"e" * (EEPROM_RESOURCE_BYTES + 1)
-                )
+                transfer_manager.write(EEPROM_RESOURCE_ID, b"e" * (EEPROM_RESOURCE_BYTES + 1))
 
             active_metrics = self._fetch_metrics(client_peer)
             transfer_duration_ms = active_metrics["gateway"]["pw_transfer_server_duration_ms"]

@@ -1200,7 +1200,7 @@ struct SessionTask {
     } else {
       active_session = std::make_shared<GatewayClientSession>(
           ssl, client_fd, std::move(identity->id), devices, clients, acl_ref,
-          metrics_ref);
+          metrics_ref, telemetry_snapshots_ref);
     }
     {
       pw::ScopedLocker<pw::sync::Mutex> lock(mutex);

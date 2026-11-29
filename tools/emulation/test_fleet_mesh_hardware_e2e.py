@@ -14,7 +14,6 @@ single central ProtobufGateway.
 from __future__ import annotations
 
 import asyncio
-import grpc
 import hmac
 import secrets
 import subprocess
@@ -532,7 +531,14 @@ async def verify_eeprom_interruption_recovery(node: NodeRuntime, log_collector: 
             if done:
                 try:
                     result = interrupted_write.result()
-                except (asyncio.CancelledError, grpc.aio.AioRpcError, OSError, RuntimeError, ValueError) as exc:
+                except asyncio.CancelledError as exc:
+                    logger.info(
+                        "Interrupted EEPROM RPC was cancelled with the daemon session",
+                        node=node.name,
+                        error_type=type(exc).__name__,
+                        error=str(exc),
+                    )
+                except Exception as exc:  # noqa: BLE001 - generated gRPC errors have no shared importable base here.
                     logger.info(
                         "Interrupted EEPROM RPC terminated with the daemon session",
                         node=node.name,

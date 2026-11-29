@@ -255,6 +255,18 @@ message McuStatusCount {
   uint32 count = 2;
 }
 
+// Typed snapshot of an upstream pw_metric value collected by the Linux daemon.
+// The path is the detokenized group/metric path (for example "bridge.tx_frames").
+message PigweedMetricSample {
+  string path = 1;
+  oneof value {
+    sint64 int_value = 2;
+    double float_value = 3;
+    bool bool_value = 4;
+    string text_value = 5;
+  }
+}
+
 message DaemonMetrics {
   option (msg_cloud_topic) = "evt/rpc.pb.SystemService/Metrics";
   uint32 cloud_queue_depth = 1;
@@ -294,6 +306,8 @@ message DaemonMetrics {
   uint64 cloud_messages_published = 35;
   repeated ComponentRetry retries = 36;
   repeated McuStatusCount mcu_status_counts = 37;
+  repeated PigweedMetricSample mcu_pigweed_metrics = 38;
+  string mcu_pigweed_metrics_status = 39;
 }
 
 message SubscribeRequest {}

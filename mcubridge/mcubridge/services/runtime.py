@@ -80,6 +80,8 @@ from ..transport.serial import SerialTransport, cancel_rpc_call
 
 logger = structlog.get_logger("mcubridge.service")
 
+MAX_CLOUD_TELEMETRY_BLOB_BYTES = 2048
+
 _STATUS_VALUES: Final = {s.value for s in Status}
 CLOUD_TELEMETRY_TIMEOUT_SECONDS = 5.0
 
@@ -1298,14 +1300,27 @@ class BridgeService:
     ) -> bool:
         if not self.cloud_rpc_client or not self.cloud_writer:
             return False
+        blobs = {
+            "daemon_metrics_blob": daemon_metrics_blob,
+            "system_status_blob": system_status_blob,
+            "bridge_snapshot_blob": bridge_snapshot_blob,
+            "handshake_snapshot_blob": handshake_snapshot_blob,
+        }
+        oversized = {
+            name: len(blob)
+            for name, blob in blobs.items()
+            if len(blob) > MAX_CLOUD_TELEMETRY_BLOB_BYTES
+        }
+        if oversized:
+            logger.warning(
+                "Cloud telemetry rejected because a blob exceeds the Gateway limit",
+                oversized_blobs=oversized,
+                max_bytes=MAX_CLOUD_TELEMETRY_BLOB_BYTES,
+            )
+            return False
         call: Any = None
         try:
-            req = gateway_control_pb2.TelemetryReport(
-                daemon_metrics_blob=daemon_metrics_blob,
-                system_status_blob=system_status_blob,
-                bridge_snapshot_blob=bridge_snapshot_blob,
-                handshake_snapshot_blob=handshake_snapshot_blob,
-            )
+            req = gateway_control_pb2.TelemetryReport(**blobs)
             report_method = self.cloud_rpc_client.channel(1).rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry
             loop = asyncio.get_running_loop()
             fut: asyncio.Future[Any] = loop.create_future()

@@ -154,6 +154,44 @@ async def test_pw_transfer_cancellation_absorbs_worker_error_and_reraises_cancel
         await task
 
 
+async def test_pw_transfer_session_reset_waits_for_worker_and_recreates_manager(
+    mock_serial_setup: tuple[SerialTransport, RuntimeState, MagicMock],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transport, _state, mock_serial = mock_serial_setup
+    mock_serial.is_open = True
+    worker_started = threading.Event()
+    release_worker = threading.Event()
+    instances: list[object] = []
+
+    class BlockingTransferManager:
+        def __init__(self, _service: object, **_manager_options: object) -> None:
+            instances.append(self)
+
+        def read(self, _resource_id: int, *, initial_offset: int = 0) -> bytes:
+            worker_started.set()
+            release_worker.wait(timeout=2.0)
+            return b"complete"
+
+    monkeypatch.setattr("mcubridge.transport.serial.PwTransferManager", BlockingTransferManager)
+
+    transfer = asyncio.create_task(transport.transfer_read(0x4D454741))
+    assert await asyncio.to_thread(worker_started.wait, 1.0)
+    reset = asyncio.create_task(transport._reset_transfer_session())
+    await asyncio.sleep(0.05)
+    assert not reset.done()
+    assert transport._transfer_manager is instances[0]
+
+    release_worker.set()
+    assert await transfer == b"complete"
+    await reset
+    assert transport._transfer_manager is None
+
+    assert await transport.transfer_read(0x4D454741) == b"complete"
+    assert len(instances) == 2
+    assert instances[0] is not instances[1]
+
+
 async def test_pw_transfer_rejects_disconnected_link(
     mock_serial_setup: tuple[SerialTransport, RuntimeState, MagicMock],
 ) -> None:

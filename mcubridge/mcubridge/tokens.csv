@@ -27,7 +27,7 @@
 3f8b7123,          ,"","Transfer %u waiting for offset %u, ignoring %u"
 3feabc16,          ,"","Chunk received, type: %u, session id: %u, protocol version: %u,
 resource id: %u, desired session id: %d, offset: %u, size: %u,
-window end offset: %u, remaining bytes: %d, status: %d (skipped %d or more, %d/s)"
+window end offset: %u, remaining bytes: %d, status: %d (skipped %d, %d/s)"
 40847f6c,          ,"","Chunk received, type: %u, session id: %u, protocol version: %u,
 resource id: %u, desired session id: %d, offset: %u, size: %u,
 window end offset: %u, remaining bytes: %d, status: %d (skipped %d or more, %d/s)"
@@ -98,7 +98,7 @@ d72b405f,          ,"","%s ""$#%08lx"": ""$#%08lx""%s"
 deb0f886,          ,"","Receive transfer %lu was configured to use protocol version %d but received a chunk with version %d"
 e0b1835f,          ,"","Chunk sent, type: %u, session id: %u, protocol version: %u,
 resource id: %u, desired session id: %d, offset: %u, size: %u,
-window end offset: %u, remaining bytes: %d, status: %d (skipped %d, %d/s)"
+window end offset: %u, remaining bytes: %d, status: %d (skipped %d or more, %d/s)"
 e2f843f9,          ,"","Transfer %u received parameters type=CONTINUE offset=%u window_end_offset=%u (skipped %d, %d/s)"
 e3b46b8e,          ,"","Transfer %lu: received an empty retransmit request, but there is still data to send; aborting with RESOURCE_EXHAUSTED"
 e6015486,          ,"","Packet {

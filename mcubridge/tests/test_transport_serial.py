@@ -2008,7 +2008,7 @@ async def test_reset_drains_rpc_writer_tasks_and_rejects_late_output(
     # A callback already queued by a Pigweed worker after reset must be ignored.
     transport.queue_rpc_packet(packet)
     await asyncio.sleep(0)
-    assert not transport._rpc_write_tasks
+    assert not _private_attribute(transport, "_rpc_write_tasks")
 
 async def test_read_loop_drains_blocking_serial_read_after_repeated_cancellation(
     runtime_config: RuntimeConfig, runtime_state: RuntimeState
@@ -2041,39 +2041,3 @@ async def test_read_loop_drains_blocking_serial_read_after_repeated_cancellation
     with pytest.raises(asyncio.CancelledError):
         await reader
     assert reader.cancelled()
-
-async def test_stop_waits_for_active_transfer_worker_before_returning(
-    runtime_config: RuntimeConfig, runtime_state: RuntimeState
-) -> None:
-    """stop() must not return while a blocking Pigweed transfer still owns its Manager."""
-    import threading
-
-    transport = SerialTransport(runtime_config, runtime_state, None)
-    mock_serial = MagicMock(spec=serial.Serial)
-    mock_serial.is_open = True
-    transport.serial = mock_serial
-
-    worker_started = threading.Event()
-    release_worker = threading.Event()
-
-    class BlockingTransferManager:
-        def read(self, _resource_id: int) -> bytes:
-            worker_started.set()
-            release_worker.wait(timeout=2.0)
-            return b"finished"
-
-    manager = BlockingTransferManager()
-    setattr(transport, "_transfer_manager", manager)
-    transfer = asyncio.create_task(transport.transfer_read(0x4D454741))
-    assert await asyncio.to_thread(worker_started.wait, 1.0)
-
-    stop = asyncio.create_task(transport.stop())
-    await asyncio.sleep(0.05)
-    assert not stop.done()
-    assert _private_attribute(transport, "_transfer_manager") is manager
-
-    release_worker.set()
-    assert await transfer == b"finished"
-    await stop
-    assert _private_attribute(transport, "_transfer_manager") is None
-

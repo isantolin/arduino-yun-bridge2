@@ -311,11 +311,15 @@ class BridgeClass {
   pw::rpc::Channel _rpc_channel;
   pw::rpc::Client _rpc_client;
   pw::rpc::Server _rpc_server;
-  static constexpr size_t kTransferChunkBufferSize = 128;
+  static constexpr size_t kTransferChunkBufferSize = 64;
   // The encode buffer holds the outgoing RPC packet and must be larger than
   // the chunk staging buffer. Use the complete configured receive-frame size.
   static constexpr size_t kTransferEncodeBufferSize =
       bridge::config::RX_BUFFER_SIZE;
+  static_assert(bridge::config::RX_BUFFER_SIZE >=
+                    kMaxRpcRequestPacketSize + rpc::RPC_AEAD_COUNTER_SIZE +
+                        rpc::RPC_AEAD_TAG_SIZE,
+                "AVR RX buffer must hold a maximum encrypted RPC packet");
   static_assert(kTransferEncodeBufferSize > kTransferChunkBufferSize,
                 "pw_transfer encode buffer must exceed its chunk buffer");
   etl::array<pw::ByteSpan::element_type, kTransferChunkBufferSize>

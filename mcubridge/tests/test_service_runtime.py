@@ -2394,7 +2394,15 @@ async def test_shutdown_drains_fallback_background_tasks(
     task.add_done_callback(background_tasks.discard)
     await started.wait()
 
-    monkeypatch.setattr(protocol, "build_supervised_tasks", lambda *_args, **_kwargs: [])
+    def no_supervised_tasks(
+        _service: Any,
+        *,
+        fatal_exception_map: dict[str, type[BaseException]] | None = None,
+    ) -> list[tuple[str, Callable[[], Any], tuple[type[BaseException], ...]]]:
+        del fatal_exception_map
+        return []
+
+    monkeypatch.setattr(protocol, "build_supervised_tasks", no_supervised_tasks)
     await svc.run()
 
     assert task.cancelled()

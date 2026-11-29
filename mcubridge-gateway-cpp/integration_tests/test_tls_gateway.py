@@ -882,6 +882,81 @@ class GatewayTlsIdentityTests(unittest.TestCase):
         # Staged data is not kept after the session closes.
         assert not (self.gateway.staging_dir / "clients" / "operator-01").exists()
 
+    def test_client_transfer_disconnect_cleans_up_and_reconnects(self) -> None:
+        """An interrupted transfer must release its session and active metric."""
+        client_peer = _TlsRpcPeer(
+            self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key),
+            default_unary_timeout_s=3.0,
+        )
+        self.gateway.wait_for("client=operator-01 event=session_open")
+
+        first_packet_sent = threading.Event()
+        release_first_send = threading.Event()
+        original_send = client_peer.send_packet
+
+        def gated_send(payload: bytes) -> None:
+            original_send(payload)
+            if not first_packet_sent.is_set():
+                first_packet_sent.set()
+                release_first_send.wait(timeout=10.0)
+
+        client_peer.send_packet = gated_send  # type: ignore[method-assign]
+        transfer_manager = PwTransferManager(
+            client_peer.rpc_client.channel(1).rpcs.pw.transfer.Transfer,
+            default_response_timeout_s=1.0,
+        )
+        transfer_errors: list[BaseException] = []
+
+        def run_interrupted_transfer() -> None:
+            try:
+                transfer_manager.write(2, b"x" * (256 * 1024))
+            except BaseException as exc:  # surfaced by assertions below
+                transfer_errors.append(exc)
+
+        worker = threading.Thread(target=run_interrupted_transfer, daemon=True)
+        try:
+            worker.start()
+            assert first_packet_sent.wait(timeout=5.0)
+
+            # The first request is on the wire, but the sender is paused before
+            # it can continue. Observe the server's active gauge before closing.
+            deadline = time.monotonic() + 5.0
+            active = 0
+            while time.monotonic() < deadline:
+                active = self._fetch_metrics(client_peer)["gateway"]["pw_transfer_server_active"]
+                if active == 1:
+                    break
+                time.sleep(0.05)
+            assert active == 1
+
+            client_peer.close()
+            self.gateway.wait_for("client=operator-01 event=session_closed")
+            release_first_send.set()
+            worker.join(timeout=5.0)
+            assert not worker.is_alive()
+            assert transfer_errors
+
+            # A new authenticated session must not inherit the old Manager or
+            # leave the Gateway's active-transfer gauge stuck.
+            reconnected = _TlsRpcPeer(
+                self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key)
+            )
+            try:
+                self.gateway.wait_for("client=operator-01 event=session_open")
+                metrics = self._fetch_metrics(reconnected)["gateway"]
+                assert metrics["pw_transfer_server_active"] == 0
+                assert metrics["pw_transfer_server_aborts"] >= 1
+            finally:
+                reconnected.close()
+                self.gateway.wait_for("client=operator-01 event=session_closed")
+        finally:
+            release_first_send.set()
+            if worker.is_alive():
+                worker.join(timeout=5.0)
+            if not client_peer._closed:
+                client_peer.close()
+                self.gateway.wait_for("client=operator-01 event=session_closed")
+
     def test_device_session_registers_transfer_handlers(self) -> None:
         """Regression: device sessions must serve pw_transfer resources 1 and 2.
 

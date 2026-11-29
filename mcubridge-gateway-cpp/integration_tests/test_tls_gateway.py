@@ -206,6 +206,9 @@ class Certificates:
         self.client_role_cert, self.client_role_key = self._issue(
             "client-role", "URI:spiffe://mcubridge/client/operator-01", "clientAuth"
         )
+        self.observer_cert, self.observer_key = self._issue(
+            "client-observer", "URI:spiffe://mcubridge/client/operator-02", "clientAuth"
+        )
         self.wrong_eku_cert, self.wrong_eku_key = self._issue(
             "wrong-eku", "URI:spiffe://mcubridge/device/device-02", "serverAuth"
         )
@@ -889,7 +892,11 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key),
             default_unary_timeout_s=3.0,
         )
+        observer_peer = _TlsRpcPeer(
+            self.gateway.connect(self.certs.observer_cert, self.certs.observer_key)
+        )
         self.gateway.wait_for("client=operator-01 event=session_open")
+        self.gateway.wait_for("client=operator-02 event=session_open")
 
         first_packet_sent = threading.Event()
         release_first_send = threading.Event()
@@ -921,17 +928,19 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             assert first_packet_sent.wait(timeout=5.0)
 
             # The first request is on the wire, but the sender is paused before
-            # it can continue. Observe the server's active gauge before closing.
+            # it can continue. Observe the server's active gauge on a separate
+            # RPC client before closing the transfer session.
             deadline = time.monotonic() + 5.0
             active = 0
             while time.monotonic() < deadline:
-                active = self._fetch_metrics(client_peer)["gateway"]["pw_transfer_server_active"]
+                active = self._fetch_metrics(observer_peer)["gateway"]["pw_transfer_server_active"]
                 if active == 1:
                     break
                 time.sleep(0.05)
             assert active == 1
 
             client_peer.close()
+            client_closed = True
             self.gateway.wait_for("client=operator-01 event=session_closed")
             release_first_send.set()
             worker.join(timeout=5.0)
@@ -945,7 +954,7 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             )
             try:
                 self.gateway.wait_for("client=operator-01 event=session_open")
-                metrics = self._fetch_metrics(reconnected)["gateway"]
+                metrics = self._fetch_metrics(observer_peer)["gateway"]
                 assert metrics["pw_transfer_server_active"] == 0
                 assert metrics["pw_transfer_server_aborts"] >= 1
             finally:
@@ -958,6 +967,8 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             if not client_closed:
                 client_peer.close()
                 self.gateway.wait_for("client=operator-01 event=session_closed")
+            observer_peer.close()
+            self.gateway.wait_for("client=operator-02 event=session_closed")
 
     def test_device_session_registers_transfer_handlers(self) -> None:
         """Regression: device sessions must serve pw_transfer resources 1 and 2.

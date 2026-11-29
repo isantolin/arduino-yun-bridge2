@@ -2145,12 +2145,14 @@ async def test_cloud_transfer_cancellation_keeps_lock_until_worker_finishes(
 
 
 async def test_cloud_transfer_cancellation_drains_and_logs_worker_failure(
-    mock_bridge_service: BridgeService, caplog: pytest.LogCaptureFixture
+    mock_bridge_service: BridgeService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     svc = mock_bridge_service
     svc.cloud_rpc_client = MagicMock()
     worker_started = threading.Event()
     release_worker = threading.Event()
+    debug_log = MagicMock()
+    monkeypatch.setattr("mcubridge.services.runtime.logger.debug", debug_log)
 
     class FailingTransferManager:
         def read(self, _resource_id: int) -> bytes:
@@ -2168,7 +2170,10 @@ async def test_cloud_transfer_cancellation_drains_and_logs_worker_failure(
     with pytest.raises(asyncio.CancelledError):
         await transfer
 
-    assert "cloud transfer failed after caller cancellation" in caplog.text
+    debug_log.assert_called_once_with(
+        "pw_transfer cloud worker failed after caller cancellation",
+        error="cloud transfer failed after cancellation",
+    )
 
 
 async def test_cloud_transfer_session_reset_waits_for_worker_and_discards_manager(

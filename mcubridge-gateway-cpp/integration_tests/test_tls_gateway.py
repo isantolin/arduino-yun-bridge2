@@ -327,7 +327,8 @@ class GatewayProcess:
         self.acl_path.write_text(
             "# client device operation\n"
             "operator-01 * rpc.pb.SystemService/Ping  # probe\n"
-            "operator-01 device-01 rpc.pb.EepromService/Read\n",
+            "operator-01 device-01 rpc.pb.EepromService/Read\n"
+            "operator-01 device-01 mcubridge.gateway.GatewayControl/GetTelemetry\n",
             encoding="utf-8",
         )
         # ADR-0007: private staging root (0700, owned by the gateway).
@@ -593,6 +594,52 @@ class GatewayTlsIdentityTests(unittest.TestCase):
         finally:
             dev_peer.close()
             self.gateway.wait_for("device=device-01 event=session_closed")
+
+    def test_gateway_control_get_telemetry_returns_authorized_snapshot(self) -> None:
+        """An explicitly authorized client can read the latest device telemetry snapshot."""
+        dev_peer = _TlsRpcPeer(self.gateway.connect(self.certs.valid_cert, self.certs.valid_key))
+        client_peer = _TlsRpcPeer(self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key))
+        try:
+            report_method = dev_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry
+            report = report_method(
+                gateway_control_pb2.TelemetryReport(
+                    daemon_metrics_blob=b"metrics-snapshot",
+                    system_status_blob=b"system-snapshot",
+                    bridge_snapshot_blob=b"bridge-snapshot",
+                    handshake_snapshot_blob=b"handshake-snapshot",
+                )
+            )
+            assert report.status == pw_status.Status.OK
+            assert report.response.acknowledged
+            self.gateway.wait_for("device=device-01 event=telemetry_reported")
+
+            get_telemetry = client_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.GatewayControl.GetTelemetry
+            result = get_telemetry(gateway_control_pb2.GetTelemetryRequest(target_device_id="device-01"))
+            assert not client_peer.errors
+            assert result.status == pw_status.Status.OK
+            assert result.response.daemon_metrics_blob == b"metrics-snapshot"
+            assert result.response.system_status_blob == b"system-snapshot"
+            assert result.response.bridge_snapshot_blob == b"bridge-snapshot"
+            assert result.response.handshake_snapshot_blob == b"handshake-snapshot"
+            assert result.response.captured_at_unix_ms > 0
+        finally:
+            client_peer.close()
+            dev_peer.close()
+            self.gateway.wait_for("client=operator-01 event=session_closed")
+            self.gateway.wait_for("device=device-01 event=session_closed")
+
+    def test_gateway_control_get_telemetry_denies_before_snapshot_lookup(self) -> None:
+        """An unauthorized query is denied even when its target has no stored snapshot."""
+        client_peer = _TlsRpcPeer(self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key))
+        try:
+            get_telemetry = client_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.GatewayControl.GetTelemetry
+            result = get_telemetry(gateway_control_pb2.GetTelemetryRequest(target_device_id="missing-device"))
+            assert not client_peer.errors
+            assert result.status == pw_status.Status.PERMISSION_DENIED
+            self.gateway.wait_for("client=operator-01 event=telemetry_query_denied target=missing-device")
+        finally:
+            client_peer.close()
+            self.gateway.wait_for("client=operator-01 event=session_closed")
 
     def _dispatch_status(self, target_device_id: str, operation: str) -> Any:
         client_peer = _TlsRpcPeer(self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key))

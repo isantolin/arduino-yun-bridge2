@@ -80,10 +80,10 @@ _TRANSFER_CHUNK_SIZE_BYTES: Final[int] = 128
 DEFAULT_TOKEN_DATABASE_CANDIDATES: Final[tuple[Path, ...]] = (
     Path("/etc/mcubridge/token_databases"),
     Path("/usr/share/mcubridge/token_databases"),
-    Path(__file__).resolve().parents[1] / "token_databases",
     Path("/etc/mcubridge/tokens.csv"),
     Path("/etc/mcubridge/tokens.bin"),
     Path("/usr/share/mcubridge/tokens.csv"),
+    Path(__file__).resolve().parents[1] / "token_databases",
     Path(__file__).resolve().parents[1] / "tokens.csv",
 )
 

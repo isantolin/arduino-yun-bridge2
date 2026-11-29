@@ -2035,5 +2035,5 @@ async def test_blocking_serial_worker_is_drained_after_repeated_cancellation() -
     release.set()
     with pytest.raises(asyncio.CancelledError):
         await worker
-    assert worker.done()
+    assert worker.cancelled()
 

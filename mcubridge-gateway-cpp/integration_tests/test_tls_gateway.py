@@ -579,7 +579,6 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             assert res.response.active_client_sessions == 1
         finally:
             client_peer.close()
-            client_closed = True
             self.gateway.wait_for("client=operator-01 event=session_closed")
 
     def test_device_telemetry_reporting(self) -> None:

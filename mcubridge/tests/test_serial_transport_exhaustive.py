@@ -297,7 +297,6 @@ async def test_send_rpc_message_write_error(
     assert res is False
 
 
-
 async def test_pw_metric_repeated_cancellation_keeps_worker_lock(
     mock_serial_setup: tuple[SerialTransport, RuntimeState, MagicMock],
     monkeypatch: pytest.MonkeyPatch,

@@ -488,10 +488,9 @@ class SerialTransport:
 
         packet_key = self._rpc_packet_key(pkt)
         is_client_response = (
-            spec is not None
-            and spec.name not in _HANDSHAKE_RAW_NAMES
-            and pkt.type in (PacketType.RESPONSE, PacketType.SERVER_ERROR, PacketType.SERVER_STREAM)
+            pkt.type in (PacketType.RESPONSE, PacketType.SERVER_ERROR, PacketType.SERVER_STREAM)
             and packet_key in self._active_client_route_keys
+            and (spec is None or spec.name not in _HANDSHAKE_RAW_NAMES)
         )
         if not is_client_response:
             return False

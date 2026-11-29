@@ -1036,6 +1036,10 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             transfer_payload = b"gateway transfer metrics"
             transfer_manager.write(2, transfer_payload)
             assert transfer_manager.read(2) == transfer_payload
+            with pytest.raises(PwTransferError):
+                transfer_manager.write(
+                    EEPROM_RESOURCE_ID, b"e" * (EEPROM_RESOURCE_BYTES + 1)
+                )
 
             active_metrics = self._fetch_metrics(client_peer)
             transfer_duration_ms = active_metrics["gateway"]["pw_transfer_server_duration_ms"]
@@ -1051,9 +1055,9 @@ class GatewayTlsIdentityTests(unittest.TestCase):
                 "telemetry_reports_total": 1,
                 "client_rejections_total": 1,
                 "acl_denials_total": 1,
-                "pw_transfer_server_starts": 2,
+                "pw_transfer_server_starts": 3,
                 "pw_transfer_server_completions": 2,
-                "pw_transfer_server_failures": 0,
+                "pw_transfer_server_failures": 1,
                 "pw_transfer_server_aborts": 0,
                 "pw_transfer_server_active": 0,
                 "pw_transfer_server_duration_ms": transfer_duration_ms,

@@ -81,6 +81,7 @@ DEFAULT_TOKEN_DATABASE_CANDIDATES: Final[tuple[Path, ...]] = (
     Path("/etc/mcubridge/tokens.csv"),
     Path("/etc/mcubridge/tokens.bin"),
     Path("/usr/share/mcubridge/tokens.csv"),
+    Path(__file__).resolve().with_name("tokens.csv"),
 )
 
 

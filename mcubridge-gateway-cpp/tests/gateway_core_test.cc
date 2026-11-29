@@ -166,6 +166,63 @@ TEST(TransferHandlerRegistrationTest, RollsBackAfterFirstRequiredFailure) {
   EXPECT_TRUE(registered.empty());
 }
 
+
+TEST(TelemetrySnapshotStoreTest, StoresAndRetrievesBoundedSnapshot) {
+  gateway::TelemetrySnapshotStore store;
+  const auto now = gateway::TelemetrySnapshotStore::Clock::now();
+  gateway::TelemetrySnapshot snapshot;
+  snapshot.daemon_metrics = {std::byte{1}, std::byte{2}};
+  snapshot.captured_at_unix_ms = 1234U;
+  ASSERT_TRUE(store.Update("device-01", snapshot, now).ok());
+  auto result = store.Get("device-01", now);
+  ASSERT_TRUE(result.ok());
+  ASSERT_EQ(result->daemon_metrics.size(), 2U);
+  EXPECT_EQ(result->daemon_metrics[0], std::byte{1});
+  EXPECT_EQ(result->captured_at_unix_ms, 1234U);
+}
+
+TEST(TelemetrySnapshotStoreTest, RejectsOversizedPayload) {
+  gateway::TelemetrySnapshotStore store;
+  gateway::TelemetrySnapshot snapshot;
+  snapshot.daemon_metrics.resize(gateway::kMaxTelemetryBlobBytes + 1U);
+  EXPECT_EQ(store.Update("device-01", std::move(snapshot)).code(),
+            pw::Status::InvalidArgument().code());
+  EXPECT_EQ(store.size(), 0U);
+}
+
+TEST(TelemetrySnapshotStoreTest, ExpiresSnapshotsAfterTtl) {
+  gateway::TelemetrySnapshotStore store;
+  const auto now = gateway::TelemetrySnapshotStore::Clock::now();
+  ASSERT_TRUE(store.Update("device-01", {}, now).ok());
+  EXPECT_EQ(store.size(now + gateway::kTelemetrySnapshotTtl +
+                       std::chrono::milliseconds(1)),
+            0U);
+  EXPECT_FALSE(store.Get("device-01",
+                         now + gateway::kTelemetrySnapshotTtl +
+                             std::chrono::milliseconds(1)).ok());
+}
+
+TEST(TelemetrySnapshotStoreTest, EvictsOldestWhenDeviceLimitIsReached) {
+  gateway::TelemetrySnapshotStore store;
+  const auto now = gateway::TelemetrySnapshotStore::Clock::now();
+  for (size_t i = 0; i < gateway::kMaxTelemetryDevices; ++i) {
+    gateway::TelemetrySnapshot snapshot;
+    ASSERT_TRUE(store.Update("device-" + std::to_string(i),
+                             std::move(snapshot),
+                             now + std::chrono::milliseconds(i)).ok());
+  }
+  ASSERT_EQ(store.size(now + std::chrono::minutes(1)),
+            gateway::kMaxTelemetryDevices);
+  ASSERT_TRUE(store.Update("device-new", {},
+                           now + std::chrono::minutes(2)).ok());
+  EXPECT_EQ(store.size(now + std::chrono::minutes(2)),
+            gateway::kMaxTelemetryDevices);
+  EXPECT_FALSE(store.Get("device-0",
+                         now + std::chrono::minutes(2)).ok());
+  EXPECT_TRUE(store.Get("device-new",
+                        now + std::chrono::minutes(2)).ok());
+}
+
 TEST(ClientSessionRegistryTest, RejectsDuplicatesAndProtectsCurrentOwner) {
   gateway::ClientSessionRegistry registry;
   int first_session = 0;

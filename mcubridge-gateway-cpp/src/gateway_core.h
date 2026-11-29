@@ -321,7 +321,7 @@ class TelemetrySnapshotStore {
 
   void PruneExpiredLocked(TimePoint now) PW_EXCLUSIVE_LOCKS_REQUIRED(mutex_) {
     for (auto it = snapshots_.begin(); it != snapshots_.end();) {
-      if (now - it->second.received_at > kTelemetrySnapshotTtl) {
+      if (now - it->second.received_at >= kTelemetrySnapshotTtl) {
         it = snapshots_.erase(it);
       } else {
         ++it;

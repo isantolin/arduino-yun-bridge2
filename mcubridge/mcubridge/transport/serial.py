@@ -410,6 +410,10 @@ class SerialTransport:
             if self.serial:
                 await self._close_serial_handle(self.serial, "cleanup")
                 self.serial = None
+            # A pw_transfer Manager is bound to the old RPC/serial session. Do not
+            # allow it to survive reconnect; wait for any shielded worker to finish
+            # before dropping it so the AVR's single transfer role cannot overlap.
+            await self._reset_transfer_session()
 
     async def _close_serial_handle(self, serial_port: serial.Serial, context: str) -> None:
         """Cancel pending pyserial I/O and close the port on a worker thread."""
@@ -837,6 +841,11 @@ class SerialTransport:
             )
         return self._transfer_manager
 
+    async def _reset_transfer_session(self) -> None:
+        """Discard the Manager only after its blocking operation has fully exited."""
+        async with self._transfer_lock:
+            self._transfer_manager = None
+
     async def _run_transfer_in_worker[T](self, operation: Callable[[PwTransferManager], T]) -> T:
         """Keep the transfer lock until a blocking Pigweed operation really exits."""
         async with self._transfer_lock:
@@ -847,13 +856,23 @@ class SerialTransport:
             try:
                 return await asyncio.shield(worker)
             except asyncio.CancelledError:
-                # asyncio cannot stop a running thread. Wait for the Manager operation
-                # to finish before releasing the lock, otherwise a second transfer
-                # could overlap the first on the AVR's single-role transfer thread.
-                try:
-                    await asyncio.shield(worker)
-                except (PwTransferError, ConnectionError, OSError, RuntimeError, ValueError) as exc:
-                    logger.debug("pw_transfer worker ended after caller cancellation", error=str(exc))
+                # asyncio cannot stop a running thread and pw_transfer.Manager does
+                # not expose a public per-operation abort. Drain the worker while
+                # retaining the lock, even if the caller is cancelled again, so no
+                # subsequent transfer can overlap this operation on the AVR.
+                while not worker.done():
+                    try:
+                        await asyncio.shield(worker)
+                    except asyncio.CancelledError:
+                        continue
+                    except Exception as exc:
+                        logger.debug("pw_transfer worker ended after caller cancellation", error=str(exc))
+                        break
+                if worker.done() and not worker.cancelled():
+                    try:
+                        worker.result()
+                    except Exception as exc:
+                        logger.debug("pw_transfer worker failed after caller cancellation", error=str(exc))
                 raise
 
     async def transfer_read(self, resource_id: int, *, offset: int = 0) -> bytes:

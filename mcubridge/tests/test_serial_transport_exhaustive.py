@@ -115,6 +115,9 @@ async def test_pw_transfer_cancellation_keeps_role_lock_until_worker_finishes(
     first.cancel()
     second = asyncio.create_task(transport.transfer_write(0x4D454741, b"next"))
     await asyncio.sleep(0.05)
+    first.cancel()  # A repeated cancellation must not release the transfer-role lock.
+    await asyncio.sleep(0.05)
+    assert not first.done()
     assert writes == []
 
     release_worker.set()

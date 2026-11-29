@@ -111,6 +111,46 @@ async def test_publish_metrics_includes_typed_mcu_pigweed_samples(
     assert samples["bridge.enabled"].bool_value is True
 
 
+async def test_publish_metrics_clears_mcu_samples_while_disconnected(
+    runtime_state: RuntimeState,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Disconnected links clear stale MCU samples without calling MetricService."""
+    monkeypatch.setattr(RuntimeState, "is_synchronized", property(lambda _self: False))
+    runtime_state.mcu_pigweed_metrics = {"bridge.stale_sample": 42}
+    event = asyncio.Event()
+    captured: list[cloud_gateway_pb2.CloudQueuedPublish] = []
+
+    async def reader_must_not_run() -> dict[str, object]:
+        raise AssertionError("MetricService must not run while the MCU link is disconnected")
+
+    async def enqueue(message: cloud_gateway_pb2.CloudQueuedPublish) -> None:
+        captured.append(message)
+        event.set()
+
+    task = asyncio.create_task(
+        publish_metrics(
+            runtime_state,
+            enqueue,
+            interval=0.01,
+            min_interval=0.01,
+            mcu_metrics_reader=reader_must_not_run,
+        )
+    )
+    try:
+        with anyio.fail_after(1.0):
+            await event.wait()
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    snapshot = mcu_wire_pb2.DaemonMetrics.FromString(captured[0].payload)
+    assert snapshot.mcu_pigweed_metrics_status == "disconnected"
+    assert not snapshot.mcu_pigweed_metrics
+    assert not runtime_state.mcu_pigweed_metrics
+
+
 def test_mcu_metric_snapshot_respects_nanopb_bounds(runtime_state: RuntimeState) -> None:
     """MCU metric samples stay within the Nanopb count and string bounds."""
     runtime_state.mcu_pigweed_metrics = {
@@ -351,7 +391,6 @@ async def test_publish_bridge_snapshots_missing_intervals(runtime_state: Runtime
     with pytest.raises(asyncio.CancelledError):
         await task2
     assert calls >= 1
-
 
 
 async def test_mcu_metric_reader_errors_are_reported_without_stale_samples(

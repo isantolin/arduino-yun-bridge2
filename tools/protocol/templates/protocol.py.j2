@@ -258,26 +258,25 @@ def get_topic_for_message(
 def build_mcu_dispatch(
     target: Any,
     *,
+    handlers: dict[str, Callable[..., Any]] | None = None,
     status_handler: Callable[..., Any] | None = None,
 ) -> McuDispatchTable:
-    """Build O(1) MCU dispatch table from Protocol SSOT. [SIL-2]"""
+    """Build O(1) MCU dispatch table from Pigweed descriptors and resolved handlers."""
     status_fn = status_handler or getattr(target, "handle_mcu_status", None)
     dispatch: McuDispatchTable = {}
     if status_fn is not None:
         for s in Status:
             dispatch[s.value] = functools.partial(status_fn, s)
-    handlers_map: dict[str, Any] = getattr(target, "LOCAL_RPC_HANDLERS", {})
+    handlers_map = handlers if handlers is not None else getattr(target, "local_rpc_handlers", {})
     for op in OPERATIONS:
-        handler_ref = handlers_map.get(op.name)
-        if handler_ref is not None:
-            try:
-                fn = operator.attrgetter(handler_ref)(target) if isinstance(handler_ref, str) else handler_ref
-            except AttributeError:
-                fn = None
-            if fn is not None:
-                dispatch[op.name] = fn
-                if op.service_id is not None and op.method_id is not None:
-                    dispatch[(op.service_id, op.method_id)] = fn
+        fn = handlers_map.get(op.name)
+        if fn is None:
+            continue
+        if not callable(fn):
+            raise TypeError(f"Pigweed RPC handler for {op.name} is not callable")
+        dispatch[op.name] = fn
+        if op.service_id is not None and op.method_id is not None:
+            dispatch[(op.service_id, op.method_id)] = fn
     return dispatch
 
 

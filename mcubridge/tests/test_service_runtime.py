@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import operator
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -45,6 +44,19 @@ def _make_config() -> RuntimeConfig:
         cloud_spool_dir=spool_dir,
         allow_non_tmp_paths=True,
     )
+
+
+def test_runtime_rejects_non_callable_local_rpc_handler(monkeypatch: pytest.MonkeyPatch) -> None:
+    config = _make_config()
+    state = create_runtime_state(config)
+    monkeypatch.setattr(BridgeService, "LOCAL_RPC_HANDLERS", {"invalid": "config"})
+    mock_serial = AsyncMock(spec=SerialTransport)
+
+    try:
+        with pytest.raises(TypeError, match="must resolve to a callable"):
+            BridgeService(config, state, mock_serial)
+    finally:
+        state.cleanup()
 
 
 async def test_send_frame_via_transport() -> None:
@@ -1245,9 +1257,8 @@ def test_runtime_action_dispatch_canonical_completeness(mock_bridge_service: Bri
     assert len(protocol.PW_SERVICES) >= 7
     for svc in protocol.PW_SERVICES:
         assert len(svc.methods) > 0
-    for rpc_name, handler_name in mock_bridge_service.LOCAL_RPC_HANDLERS.items():
+    for rpc_name, handler in mock_bridge_service.local_rpc_handlers.items():
         assert rpc_name in protocol.BY_NAME
-        handler = operator.attrgetter(handler_name)(mock_bridge_service)
         assert callable(handler)
     assert callable(mock_bridge_service.execute_rpc)
 

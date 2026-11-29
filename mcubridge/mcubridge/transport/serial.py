@@ -123,15 +123,17 @@ def decode_tokenized_log_payload(
     detokenized_msg = detokenizer.detokenize(frame_data)
     if detokenized_msg.ok():
         return str(detokenized_msg)
-    if on_decode_failure is not None:
-        on_decode_failure()
     try:
         candidate = frame_data.decode("utf-8")
     except UnicodeDecodeError:
+        if on_decode_failure is not None:
+            on_decode_failure()
         return str(detokenized_msg)
     stripped = candidate.rstrip("\r\n")
     if stripped and all(ch.isprintable() or ch in "\r\n\t" for ch in stripped):
         return stripped
+    if on_decode_failure is not None:
+        on_decode_failure()
     return str(detokenized_msg)
 
 

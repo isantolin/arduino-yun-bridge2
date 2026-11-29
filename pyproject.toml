@@ -36,7 +36,7 @@ where = ["mcubridge"]
 include = ["mcubridge*"]
 
 [tool.setuptools.package-data]
-mcubridge = ["tokens.csv"]
+mcubridge = ["tokens.csv", "token_databases/*.pw_tokenizer.csv"]
 
 [tool.pytest.ini_options]
 minversion = "7.0"

@@ -2384,15 +2384,17 @@ async def test_shutdown_drains_fallback_background_tasks(mock_bridge_service: Br
         finally:
             finalized.set()
 
+    background_tasks = cast(set[asyncio.Task[None]], getattr(svc, "_background_tasks"))
     task = asyncio.create_task(pending_operation())
-    svc._background_tasks.add(task)
-    task.add_done_callback(svc._background_tasks.discard)
+    background_tasks.add(task)
+    task.add_done_callback(background_tasks.discard)
     await started.wait()
 
-    await svc._drain_background_tasks()
+    drain = cast(Callable[[], Coroutine[Any, Any, None]], getattr(svc, "_drain_background_tasks"))
+    await drain()
 
     assert task.cancelled()
     assert finalized.is_set()
-    assert not svc._background_tasks
-    assert svc._tg is None
+    assert not background_tasks
+    assert getattr(svc, "_tg") is None
 

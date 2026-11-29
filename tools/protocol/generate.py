@@ -42,6 +42,8 @@ REQUIRED_DEPS = [
     "packaging",
     "pw_rpc",
     "pw_transfer",
+    "pw_metric",
+    "pw_metric_proto",
 ]
 MISSING_DEPS: list[str] = [dep for dep in REQUIRED_DEPS if importlib.util.find_spec(dep.split(".")[0]) is None]
 HAS_BUF: bool = shutil.which("buf") is not None

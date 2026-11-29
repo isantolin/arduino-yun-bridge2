@@ -171,6 +171,33 @@ def _write_and_flush(ser: serial.Serial, data: bytes) -> None:
     ser.flush()
 
 
+async def _drain_thread_task[T](worker: asyncio.Task[T]) -> T:
+    """Wait for a blocking thread worker even when the caller is cancelled repeatedly."""
+    joined = asyncio.gather(worker, return_exceptions=True)
+    while not joined.done():
+        try:
+            await asyncio.shield(joined)
+        except asyncio.CancelledError:
+            continue
+    outcome = joined.result()[0]
+    if isinstance(outcome, BaseException):
+        raise outcome
+    return cast(T, outcome)
+
+
+async def _run_blocking_worker[T](function: Callable[..., T], *args: Any, **kwargs: Any) -> T:
+    """Run blocking I/O without allowing cancellation to orphan its executor thread."""
+    worker = asyncio.create_task(asyncio.to_thread(function, *args, **kwargs))
+    try:
+        return await asyncio.shield(worker)
+    except asyncio.CancelledError:
+        try:
+            await _drain_thread_task(worker)
+        except Exception as exc:
+            logger.debug("Blocking I/O worker failed while draining cancellation", error=str(exc))
+        raise
+
+
 def close_serial_port(ser: serial.Serial) -> None:
     """Thread target to close the port and release its raw socket deterministically. [SIL-2]
 
@@ -371,16 +398,28 @@ class SerialTransport:
             logger.info("Connecting to MCU via serial port", port=self.config.serial_port)
 
         try:
-            self.serial = await asyncio.to_thread(
-                serial.serial_for_url,
-                url,
-                baudrate=connect_baud,
-                timeout=0.1,
-                write_timeout=2.0,
-                xonxoff=False,
-                rtscts=False,
-                dsrdtr=False,
+            open_worker = asyncio.create_task(
+                asyncio.to_thread(
+                    serial.serial_for_url,
+                    url,
+                    baudrate=connect_baud,
+                    timeout=0.1,
+                    write_timeout=2.0,
+                    xonxoff=False,
+                    rtscts=False,
+                    dsrdtr=False,
+                )
             )
+            try:
+                self.serial = await asyncio.shield(open_worker)
+            except asyncio.CancelledError:
+                # Preserve the returned handle so the enclosing finally block can
+                # close it instead of leaking a port opened after cancellation.
+                try:
+                    self.serial = await _drain_thread_task(open_worker)
+                except Exception as exc:
+                    logger.debug("Serial open worker failed during cancellation", error=str(exc))
+                raise
             self.state.serial_writer = self.serial
             self._rpc_output_enabled = True
             if not is_network:
@@ -445,7 +484,7 @@ class SerialTransport:
         except (AttributeError, OSError) as exc:
             logger.debug("Failed to cancel pending serial I/O", context=context, error=str(exc))
         try:
-            await asyncio.to_thread(close_serial_port, serial_port)
+            await _run_blocking_worker(close_serial_port, serial_port)
         except (AttributeError, OSError) as exc:
             logger.error("Failed to close serial port", context=context, error=str(exc))
 
@@ -460,7 +499,7 @@ class SerialTransport:
                         self.serial.dtr = True
                         time.sleep(1.8)
 
-                await asyncio.to_thread(_dtr_pulse)
+                await _run_blocking_worker(_dtr_pulse)
         except (AttributeError, OSError, ValueError, RuntimeError) as exc:
             logger.error("Unable to toggle DTR", port=self.config.serial_port, error=str(exc))
 
@@ -492,7 +531,7 @@ class SerialTransport:
     async def read_loop(self, ser: serial.Serial) -> None:
         while not self.stop_event.is_set():
             try:
-                packet_with_sep = await asyncio.to_thread(
+                packet_with_sep = await _run_blocking_worker(
                     ser.read_until, protocol.FRAME_DELIMITER, protocol.MAX_SERIAL_FRAME_BYTES
                 )
                 if packet_with_sep:
@@ -800,7 +839,7 @@ class SerialTransport:
 
             write_started = time.monotonic()
             try:
-                await asyncio.to_thread(_write_and_flush, serial_port, encoded)
+                await _run_blocking_worker(_write_and_flush, serial_port, encoded)
             except (AttributeError, OSError, RuntimeError, ValueError) as exc:
                 self.state.metrics.serial_failures += 1
                 logger.error("Serial write failed", label=label, error=str(exc))

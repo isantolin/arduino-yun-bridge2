@@ -2207,6 +2207,42 @@ async def test_file_transfer_default_resource_id_and_rpc_dispatch(
     mock_write.assert_awaited_once_with(2, b"dispatched_content")
 
 
+async def test_write_with_quota_keeps_existing_file_when_atomic_publish_fails(
+    mock_bridge_service: BridgeService,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    svc = mock_bridge_service
+    target = tmp_path / "existing.bin"
+    target.write_bytes(b"original")
+    svc.config.file_system_root = str(tmp_path)
+
+    def fail_replace(_source: str | Path, _destination: str | Path) -> None:
+        raise OSError("simulated atomic publish failure")
+
+    monkeypatch.setattr("mcubridge.services.runtime.os.replace", fail_replace)
+
+    with pytest.raises(OSError, match="simulated atomic publish failure"):
+        await svc.write_with_quota(target, b"replacement")
+
+    assert target.read_bytes() == b"original"
+    assert list(tmp_path.glob(".existing.bin.*.tmp")) == []
+
+
+async def test_write_with_quota_atomically_publishes_complete_file(
+    mock_bridge_service: BridgeService,
+    tmp_path: Path,
+) -> None:
+    svc = mock_bridge_service
+    target = tmp_path / "new.bin"
+    svc.config.file_system_root = str(tmp_path)
+
+    assert await svc.write_with_quota(target, b"complete-payload")
+
+    assert target.read_bytes() == b"complete-payload"
+    assert list(tmp_path.glob(".new.bin.*.tmp")) == []
+
+
 async def test_write_with_quota_counts_regular_files_without_following_symlinks(
     mock_bridge_service: BridgeService,
     tmp_path: Path,

@@ -182,8 +182,11 @@ jobs:
         run: |
           mkdir -p arduino-build
           tox -e arduino-examples -- arduino-build
-      - name: Test firmware resource report parser
-        run: .tox/arduino-examples/bin/pytest -n 0 tools/ci/tests/test_firmware_resource_report.py -q
+      - name: Test firmware resource and tokenizer database parsers
+        run: >-
+          .tox/arduino-examples/bin/pytest -n 0
+          tools/ci/tests/test_firmware_resource_report.py
+          tools/ci/tests/test_check_token_database.py -q
       - name: Compile BridgeControl for Arduino Mega 2560
         run: |
           MCUBRIDGE_PROTOCOL_GENERATED=1 PATH="$PWD/.tox/arduino-examples/bin:$PATH" bash tools/ci/compile_firmware.sh \

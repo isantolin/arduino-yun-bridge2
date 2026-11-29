@@ -800,7 +800,7 @@ class SerialTransport:
             except asyncio.CancelledError:
                 try:
                     await asyncio.shield(worker)
-                except (RpcError, RpcTimeout, TimeoutError, OSError, RuntimeError, ValueError) as exc:
+                except (RpcError, RpcTimeout, OSError, RuntimeError, ValueError) as exc:
                     logger.debug("pw_metric worker ended after caller cancellation", error=str(exc))
                 raise
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 from unittest.mock import AsyncMock, MagicMock
 
 import anyio
@@ -124,8 +125,10 @@ def test_mcu_metric_snapshot_respects_nanopb_bounds(runtime_state: RuntimeState)
         sample.WhichOneof("value") != "text_value" or len(sample.text_value.encode("utf-8")) <= 64
         for sample in snapshot.mcu_pigweed_metrics
     )
-    assert all(sample.WhichOneof("value") != "float_value" or sample.float_value == sample.float_value
-               for sample in snapshot.mcu_pigweed_metrics)
+    assert all(
+        sample.WhichOneof("value") != "float_value" or math.isfinite(sample.float_value)
+        for sample in snapshot.mcu_pigweed_metrics
+    )
 
 
 def test_mcu_metric_snapshot_truncates_strings_and_skips_nonfinite_values(
@@ -145,6 +148,22 @@ def test_mcu_metric_snapshot_truncates_strings_and_skips_nonfinite_values(
     assert len(sample.path.encode("utf-8")) == 96
     assert len(sample.text_value.encode("utf-8")) == 64
     assert sample.WhichOneof("value") == "text_value"
+
+
+def test_mcu_metric_snapshot_truncates_utf8_on_codepoint_boundary(runtime_state: RuntimeState) -> None:
+    """Nanopb byte limits never produce malformed UTF-8 strings."""
+    runtime_state.mcu_pigweed_metrics = {
+        "é" * 60: "界" * 30,
+    }
+    runtime_state.mcu_pigweed_metrics_status = "ok"
+
+    snapshot = runtime_state.build_metrics_snapshot()
+
+    sample = snapshot.mcu_pigweed_metrics[0]
+    assert len(sample.path.encode("utf-8")) <= 96
+    assert len(sample.text_value.encode("utf-8")) <= 64
+    assert sample.path.encode("utf-8").decode("utf-8") == sample.path
+    assert sample.text_value.encode("utf-8").decode("utf-8") == sample.text_value
 
 
 async def test_publish_bridge_snapshots_emits_summary_and_handshake(

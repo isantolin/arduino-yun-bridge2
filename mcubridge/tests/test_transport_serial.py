@@ -2009,3 +2009,31 @@ async def test_reset_drains_rpc_writer_tasks_and_rejects_late_output(
     await asyncio.sleep(0)
     assert not transport._rpc_write_tasks
 
+async def test_blocking_serial_worker_is_drained_after_repeated_cancellation() -> None:
+    """Cancellation must not detach an asyncio.to_thread serial I/O operation."""
+    import threading
+
+    from mcubridge.transport.serial import _run_blocking_worker
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def blocking_io() -> str:
+        started.set()
+        release.wait(timeout=2.0)
+        return "complete"
+
+    worker = asyncio.create_task(_run_blocking_worker(blocking_io))
+    assert await asyncio.to_thread(started.wait, 1.0)
+
+    worker.cancel()
+    await asyncio.sleep(0)
+    worker.cancel()
+    await asyncio.sleep(0)
+    assert not worker.done()
+
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await worker
+    assert worker.done()
+

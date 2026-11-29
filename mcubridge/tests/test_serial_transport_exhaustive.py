@@ -295,3 +295,54 @@ async def test_send_rpc_message_write_error(
 
     res = await transport.send_rpc_message(operation="rpc.pb.SystemService/GetVersion", payload=pb.SubscribeRequest())
     assert res is False
+
+
+
+async def test_pw_metric_repeated_cancellation_keeps_worker_lock(
+    mock_serial_setup: tuple[SerialTransport, RuntimeState, MagicMock],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transport, _state, mock_serial = mock_serial_setup
+    mock_serial.is_open = True
+    worker_started = threading.Event()
+    release_worker = threading.Event()
+    calls = 0
+    active = 0
+    max_active = 0
+
+    def blocking_parse_metrics(*_args: object) -> dict[str, object]:
+        nonlocal calls, active, max_active
+        calls += 1
+        active += 1
+        max_active = max(max_active, active)
+        try:
+            if calls == 1:
+                worker_started.set()
+                release_worker.wait(timeout=2.0)
+            return {}
+        finally:
+            active -= 1
+
+    monkeypatch.setattr(
+        "mcubridge.transport.serial.metric_parser.parse_metrics",
+        blocking_parse_metrics,
+    )
+
+    first = asyncio.create_task(transport.read_mcu_pigweed_metrics())
+    assert await asyncio.to_thread(worker_started.wait, 1.0)
+    first.cancel()
+    await asyncio.sleep(0.02)
+    first.cancel()
+    second = asyncio.create_task(transport.read_mcu_pigweed_metrics())
+    await asyncio.sleep(0.05)
+
+    assert not first.done()
+    assert calls == 1
+    assert max_active == 1
+
+    release_worker.set()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    assert await second == {}
+    assert calls == 2
+    assert max_active == 1

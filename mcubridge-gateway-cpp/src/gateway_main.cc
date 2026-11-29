@@ -479,28 +479,36 @@ class GatewayTransportSession : public SessionControl {
 
     RegisterRpcServices();
     services_registered_.store(true);
-    const bool handlers_registered =
-        RegisterTransferHandler(default_transfer_handler_,
-                                default_handler_registered_) &&
-        RegisterTransferHandler(file_transfer_handler_,
-                                file_handler_registered_) &&
-        RegisterTransferHandler(eeprom_transfer_handler_,
-                                eeprom_handler_registered_);
+    const bool handlers_registered = RegisterRequiredTransferHandlers(
+        3U,
+        [this](size_t index) {
+          switch (index) {
+            case 0U:
+              return RegisterTransferHandler(default_transfer_handler_,
+                                              default_handler_registered_);
+            case 1U:
+              return RegisterTransferHandler(file_transfer_handler_,
+                                              file_handler_registered_);
+            case 2U:
+              return RegisterTransferHandler(eeprom_transfer_handler_,
+                                              eeprom_handler_registered_);
+            default:
+              return false;
+          }
+        },
+        [this] {
+          stopping_.store(true);
+          socket_.Stop();
+          tx_writer_.Stop();
+          TerminateTransfer();
+          UnregisterServices();
+          RemoveStagingDirectory(staging_dir_);
+        });
     if (!handlers_registered) {
-      // A session without every advertised resource is only partially usable.
-      // Fail closed instead of accepting RPC traffic and letting clients see
-      // unexplained NOT_FOUND responses from an incompletely initialized
-      // TransferService.
       PW_LOG_ERROR(
           "%s=%s event=session_start_failed "
           "reason=transfer_handler_registration",
           peer_role_.data(), peer_id_.c_str());
-      stopping_.store(true);
-      socket_.Stop();
-      tx_writer_.Stop();
-      TerminateTransfer();
-      UnregisterServices();
-      RemoveStagingDirectory(staging_dir_);
       return;
     }
 

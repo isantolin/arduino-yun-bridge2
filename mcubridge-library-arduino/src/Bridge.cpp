@@ -496,14 +496,15 @@ BridgeClass::BridgeClass(Stream& stream)
                        pw::ByteSpan(_transfer_encode_storage.data(),
                                     _transfer_encode_storage.size())),
       _transfer_service(
-          _transfer_thread, 256,
+          _transfer_thread, kTransferChunkBufferSize,
           [this](uint32_t session_id, uint32_t resource_id) {
             OnPwTransferServerStart(session_id, resource_id);
           },
           [this](uint32_t session_id, pw::Status status) {
             OnPwTransferServerEnd(session_id, status);
           }),
-      _transfer_client(_rpc_client, 1, _transfer_thread, 256),
+      _transfer_client(_rpc_client, 1, _transfer_thread,
+                       kTransferChunkBufferSize),
       _baudrate_timer([this](pw::chrono::SystemClock::time_point) {
         _onBaudrateChange();
       }),

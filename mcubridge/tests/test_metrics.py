@@ -429,6 +429,7 @@ async def test_mcu_metric_service_to_daemon_cloud_enqueue_pipeline(
     from mcubridge.transport import serial as serial_module
 
     monkeypatch.setattr(RuntimeState, "is_synchronized", property(lambda _self: True))
+
     def fake_parse_metrics(
         _rpcs: Any,
         _detokenizer: Any,

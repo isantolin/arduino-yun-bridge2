@@ -341,7 +341,7 @@ async def test_pw_transfer_manager_reads_and_writes_with_offsets(
         initial_offset=23,
     )
     manager_factory.assert_called_once()
-    assert manager_factory.call_args.kwargs["max_chunk_size_bytes"] == 128
+    assert manager_factory.call_args.kwargs["max_chunk_size_bytes"] == 64
     assert manager_factory.call_args.args[0] is not None
     assert runtime_state.metrics.pw_transfer_reads == 1
     assert runtime_state.metrics.pw_transfer_writes == 1

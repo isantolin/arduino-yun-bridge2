@@ -446,9 +446,9 @@ async def verify_mesh_interoperability(nodes: tuple[NodeRuntime, ...]) -> bool:
     return True
 
 
-# ADR-0007: a partial image keeps the emulated run short; the per-byte cost
-# is logged so the full 4,080-byte write time can be extrapolated.
-_EEPROM_PROBE = bytes((0xA5 ^ i) & 0xFF for i in range(128))
+# ADR-0007: exercise the complete exposed EEPROM resource, not only a prefix.
+# This verifies that a recovery rewrite can replace every byte from offset zero.
+_EEPROM_PROBE = bytes((0xA5 ^ i) & 0xFF for i in range(protocol.EEPROM_RESOURCE_MAX_BYTES))
 
 
 async def verify_eeprom_round_trip(node: NodeRuntime, stub: Any) -> bool:
@@ -473,13 +473,12 @@ async def verify_eeprom_round_trip(node: NodeRuntime, stub: Any) -> bool:
     if written != len(_EEPROM_PROBE) or image[: len(_EEPROM_PROBE)] != _EEPROM_PROBE:
         logger.error("EEPROM read-back mismatch", node=node.name, written=written, read=len(image))
         return False
-    per_byte = elapsed / len(_EEPROM_PROBE)
     logger.info(
-        "Node EEPROM round trip verified",
+        "Node full EEPROM resource rewrite and read-back verified",
         node=node.name,
         write_seconds=round(elapsed, 2),
         image_bytes=len(image),
-        extrapolated_full_write_seconds=round(per_byte * protocol.EEPROM_RESOURCE_MAX_BYTES, 1),
+        resource_bytes=protocol.EEPROM_RESOURCE_MAX_BYTES,
     )
     return True
 

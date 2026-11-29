@@ -99,7 +99,7 @@ TEST(GatewayAclTest, TelemetryQueryRequiresExplicitDeviceRule) {
   pw::StringBuffer<256> error;
   ASSERT_TRUE(WriteTextFile(
       path,
-      "operator-01 device-01 mcubridge.gateway.GatewayControl/GetTelemetry\\n"));
+      "operator-01 device-01 mcubridge.gateway.GatewayControl/GetTelemetry\n"));
   auto acl = gateway::GatewayAcl::Load(path.string(), error);
   ASSERT_TRUE(acl.ok());
   EXPECT_TRUE(acl->Allows(

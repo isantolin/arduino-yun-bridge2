@@ -31,6 +31,17 @@ void __attribute__((weak)) handle_error(const etl::exception&) {
 
 namespace {
 
+pw::chrono::SystemClock::duration MillisecondsToSystemClockDuration(
+    uint32_t milliseconds) {
+  using Duration = pw::chrono::SystemClock::duration;
+  constexpr uint64_t kNumerator = Duration::period::den;
+  constexpr uint64_t kDenominator = 1000ULL * Duration::period::num;
+  const uint64_t ticks =
+      (static_cast<uint64_t>(milliseconds) * kNumerator + kDenominator - 1U) /
+      kDenominator;
+  return Duration(static_cast<Duration::rep>(ticks));
+}
+
 #if defined(ARDUINO_ARCH_AVR)
 void BridgePanicHook(int) {
   // Assertions are fatal. Put all application outputs into their configured
@@ -429,7 +440,16 @@ BridgeClass::BridgeClass(Stream& stream)
                        pw::ByteSpan(_transfer_encode_storage.data(),
                                     _transfer_encode_storage.size())),
       _transfer_service(_transfer_thread, 256),
-      _transfer_client(_rpc_client, 1, _transfer_thread, 256) {
+      _transfer_client(_rpc_client, 1, _transfer_thread, 256),
+      _baudrate_timer([this](pw::chrono::SystemClock::time_point) {
+        _onBaudrateChange();
+      }),
+      _bootloader_timer([](pw::chrono::SystemClock::time_point) {
+        bridge::hal::enterBootloader();
+      }),
+      _handshake_timer([this](pw::chrono::SystemClock::time_point) {
+        _onHandshakeTimeout();
+      }) {
 #if defined(ARDUINO_ARCH_AVR)
   pw_assert_avr_SetPanicHook(BridgePanicHook);
 #endif
@@ -503,9 +523,15 @@ void BridgeClass::setStream(HardwareSerial& serial) {
 }
 
 void BridgeClass::_initializeRuntime() {
+  // Reinitialization must invalidate callbacks from the previous runtime,
+  // including when begin() exits early during validation or registration.
+  _baudrate_timer.Cancel();
+  _bootloader_timer.Cancel();
+  _handshake_timer.Cancel();
+  _pending_baudrate = 0U;
+
   g_pin_runtime_modes.fill(PinRuntimeMode::kInput);
   _initObservers();
-  _timer_last_tick_ms = 0;
   _state_flags = 0U;
   _clearLinkSession();
 
@@ -595,16 +621,13 @@ void BridgeClass::begin(uint32_t baudrate, const char* secret) {
 
   if (baudrate > 0 && _hardware_serial) _hardware_serial->begin(baudrate);
   _setFlag(FLAG_TX_ENABLED, true);
-  _timers.clear();
-  _timers.register_timer([]() { Bridge._onBaudrateChange(); },
-                         bridge::config::BAUDRATE_CHANGE_DELAY_MS,
-                         etl::timer::mode::SINGLE_SHOT);
-  _timers.register_timer([]() { bridge::hal::enterBootloader(); },
-                         bridge::config::BOOTLOADER_DELAY_MS,
-                         etl::timer::mode::SINGLE_SHOT);
-  _timers.register_timer([]() { Bridge._onHandshakeTimeout(); },
-                         _response_timeout_ms, etl::timer::mode::SINGLE_SHOT);
-  _timers.enable(true);
+  _baudrate_timer.Cancel();
+  _bootloader_timer.Cancel();
+  // The legacy timer manager started the initial handshake timeout as soon
+  // as begin() completed. Preserve that startup behavior with the cooperative
+  // Pigweed timer; a successful LinkSync cancels it.
+  _handshake_timer.InvokeAfter(
+      MillisecondsToSystemClockDuration(_response_timeout_ms));
 }
 
 void BridgeClass::process() {
@@ -951,13 +974,7 @@ void BridgeClass::_emitStackWatermarkLog() {
 }
 
 void BridgeClass::_timerTask() {
-  const uint32_t now = bridge::hal::nowMillis();
-  if (_timer_last_tick_ms == 0) _timer_last_tick_ms = now;
-  const uint32_t elapsed = now - _timer_last_tick_ms;
-  if (elapsed > 0) {
-    _timers.tick(elapsed);
-    _timer_last_tick_ms = now;
-  }
+  (void)pw::chrono::avr::PollSystemTimers();
 }
 
 bool BridgeClass::isSynchronized() const { return _fsm.isSynchronized(); }
@@ -1059,13 +1076,15 @@ void BridgeClass::_handleSetBaudrate(const rpc_pb_SetBaudratePacket& msg) {
   if (msg.baudrate == 0 || msg.baudrate == _pending_baudrate) return;
   _pending_baudrate = msg.baudrate;
   _fsm.receive(bridge::fsm::EvBaudrateChange());
-  _timers.start(bridge::scheduler::TIMER_BAUDRATE_CHANGE);
+  _baudrate_timer.InvokeAfter(MillisecondsToSystemClockDuration(
+      bridge::config::BAUDRATE_CHANGE_DELAY_MS));
 }
 
 void BridgeClass::_handleEnterBootloader(const rpc_pb_EnterBootloader& msg) {
   if (msg.magic == rpc::RPC_BOOTLOADER_MAGIC) {
     _fsm.receive(bridge::fsm::EvEnterBootloader());
-    _timers.start(bridge::scheduler::TIMER_BOOTLOADER_DELAY);
+    _bootloader_timer.InvokeAfter(MillisecondsToSystemClockDuration(
+        bridge::config::BOOTLOADER_DELAY_MS));
   }
 }
 
@@ -1252,7 +1271,7 @@ void BridgeClass::_handleLinkSync(const rpc_pb_LinkSync& request,
   _fsm.receive(bridge::fsm::EvHandshakeStart());
   _fsm.receive(bridge::fsm::EvHandshakeComplete());
   _setFlag(FLAG_TX_ENABLED, true);
-  _timers.stop(bridge::scheduler::TIMER_HANDSHAKE_TIMEOUT);
+  _handshake_timer.Cancel();
 }
 
 void BridgeClass::_handleLinkReset() {
@@ -1260,10 +1279,8 @@ void BridgeClass::_handleLinkReset() {
   _setFlag(FLAG_TX_ENABLED, true);
   _fsm.receive(bridge::fsm::EvReset());
   _notifyObservers(bridge::SystemEvent::UNSYNCHRONIZED);
-  _timers.stop(bridge::scheduler::TIMER_HANDSHAKE_TIMEOUT);
-  _timers.set_period(bridge::scheduler::TIMER_HANDSHAKE_TIMEOUT,
-                     _response_timeout_ms);
-  _timers.start(bridge::scheduler::TIMER_HANDSHAKE_TIMEOUT);
+  _handshake_timer.InvokeAfter(
+      MillisecondsToSystemClockDuration(_response_timeout_ms));
 }
 
 void BridgeClass::_subscriptionTask() {

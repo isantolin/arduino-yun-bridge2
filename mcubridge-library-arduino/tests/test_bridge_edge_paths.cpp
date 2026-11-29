@@ -451,7 +451,6 @@ TEST_F(BridgeEdgePathsFixture, TimerLinkAndBootloaderEdges) {
   BiStream stream;
   reset_bridge_core(Bridge, stream, 0, nullptr);
   auto& ba = TestAccessor::create(Bridge);
-  ba.setTimerLastTick(1);
   ba.invokeTimerTask();
 
   constexpr uint32_t kSysSvc = pw::tokenizer::Hash("rpc.pb.SystemService");
@@ -834,13 +833,52 @@ TEST_F(BridgeEdgePathsFixture, AllTimersAndEtlErrorCoverage) {
   reset_bridge_core(Bridge, stream, 0, nullptr);
   auto& ba = TestAccessor::create(Bridge);
   ba.startTimersForCoverage();
-  ba.setTimerLastTick(bridge::hal::nowMillis() - 300000U);
-  ba.invokeTimerTask();
+  ba.advanceTimerClock(300000U);
 
   // Exercise weak etl::handle_error definition
   etl::exception sim_exc("sim_error", "test", 1);
   etl::handle_error(sim_exc);
   EXPECT_FALSE(ba.isTxEnabled());
+}
+
+TEST_F(BridgeEdgePathsFixture, ReinitializationCancelsPendingTimers) {
+  BiStream stream;
+  reset_bridge_core(Bridge, stream, 0, nullptr);
+  auto& ba = TestAccessor::create(Bridge);
+
+  ba.startTimersForCoverage();
+  ba.startBootloaderTimerForCoverage();
+  ba.setPendingBaudrate(57600U);
+  char oversized_secret[256];
+  memset(oversized_secret, 'x', sizeof(oversized_secret));
+  oversized_secret[sizeof(oversized_secret) - 1U] = '\0';
+  Bridge.begin(0U, oversized_secret);  // Fail after runtime reinitialization.
+
+  EXPECT_EQ(0U, ba.pendingBaudrate());
+  ba.setIdle();
+  ba.setTxEnabled(true);
+  ba.advanceTimerClock(300000U);
+  EXPECT_TRUE(ba.isTxEnabled());
+}
+
+TEST_F(BridgeEdgePathsFixture, ReinitializationCancelsBootloaderTimer) {
+  const pid_t pid = fork();
+  if (pid == 0) {
+    BiStream stream;
+    reset_bridge_core(Bridge, stream, 0, nullptr);
+    auto& ba = TestAccessor::create(Bridge);
+    ba.startBootloaderTimerForCoverage();
+    char oversized_secret[256];
+    memset(oversized_secret, 'x', sizeof(oversized_secret));
+    oversized_secret[sizeof(oversized_secret) - 1U] = '\0';
+    Bridge.begin(0U, oversized_secret);  // Early return must cancel old timer.
+    ba.advanceTimerClock(bridge::config::BOOTLOADER_DELAY_MS + 100U);
+    _exit(1);
+  }
+  int status = 0;
+  waitpid(pid, &status, 0);
+  EXPECT_TRUE(WIFEXITED(status));
+  EXPECT_EQ(1, WEXITSTATUS(status));
 }
 
 TEST_F(BridgeEdgePathsFixture, BootloaderTimerAndHalCoverage) {
@@ -850,9 +888,7 @@ TEST_F(BridgeEdgePathsFixture, BootloaderTimerAndHalCoverage) {
     reset_bridge_core(Bridge, stream, 0, nullptr);
     auto& ba = TestAccessor::create(Bridge);
     ba.startBootloaderTimerForCoverage();
-    ba.setTimerLastTick(bridge::hal::nowMillis() -
-                        bridge::config::BOOTLOADER_DELAY_MS - 100U);
-    ba.invokeTimerTask();
+    ba.advanceTimerClock(bridge::config::BOOTLOADER_DELAY_MS + 100U);
     _exit(1);
   }
   int status = 0;

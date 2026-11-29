@@ -66,11 +66,51 @@ def parse_avr_sections(output: str) -> dict[str, int]:
     }
 
 
+def parse_stack_usage(directory: Path) -> dict[str, Any]:
+    """Summarize GCC per-function stack frames from -fstack-usage files.
+
+    These are individual function-frame sizes, not a cumulative call-chain
+    maximum and not a runtime stack high-water measurement.
+    """
+    entries: list[tuple[int, str, str]] = []
+    for path in sorted(directory.rglob("*.su")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            fields = line.rsplit("\t", 2)
+            if len(fields) != 3 or not fields[1].isdigit():
+                continue
+            location, size_text, qualifier = fields
+            match = re.match(r"^.*?:\d+:\d+:(.+)$", location)
+            function = match.group(1) if match else location
+            entries.append((int(size_text), function, qualifier))
+
+    if not entries:
+        return {
+            "stack_usage_entries": 0,
+            "stack_usage_dynamic_entries": 0,
+            "stack_usage_max_frame_bytes": None,
+            "stack_usage_max_frame_function": None,
+            "stack_usage_scope": ("no GCC .su records found; runtime stack peak is not measured"),
+        }
+
+    largest = max(entries, key=lambda entry: entry[0])
+    return {
+        "stack_usage_entries": len(entries),
+        "stack_usage_dynamic_entries": sum(1 for _, _, qualifier in entries if qualifier != "static"),
+        "stack_usage_max_frame_bytes": largest[0],
+        "stack_usage_max_frame_function": largest[1],
+        "stack_usage_scope": (
+            "largest individual function frame from GCC -fstack-usage; "
+            "not a cumulative call-chain maximum or runtime stack peak"
+        ),
+    }
+
+
 def measure(
     compile_log: str,
     fqbn: str,
     elf_path: Path | None = None,
     size_tool: str | None = None,
+    stack_usage_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Build a resource report without estimating runtime stack usage."""
     report: dict[str, Any] = {
@@ -83,7 +123,15 @@ def measure(
             "not measured by this static build report; target-specific "
             "runtime stack-watermark instrumentation is required"
         ),
+        "stack_usage_entries": 0,
+        "stack_usage_dynamic_entries": 0,
+        "stack_usage_max_frame_bytes": None,
+        "stack_usage_max_frame_function": None,
+        "stack_usage_scope": "per-function frames only; not call-chain or runtime peak",
     }
+
+    if stack_usage_dir is not None:
+        report.update(parse_stack_usage(stack_usage_dir))
 
     if elf_path is not None and size_tool:
         result = subprocess.run(
@@ -104,6 +152,8 @@ def main() -> int:
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--elf", type=Path)
     parser.add_argument("--size-tool")
+    parser.add_argument("--stack-usage-dir", type=Path)
+    parser.add_argument("--require-stack-usage", action="store_true")
     args = parser.parse_args()
 
     report = measure(
@@ -111,7 +161,11 @@ def main() -> int:
         args.fqbn,
         args.elf,
         args.size_tool,
+        args.stack_usage_dir,
     )
+    if args.require_stack_usage and report["stack_usage_entries"] == 0:
+        raise ValueError("GCC -fstack-usage was enabled but no .su records were found")
+
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2, sort_keys=True))

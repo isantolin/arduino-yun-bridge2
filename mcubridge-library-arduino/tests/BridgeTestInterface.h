@@ -98,6 +98,7 @@ class TestAccessor : public BridgeClass {
   }
 
   void setPendingBaudrate(uint32_t b) { _pending_baudrate = b; }
+  uint32_t pendingBaudrate() const { return _pending_baudrate; }
   void onBaudrateChange() { _onBaudrateChange(); }
   void invokeWatchdog() { _watchdogTask(); }
   void invokeSerialTask() { _serialTask(); }
@@ -105,15 +106,32 @@ class TestAccessor : public BridgeClass {
   bool isSerialXoffSent() const { return _hasFlag(FLAG_SERIAL_XOFF); }
   void invokeSendFlowControl(bool xoff) { _sendFlowControl(xoff); }
 
+  static pw::chrono::SystemClock::duration SystemClockDurationFromMilliseconds(
+      uint32_t milliseconds) {
+    using Duration = pw::chrono::SystemClock::duration;
+    constexpr uint64_t kNumerator = Duration::period::den;
+    constexpr uint64_t kDenominator = 1000ULL * Duration::period::num;
+    const uint64_t ticks =
+        (static_cast<uint64_t>(milliseconds) * kNumerator + kDenominator -
+         1U) /
+        kDenominator;
+    return Duration(static_cast<Duration::rep>(ticks));
+  }
   void startTimersForCoverage() {
-    _timers.start(bridge::scheduler::TIMER_HANDSHAKE_TIMEOUT);
-    _timers.start(bridge::scheduler::TIMER_BAUDRATE_CHANGE);
+    _handshake_timer.InvokeAfter(
+        SystemClockDurationFromMilliseconds(_response_timeout_ms));
+    _baudrate_timer.InvokeAfter(SystemClockDurationFromMilliseconds(
+        bridge::config::BAUDRATE_CHANGE_DELAY_MS));
   }
   void startBootloaderTimerForCoverage() {
-    _timers.start(bridge::scheduler::TIMER_BOOTLOADER_DELAY);
+    _bootloader_timer.InvokeAfter(SystemClockDurationFromMilliseconds(
+        bridge::config::BOOTLOADER_DELAY_MS));
+  }
+  void advanceTimerClock(uint32_t delta_ms) {
+    ::delay(delta_ms);
+    _timerTask();
   }
   void setSerialTaskXoffSent(bool value) { _setFlag(FLAG_SERIAL_XOFF, value); }
-  void setTimerLastTick(uint32_t tick) { _timer_last_tick_ms = tick; }
   void setHardwareSerial(HardwareSerial* serial) { _hardware_serial = serial; }
   HardwareSerial* hardwareSerial() const { return _hardware_serial; }
 

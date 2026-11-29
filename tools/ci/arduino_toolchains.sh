@@ -38,6 +38,8 @@ PW_COOPERATIVE_DEFINES=(
 PW_COOPERATIVE_DEFS="${PW_COOPERATIVE_DEFINES[*]}"
 
 PW_CHRONO_ARDUINO_INC_FLAGS=(
+    -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_avr/public_overrides"
+    -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_avr/public"
     -I"${PW_CHRONO_ARDUINO_DIR}/public_overrides"
     -I"${PW_ROOT}/pw_chrono/public"
 )
@@ -45,8 +47,13 @@ PW_CHRONO_ARDUINO_SRCS=(
     "${PW_CHRONO_ARDUINO_DIR}/system_clock.cc"
 )
 
+# The STL clock backend's configuration must win over the AVR port's
+# millisecond clock configuration. The AVR include paths are still required
+# below for its cooperative SystemTimer native backend.
 PW_CHRONO_STL_INC_FLAGS=(
     -I"${PW_ROOT}/pw_chrono_stl/clock_public_overrides"
+    -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_avr/public_overrides"
+    -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_avr/public"
     -I"${PW_ROOT}/pw_chrono_stl/public"
     -I"${PW_ROOT}/pw_chrono/public"
 )
@@ -151,6 +158,7 @@ PW_PIGWEED_SRCS=(
     "$PW_ROOT/pw_metric/metric_service_pwpb.cc"
     "$PW_ROOT/pw_stream/memory_stream.cc"
     "$PW_ROOT/pw_digital_io/digital_io.cc"
+    "$TOOLCHAIN_REPO_ROOT/third_party/avr_pigweed_port/pw_chrono_avr/src/system_timer.cpp"
 )
 
 # Stages cooperative pw_transfer plus the selected Pigweed hardware backends
@@ -183,7 +191,10 @@ stage_cooperative_pw_transfer() {
         pw_digital_io/digital_io.h \
         pw_digital_io_avr/digital_io.h \
         pw_analog/analog_input.h \
-        pw_analog_avr/analog_input.h; do
+        pw_analog_avr/analog_input.h \
+        pw_chrono_avr/system_timer.h \
+        pw_chrono_backend/system_timer_native.h \
+        pw_chrono_backend/system_timer_inline.h; do
         if [ ! -f "${export_src}/${req_hdr}" ]; then
             echo "ERROR: exported Pigweed transfer/log/peripheral header missing: ${export_src}/${req_hdr}" >&2
             return 1

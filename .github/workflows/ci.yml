@@ -220,6 +220,7 @@ jobs:
         run: |
           BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_bloaty.sh
           echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
+          export PATH="$GITHUB_WORKSPACE/bin:$PATH"
       - name: Profile Memory Usage
         if: always()
         run: |

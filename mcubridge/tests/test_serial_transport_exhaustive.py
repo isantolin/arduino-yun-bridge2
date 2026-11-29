@@ -115,6 +115,9 @@ async def test_pw_transfer_cancellation_keeps_role_lock_until_worker_finishes(
     first.cancel()
     second = asyncio.create_task(transport.transfer_write(0x4D454741, b"next"))
     await asyncio.sleep(0.05)
+    first.cancel()  # A repeated cancellation must not release the transfer-role lock.
+    await asyncio.sleep(0.05)
+    assert not first.done()
     assert writes == []
 
     release_worker.set()
@@ -154,7 +157,7 @@ async def test_pw_transfer_cancellation_absorbs_worker_error_and_reraises_cancel
         await task
 
 
-async def test_pw_metric_repeated_cancellation_keeps_worker_lock(
+async def test_pw_transfer_session_reset_waits_for_worker_and_recreates_manager(
     mock_serial_setup: tuple[SerialTransport, RuntimeState, MagicMock],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -162,46 +165,37 @@ async def test_pw_metric_repeated_cancellation_keeps_worker_lock(
     mock_serial.is_open = True
     worker_started = threading.Event()
     release_worker = threading.Event()
-    calls = 0
-    active = 0
-    max_active = 0
+    instances: list[object] = []
 
-    def blocking_parse_metrics(*_args: object) -> dict[str, object]:
-        nonlocal calls, active, max_active
-        calls += 1
-        active += 1
-        max_active = max(max_active, active)
-        try:
-            if calls == 1:
-                worker_started.set()
-                release_worker.wait(timeout=2.0)
-            return {}
-        finally:
-            active -= 1
+    class BlockingTransferManager:
+        def __init__(self, _service: object, **_manager_options: object) -> None:
+            instances.append(self)
 
-    monkeypatch.setattr(
-        "mcubridge.transport.serial.metric_parser.parse_metrics",
-        blocking_parse_metrics,
-    )
+        def read(self, _resource_id: int, *, initial_offset: int = 0) -> bytes:
+            worker_started.set()
+            release_worker.wait(timeout=2.0)
+            return b"complete"
 
-    first = asyncio.create_task(transport.read_mcu_pigweed_metrics())
+    monkeypatch.setattr("mcubridge.transport.serial.PwTransferManager", BlockingTransferManager)
+
+    transfer = asyncio.create_task(transport.transfer_read(0x4D454741))
     assert await asyncio.to_thread(worker_started.wait, 1.0)
-    first.cancel()
-    await asyncio.sleep(0.02)
-    first.cancel()
-    second = asyncio.create_task(transport.read_mcu_pigweed_metrics())
+    reset_method_name = "_reset_transfer_session"
+    reset_transfer_session = getattr(transport, reset_method_name)
+    reset = asyncio.create_task(reset_transfer_session())
     await asyncio.sleep(0.05)
-
-    assert not first.done()
-    assert calls == 1
-    assert max_active == 1
+    assert not reset.done()
+    manager_attribute = "_transfer_manager"
+    assert getattr(transport, manager_attribute) is instances[0]
 
     release_worker.set()
-    with pytest.raises(asyncio.CancelledError):
-        await first
-    assert await second == {}
-    assert calls == 2
-    assert max_active == 1
+    assert await transfer == b"complete"
+    await reset
+    assert getattr(transport, manager_attribute) is None
+
+    assert await transport.transfer_read(0x4D454741) == b"complete"
+    assert len(instances) == 2
+    assert instances[0] is not instances[1]
 
 
 async def test_pw_transfer_rejects_disconnected_link(
@@ -301,3 +295,54 @@ async def test_send_rpc_message_write_error(
 
     res = await transport.send_rpc_message(operation="rpc.pb.SystemService/GetVersion", payload=pb.SubscribeRequest())
     assert res is False
+
+
+
+async def test_pw_metric_repeated_cancellation_keeps_worker_lock(
+    mock_serial_setup: tuple[SerialTransport, RuntimeState, MagicMock],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transport, _state, mock_serial = mock_serial_setup
+    mock_serial.is_open = True
+    worker_started = threading.Event()
+    release_worker = threading.Event()
+    calls = 0
+    active = 0
+    max_active = 0
+
+    def blocking_parse_metrics(*_args: object) -> dict[str, object]:
+        nonlocal calls, active, max_active
+        calls += 1
+        active += 1
+        max_active = max(max_active, active)
+        try:
+            if calls == 1:
+                worker_started.set()
+                release_worker.wait(timeout=2.0)
+            return {}
+        finally:
+            active -= 1
+
+    monkeypatch.setattr(
+        "mcubridge.transport.serial.metric_parser.parse_metrics",
+        blocking_parse_metrics,
+    )
+
+    first = asyncio.create_task(transport.read_mcu_pigweed_metrics())
+    assert await asyncio.to_thread(worker_started.wait, 1.0)
+    first.cancel()
+    await asyncio.sleep(0.02)
+    first.cancel()
+    second = asyncio.create_task(transport.read_mcu_pigweed_metrics())
+    await asyncio.sleep(0.05)
+
+    assert not first.done()
+    assert calls == 1
+    assert max_active == 1
+
+    release_worker.set()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    assert await second == {}
+    assert calls == 2
+    assert max_active == 1

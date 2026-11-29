@@ -33,7 +33,6 @@ from pw_hdlc.decode import Frame, FrameDecoder, FrameStatus
 from pw_hdlc.encode import ui_frame
 from pw_rpc import ids as pw_ids, packets as pw_packets
 from pw_rpc.callback_client.call import UnaryCall
-from pw_rpc.callback_client.errors import RpcError, RpcTimeout
 from pw_rpc.callback_client.impl import Impl as PwCallbackClientImpl
 from pw_rpc.client import Client as PwRpcClient
 from pw_rpc.descriptors import Channel as PwRpcChannel, Method as PwRpcMethod, RpcIds

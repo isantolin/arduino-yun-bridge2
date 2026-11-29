@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -2103,6 +2104,76 @@ async def test_cloud_transfer_manager_lifecycle_and_operations(mock_bridge_servi
 
     await svc.cloud_transfer_write(8, b"written_bytes")
     mock_mgr.write.assert_called_once_with(8, b"written_bytes")
+
+
+async def test_cloud_transfer_cancellation_keeps_lock_until_worker_finishes(
+    mock_bridge_service: BridgeService,
+) -> None:
+    svc = mock_bridge_service
+    svc.cloud_rpc_client = MagicMock()
+    worker_started = threading.Event()
+    release_worker = threading.Event()
+    writes: list[tuple[int, bytes]] = []
+
+    class BlockingTransferManager:
+        def read(self, _resource_id: int) -> bytes:
+            worker_started.set()
+            release_worker.wait(timeout=2.0)
+            return b""
+
+        def write(self, resource_id: int, data: bytes) -> None:
+            writes.append((resource_id, data))
+
+    manager = BlockingTransferManager()
+    svc.cloud_transfer_manager = manager
+
+    first = asyncio.create_task(svc.cloud_transfer_read(2))
+    assert await asyncio.to_thread(worker_started.wait, 1.0)
+    first.cancel()
+    second = asyncio.create_task(svc.cloud_transfer_write(2, b"next"))
+    await asyncio.sleep(0.05)
+    first.cancel()
+    await asyncio.sleep(0.05)
+    assert not first.done()
+    assert writes == []
+
+    release_worker.set()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    await second
+    assert writes == [(2, b"next")]
+
+
+async def test_cloud_transfer_session_reset_waits_for_worker_and_discards_manager(
+    mock_bridge_service: BridgeService,
+) -> None:
+    svc = mock_bridge_service
+    svc.cloud_rpc_client = MagicMock()
+    worker_started = threading.Event()
+    release_worker = threading.Event()
+    managers: list[object] = []
+
+    class BlockingTransferManager:
+        def read(self, _resource_id: int) -> bytes:
+            worker_started.set()
+            release_worker.wait(timeout=2.0)
+            return b"complete"
+
+    manager = BlockingTransferManager()
+    managers.append(manager)
+    svc.cloud_transfer_manager = manager
+    transfer = asyncio.create_task(svc.cloud_transfer_read(2))
+    assert await asyncio.to_thread(worker_started.wait, 1.0)
+
+    reset = asyncio.create_task(svc._reset_cloud_transfer_session())
+    await asyncio.sleep(0.05)
+    assert not reset.done()
+    assert svc.cloud_transfer_manager is manager
+
+    release_worker.set()
+    assert await transfer == b"complete"
+    await reset
+    assert svc.cloud_transfer_manager is None
 
 
 async def test_file_transfer_default_resource_id_and_rpc_dispatch(

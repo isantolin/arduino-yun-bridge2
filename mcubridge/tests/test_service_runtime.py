@@ -2370,3 +2370,29 @@ async def test_file_upload_without_serial_reports_unavailable(
     await asyncio.wait_for(status_reported.wait(), timeout=1.0)
 
     report_status_mock.assert_awaited_once_with(Status.UNAVAILABLE, 31, request)
+
+async def test_shutdown_drains_fallback_background_tasks(mock_bridge_service: BridgeService) -> None:
+    """Tasks created outside the daemon TaskGroup cannot outlive runtime shutdown."""
+    svc = mock_bridge_service
+    started = asyncio.Event()
+    finalized = asyncio.Event()
+
+    async def pending_operation() -> None:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            finalized.set()
+
+    task = asyncio.create_task(pending_operation())
+    svc._background_tasks.add(task)
+    task.add_done_callback(svc._background_tasks.discard)
+    await started.wait()
+
+    await svc._drain_background_tasks()
+
+    assert task.cancelled()
+    assert finalized.is_set()
+    assert not svc._background_tasks
+    assert svc._tg is None
+

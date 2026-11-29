@@ -693,8 +693,8 @@ class BridgeService:
             finally:
                 try:
                     await anyio.Path(temporary_path).unlink()
-                except FileNotFoundError:
-                    pass
+                except FileNotFoundError as exc:
+                    logger.debug("Atomic transfer temporary file already published", path=str(temporary_path), error=str(exc))
 
     def get_cloud_transfer_manager(self) -> PwTransferManager:
         if self.cloud_rpc_client is None:

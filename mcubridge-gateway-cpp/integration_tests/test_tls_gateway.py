@@ -106,16 +106,22 @@ class _TlsRpcPeer:
                 wait_write = False
                 with self._ssl_lock:
                     if self._closed:
-                        raise OSError("TLS peer socket closed")
+                        # A closed transport drops outbound frames. Pigweed's
+                        # transfer retry/timeout logic then terminates the
+                        # operation instead of leaking an exception from its
+                        # background _handle_chunk task.
+                        return
                     try:
                         sent = self._sock.send(view)
                     except ssl.SSLWantReadError:
                         wait_read = True
                     except (ssl.SSLWantWriteError, BlockingIOError):
                         wait_write = True
+                    except OSError:
+                        return
                     else:
                         if sent == 0:
-                            raise OSError("TLS peer socket closed during send")
+                            return
                         view = view[sent:]
                 if wait_read:
                     select.select([self._sock], [], [], 0.05)
@@ -917,6 +923,7 @@ class GatewayTlsIdentityTests(unittest.TestCase):
         transfer_manager = PwTransferManager(
             client_peer.rpc_client.channel(1).rpcs.pw.transfer.Transfer,
             default_response_timeout_s=1.0,
+            max_retries=2,
         )
         transfer_errors: list[BaseException] = []
         client_closed = False

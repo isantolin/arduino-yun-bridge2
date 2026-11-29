@@ -513,7 +513,7 @@ async def verify_eeprom_interruption_recovery(node: NodeRuntime, log_collector: 
             if interrupted_write.done():
                 try:
                     result = interrupted_write.result()
-                except Exception as exc:
+                except (asyncio.CancelledError, Exception) as exc:
                     logger.error(
                         "EEPROM write failed before the forced interruption",
                         node=node.name,
@@ -533,7 +533,7 @@ async def verify_eeprom_interruption_recovery(node: NodeRuntime, log_collector: 
             if done:
                 try:
                     result = interrupted_write.result()
-                except Exception as exc:
+                except (asyncio.CancelledError, Exception) as exc:
                     logger.info(
                         "Interrupted EEPROM RPC terminated with the daemon session",
                         node=node.name,

@@ -2036,6 +2036,7 @@ async def test_read_loop_drains_blocking_serial_read_after_repeated_cancellation
     await asyncio.sleep(0)
     assert not reader.done()
 
+    transport.stop_event.set()
     release.set()
     with pytest.raises(asyncio.CancelledError):
         await reader

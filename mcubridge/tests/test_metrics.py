@@ -58,6 +58,13 @@ async def test_publish_metrics_publishes_snapshot(runtime_state: RuntimeState, m
     assert decoded.cloud_spool_failure_reason == "disk-full"
     assert decoded.watchdog_enabled is True
     assert decoded.watchdog_interval == 7.5
+    runtime_state.metrics.pw_transfer_reads = 2
+    runtime_state.metrics.pw_transfer_bytes_read = 1024
+    runtime_state.metrics.pw_transfer_failures = 1
+    transfer_snapshot = runtime_state.build_metrics_snapshot()
+    assert transfer_snapshot.pw_transfer_reads == 2
+    assert transfer_snapshot.pw_transfer_bytes_read == 1024
+    assert transfer_snapshot.pw_transfer_failures == 1
 
 
 async def test_publish_metrics_includes_typed_mcu_pigweed_samples(

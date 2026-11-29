@@ -228,6 +228,7 @@ class SerialTransport:
         except RuntimeError:
             self._event_loop = None
         self._rpc_write_tasks: set[asyncio.Task[bool]] = set()
+        self._rpc_output_enabled = True
         self._active_rpc_calls: set[Any] = set()
         # Directional routing only; pw_rpc.Client owns call lifecycle/correlation.
         self._active_client_route_keys: set[tuple[int, int, int, int]] = set()
@@ -286,13 +287,29 @@ class SerialTransport:
         except (AttributeError, OSError, ValueError) as e:
             raise RuntimeError(f"UART access failed: {e}") from e
 
+    async def _drain_rpc_write_tasks(self) -> None:
+        """Cancel and await every queued serial RPC writer before session teardown."""
+        while self._rpc_write_tasks:
+            pending = tuple(self._rpc_write_tasks)
+            for task in pending:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+            # Done callbacks normally remove tasks from the set on the next loop
+            # iteration. Remove completed entries defensively if the loop is closing.
+            self._rpc_write_tasks.difference_update(task for task in pending if task.done())
+
     async def reset(self) -> None:
+        # Close the output gate before cancelling calls: a Pigweed callback may be
+        # queued from its worker thread while teardown is beginning.
+        self._rpc_output_enabled = False
         for call in tuple(self._active_rpc_calls):
             cancel_rpc_call(call, "Unable to cancel pending Pigweed RPC during reset")
         self.cancel_pin_stream()
         self._active_rpc_calls.clear()
         self._active_client_route_keys.clear()
         self._stream_event_queue.clear()
+        await self._drain_rpc_write_tasks()
 
     def cancel_pin_stream(self) -> bool:
         """Explicitly cancel every active server-streaming RPC call."""
@@ -363,6 +380,7 @@ class SerialTransport:
                 dsrdtr=False,
             )
             self.state.serial_writer = self.serial
+            self._rpc_output_enabled = True
             if not is_network:
                 await self.toggle_dtr()
 
@@ -405,6 +423,9 @@ class SerialTransport:
                         except (OSError, RuntimeError, ValueError, TypeError) as e:
                             logger.error("Error during transport disconnect cleanup", error=str(e))
         finally:
+            # Cancel and drain all client RPC writer tasks while the old session is
+            # still identifiable; no task may outlive the serial connection.
+            await self.reset()
             self.state.serial_writer = None
             if self.serial:
                 await self._close_serial_handle(self.serial, "cleanup")
@@ -705,6 +726,8 @@ class SerialTransport:
 
     def _queue_rpc_packet_on_loop(self, packet: bytes, rpc_packet: RpcPacket | None) -> None:
         """Update client routing direction and create the serial writer task."""
+        if not self._rpc_output_enabled or self.stop_event.is_set():
+            return
         if rpc_packet is not None:
             packet_key = self._rpc_packet_key(rpc_packet)
             if rpc_packet.type == PacketType.REQUEST:
@@ -719,7 +742,9 @@ class SerialTransport:
             self._rpc_write_tasks.discard(completed)
             try:
                 written = completed.result()
-            except (asyncio.CancelledError, OSError, RuntimeError) as exc:
+            except asyncio.CancelledError:
+                return
+            except Exception as exc:
                 logger.error("Pigweed RPC packet write task failed", error=str(exc))
                 return
             if not written:

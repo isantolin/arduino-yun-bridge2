@@ -2398,4 +2398,3 @@ async def test_shutdown_drains_fallback_background_tasks(mock_bridge_service: Br
     assert finalized.is_set()
     assert not background_tasks
     assert getattr(svc, "_tg") is None
-

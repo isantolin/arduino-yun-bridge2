@@ -226,7 +226,7 @@ def wait_for_firmware_uart_ready(port: str, timeout: float) -> bool:
                 rx_bytes += len(received)
                 if len(first_rx) < 64:
                     first_rx.extend(received[: 64 - len(first_rx)])
-            frames = decoder.process(received)
+            frames = list(decoder.process(received))
             decoded_frames += len(frames)
             for frame in frames:
                 if not frame.ok():

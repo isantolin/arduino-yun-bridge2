@@ -524,7 +524,8 @@ class GatewayTransportSession : public SessionControl {
     }
     if (status.ok()) {
       transfer_metrics_.pw_transfer_server_completions.Increment();
-    } else if (status.code() == pw::Status::Aborted().code()) {
+    } else if (status.code() == pw::Status::Aborted().code() ||
+               status.code() == pw::Status::Cancelled().code()) {
       transfer_metrics_.pw_transfer_server_aborts.Increment();
     } else {
       transfer_metrics_.pw_transfer_server_failures.Increment();

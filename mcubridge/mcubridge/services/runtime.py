@@ -118,6 +118,7 @@ class BridgeService:
     _cloud_publish_lock: asyncio.Lock
     cloud_spool: LmdbDeque | None
     mcu_registry: protocol.McuDispatchTable
+    local_rpc_handlers: dict[str, Callable[..., Any]]
     ubus_service: UbusService
     clock_sync: ClockSyncService
     gpio: GpioService
@@ -210,6 +211,15 @@ class BridgeService:
             logger_=logger,
         )
 
+        # Resolve the declarative handler references once. Runtime dispatch and
+        # cloud-local RPC execution use bound callables, never repeated reflection.
+        self.local_rpc_handlers = {
+            name: operator.attrgetter(handler_path)(self)
+            for name, handler_path in self.LOCAL_RPC_HANDLERS.items()
+        }
+        if any(not callable(handler) for handler in self.local_rpc_handlers.values()):
+            raise TypeError("Every local Pigweed RPC handler must resolve to a callable")
+
         self._storage_lock = asyncio.Lock()
         self._upload_lock = asyncio.Lock()
         self._background_tasks = set()
@@ -221,7 +231,7 @@ class BridgeService:
                 path=str(Path(self.config.cloud_spool_dir) / "spool_lmdb"), maxlen=self.state.cloud_queue_limit
             )
         # [SIL-2] O(1) MCU Dispatch Table
-        self.mcu_registry = protocol.build_mcu_dispatch(self)
+        self.mcu_registry = protocol.build_mcu_dispatch(self, handlers=self.local_rpc_handlers)
 
     async def send_mcu_status(self, status: Status, seq_id: int, request_or_key: Any) -> bool:
         """Complete an MCU-initiated RPC with a status bound to its service, method and call id. [SIL-2]"""
@@ -1422,9 +1432,8 @@ class BridgeService:
         with structlog.contextvars.bound_contextvars(rpc_method=target):
             if target in self._MCU_ONLY_LOCAL_HANDLERS:
                 raise ValueError(f"MCU-only RPC method cannot be invoked from cloud: {target}")
-            if target in self.LOCAL_RPC_HANDLERS:
-                handler_path = self.LOCAL_RPC_HANDLERS[target]
-                fn = operator.attrgetter(handler_path)(self)
+            fn = self.local_rpc_handlers.get(spec.name)
+            if fn is not None:
                 res = fn(req)
                 resp = await res if inspect.isawaitable(res) else res
                 return resp.SerializeToString() if resp is not None else b""

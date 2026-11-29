@@ -106,6 +106,28 @@ async def test_publish_metrics_includes_typed_mcu_pigweed_samples(
     assert samples["bridge.enabled"].bool_value is True
 
 
+def test_mcu_metric_snapshot_respects_nanopb_bounds(runtime_state: RuntimeState) -> None:
+    """MCU metric samples stay within the Nanopb count and string bounds."""
+    runtime_state.mcu_pigweed_metrics = {
+        **{f"bridge.metric_{index:02d}": index for index in range(40)},
+        "bridge.long_text": "x" * 100,
+        "bridge.nan": float("nan"),
+    }
+    runtime_state.mcu_pigweed_metrics_status = "ok"
+
+    snapshot = runtime_state.build_metrics_snapshot()
+
+    assert len(snapshot.mcu_pigweed_metrics) == 32
+    assert snapshot.mcu_pigweed_metrics_status == "truncated"
+    assert all(len(sample.path.encode("utf-8")) <= 96 for sample in snapshot.mcu_pigweed_metrics)
+    assert all(
+        sample.WhichOneof("value") != "text_value" or len(sample.text_value.encode("utf-8")) <= 64
+        for sample in snapshot.mcu_pigweed_metrics
+    )
+    assert all(sample.WhichOneof("value") != "float_value" or sample.float_value == sample.float_value
+               for sample in snapshot.mcu_pigweed_metrics)
+
+
 async def test_publish_bridge_snapshots_emits_summary_and_handshake(
     runtime_state: RuntimeState, mocker: MockerFixture
 ) -> None:

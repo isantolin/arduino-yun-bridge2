@@ -699,15 +699,40 @@ class BridgeService:
             )
         return cast(PwTransferManager, self.cloud_transfer_manager)
 
-    async def cloud_transfer_read(self, resource_id: int) -> bytes:
+    async def _reset_cloud_transfer_session(self) -> None:
+        """Discard the cloud Manager only after its blocking operation has exited."""
+        async with self._cloud_transfer_lock:
+            self.cloud_transfer_manager = None
+
+    async def _run_cloud_transfer_in_worker[T](self, operation: Callable[[PwTransferManager], T]) -> T:
+        """Serialize cloud transfers and retain the role lock until the worker really exits."""
         async with self._cloud_transfer_lock:
             manager = self.get_cloud_transfer_manager()
-            return await asyncio.to_thread(manager.read, resource_id)
+            worker = asyncio.create_task(asyncio.to_thread(operation, manager))
+            try:
+                return await asyncio.shield(worker)
+            except asyncio.CancelledError:
+                # asyncio cannot stop a running thread. Drain it while retaining
+                # the lock so another operation cannot overlap the same Manager.
+                drain = asyncio.gather(worker, return_exceptions=True)
+                while not drain.done():
+                    try:
+                        await asyncio.shield(drain)
+                    except asyncio.CancelledError:
+                        continue
+                outcomes = drain.result()
+                if outcomes and isinstance(outcomes[0], BaseException):
+                    logger.debug(
+                        "pw_transfer cloud worker failed after caller cancellation",
+                        error=str(outcomes[0]),
+                    )
+                raise
+
+    async def cloud_transfer_read(self, resource_id: int) -> bytes:
+        return await self._run_cloud_transfer_in_worker(lambda manager: manager.read(resource_id))
 
     async def cloud_transfer_write(self, resource_id: int, data: bytes) -> None:
-        async with self._cloud_transfer_lock:
-            manager = self.get_cloud_transfer_manager()
-            await asyncio.to_thread(manager.write, resource_id, data)
+        await self._run_cloud_transfer_in_worker(lambda manager: manager.write(resource_id, data))
 
     async def file_transfer_push_to_linux(
         self, req: cloud_gateway_pb2.FileTransferSyncRequest
@@ -1244,10 +1269,14 @@ class BridgeService:
         finally:
             for task in tuple(session_tasks):
                 task.cancel()
-            self.state.cloud_fsm.degrade()
+            # Prevent new transfers from acquiring a Manager tied to this
+            # session, then wait for cancelled transfer workers to drain.
             self.cloud_writer = None
             self.cloud_rpc_client = None
-            self.cloud_transfer_manager = None
+            if session_tasks:
+                await asyncio.gather(*tuple(session_tasks), return_exceptions=True)
+            await self._reset_cloud_transfer_session()
+            self.state.cloud_fsm.degrade()
             try:
                 writer.close()
                 await writer.wait_closed()

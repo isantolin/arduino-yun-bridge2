@@ -893,16 +893,23 @@ class GatewayTlsIdentityTests(unittest.TestCase):
         """An interrupted transfer must release its session and active metric."""
         first_packet_sent = threading.Event()
         release_first_send = threading.Event()
+        sent_packets = 0
 
-        def gate_first_packet(_payload: bytes) -> None:
-            if not first_packet_sent.is_set():
+        def gate_transfer_start(_payload: bytes) -> None:
+            nonlocal sent_packets
+            sent_packets += 1
+            # Pigweed first sends the transfer-start request. The server does
+            # not mark the transfer active until it accepts the first data
+            # packet, so pause the second outbound packet to make the active
+            # interval observable before disconnecting.
+            if sent_packets == 2:
                 first_packet_sent.set()
                 release_first_send.wait(timeout=10.0)
 
         client_peer = _TlsRpcPeer(
             self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key),
             default_unary_timeout_s=3.0,
-            on_client_packet_sent=gate_first_packet,
+            on_client_packet_sent=gate_transfer_start,
         )
         observer_peer = _TlsRpcPeer(self.gateway.connect(self.certs.observer_cert, self.certs.observer_key))
         self.gateway.wait_for("client=operator-01 event=session_open")

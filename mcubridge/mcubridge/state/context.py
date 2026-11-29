@@ -234,6 +234,8 @@ class RuntimeState:
 
     def __init__(self, **kwargs: Any) -> None:
         self.metrics: DaemonMetrics = kwargs.get("metrics") or DaemonMetrics()
+        self.mcu_pigweed_metrics: dict[str, Any] = kwargs.get("mcu_pigweed_metrics") or {}
+        self.mcu_pigweed_metrics_status: str = kwargs.get("mcu_pigweed_metrics_status", "not_sampled")
         self.serial_writer: Any | None = kwargs.get("serial_writer")
         self.state: str = kwargs.get("state", "disconnected")
 
@@ -559,6 +561,19 @@ class RuntimeState:
             mcu_wire_pb2.McuStatusCount(status=status, count=count)
             for status, count in self.metrics.mcu_status_counts.items()
         ]
+        pigweed_metric_samples: list[mcu_wire_pb2.PigweedMetricSample] = []
+        for path, value in sorted(self.mcu_pigweed_metrics.items()):
+            if isinstance(value, bool):
+                sample = mcu_wire_pb2.PigweedMetricSample(path=path, bool_value=value)
+            elif isinstance(value, int) and -(1 << 63) <= value < (1 << 63):
+                sample = mcu_wire_pb2.PigweedMetricSample(path=path, int_value=value)
+            elif isinstance(value, float):
+                sample = mcu_wire_pb2.PigweedMetricSample(path=path, float_value=value)
+            elif value is not None:
+                sample = mcu_wire_pb2.PigweedMetricSample(path=path, text_value=str(value))
+            else:
+                continue
+            pigweed_metric_samples.append(sample)
         try:
             uptime = max(0.0, time.time() - psutil.boot_time())
         except (AttributeError, OSError) as exc:
@@ -609,6 +624,8 @@ class RuntimeState:
             cloud_messages_published=self.metrics.cloud_messages_published,
             retries=retries,
             mcu_status_counts=mcu_status_counts,
+            mcu_pigweed_metrics=pigweed_metric_samples,
+            mcu_pigweed_metrics_status=self.mcu_pigweed_metrics_status,
         )
 
     def build_status_snapshot(self) -> cloud_gateway_pb2.BridgeStatus:

@@ -423,7 +423,7 @@ class BridgeService:
         self.handshake.clear_handshake_expectations()
         serial = self.serial
         if serial:
-            await serial.reset()
+            await serial.reset(close_output=True)
 
     async def reset_link(self) -> bool:
         """Reset MCU serial link and clear pending expectations. [SIL-2]"""

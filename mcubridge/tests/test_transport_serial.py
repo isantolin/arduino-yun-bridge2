@@ -1990,52 +1990,56 @@ async def test_reset_drains_rpc_writer_tasks_and_rejects_late_output(
         except asyncio.CancelledError:
             writer_cancelled.set()
             raise
+        return True
 
     transport = SerialTransport(runtime_config, runtime_state, None, rpc_packet_writer=blocking_writer)
     packet = _make_rpc_packet(PacketType.REQUEST, call_id=901)
 
     transport.queue_rpc_packet(packet)
     await asyncio.wait_for(writer_started.wait(), timeout=1.0)
-    assert len(transport._rpc_write_tasks) == 1
+    assert len(cast(set[asyncio.Task[bool]], _private_attribute(transport, "_rpc_write_tasks"))) == 1
 
     await transport.reset(close_output=True)
 
     assert writer_cancelled.is_set()
-    assert not transport._rpc_write_tasks
-    assert transport._rpc_output_enabled is False
+    assert not _private_attribute(transport, "_rpc_write_tasks")
+    assert _private_attribute(transport, "_rpc_output_enabled") is False
 
     # A callback already queued by a Pigweed worker after reset must be ignored.
     transport.queue_rpc_packet(packet)
     await asyncio.sleep(0)
     assert not transport._rpc_write_tasks
 
-async def test_blocking_serial_worker_is_drained_after_repeated_cancellation() -> None:
-    """Cancellation must not detach an asyncio.to_thread serial I/O operation."""
+async def test_read_loop_drains_blocking_serial_read_after_repeated_cancellation(
+    runtime_config: RuntimeConfig, runtime_state: RuntimeState
+) -> None:
+    """Cancelling read_loop must wait for its pyserial executor thread to finish."""
     import threading
-
-    from mcubridge.transport.serial import _run_blocking_worker
 
     started = threading.Event()
     release = threading.Event()
+    mock_serial = MagicMock(spec=serial.Serial)
 
-    def blocking_io() -> str:
+    def blocking_read(*_args: Any) -> bytes:
         started.set()
         release.wait(timeout=2.0)
-        return "complete"
+        return b""
 
-    worker = asyncio.create_task(_run_blocking_worker(blocking_io))
+    mock_serial.read_until.side_effect = blocking_read
+    transport = SerialTransport(runtime_config, runtime_state, None)
+    reader = asyncio.create_task(transport.read_loop(mock_serial))
     assert await asyncio.to_thread(started.wait, 1.0)
 
-    worker.cancel()
+    reader.cancel()
     await asyncio.sleep(0)
-    worker.cancel()
+    reader.cancel()
     await asyncio.sleep(0)
-    assert not worker.done()
+    assert not reader.done()
 
     release.set()
     with pytest.raises(asyncio.CancelledError):
-        await worker
-    assert worker.cancelled()
+        await reader
+    assert reader.cancelled()
 
 async def test_stop_waits_for_active_transfer_worker_before_returning(
     runtime_config: RuntimeConfig, runtime_state: RuntimeState
@@ -2058,17 +2062,17 @@ async def test_stop_waits_for_active_transfer_worker_before_returning(
             return b"finished"
 
     manager = BlockingTransferManager()
-    transport._transfer_manager = manager
+    setattr(transport, "_transfer_manager", manager)
     transfer = asyncio.create_task(transport.transfer_read(0x4D454741))
     assert await asyncio.to_thread(worker_started.wait, 1.0)
 
     stop = asyncio.create_task(transport.stop())
     await asyncio.sleep(0.05)
     assert not stop.done()
-    assert transport._transfer_manager is manager
+    assert _private_attribute(transport, "_transfer_manager") is manager
 
     release_worker.set()
     assert await transfer == b"finished"
     await stop
-    assert transport._transfer_manager is None
+    assert _private_attribute(transport, "_transfer_manager") is None
 

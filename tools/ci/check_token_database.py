@@ -18,9 +18,7 @@ def read_entries(path: Path) -> Counter[tuple[int, str, str, str]]:
             if not row:
                 continue
             if len(row) != 4:
-                raise ValueError(
-                    f"{path}:{line_number}: expected 4 CSV columns, found {len(row)}"
-                )
+                raise ValueError(f"{path}:{line_number}: expected 4 CSV columns, found {len(row)}")
             token = int(row[0].strip(), 16)
             entries[(token, row[1].strip(), row[2], row[3])] += 1
     return entries
@@ -42,9 +40,15 @@ def main() -> int:
     extra = bundled - firmware
     print("::error::Bundled Pigweed token database differs from the firmware ELF.")
     for (token, flags, domain, message), count in missing.most_common(20):
-        print(f"Missing {token:08x} flags={flags!r} domain={domain!r} " f"message={message!r} count={count}")
+        print(
+            f"Missing {token:08x} flags={flags!r} domain={domain!r} "
+            f"message={message!r} count={count}"
+        )
     for (token, flags, domain, message), count in extra.most_common(20):
-        print(f"Extra {token:08x} flags={flags!r} domain={domain!r} " f"message={message!r} count={count}")
+        print(
+            f"Extra {token:08x} flags={flags!r} domain={domain!r} "
+            f"message={message!r} count={count}"
+        )
     return 1
 
 

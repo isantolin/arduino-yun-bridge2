@@ -23,15 +23,18 @@ from mcubridge.transport.serial import SerialTransport, decode_tokenized_log_pay
 
 
 def test_decode_tokenized_log_payload_without_failure_callback() -> None:
-    detokenizer = MagicMock()
-    detokenized = MagicMock()
-    detokenized.ok.return_value = False
-    detokenized.__str__.return_value = "undecoded"
-    detokenizer.detokenize.return_value = detokenized
+    class FailedDetokenizedMessage:
+        def ok(self) -> bool:
+            return False
 
-    assert decode_tokenized_log_payload(b"\\xff", detokenizer) == "undecoded"
+        def __str__(self) -> str:
+            return "undecoded"
 
+    class FailedDetokenizer:
+        def detokenize(self, _data: bytes) -> FailedDetokenizedMessage:
+            return FailedDetokenizedMessage()
 
+    assert decode_tokenized_log_payload(b"\\xff", cast(Any, FailedDetokenizer())) == "undecoded"
 def _make_config() -> RuntimeConfig:
     return RuntimeConfig(
         serial_port="/dev/ttyMCU",

@@ -319,7 +319,7 @@ class BridgeClass {
   static_assert(bridge::config::RX_BUFFER_SIZE >=
                     kMaxRpcRequestPacketSize + rpc::RPC_AEAD_COUNTER_SIZE +
                         rpc::RPC_AEAD_TAG_SIZE,
-                "AVR RX buffer must hold a maximum encrypted RPC packet");
+                "RX buffer must hold a maximum encrypted RPC packet");
   static_assert(kTransferEncodeBufferSize > kTransferChunkBufferSize,
                 "pw_transfer encode buffer must exceed its chunk buffer");
   etl::array<pw::ByteSpan::element_type, kTransferChunkBufferSize>

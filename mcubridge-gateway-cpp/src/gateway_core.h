@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdint>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -246,6 +247,89 @@ class GatewayAcl {
 
  private:
   std::vector<Rule> rules_;
+};
+
+
+constexpr size_t kMaxTelemetryDevices = 128U;
+constexpr size_t kMaxTelemetryBlobBytes = 2048U;
+constexpr auto kTelemetrySnapshotTtl = std::chrono::minutes(10);
+
+struct TelemetrySnapshot {
+  std::vector<std::byte> daemon_metrics;
+  std::vector<std::byte> system_status;
+  std::vector<std::byte> bridge_snapshot;
+  std::vector<std::byte> handshake_snapshot;
+  uint64_t captured_at_unix_ms = 0;
+};
+
+class TelemetrySnapshotStore {
+ public:
+  using Clock = std::chrono::steady_clock;
+  using TimePoint = Clock::time_point;
+
+  pw::Status Update(std::string_view device_id, TelemetrySnapshot snapshot,
+                    TimePoint now = Clock::now()) {
+    if (!IsValidPrincipalId(device_id) ||
+        snapshot.daemon_metrics.size() > kMaxTelemetryBlobBytes ||
+        snapshot.system_status.size() > kMaxTelemetryBlobBytes ||
+        snapshot.bridge_snapshot.size() > kMaxTelemetryBlobBytes ||
+        snapshot.handshake_snapshot.size() > kMaxTelemetryBlobBytes) {
+      return pw::Status::InvalidArgument();
+    }
+    pw::ScopedLocker<pw::sync::Mutex> lock(mutex_);
+    PruneExpiredLocked(now);
+    const std::string key(device_id);
+    auto it = snapshots_.find(key);
+    if (it == snapshots_.end() && snapshots_.size() >= kMaxTelemetryDevices) {
+      auto oldest = snapshots_.begin();
+      for (auto candidate = snapshots_.begin(); candidate != snapshots_.end();
+           ++candidate) {
+        if (candidate->second.updated_at < oldest->second.updated_at) {
+          oldest = candidate;
+        }
+      }
+      snapshots_.erase(oldest);
+    }
+    snapshots_.insert_or_assign(
+        key, Entry{std::move(snapshot), now});
+    return pw::OkStatus();
+  }
+
+  pw::Result<TelemetrySnapshot> Get(std::string_view device_id,
+                                    TimePoint now = Clock::now())
+      PW_LOCKS_EXCLUDED(mutex_) {
+    pw::ScopedLocker<pw::sync::Mutex> lock(mutex_);
+    PruneExpiredLocked(now);
+    const auto it = snapshots_.find(std::string(device_id));
+    if (it == snapshots_.end()) return pw::Status::NotFound();
+    it->second.updated_at = now;
+    return it->second.snapshot;
+  }
+
+  size_t size(TimePoint now = Clock::now()) PW_LOCKS_EXCLUDED(mutex_) {
+    pw::ScopedLocker<pw::sync::Mutex> lock(mutex_);
+    PruneExpiredLocked(now);
+    return snapshots_.size();
+  }
+
+ private:
+  struct Entry {
+    TelemetrySnapshot snapshot;
+    TimePoint updated_at;
+  };
+
+  void PruneExpiredLocked(TimePoint now) PW_EXCLUSIVE_LOCKS_REQUIRED(mutex_) {
+    for (auto it = snapshots_.begin(); it != snapshots_.end();) {
+      if (now - it->second.updated_at > kTelemetrySnapshotTtl) {
+        it = snapshots_.erase(it);
+      } else {
+        ++it;
+      }
+    }
+  }
+
+  pw::sync::Mutex mutex_;
+  std::unordered_map<std::string, Entry> snapshots_ PW_GUARDED_BY(mutex_);
 };
 
 class ClientSessionRegistry {

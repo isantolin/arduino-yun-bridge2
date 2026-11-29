@@ -865,7 +865,8 @@ class GatewayControlService final
  public:
   GatewayControlService(DeviceSessionRegistry& devices,
                         ClientSessionRegistry& clients, const GatewayAcl& acl,
-                        GatewayMetrics& metrics, TelemetrySnapshotStore& snapshots,
+                        GatewayMetrics& metrics,
+                        TelemetrySnapshotStore& snapshots,
                         std::string client_id)
       : devices_(devices),
         clients_(clients),
@@ -1060,7 +1061,8 @@ class GatewayClientSession final : public GatewayTransportSession {
   GatewayClientSession(SSL* ssl, int fd, std::string client_id,
                        DeviceSessionRegistry& devices,
                        ClientSessionRegistry& clients, const GatewayAcl& acl,
-                       GatewayMetrics& metrics, TelemetrySnapshotStore& snapshots)
+                       GatewayMetrics& metrics,
+                       TelemetrySnapshotStore& snapshots)
       : GatewayTransportSession(ssl, fd, "client", client_id,
                                 ClientStagingDir(client_id),
                                 /*log_tx_frames=*/true),
@@ -1121,7 +1123,8 @@ struct SessionTask {
   SessionTask(int client_fd, SSL_CTX* tls_context,
               DeviceSessionRegistry& device_registry,
               ClientSessionRegistry& client_registry, const GatewayAcl& acl,
-              GatewayMetrics& metrics, TelemetrySnapshotStore& telemetry_snapshots)
+              GatewayMetrics& metrics,
+              TelemetrySnapshotStore& telemetry_snapshots)
       : context(tls_context),
         devices(device_registry),
         clients(client_registry),

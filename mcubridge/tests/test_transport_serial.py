@@ -1976,6 +1976,7 @@ async def test_pw_transfer_session_reset_waits_for_active_transfer_worker(
     assert _private_attribute(transport, "_transfer_manager") is None
     assert runtime_state.metrics.pw_transfer_reads == 1
 
+
 async def test_reset_drains_rpc_writer_tasks_and_rejects_late_output(
     runtime_config: RuntimeConfig, runtime_state: RuntimeState
 ) -> None:
@@ -2009,6 +2010,7 @@ async def test_reset_drains_rpc_writer_tasks_and_rejects_late_output(
     transport.queue_rpc_packet(packet)
     await asyncio.sleep(0)
     assert not _private_attribute(transport, "_rpc_write_tasks")
+
 
 async def test_read_loop_drains_blocking_serial_read_after_repeated_cancellation(
     runtime_config: RuntimeConfig, runtime_state: RuntimeState

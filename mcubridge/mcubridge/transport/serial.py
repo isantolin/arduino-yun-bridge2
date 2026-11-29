@@ -78,6 +78,9 @@ _STREAM_EVENT_QUEUE_MAX: Final[int] = 64
 _TRANSFER_CHUNK_SIZE_BYTES: Final[int] = 128
 
 DEFAULT_TOKEN_DATABASE_CANDIDATES: Final[tuple[Path, ...]] = (
+    Path("/etc/mcubridge/token_databases"),
+    Path("/usr/share/mcubridge/token_databases"),
+    Path(__file__).resolve().parents[1] / "token_databases",
     Path("/etc/mcubridge/tokens.csv"),
     Path("/etc/mcubridge/tokens.bin"),
     Path("/usr/share/mcubridge/tokens.csv"),
@@ -254,7 +257,9 @@ class SerialTransport:
             candidate_paths.append(Path(env_path))
         candidate_paths.extend(DEFAULT_TOKEN_DATABASE_CANDIDATES)
         for path in candidate_paths:
-            if path.is_file():
+            if path.is_file() or (
+                path.is_dir() and any(path.rglob("*.pw_tokenizer.csv"))
+            ):
                 try:
                     dt = detokenize.Detokenizer(path)
                     logger.info("Loaded Pigweed tokenizer database", path=str(path))

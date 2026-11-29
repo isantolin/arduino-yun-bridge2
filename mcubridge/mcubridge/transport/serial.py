@@ -511,6 +511,7 @@ class SerialTransport:
             await self.reset(close_output=True)
             if self.serial:
                 await self._close_serial_handle(self.serial, "stop")
+            await self._reset_transfer_session()
 
     async def feed_data(self, data: bytes | memoryview) -> None:
         """Feed incoming serial bytes into the HDLC frame decoder and dispatch valid frames."""

@@ -864,6 +864,7 @@ jobs:
           gcovr -r . "$BAZEL_BIN/mcubridge-gateway-cpp/_objs" \
             --gcov-object-directory "$EXECUTION_ROOT" \
             --gcov-executable "$GCOV_EXECUTABLE" \
+            --gcov-ignore-parse-errors=negative_hits.warn \
             -j 1 \
             --filter 'mcubridge-gateway-cpp/src/' \
             --txt coverage/gateway/summary.txt \

@@ -576,6 +576,7 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             assert res.response.active_client_sessions == 1
         finally:
             client_peer.close()
+            client_closed = True
             self.gateway.wait_for("client=operator-01 event=session_closed")
 
     def test_device_telemetry_reporting(self) -> None:
@@ -906,6 +907,7 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             default_response_timeout_s=1.0,
         )
         transfer_errors: list[BaseException] = []
+        client_closed = False
 
         def run_interrupted_transfer() -> None:
             try:
@@ -953,7 +955,7 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             release_first_send.set()
             if worker.is_alive():
                 worker.join(timeout=5.0)
-            if not client_peer._closed:
+            if not client_closed:
                 client_peer.close()
                 self.gateway.wait_for("client=operator-01 event=session_closed")
 

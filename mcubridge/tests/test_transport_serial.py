@@ -1998,7 +1998,7 @@ async def test_reset_drains_rpc_writer_tasks_and_rejects_late_output(
     await asyncio.wait_for(writer_started.wait(), timeout=1.0)
     assert len(transport._rpc_write_tasks) == 1
 
-    await transport.reset()
+    await transport.reset(close_output=True)
 
     assert writer_cancelled.is_set()
     assert not transport._rpc_write_tasks

@@ -1889,3 +1889,89 @@ async def test_stop_cancels_active_stream_calls_before_closing_serial(
 
     call.cancel.assert_called_once()
     serial_port.close.assert_called_once()
+
+
+async def test_pw_transfer_manager_is_recreated_after_disconnect_and_reconnect(
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
+    mocker: MockerFixture,
+) -> None:
+    """A reconnect must not reuse the pw_transfer Manager bound to the old RPC session."""
+    first_manager = MagicMock()
+    first_manager.read.return_value = b"before-disconnect"
+    second_manager = MagicMock()
+    second_manager.read.return_value = b"after-reconnect"
+    manager_factory = mocker.patch(
+        "mcubridge.transport.serial.PwTransferManager",
+        side_effect=[first_manager, second_manager],
+    )
+    transport = SerialTransport(runtime_config, runtime_state, None)
+    old_port = MagicMock(spec=serial.Serial)
+    old_port.is_open = True
+    transport.serial = old_port
+
+    assert await transport.transfer_read(0x4D454741) == b"before-disconnect"
+    old_manager = _private_attribute(transport, "_transfer_manager")
+    assert old_manager is not None
+
+    # This is the transfer-session cleanup performed by connect_and_run's
+    # disconnect finalizer, after the old serial handle has been closed.
+    old_port.is_open = False
+    transport.serial = None
+    await cast(Callable[[], Coroutine[Any, Any, None]], _private_attribute(transport, "_reset_transfer_session"))()
+    assert _private_attribute(transport, "_transfer_manager") is None
+
+    new_port = MagicMock(spec=serial.Serial)
+    new_port.is_open = True
+    transport.serial = new_port
+    assert await transport.transfer_read(0x4D454741) == b"after-reconnect"
+
+    assert manager_factory.call_count == 2
+    assert _private_attribute(transport, "_transfer_manager") is not old_manager
+    first_manager.read.assert_called_once_with(0x4D454741, initial_offset=0)
+    second_manager.read.assert_called_once_with(0x4D454741, initial_offset=0)
+    assert runtime_state.metrics.pw_transfer_reads == 2
+    assert runtime_state.metrics.pw_transfer_bytes_read == len(b"before-disconnectafter-reconnect")
+
+
+async def test_pw_transfer_session_reset_waits_for_active_transfer_worker(
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
+    mocker: MockerFixture,
+) -> None:
+    """Disconnect cleanup cannot discard the manager while a blocking transfer still owns it."""
+    import threading
+
+    started = threading.Event()
+    release = threading.Event()
+    manager = MagicMock()
+
+    def blocking_read(_resource_id: int, *, initial_offset: int = 0) -> bytes:
+        started.set()
+        assert release.wait(timeout=2.0)
+        return b"complete"
+
+    manager.read.side_effect = blocking_read
+    mocker.patch("mcubridge.transport.serial.PwTransferManager", return_value=manager)
+    transport = SerialTransport(runtime_config, runtime_state, None)
+    port = MagicMock(spec=serial.Serial)
+    port.is_open = True
+    transport.serial = port
+
+    transfer = asyncio.create_task(transport.transfer_read(0x4D454741))
+    assert await asyncio.to_thread(started.wait, 1.0)
+
+    reset_transfer_session = cast(
+        Callable[[], Coroutine[Any, Any, None]],
+        _private_attribute(transport, "_reset_transfer_session"),
+    )
+    reset = asyncio.create_task(reset_transfer_session())
+    await asyncio.sleep(0)
+    assert not reset.done()
+    assert _private_attribute(transport, "_transfer_manager") is manager
+
+    release.set()
+    assert await transfer == b"complete"
+    await reset
+    assert _private_attribute(transport, "_transfer_manager") is None
+    assert runtime_state.metrics.pw_transfer_reads == 1

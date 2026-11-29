@@ -342,6 +342,27 @@ async def test_pw_transfer_manager_reads_and_writes_with_offsets(
     assert runtime_state.metrics.pw_transfer_duration_ms >= 0.0
 
 
+async def test_pw_transfer_failure_is_counted_in_daemon_metrics(
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
+    mocker: MockerFixture,
+) -> None:
+    manager = MagicMock()
+    manager.read.side_effect = OSError("transfer link lost")
+    mocker.patch("mcubridge.transport.serial.PwTransferManager", return_value=manager)
+    transport = SerialTransport(runtime_config, runtime_state, None)
+    mock_serial = MagicMock(spec=serial.Serial)
+    mock_serial.is_open = True
+    transport.serial = mock_serial
+
+    with pytest.raises(OSError, match="transfer link lost"):
+        await transport.transfer_read(0x4D454741)
+
+    assert runtime_state.metrics.pw_transfer_reads == 0
+    assert runtime_state.metrics.pw_transfer_failures == 1
+    assert runtime_state.metrics.pw_transfer_duration_ms >= 0.0
+
+
 async def test_pw_transfer_rejects_disconnected_serial_link(
     runtime_config: RuntimeConfig,
     runtime_state: RuntimeState,

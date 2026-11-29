@@ -5,7 +5,6 @@
 #include <etl/algorithm.h>
 #include <etl/fixed_iterator.h>
 #include <etl/utility.h>
-#include <chrono>
 #include <pw_assert/assert.h>
 #include <pw_bytes/endian.h>
 
@@ -113,10 +112,15 @@ void OnPwTransferServerEnd(uint32_t session_id, pw::Status status) {
     g_metric_pw_transfer_server_failures.Increment();
     return;
   }
-  const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-      pw::chrono::SystemClock::now() - g_active_transfer_started_at);
+  using Duration = pw::chrono::SystemClock::duration;
+  const auto elapsed = pw::chrono::SystemClock::now() -
+                       g_active_transfer_started_at;
   if (elapsed.count() > 0) {
-    g_pw_transfer_server_duration_ms += static_cast<uint64_t>(elapsed.count());
+    constexpr uint64_t kNumerator = 1000ULL * Duration::period::num;
+    constexpr uint64_t kDenominator = Duration::period::den;
+    const uint64_t elapsed_ms =
+        static_cast<uint64_t>(elapsed.count()) * kNumerator / kDenominator;
+    g_pw_transfer_server_duration_ms += elapsed_ms;
     g_metric_pw_transfer_server_duration_ms.Set(g_pw_transfer_server_duration_ms);
   }
   if (status.ok()) {

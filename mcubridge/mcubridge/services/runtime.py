@@ -168,7 +168,11 @@ class BridgeService:
         )
         self.status_writer = functools.partial(status_writer, self.state, self.config.status_interval)
         self.metrics_publisher = functools.partial(
-            publish_metrics, self.state, self.enqueue_cloud, self.config.status_interval
+            publish_metrics,
+            self.state,
+            self.enqueue_cloud,
+            self.config.status_interval,
+            mcu_metrics_reader=self.serial.read_mcu_pigweed_metrics,
         )
         self.bridge_snapshots = functools.partial(
             publish_bridge_snapshots,

@@ -1911,15 +1911,15 @@ async def test_pw_transfer_manager_is_recreated_after_disconnect_and_reconnect(
     transport.serial = old_port
 
     assert await transport.transfer_read(0x4D454741) == b"before-disconnect"
-    old_manager = transport._transfer_manager
+    old_manager = _private_attribute(transport, "_transfer_manager")
     assert old_manager is not None
 
     # This is the transfer-session cleanup performed by connect_and_run's
     # disconnect finalizer, after the old serial handle has been closed.
     old_port.is_open = False
     transport.serial = None
-    await transport._reset_transfer_session()
-    assert transport._transfer_manager is None
+    await cast(Callable[[], Coroutine[Any, Any, None]], _private_attribute(transport, "_reset_transfer_session"))()
+    assert _private_attribute(transport, "_transfer_manager") is None
 
     new_port = MagicMock(spec=serial.Serial)
     new_port.is_open = True
@@ -1927,7 +1927,7 @@ async def test_pw_transfer_manager_is_recreated_after_disconnect_and_reconnect(
     assert await transport.transfer_read(0x4D454741) == b"after-reconnect"
 
     assert manager_factory.call_count == 2
-    assert transport._transfer_manager is not old_manager
+    assert _private_attribute(transport, "_transfer_manager") is not old_manager
     first_manager.read.assert_called_once_with(0x4D454741, initial_offset=0)
     second_manager.read.assert_called_once_with(0x4D454741, initial_offset=0)
     assert runtime_state.metrics.pw_transfer_reads == 2
@@ -1964,10 +1964,10 @@ async def test_pw_transfer_session_reset_waits_for_active_transfer_worker(
     reset = asyncio.create_task(transport._reset_transfer_session())
     await asyncio.sleep(0)
     assert not reset.done()
-    assert transport._transfer_manager is manager
+    assert _private_attribute(transport, "_transfer_manager") is manager
 
     release.set()
     assert await transfer == b"complete"
     await reset
-    assert transport._transfer_manager is None
+    assert _private_attribute(transport, "_transfer_manager") is None
     assert runtime_state.metrics.pw_transfer_reads == 1

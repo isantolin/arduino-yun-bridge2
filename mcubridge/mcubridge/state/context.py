@@ -579,8 +579,8 @@ class RuntimeState:
         pigweed_metric_samples: list[mcu_wire_pb2.PigweedMetricSample] = []
         metric_items = sorted(self.mcu_pigweed_metrics.items())
         metrics_truncated = len(metric_items) > 32
-        for metric_path, value in metric_items[:32]:
-            metric_path = _truncate_utf8(metric_path, 96)
+        for raw_path, value in metric_items[:32]:
+            metric_path = _truncate_utf8(raw_path, 96)
             if not metric_path:
                 continue
             if isinstance(value, bool):

@@ -24,6 +24,7 @@ from typing import Any, Final, Protocol, cast
 
 import anyio
 from pw_transfer.client import Error as PwTransferError, Manager as PwTransferManager
+from pw_metric import metric_parser
 import serial
 import structlog
 import tenacity
@@ -32,6 +33,7 @@ from pw_hdlc.decode import Frame, FrameDecoder, FrameStatus
 from pw_hdlc.encode import ui_frame
 from pw_rpc import ids as pw_ids, packets as pw_packets
 from pw_rpc.callback_client.call import UnaryCall
+from pw_rpc.callback_client.errors import RpcError, RpcTimeout
 from pw_rpc.callback_client.impl import Impl as PwCallbackClientImpl
 from pw_rpc.client import Client as PwRpcClient
 from pw_rpc.descriptors import Channel as PwRpcChannel, Method as PwRpcMethod, RpcIds
@@ -125,6 +127,22 @@ def decode_tokenized_log_payload(
     return str(detokenized_msg)
 
 
+def flatten_pigweed_metric_tree(tree: Any) -> dict[str, Any]:
+    """Flatten a nested pw_metric tree into stable dotted paths."""
+    flattened: dict[str, Any] = {}
+
+    def _visit(node: Any, prefix: str) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                path = f"{prefix}.{key}" if prefix else str(key)
+                _visit(value, path)
+        elif prefix and isinstance(node, (bool, int, float, str)):
+            flattened[prefix] = node
+
+    _visit(tree, "")
+    return flattened
+
+
 def cancel_rpc_call(call: Any, reason: str, **log_context: Any) -> bool:
     """Cancel a Pigweed RPC call, absorbing benign completion races."""
     if call is None:
@@ -208,6 +226,7 @@ class SerialTransport:
         self._stream_backpressure_drops: int = 0
         self._transfer_manager: PwTransferManager | None = None
         self._transfer_lock = asyncio.Lock()
+        self._metric_read_lock = asyncio.Lock()
         self.rpc_client = PwRpcClient(
             PwCallbackClientImpl(),
             [PwRpcChannel(protocol.HDLC_ADDRESS_RPC, self.queue_rpc_packet)],
@@ -753,6 +772,36 @@ class SerialTransport:
             allow_during_baud_negotiation=True,
             label="pw_rpc",
         )
+
+    async def read_mcu_pigweed_metrics(self, timeout_s: float = 2.0) -> dict[str, Any]:
+        """Read the MCU's upstream MetricService without blocking the serial event loop.
+
+        Pigweed's metric_parser uses the synchronous pw_rpc client API. Run it on a
+        worker while the asyncio read loop continues dispatching its server-stream
+        responses. Keep the lock until the worker exits, even if its caller is
+        cancelled, so two MetricService.Get streams cannot overlap.
+        """
+        if self.serial is None or not self.serial.is_open:
+            raise ConnectionError("MCU metrics requested while the serial link is disconnected")
+
+        async with self._metric_read_lock:
+            rpcs = self.rpc_client.channel(protocol.HDLC_ADDRESS_RPC).rpcs
+            worker = asyncio.create_task(
+                asyncio.to_thread(metric_parser.parse_metrics, rpcs, self.detokenizer, timeout_s),
+                name="mcubridge-pw-metric-read",
+            )
+            try:
+                tree = await asyncio.shield(worker)
+            except asyncio.CancelledError:
+                try:
+                    await asyncio.shield(worker)
+                except (RpcError, RpcTimeout, TimeoutError, OSError, RuntimeError, ValueError) as exc:
+                    logger.debug("pw_metric worker ended after caller cancellation", error=str(exc))
+                raise
+
+            if not isinstance(tree, dict):
+                return {}
+            return flatten_pigweed_metric_tree(tree)
 
     def _get_transfer_manager(self) -> PwTransferManager:
         """Return the single upstream pw_transfer manager for the MCU RPC channel."""

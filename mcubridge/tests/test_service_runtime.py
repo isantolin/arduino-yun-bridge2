@@ -1245,9 +1245,8 @@ def test_runtime_action_dispatch_canonical_completeness(mock_bridge_service: Bri
     assert len(protocol.PW_SERVICES) >= 7
     for svc in protocol.PW_SERVICES:
         assert len(svc.methods) > 0
-    for rpc_name, handler_name in mock_bridge_service.LOCAL_RPC_HANDLERS.items():
+    for rpc_name, handler in mock_bridge_service.local_rpc_handlers.items():
         assert rpc_name in protocol.BY_NAME
-        handler = operator.attrgetter(handler_name)(mock_bridge_service)
         assert callable(handler)
     assert callable(mock_bridge_service.execute_rpc)
 

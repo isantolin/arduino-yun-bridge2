@@ -447,8 +447,7 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             try:
                 received = client.recv(1)
             except (ssl.SSLError, OSError):
-                received = b""
-            finally:
+                received = b""            finally:
                 client.close()
             assert received == b""
         self.gateway.wait_for("event=client_rejected reason=tls_handshake_failed")
@@ -891,14 +890,11 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key),
             default_unary_timeout_s=3.0,
         )
-        observer_peer = _TlsRpcPeer(
-            self.gateway.connect(self.certs.observer_cert, self.certs.observer_key)
-        )
+        observer_peer = _TlsRpcPeer(self.gateway.connect(self.certs.observer_cert, self.certs.observer_key))
         self.gateway.wait_for("client=operator-01 event=session_open")
         self.gateway.wait_for("client=operator-02 event=session_open")
 
-        first_packet_sent = threading.Event()
-        release_first_send = threading.Event()
+        first_packet_sent = threading.Event()        release_first_send = threading.Event()
         original_send = client_peer.send_packet
 
         def gated_send(payload: bytes) -> None:
@@ -948,9 +944,7 @@ class GatewayTlsIdentityTests(unittest.TestCase):
 
             # A new authenticated session must not inherit the old Manager or
             # leave the Gateway's active-transfer gauge stuck.
-            reconnected = _TlsRpcPeer(
-                self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key)
-            )
+            reconnected = _TlsRpcPeer(self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key))
             try:
                 self.gateway.wait_for("client=operator-01 event=session_open")
                 metrics = self._fetch_metrics(observer_peer)["gateway"]

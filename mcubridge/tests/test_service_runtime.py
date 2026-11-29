@@ -46,6 +46,19 @@ def _make_config() -> RuntimeConfig:
     )
 
 
+def test_runtime_rejects_non_callable_local_rpc_handler(monkeypatch: pytest.MonkeyPatch) -> None:
+    config = _make_config()
+    state = create_runtime_state(config)
+    monkeypatch.setattr(BridgeService, "LOCAL_RPC_HANDLERS", {"invalid": "config"})
+    mock_serial = AsyncMock(spec=SerialTransport)
+
+    try:
+        with pytest.raises(TypeError, match="must resolve to a callable"):
+            BridgeService(config, state, mock_serial)
+    finally:
+        state.cleanup()
+
+
 async def test_send_frame_via_transport() -> None:
     service = None
     config = _make_config()

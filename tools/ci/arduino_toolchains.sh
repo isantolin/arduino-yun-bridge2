@@ -47,10 +47,13 @@ PW_CHRONO_ARDUINO_SRCS=(
     "${PW_CHRONO_ARDUINO_DIR}/system_clock.cc"
 )
 
+# The STL clock backend's configuration must win over the AVR port's
+# millisecond clock configuration. The AVR include paths are still required
+# below for its cooperative SystemTimer native backend.
 PW_CHRONO_STL_INC_FLAGS=(
+    -I"${PW_ROOT}/pw_chrono_stl/clock_public_overrides"
     -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_avr/public_overrides"
     -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_avr/public"
-    -I"${PW_ROOT}/pw_chrono_stl/clock_public_overrides"
     -I"${PW_ROOT}/pw_chrono_stl/public"
     -I"${PW_ROOT}/pw_chrono/public"
 )

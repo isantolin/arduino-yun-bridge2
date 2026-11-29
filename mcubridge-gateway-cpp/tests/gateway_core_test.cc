@@ -208,10 +208,10 @@ TEST(TelemetrySnapshotStoreTest, StoresAndRetrievesBoundedSnapshot) {
 TEST(TelemetrySnapshotStoreTest, AcceptsMaximumAggregatePayload) {
   gateway::TelemetrySnapshotStore store;
   gateway::TelemetrySnapshot snapshot;
-  snapshot.daemon_metrics.assign(gateway::kMaxTelemetryBlobBytes, 'm');
-  snapshot.system_status.assign(gateway::kMaxTelemetryBlobBytes, 's');
-  snapshot.bridge_snapshot.assign(gateway::kMaxTelemetryBlobBytes, 'b');
-  snapshot.handshake_snapshot.assign(gateway::kMaxTelemetryBlobBytes, 'h');
+  snapshot.daemon_metrics.assign(gateway::kMaxTelemetryBlobBytes, std::byte{0x6d});
+  snapshot.system_status.assign(gateway::kMaxTelemetryBlobBytes, std::byte{0x73});
+  snapshot.bridge_snapshot.assign(gateway::kMaxTelemetryBlobBytes, std::byte{0x62});
+  snapshot.handshake_snapshot.assign(gateway::kMaxTelemetryBlobBytes, std::byte{0x68});
   const auto now = gateway::TelemetrySnapshotStore::Clock::now();
 
   EXPECT_TRUE(store.Update("device-max", snapshot, now).ok());

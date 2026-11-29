@@ -334,7 +334,8 @@ TEST(GatewayFileStorageTest, AtomicWriteReplacesTargetAndCanBeReadBack) {
 
   const std::array<std::byte, 2> second = {
       static_cast<std::byte>('o'), static_cast<std::byte>('k')};
-  ASSERT_TRUE(gateway::WriteAtomicFile(temp.path(), "payload.bin", second).ok());
+  ASSERT_TRUE(
+      gateway::WriteAtomicFile(temp.path(), "payload.bin", second).ok());
   auto replaced = gateway::ReadBoundedFile(target, 2U);
   ASSERT_TRUE(replaced.ok());
   ASSERT_EQ(replaced->size(), 2U);

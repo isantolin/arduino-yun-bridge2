@@ -214,8 +214,7 @@ class BridgeService:
         # Resolve the declarative handler references once. Runtime dispatch and
         # cloud-local RPC execution use bound callables, never repeated reflection.
         self.local_rpc_handlers = {
-            name: operator.attrgetter(handler_path)(self)
-            for name, handler_path in self.LOCAL_RPC_HANDLERS.items()
+            name: operator.attrgetter(handler_path)(self) for name, handler_path in self.LOCAL_RPC_HANDLERS.items()
         }
         if any(not callable(handler) for handler in self.local_rpc_handlers.values()):
             raise TypeError("Every local Pigweed RPC handler must resolve to a callable")

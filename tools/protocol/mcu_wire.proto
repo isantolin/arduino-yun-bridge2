@@ -308,6 +308,13 @@ message DaemonMetrics {
   repeated McuStatusCount mcu_status_counts = 37;
   repeated PigweedMetricSample mcu_pigweed_metrics = 38;
   string mcu_pigweed_metrics_status = 39;
+  uint64 pw_transfer_reads = 40;
+  uint64 pw_transfer_writes = 41;
+  uint64 pw_transfer_bytes_read = 42;
+  uint64 pw_transfer_bytes_written = 43;
+  uint64 pw_transfer_failures = 44;
+  uint64 pw_transfer_aborts = 45;
+  double pw_transfer_duration_ms = 46;
 }
 
 message SubscribeRequest {}

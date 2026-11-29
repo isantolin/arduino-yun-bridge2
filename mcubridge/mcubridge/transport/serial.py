@@ -193,7 +193,7 @@ async def _run_blocking_worker[T](function: Callable[..., T], *args: Any, **kwar
     except asyncio.CancelledError:
         try:
             await _drain_thread_task(worker)
-        except Exception as exc:
+        except (OSError, RuntimeError, ValueError, serial.SerialException) as exc:
             logger.debug("Blocking I/O worker failed while draining cancellation", error=str(exc))
         raise
 
@@ -417,7 +417,7 @@ class SerialTransport:
                 # close it instead of leaking a port opened after cancellation.
                 try:
                     self.serial = await _drain_thread_task(open_worker)
-                except Exception as exc:
+                except (OSError, RuntimeError, ValueError, serial.SerialException) as exc:
                     logger.debug("Serial open worker failed during cancellation", error=str(exc))
                 raise
             self.state.serial_writer = self.serial
@@ -791,7 +791,7 @@ class SerialTransport:
                 written = completed.result()
             except asyncio.CancelledError:
                 return
-            except Exception as exc:
+            except (OSError, RuntimeError, ValueError, serial.SerialException) as exc:
                 logger.error("Pigweed RPC packet write task failed", error=str(exc))
                 return
             if not written:

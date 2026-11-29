@@ -75,3 +75,18 @@ async def test_pure_telemetry_push_mode(
     assert svc.send_cloud_telemetry.await_args is not None
     kwargs = svc.send_cloud_telemetry.await_args.kwargs
     assert kwargs.get(telemetry_field) == payload
+
+async def test_send_cloud_telemetry_rejects_oversized_blob(
+    test_config: RuntimeConfig, mock_bridge_state: RuntimeState
+) -> None:
+    """Gateway telemetry fields are bounded to the server-side Nanopb limit."""
+    svc = BridgeService(test_config, mock_bridge_state, MagicMock())
+    svc.cloud_rpc_client = MagicMock()
+    svc.cloud_writer = MagicMock()
+    svc.cloud_writer.drain = AsyncMock()
+
+    published = await svc.send_cloud_telemetry(daemon_metrics_blob=b"x" * 2049)
+
+    assert published is False
+    svc.cloud_rpc_client.channel.assert_not_called()
+    svc.cleanup()

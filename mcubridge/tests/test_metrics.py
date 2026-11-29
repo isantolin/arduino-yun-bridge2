@@ -14,7 +14,10 @@ from mcubridge.metrics import (
 )
 from mcubridge.protocol import cloud_gateway_pb2, mcu_wire_pb2
 from mcubridge.protocol import protocol
+from mcubridge.config.settings import RuntimeConfig
+from mcubridge.services.runtime import BridgeService
 from mcubridge.state.context import RuntimeState
+from mcubridge.transport.serial import SerialTransport
 from pytest_mock import MockerFixture
 
 
@@ -415,3 +418,67 @@ def test_log_and_transfer_counters_are_preserved_in_metrics_snapshot(
     assert snapshot.pw_transfer_failures == 5
     assert snapshot.pw_transfer_aborts == 6
     assert snapshot.pw_transfer_duration_ms == 17.5
+
+
+async def test_mcu_metric_service_to_daemon_cloud_enqueue_pipeline(
+    runtime_state: RuntimeState,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exercise the real SerialTransport reader through BridgeService cloud enqueue."""
+    from mcubridge.transport import serial as serial_module
+
+    monkeypatch.setattr(RuntimeState, "is_synchronized", property(lambda _self: True))
+    monkeypatch.setattr(
+        serial_module.metric_parser,
+        "parse_metrics",
+        lambda _rpcs, _detokenizer, _timeout: {
+            "bridge": {"tx_frames": 23, "wcet_us": 4.5, "ready": True}
+        },
+    )
+    runtime_state.cloud_topic_prefix = "integration/prefix"
+    config = RuntimeConfig()
+    transport = SerialTransport(config, runtime_state, None)
+    serial_port = MagicMock()
+    serial_port.is_open = True
+    transport.serial = serial_port
+
+    published: list[cloud_gateway_pb2.CloudQueuedPublish] = []
+    event = asyncio.Event()
+
+    async def cloud_publisher(message: cloud_gateway_pb2.CloudQueuedPublish) -> None:
+        published.append(message)
+        event.set()
+
+    service = BridgeService(
+        config,
+        runtime_state,
+        transport,
+        cloud_publisher=cloud_publisher,
+    )
+    transport.service = service
+    task = asyncio.create_task(
+        publish_metrics(
+            runtime_state,
+            service.enqueue_cloud,
+            interval=0.01,
+            min_interval=0.01,
+            mcu_metrics_reader=transport.read_mcu_pigweed_metrics,
+        )
+    )
+    try:
+        with anyio.fail_after(1.5):
+            await event.wait()
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        service.cleanup()
+
+    assert len(published) == 1
+    assert published[0].topic_name == "integration/prefix/evt/rpc.pb.SystemService/Metrics"
+    decoded = mcu_wire_pb2.DaemonMetrics.FromString(published[0].payload)
+    samples = {sample.path: sample for sample in decoded.mcu_pigweed_metrics}
+    assert decoded.mcu_pigweed_metrics_status == "ok"
+    assert samples["bridge.tx_frames"].int_value == 23
+    assert samples["bridge.wcet_us"].float_value == 4.5
+    assert samples["bridge.ready"].bool_value is True

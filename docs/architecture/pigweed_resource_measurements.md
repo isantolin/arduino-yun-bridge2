@@ -12,8 +12,9 @@ registry.
 
 `pw_transfer` is also upstream. The repository is already pinned to
 `third_party/avr_pigweed_port` commit
-`bd7b891f12c680f24c6ebbf17a0f073e91f1da9d`. That revision includes the
-idempotent Pigweed patch workflow and simavr stack-low-water context. This PR
+`3d783389807c13271a46c29c5b9505d5d20ca9db` (AVR Port PR #31 merge). This
+revision includes the decoupled cooperative timer poller header; its 1BITS
+and 4BITS CI passed. This PR
 does not add further `pw_emu` integration; it only consumes the existing
 stack instrumentation for resource measurements.
 
@@ -52,11 +53,13 @@ from `avr-size -A` on the linked ELF. The report is uploaded with the
 `arduino-logs` CI artifact for the Mega 2560 BridgeControl firmware and the
 dedicated upstream `pw_transfer` API probe.
 
-AVR builds also parse GCC `.su` files emitted by `-fstack-usage`. The JSON
-records the largest individual function frame, its function name, the number
-of records, and the number of non-static (dynamic/bounded) records. This is
-compiler-derived per-function data; it is not a cumulative call-chain maximum
-and must not be interpreted as the runtime stack peak.
+AVR builds attempt to parse GCC `.su` files when the selected compiler emits
+them from `-fstack-usage`. The AVR GCC + LTO configuration may emit no `.su`
+files; in that case the JSON reports zero entries and null per-function frame
+fields. When records are available, the report includes the largest individual
+function frame, its function name, the record count, and non-static
+(dynamic/bounded) record count. These are compiler-derived per-function data,
+not a cumulative call-chain maximum and not the runtime stack peak.
 
 The static `resource_report.json` intentionally leaves
 `runtime_stack_peak_bytes` null because it is generated before execution.

@@ -113,6 +113,18 @@ struct GatewayMetrics {
   PW_METRIC(gateway_group, dispatches_failed, "dispatches_failed", 0u);
   PW_METRIC(gateway_group, telemetry_reports_total, "telemetry_reports_total",
             0u);
+  PW_METRIC(gateway_group, pw_transfer_server_starts,
+            "pw_transfer_server_starts", 0u);
+  PW_METRIC(gateway_group, pw_transfer_server_completions,
+            "pw_transfer_server_completions", 0u);
+  PW_METRIC(gateway_group, pw_transfer_server_failures,
+            "pw_transfer_server_failures", 0u);
+  PW_METRIC(gateway_group, pw_transfer_server_aborts,
+            "pw_transfer_server_aborts", 0u);
+  PW_METRIC(gateway_group, pw_transfer_server_active,
+            "pw_transfer_server_active", 0u);
+  PW_METRIC(gateway_group, pw_transfer_server_duration_ms,
+            "pw_transfer_server_duration_ms", 0u);
   PW_METRIC(gateway_group, client_rejections_total, "client_rejections_total",
             0u);
   PW_METRIC(gateway_group, acl_denials_total, "acl_denials_total", 0u);
@@ -444,10 +456,11 @@ class GatewayTransportSession : public SessionControl {
   GatewayTransportSession(SSL* ssl, int fd, std::string_view peer_role,
                           std::string peer_id,
                           std::filesystem::path staging_dir,
-                          bool log_tx_frames)
+                          bool log_tx_frames, GatewayMetrics& metrics)
       : socket_(ssl, fd),
         peer_role_(peer_role),
         peer_id_(std::move(peer_id)),
+        transfer_metrics_(metrics),
         staging_dir_(std::move(staging_dir)),
         log_tx_frames_(log_tx_frames),
         channel_output_(tx_writer_, kRpcHdlcAddress),
@@ -455,7 +468,14 @@ class GatewayTransportSession : public SessionControl {
         rpc_server_(server_channels_),
         transfer_thread_(pw::ByteSpan(transfer_chunk_),
                          pw::ByteSpan(transfer_encode_)),
-        transfer_service_(transfer_thread_, kTransferWindowBytes),
+        transfer_service_(
+            transfer_thread_, kTransferWindowBytes,
+            [this](uint32_t session_id, uint32_t resource_id) {
+              OnTransferStart(session_id, resource_id);
+            },
+            [this](uint32_t session_id, pw::Status status) {
+              OnTransferEnd(session_id, status);
+            }),
         default_transfer_handler_(kDefaultTransferResource,
                                   pw::ByteSpan(transfer_buffer_)),
         file_transfer_handler_(kFileTransferResource, staging_dir_,
@@ -476,6 +496,43 @@ class GatewayTransportSession : public SessionControl {
   }
 
  protected:
+  void OnTransferStart(uint32_t session_id, uint32_t resource_id) {
+    if (transfer_active_) {
+      transfer_metrics_.pw_transfer_server_failures.Increment();
+      return;
+    }
+    transfer_active_ = true;
+    transfer_session_id_ = session_id;
+    transfer_started_at_ = std::chrono::steady_clock::now();
+    transfer_metrics_.pw_transfer_server_starts.Increment();
+    transfer_metrics_.pw_transfer_server_active.Increment();
+    (void)resource_id;
+  }
+
+  void OnTransferEnd(uint32_t session_id, pw::Status status) {
+    if (!transfer_active_ || session_id != transfer_session_id_) {
+      transfer_metrics_.pw_transfer_server_failures.Increment();
+      return;
+    }
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - transfer_started_at_);
+    if (elapsed.count() > 0) {
+      const auto max_ms = static_cast<int64_t>(UINT32_MAX);
+      const uint32_t duration_ms = static_cast<uint32_t>(
+          elapsed.count() > max_ms ? max_ms : elapsed.count());
+      transfer_metrics_.pw_transfer_server_duration_ms.Increment(duration_ms);
+    }
+    if (status.ok()) {
+      transfer_metrics_.pw_transfer_server_completions.Increment();
+    } else if (status.code() == pw::Status::Aborted().code()) {
+      transfer_metrics_.pw_transfer_server_aborts.Increment();
+    } else {
+      transfer_metrics_.pw_transfer_server_failures.Increment();
+    }
+    transfer_metrics_.pw_transfer_server_active.Decrement();
+    transfer_active_ = false;
+  }
+
   virtual void RegisterRpcServices() = 0;
   virtual void UnregisterRpcServices() = 0;
   virtual void OnStopSignal() {}
@@ -642,6 +699,7 @@ class GatewayTransportSession : public SessionControl {
   TlsSocket socket_;
   std::string_view peer_role_;
   std::string peer_id_;
+  GatewayMetrics& transfer_metrics_;
   std::filesystem::path staging_dir_;
   bool log_tx_frames_;
   TlsQueueWriter tx_writer_{kTxQueueBytes};
@@ -660,6 +718,9 @@ class GatewayTransportSession : public SessionControl {
   std::array<std::byte, kHdlcDecodeBytes> decoder_storage_{};
   pw::hdlc::Decoder decoder_;
   std::atomic<bool> stopping_{false};
+  uint32_t transfer_session_id_ = 0U;
+  std::chrono::steady_clock::time_point transfer_started_at_{};
+  bool transfer_active_ = false;
   std::atomic<bool> default_handler_registered_{false};
   std::atomic<bool> file_handler_registered_{false};
   std::atomic<bool> eeprom_handler_registered_{false};
@@ -678,7 +739,7 @@ class GatewaySession final
                  TelemetrySnapshotStore& snapshots)
       : GatewayTransportSession(ssl, fd, "device", device_id,
                                 DeviceStagingDir(device_id),
-                                /*log_tx_frames=*/false),
+                                /*log_tx_frames=*/false, metrics),
         registry_(registry),
         metrics_(metrics),
         client_channels_{pw::rpc::Channel::Create<1>(&channel_output_)},
@@ -1066,7 +1127,7 @@ class GatewayClientSession final : public GatewayTransportSession {
                        TelemetrySnapshotStore& snapshots)
       : GatewayTransportSession(ssl, fd, "client", client_id,
                                 ClientStagingDir(client_id),
-                                /*log_tx_frames=*/true),
+                                /*log_tx_frames=*/true, metrics),
         clients_(clients),
         metrics_(metrics),
         client_id_(std::move(client_id)),

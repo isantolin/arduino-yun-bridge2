@@ -627,6 +627,34 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             self.gateway.wait_for("client=operator-01 event=session_closed")
             self.gateway.wait_for("device=device-01 event=session_closed")
 
+    def test_gateway_control_get_telemetry_handles_maximum_snapshot(self) -> None:
+        """The largest bounded four-blob snapshot fits through TLS, HDLC, and pw_rpc."""
+        dev_peer = _TlsRpcPeer(self.gateway.connect(self.certs.valid_cert, self.certs.valid_key))
+        client_peer = _TlsRpcPeer(self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key))
+        payloads = {
+            "daemon_metrics_blob": b"\\x7e" * 2048,
+            "system_status_blob": b"\\x7d" * 2048,
+            "bridge_snapshot_blob": b"b" * 2048,
+            "handshake_snapshot_blob": b"h" * 2048,
+        }
+        try:
+            report_method = dev_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry
+            report = report_method(gateway_control_pb2.TelemetryReport(**payloads))
+            assert report.status == pw_status.Status.OK
+            assert report.response.acknowledged
+            self.gateway.wait_for("device=device-01 event=telemetry_reported")
+
+            get_telemetry = client_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.GatewayControl.GetTelemetry
+            result = get_telemetry(gateway_control_pb2.GetTelemetryRequest(target_device_id="device-01"))
+            assert not client_peer.errors
+            assert result.status == pw_status.Status.OK
+            for field, payload in payloads.items():
+                assert getattr(result.response, field) == payload
+        finally:
+            client_peer.close()
+            dev_peer.close()
+            self.gateway.wait_for("client=operator-01 event=session_closed")
+            self.gateway.wait_for("device=device-01 event=session_closed")
     def test_gateway_control_get_telemetry_denies_before_snapshot_lookup(self) -> None:
         """An unauthorized query is denied even when its target has no stored snapshot."""
         client_peer = _TlsRpcPeer(self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key))

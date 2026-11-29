@@ -300,6 +300,8 @@ async def test_serial_transport_feed_hdlc_log_frame(tmp_path: Path, monkeypatch:
     assert transport.detokenizer is not None
     assert transport.detokenizer.database is not None
     assert transport.decode_log_payload(log_payload) == "Phase2 log value=42"
+    assert state.metrics.pw_log_frames_received == 1
+    assert state.metrics.pw_log_detokenize_failures == 0
 
     # Also verify plain ASCII runtime diagnostic frames (such as MCU_STACK_WATERMARK)
     ascii_payload = b"MCU_STACK_WATERMARK arch=SAMD21 used=1824 budget=26112"

@@ -6,7 +6,6 @@
 
 #include <etl/algorithm.h>
 #include <pw_span/span.h>
-#include <utility>
 
 #if BRIDGE_ENABLE_MAILBOX
 

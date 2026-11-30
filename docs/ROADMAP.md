@@ -1,6 +1,6 @@
 # Roadmap
 
-> **Current Release**: v2.8.8 (OpenWrt 25.12.6 final compatible)
+> **Current Release**: v2.8.9 (Pigweed RPC/HDLC migration baseline; OpenWrt package compatibility tracked separately)
 
 ## Completed (Q1-Q3 2026)
 
@@ -17,7 +17,7 @@
 - **O(1) C++ Dispatch**: Replaced switch/case with jump tables for deterministic execution.
 - **Python 3.13.9+**: Full compatibility and optimization using uvloop and Protobuf.
 - **Link authentication and protected HDLC transport**: HKDF-SHA256/HMAC-SHA256 request and response proofs derive directional ChaCha20-Poly1305 session keys. A monotonically increasing counter per direction protects RPC, console, and log frames against replay within a session; replay across MCU restarts is not ruled out.
-- **Protobuf over gRPC**: Migrated from JSON to protobuf payloads for deterministic binary interoperability.
+- **Protobuf payloads (historical transport stage):** Migrated from JSON to typed Protobuf payloads for deterministic binary interoperability; the current MCU/daemon/Gateway RPC transport is Pigweed `pw_rpc` over HDLC, not gRPC.
 - **Strong Type Safety**: Integrated PEP-561 type stubs for third-party libraries.
 - **100% Protocol Sync**: Guaranteed consistency between MPU and MCU via automated code generation.
 - **Protobuf Payload Serialization**: All RPC payloads migrated to protobuf/nanopb with zero-heap codecs.
@@ -26,7 +26,7 @@
 ### 3. Lifecycle Management, Wireless Expansion & Hardware Resilience (Q3 2026)
 - **Transparent Wireless Transports**: Native WiFi TCP stream (`AsyncTcpConnection`, `WiFiClient`) and Bluetooth SPP/BLE UART (`BluetoothSerial`).
 - **Nanopb 0.4.9.1 Zero-Copy Deserialization**: Ecosystem upgrade with `pb_decode_noinit` eliminating redundant memory operations on static buffers.
-- **TLS 1.3 Native Session Resumption**: Standard OpenSSL and Python standard library delegation for fast gRPC reconnection upon network recovery without custom LMDB ticket shims.
+- **TLS 1.3 Session Handling:** TLS protects the northbound Gateway connection; reconnect behavior is independent of the legacy gRPC transport and uses the current Pigweed RPC architecture.
 - **Host Benchmarking & Memory Profiling**: `tools/profiling/benchmark_performance.py` measures Python/Linux framing, standalone AEAD primitives, Protobuf, and LMDB throughput plus host-process memory. These results do not establish active MCU frame encryption, AVR performance, MCU SRAM use, or WCET.
 - **Safe-Bootloader Handshake**: Protocol extension to trigger MCU bootloader mode via RPC.
 - **Auto-Baudrate Fallback**: Automated speed downgrade logic based on CRC error thresholds.

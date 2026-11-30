@@ -2229,7 +2229,6 @@ async def test_pw_transfer_cancellation_drains_worker_failure_before_next_read(
     assert not _private_attribute(transport, "_transfer_lock").locked()
 
 
-
 async def test_stop_waits_for_active_pw_transfer_worker_before_session_cleanup(
     runtime_config: RuntimeConfig,
     runtime_state: RuntimeState,

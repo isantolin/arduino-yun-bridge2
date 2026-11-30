@@ -28,14 +28,12 @@ from tools.emulation.emulation_runner import (
     audit_post_execution_status,
     cleanup_paths,
     ensure_cloud_gateway,
-    resolve_firmware_token_database,
     terminate_process_tree,
     wait_for_tcp_ready,
 )
 from tools.emulation.test_fleet_mesh_hardware_e2e import (
     NodeRuntime,
     ensure_firmware_compiled,
-    get_node_version_with_reconnect,
     spawn_daemon_for_node,
     verify_eeprom_interruption_recovery,
     wait_for_firmware_uart_ready,
@@ -52,7 +50,11 @@ DEFAULT_TIMEOUT_SECONDS = 240.0
 def compile_and_upload(port: str, output_dir: Path, *, upload: bool) -> tuple[Path, ArduinoCoreMetadata]:
     """Build the same full-services firmware used by Fleet Mesh and optionally flash it."""
     sketch = repo_root / "mcubridge-library-arduino/examples/MeshFullServices/MeshFullServices.ino"
-    firmware = ensure_firmware_compiled(sketch, BOARD_MEGA.fqbn, output_dir / "firmware.elf")
+    firmware_output = output_dir / "firmware.elf"
+    firmware_output.unlink(missing_ok=True)
+    for stale_hex in output_dir.glob("*.hex"):
+        stale_hex.unlink(missing_ok=True)
+    firmware = ensure_firmware_compiled(sketch, BOARD_MEGA.fqbn, firmware_output)
     metadata = read_metadata_json(output_dir / "arduino_core_metadata.json")
     if upload:
         cli = shutil.which("arduino-cli")
@@ -70,6 +72,17 @@ def compile_and_upload(port: str, output_dir: Path, *, upload: bool) -> tuple[Pa
         # Allow the bootloader and firmware POST to finish before probing UART.
         time.sleep(2.0)
     return firmware, metadata
+
+
+def wait_for_log_marker(state: EmulationState, marker: str, timeout_seconds: float = 15.0) -> bool:
+    """Wait for the MCU's tokenized pw_log marker to be detokenized by the daemon."""
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        with state.lock:
+            if any(marker in line for _, line in state.output_lines):
+                return True
+        time.sleep(0.1)
+    return False
 
 
 def run_physical_mega(port: str, *, timeout_seconds: float, upload: bool) -> bool:
@@ -114,6 +127,9 @@ def run_physical_mega(port: str, *, timeout_seconds: float, upload: bool) -> boo
         spawn_daemon_for_node(node, port, state)
         if not wait_for_node_ready(status_file, timeout=timeout_seconds):
             raise RuntimeError("Daemon did not synchronize with the physical Mega and discover capabilities")
+
+        if not wait_for_log_marker(state, "PHYSICAL_MEGA_PW_LOG_ACCEPTANCE"):
+            raise RuntimeError("Physical Mega pw_log marker was not received and detokenized by the daemon")
 
         if asyncio.run(verify_mesh_interoperability((node,))):
             logger.info("Physical Mega RPC, EEPROM round-trip and MCU file-upload checks passed")

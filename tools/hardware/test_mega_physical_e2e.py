@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 from pathlib import Path
@@ -21,12 +20,11 @@ from typing import Annotated
 import structlog
 import typer
 
-from tools.arduino_core_metadata import read_metadata_json
+from tools.arduino_core_metadata import ArduinoCoreMetadata, read_metadata_json
 from tools.boards import BOARD_MEGA
 from tools.emulation.emulation_runner import (
     CLOUD_PORT,
     EmulationState,
-    audit_live_gateway_metrics,
     audit_post_execution_status,
     cleanup_paths,
     ensure_cloud_gateway,
@@ -40,7 +38,6 @@ from tools.emulation.test_fleet_mesh_hardware_e2e import (
     get_node_version_with_reconnect,
     spawn_daemon_for_node,
     verify_eeprom_interruption_recovery,
-    verify_file_upload,
     wait_for_firmware_uart_ready,
     verify_mesh_interoperability,
     wait_for_node_ready,
@@ -52,7 +49,7 @@ repo_root = Path(__file__).resolve().parents[2]
 DEFAULT_TIMEOUT_SECONDS = 240.0
 
 
-def compile_and_upload(port: str, output_dir: Path, *, upload: bool) -> tuple[Path, object]:
+def compile_and_upload(port: str, output_dir: Path, *, upload: bool) -> tuple[Path, ArduinoCoreMetadata]:
     """Build the same full-services firmware used by Fleet Mesh and optionally flash it."""
     sketch = repo_root / "mcubridge-library-arduino/examples/MeshFullServices/MeshFullServices.ino"
     firmware = ensure_firmware_compiled(sketch, BOARD_MEGA.fqbn, output_dir / "firmware.elf")

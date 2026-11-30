@@ -79,26 +79,6 @@ cc_library(
     ],
 )
 
-cc_library(
-    name = "pw_log_avr",
-    srcs = ["pw_log_avr/src/log_avr.cpp"],
-    hdrs = [
-        "pw_log_avr/public/pw_log_avr/log_avr.h",
-        "pw_log_avr/public_overrides/pw_log_backend/log_backend.h",
-    ],
-    includes = [
-        "pw_log_avr/public",
-        "pw_log_avr/public_overrides",
-    ],
-    deps = [
-        "@pigweed//pw_log:pw_log.facade",
-        "@pigweed//pw_tokenizer",
-    ],
-)
-
-cc_library(
-    name = "pw_log_avr_impl",
-)
 """
 
 def _copy_tree(rctx, src, dest):
@@ -150,16 +130,6 @@ def _avr_pigweed_host_impl(rctx):
     rctx.file(
         "pw_transfer/public/pw_transfer/cooperative_handler_registration.h",
         rctx.read(registration),
-    )
-
-    log_avr_root = _child_path(root, "third_party/avr_pigweed_port/pw_log_avr")
-    if not log_avr_root.exists:
-        fail("third_party/avr_pigweed_port is not checked out; run `git submodule update --init third_party/avr_pigweed_port`.")
-    _copy_tree(rctx, log_avr_root.get_child("public"), "pw_log_avr/public")
-    _copy_tree(rctx, log_avr_root.get_child("public_overrides"), "pw_log_avr/public_overrides")
-    rctx.file(
-        "pw_log_avr/src/log_avr.cpp",
-        rctx.read(_child_path(log_avr_root, "src/log_avr.cpp")),
     )
 
     rctx.file("BUILD.bazel", _BUILD.format(

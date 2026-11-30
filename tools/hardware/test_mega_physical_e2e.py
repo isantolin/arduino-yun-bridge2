@@ -109,7 +109,9 @@ def run_physical_mega(port: str, *, timeout_seconds: float, upload: bool, allow_
 
     try:
         if not allow_eeprom_overwrite:
-            raise RuntimeError("EEPROM test overwrites the full 4,080-byte application resource; pass --allow-eeprom-overwrite to proceed")
+            raise RuntimeError(
+                "EEPROM test overwrites the full 4,080-byte application resource; pass --allow-eeprom-overwrite to proceed"
+            )
         if not Path(port).exists():
             raise RuntimeError(f"Serial port does not exist: {port}")
 
@@ -197,7 +199,9 @@ def main(
     no_upload: Annotated[bool, typer.Option("--no-upload", help="Test firmware already flashed on the Mega")] = False,
     allow_eeprom_overwrite: Annotated[
         bool,
-        typer.Option("--allow-eeprom-overwrite", help="Explicitly permit overwriting the full 4,080-byte EEPROM test resource"),
+        typer.Option(
+            "--allow-eeprom-overwrite", help="Explicitly permit overwriting the full 4,080-byte EEPROM test resource"
+        ),
     ] = False,
 ) -> None:
     """Compile/flash MeshFullServices and exercise the physical board."""

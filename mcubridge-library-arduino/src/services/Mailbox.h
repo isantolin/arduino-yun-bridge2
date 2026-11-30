@@ -9,6 +9,7 @@
 #include <pw_containers/inline_queue.h>
 #include <pw_containers/vector.h>
 #include <pw_span/span.h>
+#include <utility>
 
 #include "Bridge.h"
 #include "config/bridge_config.h"

@@ -117,9 +117,9 @@ TEST(BridgeComponents, MailboxApi) {
   last_available_count = 0;
 
   Mailbox.registerMessageCallback(
-      MailboxType::MessageCallback(&));
+      MailboxType::MessageCallback(&my_message_callback));
   Mailbox.registerAvailableCallback(
-      MailboxType::AvailableCallback(&));
+      MailboxType::AvailableCallback(&my_available_callback));
 
   // 2. Test sending commands
   uint8_t raw_payload[] = {0xAA, 0xBB, 0xCC};
@@ -645,7 +645,7 @@ TEST(BridgeComponents, MailboxEdges) {
       rpc_pb_MailboxAvailableResponse_init_default;
   av_resp.count = 2;
   Mailbox.registerAvailableCallback(
-      MailboxClass::AvailableCallback(&&));
+      MailboxClass::AvailableCallback(&my_available_callback));
   Mailbox._onAvailableResponse(av_resp);
   EXPECT_EQ(2, s_mb_avail);
   Mailbox.registerAvailableCallback(MailboxClass::AvailableCallback{});
@@ -658,7 +658,7 @@ TEST(BridgeComponents, MailboxEdges) {
   // Process with registered message callback
   s_mb_msg_called = false;
   Mailbox.registerMessageCallback(
-      MailboxClass::MessageCallback(&&));
+      MailboxClass::MessageCallback(&my_message_callback));
   Mailbox.process();
   EXPECT_TRUE(s_mb_msg_called);
   Mailbox.registerMessageCallback(MailboxClass::MessageCallback{});
@@ -843,9 +843,9 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   s_r22_run_calls_2 = 0U;
   s_r22_run_pid_2 = 0;
   Process.runAsync("first", {},
-                   ProcessType::ProcessRunHandler(&));
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
   Process.runAsync("second", {},
-                   ProcessType::ProcessRunHandler(&));
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
   EXPECT_EQ(1U, s_r22_run_calls_2);
   EXPECT_EQ(-1, s_r22_run_pid_2);
   EXPECT_EQ(static_cast<int>(pw::Status::ResourceExhausted().code()),
@@ -869,7 +869,7 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   s_r22_run_calls_1 = 0U;
   s_r22_run_pid_1 = 0;
   Process.runAsync("denied", {},
-                   ProcessType::ProcessRunHandler(&));
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
   rpc_pb_ProcessRunAsyncResponse err_resp =
       rpc_pb_ProcessRunAsyncResponse_init_default;
   err_resp.pid = 0U;
@@ -886,7 +886,7 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   s_rpc_status_calls = 0U;
   s_r22_run_calls_1 = 0U;
   Process.runAsync("server_err", {},
-                   ProcessType::ProcessRunHandler(&));
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
   invoke_rpc_server_error(ba, kProcSvc, kRunMeth, pw::Status::Unavailable());
   EXPECT_EQ(1U, s_rpc_status_calls);
   EXPECT_EQ(static_cast<int>(pw::Status::Unavailable().code()),
@@ -902,9 +902,9 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   s_r22_poll_calls_1 = 0U;
   s_r22_poll_calls_2 = 0U;
   Process.poll(77,
-               ProcessType::ProcessPollHandler(&));
+               ProcessType::ProcessPollHandler(&capture_poll_handler));
   Process.poll(78,
-               ProcessType::ProcessPollHandler(&));
+               ProcessType::ProcessPollHandler(&capture_poll_handler));
   EXPECT_EQ(1U, s_r22_poll_calls_2);
   EXPECT_EQ(static_cast<int>(pw::Status::ResourceExhausted().code()),
             static_cast<int>(s_r22_poll_status_2.code()));
@@ -927,7 +927,7 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   s_rpc_status_calls = 0U;
   s_r22_poll_calls_1 = 0U;
   Process.poll(77,
-               ProcessType::ProcessPollHandler(&));
+               ProcessType::ProcessPollHandler(&capture_poll_handler));
   rpc_pb_ProcessPollResponse poll_err_resp =
       rpc_pb_ProcessPollResponse_init_default;
   invoke_rpc_response_with_status(ba, kProcSvc, kPollMeth,
@@ -943,7 +943,7 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   s_rpc_status_calls = 0U;
   s_r22_poll_calls_1 = 0U;
   Process.poll(77,
-               ProcessType::ProcessPollHandler(&));
+               ProcessType::ProcessPollHandler(&capture_poll_handler));
   invoke_rpc_server_error(ba, kProcSvc, kPollMeth, pw::Status::Internal());
   EXPECT_EQ(1U, s_rpc_status_calls);
   EXPECT_EQ(static_cast<int>(pw::Status::Internal().code()),
@@ -981,8 +981,8 @@ TEST(BridgeComponents, DatastoreRpcCorrelationAndStatusPropagation) {
   s_r22_ds_calls_1 = 0U;
   s_r22_ds_first_byte_1 = 0U;
   s_r22_ds_calls_2 = 0U;
-  DataStore.get("k1", DataStoreClass::GetHandler(&));
-  DataStore.get("k2", DataStoreClass::GetHandler(&));
+  DataStore.get("k1", DataStoreClass::GetHandler(&dummy_ds_edge_handler));
+  DataStore.get("k2", DataStoreClass::GetHandler(&dummy_ds_edge_handler));
   EXPECT_EQ(0U, s_r22_ds_calls_2);
   EXPECT_EQ(static_cast<int>(pw::Status::ResourceExhausted().code()),
             static_cast<int>(s_rpc_last_status.code()));
@@ -1002,7 +1002,7 @@ TEST(BridgeComponents, DatastoreRpcCorrelationAndStatusPropagation) {
   s_rpc_status_calls = 0U;
   s_r22_ds_calls_1 = 0U;
   DataStore.get("missing",
-                DataStoreClass::GetHandler(&));
+                DataStoreClass::GetHandler(&dummy_ds_edge_handler));
   rpc_pb_DatastoreGetResponse empty_resp =
       rpc_pb_DatastoreGetResponse_init_default;
   invoke_rpc_response_with_status(ba, kDsSvc, kGetMeth,
@@ -1016,7 +1016,7 @@ TEST(BridgeComponents, DatastoreRpcCorrelationAndStatusPropagation) {
   // 3. SERVER_ERROR invokes on_error, emits status, frees slot for next call.
   s_rpc_status_calls = 0U;
   DataStore.get("denied",
-                DataStoreClass::GetHandler(&));
+                DataStoreClass::GetHandler(&dummy_ds_edge_handler));
   invoke_rpc_server_error(ba, kDsSvc, kGetMeth, pw::Status::PermissionDenied());
   EXPECT_EQ(1U, s_rpc_status_calls);
   EXPECT_EQ(static_cast<int>(pw::Status::PermissionDenied().code()),
@@ -1025,7 +1025,7 @@ TEST(BridgeComponents, DatastoreRpcCorrelationAndStatusPropagation) {
 
   // Subsequent get succeeds after error cleanup.
   DataStore.get("after_err",
-                DataStoreClass::GetHandler(&));
+                DataStoreClass::GetHandler(&dummy_ds_edge_handler));
   ok_resp.value.bytes[0] = 0xCDU;
   invoke_rpc_response_with_status(ba, kDsSvc, kGetMeth,
                                   rpc_pb_DatastoreGetResponse_fields, ok_resp,
@@ -1057,9 +1057,9 @@ TEST(BridgeComponents, MailboxRpcCorrelationAndStatusPropagation) {
   available_callback_called = false;
   last_available_count = 99U;
   Mailbox.registerMessageCallback(
-      MailboxType::MessageCallback(&));
+      MailboxType::MessageCallback(&my_message_callback));
   Mailbox.registerAvailableCallback(
-      MailboxType::AvailableCallback(&));
+      MailboxType::AvailableCallback(&my_available_callback));
 
   // 1. Overlapping requestRead returns false and emits ResourceExhausted.
   EXPECT_TRUE(Mailbox.requestRead());

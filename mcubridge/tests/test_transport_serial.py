@@ -2107,3 +2107,67 @@ async def test_pw_transfer_repeated_cancellation_drains_worker_and_releases_role
     assert runtime_state.metrics.pw_transfer_bytes_read == len(b"next-result")
     assert runtime_state.metrics.pw_transfer_failures == 0
     assert not _private_attribute(transport, "_transfer_lock").locked()
+
+
+
+async def test_pw_transfer_repeated_cancellation_drains_write_worker_and_releases_role(
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
+    mocker: MockerFixture,
+) -> None:
+    """Repeated cancellation of a write drains its worker before another MCU transfer."""
+    import threading
+
+    started = threading.Event()
+    release = threading.Event()
+    calls = 0
+
+    def blocking_write(_resource_id: int, data: bytes, *, initial_offset: int = 0) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            started.set()
+            assert release.wait(timeout=2.0)
+            return None
+        assert data == b"next-write"
+        assert initial_offset == 7
+
+    manager = MagicMock()
+    manager.write.side_effect = blocking_write
+    mocker.patch("mcubridge.transport.serial.PwTransferManager", return_value=manager)
+
+    transport = SerialTransport(runtime_config, runtime_state, None)
+    port = MagicMock(spec=serial.Serial)
+    port.is_open = True
+    transport.serial = port
+
+    first = asyncio.create_task(transport.transfer_write(0x4D454741, b"cancelled-write"))
+    assert await asyncio.to_thread(started.wait, 1.0)
+
+    first.cancel()
+    await asyncio.sleep(0)
+    first.cancel()
+    await asyncio.sleep(0)
+
+    second = asyncio.create_task(transport.transfer_write(0x4D454741, b"next-write", offset=7))
+    await asyncio.sleep(0)
+    assert not first.done()
+    assert not second.done()
+    assert manager.write.call_count == 1
+    assert _private_attribute(transport, "_transfer_lock").locked()
+    assert runtime_state.metrics.pw_transfer_aborts == 0
+
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    await second
+
+    assert calls == 2
+    assert manager.write.call_count == 2
+    manager.write.assert_any_call(0x4D454741, b"cancelled-write", initial_offset=0)
+    manager.write.assert_any_call(0x4D454741, b"next-write", initial_offset=7)
+    assert runtime_state.metrics.pw_transfer_aborts == 1
+    assert runtime_state.metrics.pw_transfer_writes == 1
+    assert runtime_state.metrics.pw_transfer_bytes_written == len(b"next-write")
+    assert runtime_state.metrics.pw_transfer_failures == 0
+    assert not _private_attribute(transport, "_transfer_lock").locked()

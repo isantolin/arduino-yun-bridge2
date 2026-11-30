@@ -427,7 +427,6 @@ async def test_run_cloud_disabled(test_config: RuntimeConfig, mock_bridge_state:
     assert mock_bridge_state.cloud_fsm.disabled.is_active
 
 
-
 async def test_publish_cloud_message_telemetry_failure_does_not_increment_metric(
     test_config: RuntimeConfig, mock_bridge_state: RuntimeState
 ) -> None:

@@ -12,6 +12,7 @@
 
 #include <Arduino.h>
 #include <stddef.h>
+#include <utility>
 #include <stdint.h>
 
 #if defined(ARDUINO_ARCH_AVR)

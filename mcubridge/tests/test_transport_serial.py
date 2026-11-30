@@ -2127,7 +2127,6 @@ async def test_pw_transfer_repeated_cancellation_drains_write_worker_and_release
         if calls == 1:
             started.set()
             assert release.wait(timeout=2.0)
-            return None
         assert data == b"next-write"
         assert initial_offset == 7
 

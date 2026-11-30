@@ -536,7 +536,7 @@ TEST(BridgeComponents, DatastoreEdges) {
   // Invalid handler with synchronized bridge so handler gets pushed
   DataStore.onLost();
   DataStoreClass::GetHandler invalid_handler;
-  DataStore.get("k2", invalid_handler);
+  DataStore.get("k2", static_cast<DataStoreClass::GetHandler&&>(invalid_handler));
   DataStore._onResponse(ds_resp);
 
   // Empty queue response

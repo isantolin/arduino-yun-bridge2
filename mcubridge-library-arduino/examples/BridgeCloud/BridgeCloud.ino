@@ -37,13 +37,14 @@ void setup() {
   Bridge.begin(rpc::RPC_DEFAULT_BAUDRATE, BRIDGE_SERIAL_SHARED_SECRET);
 
   // Registrar observador de estado para registrar anomalías
-  Bridge.onStatus([](pw::Status status, pw::span<const uint8_t> payload) {
-    (void)payload;
-    if (!status.ok()) {
-      // Si ocurre un error, parpadear rápido para diagnóstico físico
-      digitalWrite(LED_BUILTIN, HIGH);
-    }
-  });
+  Bridge.onStatus(BridgeClass::StatusHandler::create(
+      [](pw::Status status, pw::span<const uint8_t> payload) {
+        (void)payload;
+        if (!status.ok()) {
+          // Si ocurre un error, parpadear rápido para diagnóstico físico
+          digitalWrite(LED_BUILTIN, HIGH);
+        }
+      }));
 
   // [SIL-2] Bounded synchronization: abortar a safe state si Linux no responde
   Bridge.awaitSynchronization();

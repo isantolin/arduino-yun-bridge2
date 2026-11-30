@@ -33,7 +33,7 @@ void setup() {
 
   Bridge.begin(rpc::RPC_DEFAULT_BAUDRATE, BRIDGE_SERIAL_SHARED_SECRET);
 
-  Bridge.onStatus(BridgeClass::StatusHandler(
+  Bridge.onStatus(BridgeClass::StatusHandler::create(
       [](pw::Status status, pw::span<const uint8_t> payload) {
         (void)payload;
         // Solo imprimir errores graves para evitar saturación

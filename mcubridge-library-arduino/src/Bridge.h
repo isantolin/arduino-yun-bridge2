@@ -80,6 +80,7 @@
 #include <etl/algorithm.h>
 #include <etl/array.h>
 #include <etl/debounce.h>
+#include <etl/delegate.h>
 #include <etl/string_view.h>
 // clang-format on
 
@@ -200,12 +201,12 @@ class BridgeClass {
   }
   uint32_t getWatchdogTimeout() const { return _watchdog_timeout_ms; }
 
-  using StatusHandler = pw::InlineFunction<
-      void(pw::Status, pw::span<const uint8_t>), 2U * sizeof(void*)>;
-  void onStatus(StatusHandler&& handler) { _status_handler = static_cast<decltype(handler)&&>(handler); }
+  using StatusHandler =
+      etl::delegate<void(pw::Status, pw::span<const uint8_t>)>;
+  void onStatus(StatusHandler h) { _status_handler = h; }
 
   void emitStatus(pw::Status s, pw::span<const uint8_t> p = {}) {
-    if (_status_handler != nullptr) {
+    if (_status_handler.is_valid()) {
       _status_handler(s, p);
     }
   }

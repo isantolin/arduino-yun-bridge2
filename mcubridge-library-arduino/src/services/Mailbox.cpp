@@ -107,13 +107,13 @@ void MailboxClass::_onAvailableResponse(
     Bridge.emitStatus(status);
     return;
   }
-  if (_available_callback != nullptr) {
+  if (_available_callback) {
     _available_callback(msg.count);
   }
 }
 
 void MailboxClass::process() {
-  if (!_queue.empty() && _message_callback != nullptr) {
+  if (!_queue.empty() && _message_callback) {
     const auto& m = _queue.front();
     _message_callback(pw::span<const uint8_t>(m.data(), m.size()));
     _queue.pop();

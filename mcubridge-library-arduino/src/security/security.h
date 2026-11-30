@@ -8,7 +8,7 @@
 #ifndef RPC_SECURITY_H
 #define RPC_SECURITY_H
 
-#include <pw_function/function.h>
+#include <etl/delegate.h>
 #include <pw_span/span.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -17,8 +17,7 @@ namespace rpc {
 namespace security {
 
 /** Receives successive output chunks; returns false to abort the operation. */
-using AeadOutputSink =
-    pw::InlineFunction<bool(pw::span<const uint8_t>), 2U * sizeof(void*)>;
+using AeadOutputSink = etl::delegate<bool(pw::span<const uint8_t>)>;
 
 /** Maximum plaintext accepted by aead_encrypt_chunked(). */
 inline constexpr size_t kAeadChunkedMaxPlaintext = 512U;

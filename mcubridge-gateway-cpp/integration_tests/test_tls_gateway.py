@@ -106,10 +106,10 @@ class _TlsRpcPeer:
                 wait_write = False
                 with self._ssl_lock:
                     if self._closed:
-                        # A closed transport drops outbound frames. Pigweed's
-                        # transfer retry/timeout logic then terminates the
-                        # operation instead of leaking an exception from its
-                        # background _handle_chunk task.
+                        # A disconnected peer cannot receive more frames. Drop
+                        # them and let Pigweed's transfer retry/timeout path
+                        # complete the operation instead of orphaning its
+                        # background _handle_chunk task with a send exception.
                         return
                     try:
                         sent = self._sock.send(view)
@@ -966,8 +966,14 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             # leave the Gateway's active-transfer gauge stuck.
             reconnected = _TlsRpcPeer(self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key))
             try:
-                self.gateway.wait_for("client=operator-01 event=session_open")
-                metrics = self._fetch_metrics(observer_peer)["gateway"]
+                self.gateway.wait_for("client=operator-01 event=session_open", count=2)
+                deadline = time.monotonic() + 5.0
+                metrics: dict[str, Any] = {}
+                while time.monotonic() < deadline:
+                    metrics = self._fetch_metrics(observer_peer)["gateway"]
+                    if metrics["pw_transfer_server_active"] == 0 and metrics["pw_transfer_server_aborts"] >= 1:
+                        break
+                    time.sleep(0.05)
                 assert metrics["pw_transfer_server_active"] == 0
                 assert metrics["pw_transfer_server_aborts"] >= 1
             finally:

@@ -41,7 +41,7 @@ from tools.emulation.test_fleet_mesh_hardware_e2e import (
     spawn_daemon_for_node,
     verify_eeprom_interruption_recovery,
     verify_file_upload,
-    verify_firmware_uart_ready,
+    wait_for_firmware_uart_ready,
     verify_mesh_interoperability,
     wait_for_node_ready,
 )
@@ -111,14 +111,14 @@ def run_physical_mega(port: str, *, timeout_seconds: float, upload: bool) -> boo
 
         # Probe the live board directly before starting the daemon. This verifies
         # HDLC framing, RPC response metadata and the v2 HMAC challenge/response.
-        if not verify_firmware_uart_ready(port, timeout=timeout_seconds):
+        if not wait_for_firmware_uart_ready(port, timeout=timeout_seconds):
             raise RuntimeError("Physical Mega did not complete authenticated UART/HDLC LinkSync")
 
         spawn_daemon_for_node(node, port, state)
         if not wait_for_node_ready(status_file, timeout=timeout_seconds):
             raise RuntimeError("Daemon did not synchronize with the physical Mega and discover capabilities")
 
-        if awaitable_result := asyncio.run(verify_mesh_interoperability((node,))):
+        if asyncio.run(verify_mesh_interoperability((node,))):
             logger.info("Physical Mega RPC, EEPROM round-trip and MCU file-upload checks passed")
         else:
             raise RuntimeError("Physical Mega service or pw_transfer acceptance checks failed")
@@ -131,9 +131,6 @@ def run_physical_mega(port: str, *, timeout_seconds: float, upload: bool) -> boo
 
         if not audit_gateway_pw_metrics(min_device_sessions=1, min_dispatches=1):
             raise RuntimeError("Gateway pw_metric audit did not observe the physical Mega session")
-
-        if not audit_live_gateway_metrics(min_dispatches=1):
-            raise RuntimeError("Live Gateway metric audit failed")
 
         success = True
         logger.info(

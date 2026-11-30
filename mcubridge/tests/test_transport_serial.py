@@ -2048,6 +2048,7 @@ async def test_read_loop_drains_blocking_serial_read_after_repeated_cancellation
         await reader
     assert reader.cancelled()
 
+
 async def test_pw_transfer_repeated_cancellation_drains_worker_and_releases_role(
     runtime_config: RuntimeConfig,
     runtime_state: RuntimeState,

@@ -282,7 +282,7 @@ TEST_F(BridgeCoreFixture, BridgeQueueFullAndFlowControl) {
 TEST_F(BridgeCoreFixture, BridgeEmitStatusVariants) {
   reset_bridge();
   g_status_calls = 0U;
-  Bridge.onStatus(BridgeClass::StatusHandler::create<capture_status_handler>());
+  Bridge.onStatus(BridgeClass::StatusHandler(&capture_status_handler));
 
   Bridge.emitStatus(pw::OkStatus());
   EXPECT_EQ(1U, g_status_calls);
@@ -715,7 +715,7 @@ TEST_F(BridgeCoreFixture, BridgeEdgePathsAndPost) {
 
   // 3. Status invalid argument with status handler
   s_status_called = false;
-  Bridge.onStatus(BridgeClass::StatusHandler::create<&dummy_status_cb>());
+  Bridge.onStatus(BridgeClass::StatusHandler(&dummy_status_cb));
   Bridge.emitStatus(pw::Status::InvalidArgument());
   EXPECT_TRUE(s_status_called);
   Bridge.onStatus(BridgeClass::StatusHandler());

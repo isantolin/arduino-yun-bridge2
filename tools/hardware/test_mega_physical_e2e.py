@@ -89,7 +89,7 @@ def run_physical_mega(port: str, *, timeout_seconds: float, upload: bool) -> boo
     """Run authenticated serial, daemon, RPC, transfer, EEPROM and metric checks on a real Mega."""
     base_dir = Path(tempfile.mkdtemp(prefix="mcubridge_mega_physical_"))
     status_file = base_dir / "status.json"
-    output_dir = repo_root / "build/hardware/arduino-avr-mega"
+    output_dir = repo_root / "build" / str(BOARD_MEGA.emulator) / BOARD_MEGA.slug
     output_dir.mkdir(parents=True, exist_ok=True)
     state = EmulationState()
     gateway_proc = None

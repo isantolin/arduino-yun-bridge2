@@ -2109,7 +2109,6 @@ async def test_pw_transfer_repeated_cancellation_drains_worker_and_releases_role
     assert not _private_attribute(transport, "_transfer_lock").locked()
 
 
-
 async def test_pw_transfer_repeated_cancellation_drains_write_worker_and_releases_role(
     runtime_config: RuntimeConfig,
     runtime_state: RuntimeState,
@@ -2171,7 +2170,6 @@ async def test_pw_transfer_repeated_cancellation_drains_write_worker_and_release
     assert runtime_state.metrics.pw_transfer_bytes_written == len(b"next-write")
     assert runtime_state.metrics.pw_transfer_failures == 0
     assert not _private_attribute(transport, "_transfer_lock").locked()
-
 
 
 async def test_pw_transfer_cancellation_drains_worker_failure_before_next_read(

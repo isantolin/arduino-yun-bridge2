@@ -155,7 +155,7 @@ TEST_F(BridgeEdgePathsFixture, DispatchValidPayloadHandlersUniqueSeq) {
 
   // 13. DataStoreGet response
   DataStore.get("edge_key",
-                DataStoreType::GetHandler(&dummy_ds_edge_handler));
+                DataStoreType::GetHandler(&on_datastore_get));
   rpc_pb_DatastoreGetResponse ds_resp =
       rpc_pb_DatastoreGetResponse_init_default;
   ds_resp.value.size = 4;
@@ -168,7 +168,7 @@ TEST_F(BridgeEdgePathsFixture, DispatchValidPayloadHandlersUniqueSeq) {
 
   // 15. ProcessRunAsync response
   Process.runAsync("ls", pw::span<const etl::string_view>(),
-                   ProcessType::ProcessRunHandler(&capture_async_handler));
+                   ProcessType::ProcessRunHandler(&on_process_run));
   rpc_pb_ProcessRunAsyncResponse pr_resp =
       rpc_pb_ProcessRunAsyncResponse_init_default;
   pr_resp.pid = 123;
@@ -225,10 +225,10 @@ TEST_F(BridgeEdgePathsFixture, DispatchMalformedPayloadPaths) {
 
   // Malformed responses
   DataStore.get("edge_key",
-                DataStoreType::GetHandler(&dummy_ds_edge_handler));
+                DataStoreType::GetHandler(&on_datastore_get));
   Process.runAsync("ls", pw::span<const etl::string_view>(),
-                   ProcessType::ProcessRunHandler(&capture_async_handler));
-  Process.poll(123, ProcessType::ProcessPollHandler(&capture_poll_handler));
+                   ProcessType::ProcessRunHandler(&on_process_run));
+  Process.poll(123, ProcessType::ProcessPollHandler(&on_process_poll));
   pw::rpc::internal::Packet bad_pkt(
       pw::rpc::internal::pwpb::PacketType::RESPONSE, 1, kDsSvc,
       pw::tokenizer::Hash("Get"), 0,
@@ -499,7 +499,7 @@ TEST_F(BridgeEdgePathsFixture, ServiceCapacityAndSendFailEdges) {
   DataStore.get(
       "key",
       DataStoreType::GetHandler(&on_datastore_get));
-  Process.poll(123, ProcessType::ProcessPollHandler(&capture_poll_handler));
+  Process.poll(123, ProcessType::ProcessPollHandler(&on_process_poll));
   EXPECT_FALSE(Bridge.isSynchronized());
 }
 
@@ -1485,7 +1485,7 @@ TEST_F(BridgeEdgePathsFixture,
   Mailbox._enqueue(pw::span<const uint8_t>());
   Mailbox.process();
   EXPECT_EQ(0U, g_edge_mailbox_calls);
-  Mailbox.registerMessageCallback(MailboxClass::MessageCallback(&my_message_callback));
+  Mailbox.registerMessageCallback(MailboxClass::MessageCallback{});
 
   // 6. Plaintext LinkReset on unsynchronized authenticated link is accepted
   // without entering safe state (unlike client-bound packets or arbitrary

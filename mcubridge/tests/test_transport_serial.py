@@ -2227,3 +2227,49 @@ async def test_pw_transfer_cancellation_drains_worker_failure_before_next_read(
     assert runtime_state.metrics.pw_transfer_bytes_read == len(b"recovered")
     assert runtime_state.metrics.pw_transfer_failures == 0
     assert not _private_attribute(transport, "_transfer_lock").locked()
+
+
+
+async def test_stop_waits_for_active_pw_transfer_worker_before_session_cleanup(
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
+    mocker: MockerFixture,
+) -> None:
+    """Transport shutdown cannot finish or discard the manager under an active worker."""
+    import threading
+
+    started = threading.Event()
+    release = threading.Event()
+    manager = MagicMock()
+
+    def blocking_read(_resource_id: int, *, initial_offset: int = 0) -> bytes:
+        started.set()
+        assert release.wait(timeout=2.0)
+        return b"shutdown-drained"
+
+    manager.read.side_effect = blocking_read
+    mocker.patch("mcubridge.transport.serial.PwTransferManager", return_value=manager)
+
+    transport = SerialTransport(runtime_config, runtime_state, None)
+    port = MagicMock(spec=serial.Serial)
+    port.is_open = True
+    transport.serial = port
+
+    transfer = asyncio.create_task(transport.transfer_read(0x4D454741))
+    assert await asyncio.to_thread(started.wait, 1.0)
+
+    stop = asyncio.create_task(transport.stop())
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    assert not stop.done()
+    assert _private_attribute(transport, "_transfer_lock").locked()
+    assert _private_attribute(transport, "_transfer_manager") is manager
+
+    release.set()
+    assert await transfer == b"shutdown-drained"
+    await stop
+
+    assert port.close.called
+    assert _private_attribute(transport, "_transfer_manager") is None
+    assert not _private_attribute(transport, "_transfer_lock").locked()
+    assert runtime_state.metrics.pw_transfer_reads == 1

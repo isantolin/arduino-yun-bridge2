@@ -271,3 +271,24 @@ No contabilizar código generado como reducción de código manual ni comparar l
 - **CI:** el CI del HEAD final de PR #169 terminó en verde y el PR fue mergeado. Los runs fallidos/cancelados de commits intermedios ya no describen el estado actual y se conservan únicamente en el historial de GitHub.
 - **Seguridad EEPROM:** el harness requiere `--allow-eeprom-overwrite`, ya que modifica el recurso EEPROM de aplicación completo de 4.080 bytes. No ejecutarlo sin autorización explícita y sin preservar previamente los datos que deban conservarse.
 - **Pendientes globales ajenos al cierre de PR #169:** la sustitución del dispatcher entrante MCU → Linux por un servidor `pw_rpc` upstream dentro del proceso del daemon; validación de métricas/`GetTelemetry` con TLS y ACL reales; publicación multiarch de tokenizer CSV; validación eléctrica de periféricos; ejecución del harness en Mega físico y power-cycle real; y objetivo independiente de AVR 100% Bazel puro. PR #169 cierra su alcance de resiliencia, no la migración Pigweed completa.
+
+
+## Migración Bazel del AVR Port — alcance separado (29 de noviembre de 2026)
+
+La migración a Bazel puro del repositorio `isantolin/avr_pigweed_port` es un workstream de build independiente de la auditoría funcional de Pigweed descrita en este plan. No debe contarse como migración de una biblioteca Pigweed ni como prueba de que la integración MCU/daemon/Gateway está completa.
+
+**Estado verificado:** el AVR Port ya tiene Bzlmod (`MODULE.bazel` y `MODULE.bazel.lock`), Bazel 9.3.3 y targets host para parte de los backends `pw_digital_io`, `pw_spi`, `pw_analog` y `pw_log`. CI ejecuta los tests host y verifica el lockfile. Sin embargo, el firmware AVR, el test runner, los probes RPC/Transfer, la generación de bindings, el runner simavr y el flujo de exportación Arduino todavía dependen del build CMake/Python existente. El repositorio conserva el `CMakeLists.txt` raíz, `tools/pw_emu_avr/CMakeLists.txt` y la configuración de toolchain AVR de CMake.
+
+**Pendientes del AVR Port, en orden:**
+
+1. Toolchain AVR reproducible en Bazel para ATmega2560 y probes aislados ATmega1284P.
+2. Grafo Bazel completo de módulos Pigweed y backends AVR usados por firmware/tests.
+3. Firmware Mega y test runner compilados/enlazados por Bazel, con paridad de flags y dependencias respecto del build actual.
+4. Probes upstream `pw_rpc`/`pw_transfer` y generación Nanopb/PWPB/raw-RPC como acciones Bazel declaradas.
+5. Runner PTY simavr y paquete/tests `pw_emu` bajo Bazel, sin compilaciones directas host en CI.
+6. Exportación Arduino, consumer probe y reportes Flash/SRAM/stack generados por Bazel.
+7. Retirada de CMake/Ninja y de las rutas manuales de compilación solo después de que todo lo anterior y sus gates CI estén verdes.
+
+**Criterio de cierre:** build limpio, tests host y AVR, emulación, generación de protocolos, exportación Arduino y reportes de recursos ejecutables con Bazel exclusivamente; ambas variantes CRC32 validadas. ATmega2560 sigue siendo el mínimo de aplicación. No eliminar CMake antes de demostrar paridad completa.
+
+La lista técnica detallada y los criterios por etapa son autoritativos en `avr_pigweed_port/docs/architecture/pure_bazel_migration.md`. Esta sección mantiene el plan Pigweed de Bridge sincronizado sin mezclar la deuda Bazel con los porcentajes de utilización de bibliotecas Pigweed.

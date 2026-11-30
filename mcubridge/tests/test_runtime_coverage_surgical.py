@@ -425,3 +425,20 @@ async def test_run_cloud_disabled(test_config: RuntimeConfig, mock_bridge_state:
     svc = BridgeService(test_config, mock_bridge_state, mock_serial)
     await svc.run_cloud()
     assert mock_bridge_state.cloud_fsm.disabled.is_active
+
+
+
+async def test_publish_cloud_message_telemetry_failure_does_not_increment_metric(
+    test_config: RuntimeConfig, mock_bridge_state: RuntimeState
+) -> None:
+    svc = BridgeService(test_config, mock_bridge_state, MagicMock())
+    svc.cloud_rpc_client = MagicMock()
+    svc.cloud_writer = MagicMock()
+    svc.send_cloud_telemetry = AsyncMock(return_value=False)
+    message = cloud_gateway_pb2.CloudQueuedPublish(
+        topic_name=f"{mock_bridge_state.cloud_topic_prefix}/evt/rpc.pb.SystemService/Metrics",
+        payload=b"telemetry",
+    )
+
+    assert await svc.publish_cloud_message(message) is False
+    assert mock_bridge_state.metrics.cloud_messages_published == 0

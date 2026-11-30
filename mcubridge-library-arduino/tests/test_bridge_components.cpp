@@ -320,7 +320,7 @@ TEST(BridgeComponents, ProcessEdges) {
 
   // 1. Process poll and kill API
   Process.poll(
-      123, ProcessType::ProcessPollHandler(&&));
+      123, ProcessType::ProcessPollHandler(&capture_poll_handler));
   Process.kill(456);
   Process.runAsync(
       "ls", {}, ProcessType::ProcessRunHandler(&capture_async_handler));
@@ -515,10 +515,10 @@ TEST(BridgeComponents, DatastoreEdges) {
 
   // Pending gets full
   auto dummy_handler =
-      DataStoreClass::GetHandler(&&);
+      DataStoreClass::GetHandler(&dummy_ds_edge_handler);
   etl::array<int, 10> get_steps{};
   etl::for_each(get_steps.begin(), get_steps.end(),
-                [&](int) { DataStore.get("k", DataStoreClass::GetHandler(&dummy_ds_edge_handler)); });
+                [&](int) { DataStore.get("k", DataStoreClass::GetHandler(&r22_ds_handler_1)); });
 
   // Valid handler with response
   DataStore.onLost();
@@ -645,7 +645,7 @@ TEST(BridgeComponents, MailboxEdges) {
       rpc_pb_MailboxAvailableResponse_init_default;
   av_resp.count = 2;
   Mailbox.registerAvailableCallback(
-      MailboxClass::AvailableCallback(&my_available_callback));
+      MailboxClass::AvailableCallback(&mb_avail_cb));
   Mailbox._onAvailableResponse(av_resp);
   EXPECT_EQ(2, s_mb_avail);
   Mailbox.registerAvailableCallback(MailboxClass::AvailableCallback{});
@@ -658,7 +658,7 @@ TEST(BridgeComponents, MailboxEdges) {
   // Process with registered message callback
   s_mb_msg_called = false;
   Mailbox.registerMessageCallback(
-      MailboxClass::MessageCallback(&my_message_callback));
+      MailboxClass::MessageCallback(&mb_msg_cb));
   Mailbox.process();
   EXPECT_TRUE(s_mb_msg_called);
   Mailbox.registerMessageCallback(MailboxClass::MessageCallback{});
@@ -843,9 +843,9 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   s_r22_run_calls_2 = 0U;
   s_r22_run_pid_2 = 0;
   Process.runAsync("first", {},
-                   ProcessType::ProcessRunHandler(&capture_async_handler));
+                   ProcessType::ProcessRunHandler(&r22_run_handler_1));
   Process.runAsync("second", {},
-                   ProcessType::ProcessRunHandler(&capture_async_handler));
+                   ProcessType::ProcessRunHandler(&r22_run_handler_2));
   EXPECT_EQ(1U, s_r22_run_calls_2);
   EXPECT_EQ(-1, s_r22_run_pid_2);
   EXPECT_EQ(static_cast<int>(pw::Status::ResourceExhausted().code()),
@@ -869,7 +869,7 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   s_r22_run_calls_1 = 0U;
   s_r22_run_pid_1 = 0;
   Process.runAsync("denied", {},
-                   ProcessType::ProcessRunHandler(&capture_async_handler));
+                   ProcessType::ProcessRunHandler(&r22_run_handler_1));
   rpc_pb_ProcessRunAsyncResponse err_resp =
       rpc_pb_ProcessRunAsyncResponse_init_default;
   err_resp.pid = 0U;
@@ -886,7 +886,7 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   s_rpc_status_calls = 0U;
   s_r22_run_calls_1 = 0U;
   Process.runAsync("server_err", {},
-                   ProcessType::ProcessRunHandler(&capture_async_handler));
+                   ProcessType::ProcessRunHandler(&r22_run_handler_1));
   invoke_rpc_server_error(ba, kProcSvc, kRunMeth, pw::Status::Unavailable());
   EXPECT_EQ(1U, s_rpc_status_calls);
   EXPECT_EQ(static_cast<int>(pw::Status::Unavailable().code()),
@@ -902,9 +902,9 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   s_r22_poll_calls_1 = 0U;
   s_r22_poll_calls_2 = 0U;
   Process.poll(77,
-               ProcessType::ProcessPollHandler(&capture_poll_handler));
+               ProcessType::ProcessPollHandler(&r22_poll_handler_1));
   Process.poll(78,
-               ProcessType::ProcessPollHandler(&capture_poll_handler));
+               ProcessType::ProcessPollHandler(&r22_poll_handler_2));
   EXPECT_EQ(1U, s_r22_poll_calls_2);
   EXPECT_EQ(static_cast<int>(pw::Status::ResourceExhausted().code()),
             static_cast<int>(s_r22_poll_status_2.code()));
@@ -981,8 +981,8 @@ TEST(BridgeComponents, DatastoreRpcCorrelationAndStatusPropagation) {
   s_r22_ds_calls_1 = 0U;
   s_r22_ds_first_byte_1 = 0U;
   s_r22_ds_calls_2 = 0U;
-  DataStore.get("k1", DataStoreClass::GetHandler(&dummy_ds_edge_handler));
-  DataStore.get("k2", DataStoreClass::GetHandler(&dummy_ds_edge_handler));
+  DataStore.get("k1", DataStoreClass::GetHandler(&r22_ds_handler_1));
+  DataStore.get("k2", DataStoreClass::GetHandler(&r22_ds_handler_2));
   EXPECT_EQ(0U, s_r22_ds_calls_2);
   EXPECT_EQ(static_cast<int>(pw::Status::ResourceExhausted().code()),
             static_cast<int>(s_rpc_last_status.code()));

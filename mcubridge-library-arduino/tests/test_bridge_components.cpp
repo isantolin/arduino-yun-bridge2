@@ -387,7 +387,7 @@ TEST(BridgeComponents, ProcessEdges) {
   Process.poll(
       10, ProcessType::ProcessPollHandler(&capture_poll_handler));
   Process.poll(
-      11, ProcessType::ProcessPollHandler(&&));
+      11, ProcessType::ProcessPollHandler(&capture_poll_handler));
 
   Process.reset();
   rpc_pb_ProcessRunAsyncResponse pr_empty =

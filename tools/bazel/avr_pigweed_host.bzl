@@ -1,16 +1,11 @@
 """Repository rule exposing AVR Pigweed port modules for Bazel host tests.
 
-Firmware builds (AVR, SAMD21, ESP32, and the native emulator) compile:
-  1. Upstream Pigweed pw_transfer patched with avr_pigweed_port's cooperative
-     execution adaptation (PW_TRANSFER_COOPERATIVE=1, TransferThread::Poll(),
-     and CooperativeHandlerRegistration).
-  2. avr_pigweed_port's tokenized logging backend (pw_log_avr), which routes
-     PW_LOG_* invocations through pw_tokenizer to Bridge.sendLogStream().
-
-Bazel host tests must link these exact implementations instead of upstream
-threaded @pigweed//pw_transfer and plain-text @pigweed//pw_log_basic so host
-tests exercise the same transfer engine and tokenized logging path shipped to
-devices without mutating the pinned git submodules.
+The AVR port owns the cooperative pw_transfer adaptation and tokenized
+pw_log_avr backend. Logging and chrono are consumed through public Bazel
+targets exported by the avr_pigweed_port Bzlmod dependency. This repository
+rule remains only as a temporary pw_transfer source/patch adapter; it must be
+removed when the cooperative transfer implementation is exported as a public
+target by the port.
 """
 
 _PW_TRANSFER_SOURCES = [

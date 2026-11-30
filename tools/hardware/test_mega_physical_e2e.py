@@ -85,7 +85,7 @@ def wait_for_log_marker(state: EmulationState, marker: str, timeout_seconds: flo
     return False
 
 
-def run_physical_mega(port: str, *, timeout_seconds: float, upload: bool) -> bool:
+def run_physical_mega(port: str, *, timeout_seconds: float, upload: bool, allow_eeprom_overwrite: bool) -> bool:
     """Run authenticated serial, daemon, RPC, transfer, EEPROM and metric checks on a real Mega."""
     base_dir = Path(tempfile.mkdtemp(prefix="mcubridge_mega_physical_"))
     status_file = base_dir / "status.json"
@@ -97,6 +97,8 @@ def run_physical_mega(port: str, *, timeout_seconds: float, upload: bool) -> boo
     success = False
 
     try:
+        if not allow_eeprom_overwrite:
+            raise RuntimeError("EEPROM test overwrites the full 4,080-byte application resource; pass --allow-eeprom-overwrite to proceed")
         if not Path(port).exists():
             raise RuntimeError(f"Serial port does not exist: {port}")
 
@@ -179,9 +181,18 @@ def main(
         DEFAULT_TIMEOUT_SECONDS
     ),
     no_upload: Annotated[bool, typer.Option("--no-upload", help="Test firmware already flashed on the Mega")] = False,
+    allow_eeprom_overwrite: Annotated[
+        bool,
+        typer.Option("--allow-eeprom-overwrite", help="Explicitly permit overwriting the full 4,080-byte EEPROM test resource"),
+    ] = False,
 ) -> None:
     """Compile/flash MeshFullServices and exercise the physical board."""
-    if not run_physical_mega(port, timeout_seconds=timeout, upload=not no_upload):
+    if not run_physical_mega(
+        port,
+        timeout_seconds=timeout,
+        upload=not no_upload,
+        allow_eeprom_overwrite=allow_eeprom_overwrite,
+    ):
         raise typer.Exit(code=1)
 
 

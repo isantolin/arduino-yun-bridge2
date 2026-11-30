@@ -514,9 +514,11 @@ TEST(BridgeComponents, DatastoreEdges) {
   DataStore._onResponse(ds_resp);
 
   // Pending gets full
-    etl::array<int, 10> get_steps{};
+  etl::array<int, 10> get_steps{};
   etl::for_each(get_steps.begin(), get_steps.end(),
-                [&](int) { DataStore.get("k", DataStoreClass::GetHandler(&dummy_ds_edge_handler)); });
+                [&](int) {
+                  DataStore.get("k", DataStoreClass::GetHandler(&dummy_ds_edge_handler));
+                });
 
   // Valid handler with response
   DataStore.onLost();
@@ -941,7 +943,7 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   s_rpc_status_calls = 0U;
   s_r22_poll_calls_1 = 0U;
   Process.poll(77,
-               ProcessType::ProcessPollHandler(&capture_poll_handler));
+               ProcessType::ProcessPollHandler(&r22_poll_handler_1));
   invoke_rpc_server_error(ba, kProcSvc, kPollMeth, pw::Status::Internal());
   EXPECT_EQ(1U, s_rpc_status_calls);
   EXPECT_EQ(static_cast<int>(pw::Status::Internal().code()),

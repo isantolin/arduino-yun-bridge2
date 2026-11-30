@@ -788,12 +788,16 @@ async def test_serial_transport_process_hdlc_log_frame(
     runtime_config: RuntimeConfig, runtime_state: RuntimeState
 ) -> None:
     transport = SerialTransport(runtime_config, runtime_state, None)
+    peer_cipher = _install_link_cipher(runtime_config, runtime_state)
+    payload = b"\x01\x02\x03\x04"
     mock_frame = MagicMock()
     mock_frame.address = protocol.HDLC_ADDRESS_LOG
-    mock_frame.data = b"\x01\x02\x03\x04"
+    mock_frame.data = peer_cipher.encrypt(protocol.HDLC_ADDRESS_LOG, payload)
     mock_frame.raw_encoded = b"~test~"
     await transport.process_hdlc_frame(mock_frame)
-    assert runtime_state.metrics.serial_frames_received >= 1
+    assert runtime_state.metrics.serial_frames_received == 1
+    assert runtime_state.metrics.pw_log_frames_received == 1
+    assert runtime_state.metrics.pw_log_detokenize_failures == 1
 
 
 # ---------------------------------------------------------------------------
@@ -2043,3 +2047,227 @@ async def test_read_loop_drains_blocking_serial_read_after_repeated_cancellation
     with pytest.raises(asyncio.CancelledError):
         await reader
     assert reader.cancelled()
+
+
+async def test_pw_transfer_repeated_cancellation_drains_worker_and_releases_role(
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
+    mocker: MockerFixture,
+) -> None:
+    """Repeated caller cancellation cannot orphan a worker or overlap the MCU role."""
+    import threading
+
+    started = threading.Event()
+    release = threading.Event()
+    calls = 0
+
+    def blocking_read(_resource_id: int, *, initial_offset: int = 0) -> bytes:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            started.set()
+            assert release.wait(timeout=2.0)
+            return b"cancelled-result"
+        return b"next-result"
+
+    manager = MagicMock()
+    manager.read.side_effect = blocking_read
+    mocker.patch("mcubridge.transport.serial.PwTransferManager", return_value=manager)
+
+    transport = SerialTransport(runtime_config, runtime_state, None)
+    port = MagicMock(spec=serial.Serial)
+    port.is_open = True
+    transport.serial = port
+
+    first = asyncio.create_task(transport.transfer_read(0x4D454741))
+    assert await asyncio.to_thread(started.wait, 1.0)
+
+    first.cancel()
+    await asyncio.sleep(0)
+    first.cancel()
+    await asyncio.sleep(0)
+
+    second = asyncio.create_task(transport.transfer_read(0x4D454741))
+    await asyncio.sleep(0)
+    assert not first.done()
+    assert not second.done()
+    assert manager.read.call_count == 1
+    assert _private_attribute(transport, "_transfer_lock").locked()
+    assert runtime_state.metrics.pw_transfer_aborts == 0
+
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    assert await second == b"next-result"
+
+    assert calls == 2
+    assert manager.read.call_count == 2
+    assert runtime_state.metrics.pw_transfer_aborts == 1
+    assert runtime_state.metrics.pw_transfer_reads == 1
+    assert runtime_state.metrics.pw_transfer_bytes_read == len(b"next-result")
+    assert runtime_state.metrics.pw_transfer_failures == 0
+    assert not _private_attribute(transport, "_transfer_lock").locked()
+
+
+async def test_pw_transfer_repeated_cancellation_drains_write_worker_and_releases_role(
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
+    mocker: MockerFixture,
+) -> None:
+    """Repeated cancellation of a write drains its worker before another MCU transfer."""
+    import threading
+
+    started = threading.Event()
+    release = threading.Event()
+    calls = 0
+
+    def blocking_write(_resource_id: int, data: bytes, *, initial_offset: int = 0) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            started.set()
+            assert release.wait(timeout=2.0)
+        assert data == b"next-write"
+        assert initial_offset == 7
+
+    manager = MagicMock()
+    manager.write.side_effect = blocking_write
+    mocker.patch("mcubridge.transport.serial.PwTransferManager", return_value=manager)
+
+    transport = SerialTransport(runtime_config, runtime_state, None)
+    port = MagicMock(spec=serial.Serial)
+    port.is_open = True
+    transport.serial = port
+
+    first = asyncio.create_task(transport.transfer_write(0x4D454741, b"cancelled-write"))
+    assert await asyncio.to_thread(started.wait, 1.0)
+
+    first.cancel()
+    await asyncio.sleep(0)
+    first.cancel()
+    await asyncio.sleep(0)
+
+    second = asyncio.create_task(transport.transfer_write(0x4D454741, b"next-write", offset=7))
+    await asyncio.sleep(0)
+    assert not first.done()
+    assert not second.done()
+    assert manager.write.call_count == 1
+    assert _private_attribute(transport, "_transfer_lock").locked()
+    assert runtime_state.metrics.pw_transfer_aborts == 0
+
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    await second
+
+    assert calls == 2
+    assert manager.write.call_count == 2
+    manager.write.assert_any_call(0x4D454741, b"cancelled-write", initial_offset=0)
+    manager.write.assert_any_call(0x4D454741, b"next-write", initial_offset=7)
+    assert runtime_state.metrics.pw_transfer_aborts == 1
+    assert runtime_state.metrics.pw_transfer_writes == 1
+    assert runtime_state.metrics.pw_transfer_bytes_written == len(b"next-write")
+    assert runtime_state.metrics.pw_transfer_failures == 0
+    assert not _private_attribute(transport, "_transfer_lock").locked()
+
+
+async def test_pw_transfer_cancellation_drains_worker_failure_before_next_read(
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
+    mocker: MockerFixture,
+) -> None:
+    """A worker failure after cancellation is consumed before the next transfer starts."""
+    import threading
+
+    started = threading.Event()
+    release = threading.Event()
+    calls = 0
+
+    def blocking_read(_resource_id: int, *, initial_offset: int = 0) -> bytes:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            started.set()
+            assert release.wait(timeout=2.0)
+            raise OSError("MCU transfer worker failed")
+        return b"recovered"
+
+    manager = MagicMock()
+    manager.read.side_effect = blocking_read
+    mocker.patch("mcubridge.transport.serial.PwTransferManager", return_value=manager)
+
+    transport = SerialTransport(runtime_config, runtime_state, None)
+    port = MagicMock(spec=serial.Serial)
+    port.is_open = True
+    transport.serial = port
+
+    cancelled = asyncio.create_task(transport.transfer_read(0x4D454741))
+    assert await asyncio.to_thread(started.wait, 1.0)
+
+    cancelled.cancel()
+    await asyncio.sleep(0)
+    assert not cancelled.done()
+    assert _private_attribute(transport, "_transfer_lock").locked()
+
+    next_transfer = asyncio.create_task(transport.transfer_read(0x4D454741))
+    await asyncio.sleep(0)
+    assert manager.read.call_count == 1
+    assert not next_transfer.done()
+
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await cancelled
+    assert await next_transfer == b"recovered"
+
+    assert calls == 2
+    assert manager.read.call_count == 2
+    assert runtime_state.metrics.pw_transfer_aborts == 1
+    assert runtime_state.metrics.pw_transfer_reads == 1
+    assert runtime_state.metrics.pw_transfer_bytes_read == len(b"recovered")
+    assert runtime_state.metrics.pw_transfer_failures == 0
+    assert not _private_attribute(transport, "_transfer_lock").locked()
+
+
+async def test_stop_waits_for_active_pw_transfer_worker_before_session_cleanup(
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
+    mocker: MockerFixture,
+) -> None:
+    """Transport shutdown cannot finish or discard the manager under an active worker."""
+    import threading
+
+    started = threading.Event()
+    release = threading.Event()
+    manager = MagicMock()
+
+    def blocking_read(_resource_id: int, *, initial_offset: int = 0) -> bytes:
+        started.set()
+        assert release.wait(timeout=2.0)
+        return b"shutdown-drained"
+
+    manager.read.side_effect = blocking_read
+    mocker.patch("mcubridge.transport.serial.PwTransferManager", return_value=manager)
+
+    transport = SerialTransport(runtime_config, runtime_state, None)
+    port = MagicMock(spec=serial.Serial)
+    port.is_open = True
+    transport.serial = port
+
+    transfer = asyncio.create_task(transport.transfer_read(0x4D454741))
+    assert await asyncio.to_thread(started.wait, 1.0)
+
+    stop = asyncio.create_task(transport.stop())
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    assert not stop.done()
+    assert _private_attribute(transport, "_transfer_lock").locked()
+    assert _private_attribute(transport, "_transfer_manager") is manager
+
+    release.set()
+    assert await transfer == b"shutdown-drained"
+    await stop
+
+    assert port.close.called
+    assert _private_attribute(transport, "_transfer_manager") is None
+    assert not _private_attribute(transport, "_transfer_lock").locked()
+    assert runtime_state.metrics.pw_transfer_reads == 1

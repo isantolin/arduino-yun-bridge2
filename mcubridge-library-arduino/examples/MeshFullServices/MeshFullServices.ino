@@ -104,6 +104,7 @@ void setup() {
     digitalWrite(LED_BUILTIN, HIGH);
     Console.begin();
     Console.println(F("[BOOT] OK"));
+    PW_LOG_INFO("PHYSICAL_MEGA_PW_LOG_ACCEPTANCE");
   }
 }
 

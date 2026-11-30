@@ -113,6 +113,7 @@ def test_pw_tokenizer_loads_multi_target_database_directory(
     formats = {
         "mega.pw_tokenizer.csv": "AVR Mega booted",
         "samd.pw_tokenizer.csv": "SAMD21 booted",
+        "esp32.pw_tokenizer.csv": "ESP32-S3 booted",
     }
     encoded: list[tuple[int, str]] = []
     for filename, message in formats.items():

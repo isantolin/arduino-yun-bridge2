@@ -5,7 +5,6 @@
 #include "services/DataStore.h"
 
 #include <pw_span/span.h>
-#include <utility>
 
 #include "Bridge.h"
 
@@ -34,7 +33,7 @@ void DataStoreClass::get(etl::string_view key,
   rpc_pb_DatastoreGet p = rpc_pb_DatastoreGet_init_default;
   bridge::pb::copy_string(p.key, sizeof(p.key), key);
 
-  _pending_get_handler = std::move(handler);
+  _pending_get_handler = static_cast<decltype(handler)&&>(handler);
   _get_call = Bridge.dataStoreClient().Get(
       p,
       [](const rpc_pb_DatastoreGetResponse& resp, pw::Status status) {
@@ -50,7 +49,7 @@ void DataStoreClass::_onResponse(const rpc_pb_DatastoreGetResponse& msg,
     return;
   }
   if (_pending_get_handler != nullptr) {
-    GetHandler handler = std::move(_pending_get_handler);
+    GetHandler handler = static_cast<decltype(_pending_get_handler)&&>(_pending_get_handler);
     _pending_get_handler = {};
     handler(etl::string_view(),
             pw::span<const uint8_t>(msg.value.bytes, msg.value.size));

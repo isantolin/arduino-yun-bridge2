@@ -106,22 +106,18 @@ class _TlsRpcPeer:
                 wait_write = False
                 with self._ssl_lock:
                     if self._closed:
-                        # A closed transport drops outbound frames. Pigweed's
-                        # transfer retry/timeout logic then terminates the
-                        # operation instead of leaking an exception from its
-                        # background _handle_chunk task.
-                        return
+                        raise ConnectionError("TLS transport is closed")
                     try:
                         sent = self._sock.send(view)
                     except ssl.SSLWantReadError:
                         wait_read = True
                     except (ssl.SSLWantWriteError, BlockingIOError):
                         wait_write = True
-                    except OSError:
-                        return
+                    except OSError as exc:
+                        raise ConnectionError("TLS transport send failed") from exc
                     else:
                         if sent == 0:
-                            return
+                            raise ConnectionError("TLS transport closed during send")
                         view = view[sent:]
                 if wait_read:
                     select.select([self._sock], [], [], 0.05)

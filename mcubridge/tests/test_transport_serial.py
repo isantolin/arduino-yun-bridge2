@@ -2171,3 +2171,61 @@ async def test_pw_transfer_repeated_cancellation_drains_write_worker_and_release
     assert runtime_state.metrics.pw_transfer_bytes_written == len(b"next-write")
     assert runtime_state.metrics.pw_transfer_failures == 0
     assert not _private_attribute(transport, "_transfer_lock").locked()
+
+
+
+async def test_pw_transfer_cancellation_drains_worker_failure_before_next_read(
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
+    mocker: MockerFixture,
+) -> None:
+    """A worker failure after cancellation is consumed before the next transfer starts."""
+    import threading
+
+    started = threading.Event()
+    release = threading.Event()
+    calls = 0
+
+    def blocking_read(_resource_id: int, *, initial_offset: int = 0) -> bytes:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            started.set()
+            assert release.wait(timeout=2.0)
+            raise OSError("MCU transfer worker failed")
+        return b"recovered"
+
+    manager = MagicMock()
+    manager.read.side_effect = blocking_read
+    mocker.patch("mcubridge.transport.serial.PwTransferManager", return_value=manager)
+
+    transport = SerialTransport(runtime_config, runtime_state, None)
+    port = MagicMock(spec=serial.Serial)
+    port.is_open = True
+    transport.serial = port
+
+    cancelled = asyncio.create_task(transport.transfer_read(0x4D454741))
+    assert await asyncio.to_thread(started.wait, 1.0)
+
+    cancelled.cancel()
+    await asyncio.sleep(0)
+    assert not cancelled.done()
+    assert _private_attribute(transport, "_transfer_lock").locked()
+
+    next_transfer = asyncio.create_task(transport.transfer_read(0x4D454741))
+    await asyncio.sleep(0)
+    assert manager.read.call_count == 1
+    assert not next_transfer.done()
+
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await cancelled
+    assert await next_transfer == b"recovered"
+
+    assert calls == 2
+    assert manager.read.call_count == 2
+    assert runtime_state.metrics.pw_transfer_aborts == 1
+    assert runtime_state.metrics.pw_transfer_reads == 1
+    assert runtime_state.metrics.pw_transfer_bytes_read == len(b"recovered")
+    assert runtime_state.metrics.pw_transfer_failures == 0
+    assert not _private_attribute(transport, "_transfer_lock").locked()

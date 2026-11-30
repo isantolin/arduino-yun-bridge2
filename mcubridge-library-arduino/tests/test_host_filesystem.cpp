@@ -203,7 +203,7 @@ TEST(HostFilesystem, FilesystemUploadValidationAndUnavailable) {
   // Unavailable RPC TX emits UNAVAILABLE and returns false.
   g_fs_last_status = pw::OkStatus();
   g_fs_status_count = 0;
-  Bridge.onStatus(BridgeClass::StatusHandler::create<capture_fs_status>());
+  Bridge.onStatus(BridgeClass::StatusHandler(&capture_fs_status));
   ba.setTxEnabled(false);
   EXPECT_FALSE(FileSystem.upload(
       "offline.bin", pw::span<const uint8_t>(payload.data(), payload.size())));
@@ -411,7 +411,7 @@ TEST(HostFilesystem, TransferHandlerAndBridgeLifecycleRegression) {
 
   g_fs_last_status = pw::OkStatus();
   g_fs_status_count = 0;
-  Bridge.onStatus(BridgeClass::StatusHandler::create<capture_fs_status>());
+  Bridge.onStatus(BridgeClass::StatusHandler(&capture_fs_status));
   // Enqueue 3 non-initial chunks without polling -> overflows the 2-slot
   // cooperative event queue (ProcessServerChunk enqueues directly).
   send_transfer_read_chunk(

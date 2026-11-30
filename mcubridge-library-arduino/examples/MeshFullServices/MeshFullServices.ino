@@ -96,7 +96,7 @@ void setup() {
   Bridge.begin(rpc::RPC_DEFAULT_BAUDRATE, BRIDGE_SERIAL_SHARED_SECRET);
 
   Mailbox.registerMessageCallback(
-      MailboxClass::MessageCallback::create<onMailboxMessage>());
+      MailboxClass::MessageCallback(&onMailboxMessage));
 
   Bridge.awaitSynchronization();
 
@@ -192,6 +192,6 @@ void loop() {
     Console.println(bridge::hal::getFreeMemory());
 
     DataStore.get("fleet/shared_key",
-                  DataStoreClass::GetHandler::create<onDataStoreRead>());
+                  DataStoreClass::GetHandler(&onDataStoreRead));
   }
 }

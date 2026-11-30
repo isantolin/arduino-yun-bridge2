@@ -12,7 +12,6 @@
 
 #include <Arduino.h>
 #include <stddef.h>
-#include <utility>
 #include <stdint.h>
 
 #if defined(ARDUINO_ARCH_AVR)
@@ -203,7 +202,7 @@ class BridgeClass {
 
   using StatusHandler = pw::InlineFunction<
       void(pw::Status, pw::span<const uint8_t>), 2U * sizeof(void*)>;
-  void onStatus(StatusHandler&& handler) { _status_handler = std::move(handler); }
+  void onStatus(StatusHandler&& handler) { _status_handler = static_cast<decltype(handler)&&>(handler); }
 
   void emitStatus(pw::Status s, pw::span<const uint8_t> p = {}) {
     if (_status_handler != nullptr) {

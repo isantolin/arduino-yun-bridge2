@@ -378,7 +378,7 @@ TEST(BridgeComponents, ProcessEdges) {
   // 8. Safe state with invalid handler
   Bridge.enterSafeState();
   ProcessType::ProcessRunHandler empty_run_handler;
-  Process.runAsync("ls", {}, std::move(empty_run_handler));
+  Process.runAsync("ls", {}, static_cast<decltype(empty_run_handler)&&>(empty_run_handler));
 
   reset_bridge_comp(stream);
 

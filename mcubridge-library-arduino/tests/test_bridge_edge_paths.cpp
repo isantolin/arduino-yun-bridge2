@@ -176,7 +176,7 @@ TEST_F(BridgeEdgePathsFixture, DispatchValidPayloadHandlersUniqueSeq) {
                   rpc_pb_ProcessRunAsyncResponse_fields, pr_resp);
 
   // 16. ProcessPoll response
-  Process.poll(123, ProcessType::ProcessPollHandler(&capture_poll_handler));
+  Process.poll(123, ProcessType::ProcessPollHandler(&on_process_poll));
   rpc_pb_ProcessPollResponse pp_resp = rpc_pb_ProcessPollResponse_init_default;
   pp_resp.status = 0;
   pp_resp.exit_code = 0;
@@ -1481,7 +1481,7 @@ TEST_F(BridgeEdgePathsFixture,
   Mailbox.onLost();
   g_edge_mailbox_calls = 0U;
   Mailbox.registerMessageCallback(
-      MailboxClass::MessageCallback(&my_message_callback));
+      MailboxClass::MessageCallback(&on_edge_mailbox_msg));
   Mailbox._enqueue(pw::span<const uint8_t>());
   Mailbox.process();
   EXPECT_EQ(0U, g_edge_mailbox_calls);

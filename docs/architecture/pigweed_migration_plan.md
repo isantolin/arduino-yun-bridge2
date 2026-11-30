@@ -304,6 +304,14 @@ La lista técnica detallada y los criterios por etapa son autoritativos en `avr_
 - **Prioridad arquitectónica principal:** sustituir el dispatcher manual MCU → Linux por un `pw::rpc::Server` upstream dentro del proceso del daemon, sin sidecar ni segunda tabla de dispatch. Python conserva UART/HDLC/AEAD y asyncio como runtime.
 - **Bazel puro AVR:** continúa como workstream independiente; no está completado mientras firmware, probes, emulador, generación y exportación Arduino dependan de CMake/Python/compilación manual.
 
+## Actualización ETL → Pigweed — PR #171 (29 de noviembre de 2026)
+
+- **Implementación parcial en PR #171:** los cinco usos productivos de `etl::delegate` fueron sustituidos por `pw::InlineFunction`: `BridgeClass::StatusHandler`, callbacks de `ProcessClass`, callbacks de `MailboxClass`, callback de `DataStoreClass` y sink de salida AEAD chunked.
+- **Memoria:** cada tipo usa almacenamiento inline acotado de `2 * sizeof(void*)`; no se habilita `PW_FUNCTION_ENABLE_DYNAMIC_ALLOCATION` ni se introduce un allocator. Los callbacks retenidos se transfieren mediante referencias rvalue y conversiones `static_cast<T&&>` del lenguaje C++, sin incluir `<utility>` ni depender de la STL; las invocaciones de callbacks de una sola operación los consumen y limpian el estado pendiente.
+- **API pública:** los callbacks que se guardan deben pasarse como temporales `pw::InlineFunction` o moverse explícitamente desde una variable existente. Los ejemplos y tests C++ fueron adaptados a esa semántica move-only.
+- **Cobertura modificada:** Bridge status, Process unary handlers, Mailbox callbacks, DataStore Get callback y AEAD chunk sink; tests host y sketches de ejemplo actualizados.
+- **Validación:** el PR está abierto. Al actualizar esta sección no hay runs ni status checks de CI reportados para el HEAD actual; por tanto, la compilación AVR/host y los tests todavía no están validados. No marcar esta etapa como cerrada hasta obtener CI verde y revisar cualquier regresión.
+- **Residuos ETL no cubiertos por este PR:** `etl::string_view`, `etl::array`, `etl::pair`, `etl::algorithm`, `etl::optional`, `etl::index_sequence`, `etl::debounce`, `etl::fsm` y el soporte de errores ETL. Cada grupo requiere una decisión de API/almacenamiento/compatibilidad separada. En particular, no sustituir `etl::fsm` por una FSM manual ni cambiar los arrays que viven en PROGMEM por almacenamiento RAM.
 
 ## Actualización de migración Bazel — 30 de noviembre de 2026
 

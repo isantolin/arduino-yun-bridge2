@@ -6,9 +6,11 @@ import asyncio
 import functools
 import inspect
 import logging
+import os
 import operator
 import stat
 import time
+import uuid
 from collections.abc import Awaitable, Callable, Coroutine
 from pathlib import Path
 from typing import Any, ClassVar, Final, cast
@@ -378,6 +380,16 @@ class BridgeService:
 
     # --- Lifecycle ---
 
+    async def _drain_background_tasks(self) -> None:
+        """Cancel and await fallback tasks created outside the daemon TaskGroup."""
+        self._tg = None
+        pending = tuple(self._background_tasks)
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        self._background_tasks.difference_update(pending)
+
     def cleanup(self) -> None:
         self.ubus_service.stop()
         self.clock_sync.fsm.disconnect()
@@ -411,7 +423,7 @@ class BridgeService:
         self.handshake.clear_handshake_expectations()
         serial = self.serial
         if serial:
-            await serial.reset()
+            await serial.reset(close_output=True)
 
     async def reset_link(self) -> bool:
         """Reset MCU serial link and clear pending expectations. [SIL-2]"""
@@ -681,8 +693,22 @@ class BridgeService:
                 logger.error("Disk usage check failed", error=str(exc))
             ap = anyio.Path(path)
             await ap.parent.mkdir(parents=True, exist_ok=True)
-            await ap.write_bytes(data)
-            return True
+            # Publish complete files atomically: readers never observe a
+            # partially written destination after cancellation or I/O failure.
+            temporary_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+            try:
+                await anyio.Path(temporary_path).write_bytes(data)
+                await anyio.to_thread.run_sync(os.replace, temporary_path, path)
+                return True
+            finally:
+                try:
+                    await anyio.Path(temporary_path).unlink()
+                except FileNotFoundError as exc:
+                    logger.debug(
+                        "Atomic transfer temporary file already published",
+                        path=str(temporary_path),
+                        error=str(exc),
+                    )
 
     def get_cloud_transfer_manager(self) -> PwTransferManager:
         if self.cloud_rpc_client is None:
@@ -699,15 +725,40 @@ class BridgeService:
             )
         return cast(PwTransferManager, self.cloud_transfer_manager)
 
-    async def cloud_transfer_read(self, resource_id: int) -> bytes:
+    async def _reset_cloud_transfer_session(self) -> None:
+        """Discard the cloud Manager only after its blocking operation has exited."""
+        async with self._cloud_transfer_lock:
+            self.cloud_transfer_manager = None
+
+    async def _run_cloud_transfer_in_worker[T](self, operation: Callable[[PwTransferManager], T]) -> T:
+        """Serialize cloud transfers and retain the role lock until the worker really exits."""
         async with self._cloud_transfer_lock:
             manager = self.get_cloud_transfer_manager()
-            return await asyncio.to_thread(manager.read, resource_id)
+            worker = asyncio.create_task(asyncio.to_thread(operation, manager))
+            try:
+                return await asyncio.shield(worker)
+            except asyncio.CancelledError:
+                # asyncio cannot stop a running thread. Drain it while retaining
+                # the lock so another operation cannot overlap the same Manager.
+                drain = asyncio.gather(worker, return_exceptions=True)
+                while not drain.done():
+                    try:
+                        await asyncio.shield(drain)
+                    except asyncio.CancelledError:
+                        continue
+                outcomes = drain.result()
+                if outcomes and isinstance(outcomes[0], BaseException):
+                    logger.debug(
+                        "pw_transfer cloud worker failed after caller cancellation",
+                        error=str(outcomes[0]),
+                    )
+                raise
+
+    async def cloud_transfer_read(self, resource_id: int) -> bytes:
+        return await self._run_cloud_transfer_in_worker(lambda manager: manager.read(resource_id))
 
     async def cloud_transfer_write(self, resource_id: int, data: bytes) -> None:
-        async with self._cloud_transfer_lock:
-            manager = self.get_cloud_transfer_manager()
-            await asyncio.to_thread(manager.write, resource_id, data)
+        await self._run_cloud_transfer_in_worker(lambda manager: manager.write(resource_id, data))
 
     async def file_transfer_push_to_linux(
         self, req: cloud_gateway_pb2.FileTransferSyncRequest
@@ -1105,6 +1156,7 @@ class BridgeService:
                     except (lmdb.Error, OSError) as exc:
                         logger.debug("cloud_spool close failed during teardown", error=str(exc))
                     self.cloud_spool = None
+                await self._drain_background_tasks()
                 self.cleanup()
                 STATUS_FILE.unlink(missing_ok=True)
                 self.lifecycle_fsm.stop()
@@ -1244,10 +1296,14 @@ class BridgeService:
         finally:
             for task in tuple(session_tasks):
                 task.cancel()
-            self.state.cloud_fsm.degrade()
+            # Prevent new transfers from acquiring a Manager tied to this
+            # session, then wait for cancelled transfer workers to drain.
             self.cloud_writer = None
             self.cloud_rpc_client = None
-            self.cloud_transfer_manager = None
+            if session_tasks:
+                await asyncio.gather(*tuple(session_tasks), return_exceptions=True)
+            await self._reset_cloud_transfer_session()
+            self.state.cloud_fsm.degrade()
             try:
                 writer.close()
                 await writer.wait_closed()

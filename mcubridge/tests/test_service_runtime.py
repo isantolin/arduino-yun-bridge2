@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -1798,6 +1799,33 @@ async def test_eeprom_write_failure_warns_about_partial_image(
     assert "may be partial" in resp.message
 
 
+async def test_eeprom_write_recovers_after_partial_failure_with_full_rewrite(
+    mock_bridge_service: BridgeService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A retry after a partial EEPROM write must resend the complete image from offset zero."""
+    svc = mock_bridge_service
+    assert svc.serial is not None
+    staged_image = AsyncMock(return_value=_EEPROM_IMAGE)
+    monkeypatch.setattr(svc, "cloud_transfer_read", staged_image)
+    program = AsyncMock(side_effect=[RuntimeError("transfer aborted after partial programming"), None])
+    monkeypatch.setattr(svc.serial, "transfer_write", program)
+
+    failed = await svc.eeprom_write(cloud_gateway_pb2.EepromSyncRequest())
+
+    assert failed.success is False
+    assert failed.bytes_transferred == 0
+    assert "may be partial" in failed.message
+
+    recovered = await svc.eeprom_write(cloud_gateway_pb2.EepromSyncRequest())
+
+    assert recovered.success is True
+    assert recovered.bytes_transferred == len(_EEPROM_IMAGE)
+    assert staged_image.await_count == 2
+    assert program.await_count == 2
+    assert program.await_args_list[0].args == (protocol.EEPROM_TRANSFER_RESOURCE_ID, _EEPROM_IMAGE)
+    assert program.await_args_list[1].args == (protocol.EEPROM_TRANSFER_RESOURCE_ID, _EEPROM_IMAGE)
+
+
 async def test_eeprom_write_gateway_staging_failure(
     mock_bridge_service: BridgeService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2105,6 +2133,110 @@ async def test_cloud_transfer_manager_lifecycle_and_operations(mock_bridge_servi
     mock_mgr.write.assert_called_once_with(8, b"written_bytes")
 
 
+async def test_cloud_transfer_cancellation_keeps_lock_until_worker_finishes(
+    mock_bridge_service: BridgeService,
+) -> None:
+    svc = mock_bridge_service
+    svc.cloud_rpc_client = MagicMock()
+    worker_started = threading.Event()
+    release_worker = threading.Event()
+    writes: list[tuple[int, bytes]] = []
+
+    class BlockingTransferManager:
+        def read(self, _resource_id: int) -> bytes:
+            worker_started.set()
+            release_worker.wait(timeout=2.0)
+            return b""
+
+        def write(self, resource_id: int, data: bytes) -> None:
+            writes.append((resource_id, data))
+
+    manager = BlockingTransferManager()
+    svc.cloud_transfer_manager = manager
+
+    first = asyncio.create_task(svc.cloud_transfer_read(2))
+    assert await asyncio.to_thread(worker_started.wait, 1.0)
+    first.cancel()
+    second = asyncio.create_task(svc.cloud_transfer_write(2, b"next"))
+    await asyncio.sleep(0.05)
+    first.cancel()
+    await asyncio.sleep(0.05)
+    assert not first.done()
+    assert writes == []
+
+    release_worker.set()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    await second
+    assert writes == [(2, b"next")]
+
+
+async def test_cloud_transfer_cancellation_drains_and_logs_worker_failure(
+    mock_bridge_service: BridgeService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    svc = mock_bridge_service
+    svc.cloud_rpc_client = MagicMock()
+    worker_started = threading.Event()
+    release_worker = threading.Event()
+    debug_log = MagicMock()
+    monkeypatch.setattr("mcubridge.services.runtime.logger.debug", debug_log)
+
+    class FailingTransferManager:
+        def read(self, _resource_id: int) -> bytes:
+            worker_started.set()
+            release_worker.wait(timeout=2.0)
+            raise RuntimeError("cloud transfer failed after cancellation")
+
+    svc.cloud_transfer_manager = FailingTransferManager()
+    transfer = asyncio.create_task(svc.cloud_transfer_read(2))
+    assert await asyncio.to_thread(worker_started.wait, 1.0)
+
+    transfer.cancel()
+    await asyncio.sleep(0)
+    release_worker.set()
+    with pytest.raises(asyncio.CancelledError):
+        await transfer
+
+    debug_log.assert_called_once_with(
+        "pw_transfer cloud worker failed after caller cancellation",
+        error="cloud transfer failed after cancellation",
+    )
+
+
+async def test_cloud_transfer_session_reset_waits_for_worker_and_discards_manager(
+    mock_bridge_service: BridgeService,
+) -> None:
+    svc = mock_bridge_service
+    svc.cloud_rpc_client = MagicMock()
+    worker_started = threading.Event()
+    release_worker = threading.Event()
+    managers: list[object] = []
+
+    class BlockingTransferManager:
+        def read(self, _resource_id: int) -> bytes:
+            worker_started.set()
+            release_worker.wait(timeout=2.0)
+            return b"complete"
+
+    manager = BlockingTransferManager()
+    managers.append(manager)
+    svc.cloud_transfer_manager = manager
+    transfer = asyncio.create_task(svc.cloud_transfer_read(2))
+    assert await asyncio.to_thread(worker_started.wait, 1.0)
+
+    reset_method_name = "_reset_cloud_transfer_session"
+    reset_cloud_transfer_session = getattr(svc, reset_method_name)
+    reset = asyncio.create_task(reset_cloud_transfer_session())
+    await asyncio.sleep(0.05)
+    assert not reset.done()
+    assert svc.cloud_transfer_manager is manager
+
+    release_worker.set()
+    assert await transfer == b"complete"
+    await reset
+    assert svc.cloud_transfer_manager is None
+
+
 async def test_file_transfer_default_resource_id_and_rpc_dispatch(
     mock_bridge_service: BridgeService, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -2134,6 +2266,42 @@ async def test_file_transfer_default_resource_id_and_rpc_dispatch(
     assert fetch_resp.success is True
     assert fetch_resp.bytes_transferred == len(b"dispatched_content")
     mock_write.assert_awaited_once_with(2, b"dispatched_content")
+
+
+async def test_write_with_quota_keeps_existing_file_when_atomic_publish_fails(
+    mock_bridge_service: BridgeService,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    svc = mock_bridge_service
+    target = tmp_path / "existing.bin"
+    target.write_bytes(b"original")
+    svc.config.file_system_root = str(tmp_path)
+
+    def fail_replace(_source: str | Path, _destination: str | Path) -> None:
+        raise OSError("simulated atomic publish failure")
+
+    monkeypatch.setattr("mcubridge.services.runtime.os.replace", fail_replace)
+
+    with pytest.raises(OSError, match="simulated atomic publish failure"):
+        await svc.write_with_quota(target, b"replacement")
+
+    assert target.read_bytes() == b"original"
+    assert list(tmp_path.glob(".existing.bin.*.tmp")) == []
+
+
+async def test_write_with_quota_atomically_publishes_complete_file(
+    mock_bridge_service: BridgeService,
+    tmp_path: Path,
+) -> None:
+    svc = mock_bridge_service
+    target = tmp_path / "new.bin"
+    svc.config.file_system_root = str(tmp_path)
+
+    assert await svc.write_with_quota(target, b"complete-payload")
+
+    assert target.read_bytes() == b"complete-payload"
+    assert list(tmp_path.glob(".new.bin.*.tmp")) == []
 
 
 async def test_write_with_quota_counts_regular_files_without_following_symlinks(
@@ -2202,3 +2370,42 @@ async def test_file_upload_without_serial_reports_unavailable(
     await asyncio.wait_for(status_reported.wait(), timeout=1.0)
 
     report_status_mock.assert_awaited_once_with(Status.UNAVAILABLE, 31, request)
+
+
+async def test_shutdown_drains_fallback_background_tasks(
+    mock_bridge_service: BridgeService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Tasks created outside the daemon TaskGroup cannot outlive runtime shutdown."""
+    svc = mock_bridge_service
+    started = asyncio.Event()
+    finalized = asyncio.Event()
+
+    async def pending_operation() -> None:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            finalized.set()
+
+    service_state = vars(svc)
+    background_tasks = cast(set[asyncio.Task[Any]], service_state["_background_tasks"])
+    task = asyncio.create_task(pending_operation())
+    background_tasks.add(task)
+    task.add_done_callback(background_tasks.discard)
+    await started.wait()
+
+    def no_supervised_tasks(
+        _service: Any,
+        *,
+        fatal_exception_map: dict[str, type[BaseException]] | None = None,
+    ) -> list[tuple[str, Callable[[], Any], tuple[type[BaseException], ...]]]:
+        del fatal_exception_map
+        return []
+
+    monkeypatch.setattr(protocol, "build_supervised_tasks", no_supervised_tasks)
+    await svc.run()
+
+    assert task.cancelled()
+    assert finalized.is_set()
+    assert not background_tasks
+    assert service_state["_tg"] is None

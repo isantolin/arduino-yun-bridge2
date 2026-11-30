@@ -644,6 +644,14 @@ class GatewayTransportSession : public SessionControl {
         transfer_thread_.Terminate();
         transfer_worker_.join();
       }
+      // Termination may stop the transfer thread before it can deliver the
+      // normal OnTransferEnd callback. Reconcile the active gauge after join,
+      // when no callback can race this cleanup.
+      if (transfer_active_) {
+        transfer_metrics_.pw_transfer_server_aborts.Increment();
+        transfer_metrics_.pw_transfer_server_active.Decrement();
+        transfer_active_ = false;
+      }
     }
   }
 

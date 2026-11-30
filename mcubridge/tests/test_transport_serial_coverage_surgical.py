@@ -19,7 +19,22 @@ from tests.rpc_packet_utils import encode_rpc_packet
 from mcubridge.protocol import protocol
 from mcubridge.security.security import LinkCipher, derive_link_keys
 from mcubridge.state.context import RuntimeState, create_runtime_state
-from mcubridge.transport.serial import SerialTransport
+from mcubridge.transport.serial import SerialTransport, decode_tokenized_log_payload
+
+
+def test_decode_tokenized_log_payload_without_failure_callback() -> None:
+    class FailedDetokenizedMessage:
+        def ok(self) -> bool:
+            return False
+
+        def __str__(self) -> str:
+            return "undecoded"
+
+    class FailedDetokenizer:
+        def detokenize(self, _data: bytes) -> FailedDetokenizedMessage:
+            return FailedDetokenizedMessage()
+
+    assert decode_tokenized_log_payload(b"\xff", cast(Any, FailedDetokenizer())) == "undecoded"
 
 
 def _make_config() -> RuntimeConfig:

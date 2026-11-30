@@ -171,6 +171,33 @@ def _write_and_flush(ser: serial.Serial, data: bytes) -> None:
     ser.flush()
 
 
+async def _drain_thread_task[T](worker: asyncio.Task[T]) -> T:
+    """Wait for a blocking thread worker even when the caller is cancelled repeatedly."""
+    joined = asyncio.gather(worker, return_exceptions=True)
+    while not joined.done():
+        try:
+            await asyncio.shield(joined)
+        except asyncio.CancelledError:
+            continue
+    outcome = joined.result()[0]
+    if isinstance(outcome, BaseException):
+        raise outcome
+    return outcome
+
+
+async def _run_blocking_worker[T](function: Callable[..., T], *args: Any, **kwargs: Any) -> T:
+    """Run blocking I/O without allowing cancellation to orphan its executor thread."""
+    worker = asyncio.create_task(asyncio.to_thread(function, *args, **kwargs))
+    try:
+        return await asyncio.shield(worker)
+    except asyncio.CancelledError:
+        try:
+            await _drain_thread_task(worker)
+        except (OSError, RuntimeError, ValueError) as exc:
+            logger.debug("Blocking I/O worker failed while draining cancellation", error=str(exc))
+        raise
+
+
 def close_serial_port(ser: serial.Serial) -> None:
     """Thread target to close the port and release its raw socket deterministically. [SIL-2]
 
@@ -228,6 +255,7 @@ class SerialTransport:
         except RuntimeError:
             self._event_loop = None
         self._rpc_write_tasks: set[asyncio.Task[bool]] = set()
+        self._rpc_output_enabled = True
         self._active_rpc_calls: set[Any] = set()
         # Directional routing only; pw_rpc.Client owns call lifecycle/correlation.
         self._active_client_route_keys: set[tuple[int, int, int, int]] = set()
@@ -286,13 +314,31 @@ class SerialTransport:
         except (AttributeError, OSError, ValueError) as e:
             raise RuntimeError(f"UART access failed: {e}") from e
 
-    async def reset(self) -> None:
+    async def _drain_rpc_write_tasks(self) -> None:
+        """Cancel and await every queued serial RPC writer before session teardown."""
+        while self._rpc_write_tasks:
+            pending = tuple(self._rpc_write_tasks)
+            for task in pending:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+            # Done callbacks normally remove tasks from the set on the next loop
+            # iteration. Remove completed entries defensively if the loop is closing.
+            self._rpc_write_tasks.difference_update(task for task in pending if task.done())
+
+    async def reset(self, *, close_output: bool = False) -> None:
+        # Close the output gate before cancelling calls: a Pigweed callback may be
+        # queued from its worker thread while teardown is beginning.
+        self._rpc_output_enabled = False
         for call in tuple(self._active_rpc_calls):
             cancel_rpc_call(call, "Unable to cancel pending Pigweed RPC during reset")
         self.cancel_pin_stream()
         self._active_rpc_calls.clear()
         self._active_client_route_keys.clear()
         self._stream_event_queue.clear()
+        await self._drain_rpc_write_tasks()
+        if not close_output and not self.stop_event.is_set():
+            self._rpc_output_enabled = True
 
     def cancel_pin_stream(self) -> bool:
         """Explicitly cancel every active server-streaming RPC call."""
@@ -352,23 +398,38 @@ class SerialTransport:
             logger.info("Connecting to MCU via serial port", port=self.config.serial_port)
 
         try:
-            self.serial = await asyncio.to_thread(
-                serial.serial_for_url,
-                url,
-                baudrate=connect_baud,
-                timeout=0.1,
-                write_timeout=2.0,
-                xonxoff=False,
-                rtscts=False,
-                dsrdtr=False,
+            open_worker = asyncio.create_task(
+                asyncio.to_thread(
+                    serial.serial_for_url,
+                    url,
+                    baudrate=connect_baud,
+                    timeout=0.1,
+                    write_timeout=2.0,
+                    xonxoff=False,
+                    rtscts=False,
+                    dsrdtr=False,
+                )
             )
+            try:
+                self.serial = await asyncio.shield(open_worker)
+            except asyncio.CancelledError:
+                # Preserve the returned handle so the enclosing finally block can
+                # close it instead of leaking a port opened after cancellation.
+                try:
+                    self.serial = await _drain_thread_task(open_worker)
+                except (OSError, RuntimeError, ValueError) as exc:
+                    logger.debug("Serial open worker failed during cancellation", error=str(exc))
+                raise
             self.state.serial_writer = self.serial
+            self._rpc_output_enabled = True
             if not is_network:
                 await self.toggle_dtr()
 
             try:
                 async with asyncio.TaskGroup() as tg:
                     serial_dev = self.serial
+                    if serial_dev is None:
+                        raise RuntimeError("Serial port was not initialized")
                     read_task = tg.create_task(self.read_loop(serial_dev), name="mcubridge-serial-read")
                     stop_task = tg.create_task(self.stop_event.wait(), name="mcubridge-serial-stop")
 
@@ -405,14 +466,19 @@ class SerialTransport:
                         except (OSError, RuntimeError, ValueError, TypeError) as e:
                             logger.error("Error during transport disconnect cleanup", error=str(e))
         finally:
-            self.state.serial_writer = None
-            if self.serial:
-                await self._close_serial_handle(self.serial, "cleanup")
-                self.serial = None
-            # A pw_transfer Manager is bound to the old RPC/serial session. Do not
-            # allow it to survive reconnect; wait for any shielded worker to finish
-            # before dropping it so the AVR's single transfer role cannot overlap.
-            await self._reset_transfer_session()
+            # Teardown must complete even when the connection task is cancelled.
+            with anyio.CancelScope(shield=True):
+                # Cancel and drain all client RPC writer tasks while the old session
+                # is still identifiable; no task may outlive the serial connection.
+                await self.reset(close_output=True)
+                self.state.serial_writer = None
+                if self.serial:
+                    await self._close_serial_handle(self.serial, "cleanup")
+                    self.serial = None
+                # A pw_transfer Manager is bound to the old RPC/serial session. Do not
+                # allow it to survive reconnect; wait for any shielded worker to finish
+                # before dropping it so the AVR's single transfer role cannot overlap.
+                await self._reset_transfer_session()
 
     async def _close_serial_handle(self, serial_port: serial.Serial, context: str) -> None:
         """Cancel pending pyserial I/O and close the port on a worker thread."""
@@ -422,7 +488,7 @@ class SerialTransport:
         except (AttributeError, OSError) as exc:
             logger.debug("Failed to cancel pending serial I/O", context=context, error=str(exc))
         try:
-            await asyncio.to_thread(close_serial_port, serial_port)
+            await _run_blocking_worker(close_serial_port, serial_port)
         except (AttributeError, OSError) as exc:
             logger.error("Failed to close serial port", context=context, error=str(exc))
 
@@ -437,15 +503,17 @@ class SerialTransport:
                         self.serial.dtr = True
                         time.sleep(1.8)
 
-                await asyncio.to_thread(_dtr_pulse)
+                await _run_blocking_worker(_dtr_pulse)
         except (AttributeError, OSError, ValueError, RuntimeError) as exc:
             logger.error("Unable to toggle DTR", port=self.config.serial_port, error=str(exc))
 
     async def stop(self) -> None:
         self.stop_event.set()
-        await self.reset()
-        if self.serial:
-            await self._close_serial_handle(self.serial, "stop")
+        with anyio.CancelScope(shield=True):
+            await self.reset(close_output=True)
+            if self.serial:
+                await self._close_serial_handle(self.serial, "stop")
+            await self._reset_transfer_session()
 
     async def feed_data(self, data: bytes | memoryview) -> None:
         """Feed incoming serial bytes into the HDLC frame decoder and dispatch valid frames."""
@@ -469,7 +537,7 @@ class SerialTransport:
     async def read_loop(self, ser: serial.Serial) -> None:
         while not self.stop_event.is_set():
             try:
-                packet_with_sep = await asyncio.to_thread(
+                packet_with_sep = await _run_blocking_worker(
                     ser.read_until, protocol.FRAME_DELIMITER, protocol.MAX_SERIAL_FRAME_BYTES
                 )
                 if packet_with_sep:
@@ -705,6 +773,8 @@ class SerialTransport:
 
     def _queue_rpc_packet_on_loop(self, packet: bytes, rpc_packet: RpcPacket | None) -> None:
         """Update client routing direction and create the serial writer task."""
+        if not self._rpc_output_enabled or self.stop_event.is_set():
+            return
         if rpc_packet is not None:
             packet_key = self._rpc_packet_key(rpc_packet)
             if rpc_packet.type == PacketType.REQUEST:
@@ -719,7 +789,9 @@ class SerialTransport:
             self._rpc_write_tasks.discard(completed)
             try:
                 written = completed.result()
-            except (asyncio.CancelledError, OSError, RuntimeError) as exc:
+            except asyncio.CancelledError:
+                return
+            except (OSError, RuntimeError, ValueError) as exc:
                 logger.error("Pigweed RPC packet write task failed", error=str(exc))
                 return
             if not written:
@@ -773,7 +845,7 @@ class SerialTransport:
 
             write_started = time.monotonic()
             try:
-                await asyncio.to_thread(_write_and_flush, serial_port, encoded)
+                await _run_blocking_worker(_write_and_flush, serial_port, encoded)
             except (AttributeError, OSError, RuntimeError, ValueError) as exc:
                 self.state.metrics.serial_failures += 1
                 logger.error("Serial write failed", label=label, error=str(exc))

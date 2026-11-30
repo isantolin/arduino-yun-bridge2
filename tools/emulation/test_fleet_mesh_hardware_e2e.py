@@ -353,7 +353,7 @@ async def get_node_version_with_reconnect(node: NodeRuntime) -> mcu_wire_pb2.Ver
                 major=response.major,
                 minor=response.minor,
             )
-        except (RuntimeError, TimeoutError, ConnectionError, OSError) as exc:
+        except (RuntimeError, OSError) as exc:
             logger.warning(
                 "GetVersion attempt failed; reconnecting with a fresh Gateway session...",
                 node=node.name,
@@ -446,9 +446,9 @@ async def verify_mesh_interoperability(nodes: tuple[NodeRuntime, ...]) -> bool:
     return True
 
 
-# ADR-0007: a partial image keeps the emulated run short; the per-byte cost
-# is logged so the full 4,080-byte write time can be extrapolated.
-_EEPROM_PROBE = bytes((0xA5 ^ i) & 0xFF for i in range(128))
+# ADR-0007: exercise the complete exposed EEPROM resource, not only a prefix.
+# This verifies that a recovery rewrite can replace every byte from offset zero.
+_EEPROM_PROBE = bytes((0xA5 ^ i) & 0xFF for i in range(protocol.EEPROM_RESOURCE_MAX_BYTES))
 
 
 async def verify_eeprom_round_trip(node: NodeRuntime, stub: Any) -> bool:
@@ -473,18 +473,134 @@ async def verify_eeprom_round_trip(node: NodeRuntime, stub: Any) -> bool:
     if written != len(_EEPROM_PROBE) or image[: len(_EEPROM_PROBE)] != _EEPROM_PROBE:
         logger.error("EEPROM read-back mismatch", node=node.name, written=written, read=len(image))
         return False
-    per_byte = elapsed / len(_EEPROM_PROBE)
     logger.info(
-        "Node EEPROM round trip verified",
+        "Node full EEPROM resource rewrite and read-back verified",
         node=node.name,
         write_seconds=round(elapsed, 2),
         image_bytes=len(image),
-        extrapolated_full_write_seconds=round(per_byte * protocol.EEPROM_RESOURCE_MAX_BYTES, 1),
+        resource_bytes=protocol.EEPROM_RESOURCE_MAX_BYTES,
     )
     return True
 
 
 _FILE_UPLOAD_PROBE = b"MCUBRIDGE_UPLOAD_E6"
+
+
+async def verify_eeprom_interruption_recovery(node: NodeRuntime, log_collector: EmulationState) -> bool:
+    """Kill the AVR daemon during a full EEPROM write, reconnect, and rewrite/read back the image."""
+    if node.pty_path is None:
+        logger.error("Cannot test EEPROM recovery without a serial PTY", node=node.name)
+        return False
+
+    daemon = next((proc for proc in reversed(node.procs) if proc.poll() is None), None)
+    if daemon is None:
+        logger.error("Cannot test EEPROM recovery without a running daemon", node=node.name)
+        return False
+
+    logger.info("Starting full EEPROM write before forced daemon disconnect", node=node.name)
+    try:
+        async with bridge_session(host=CLOUD_HOST, port=CLOUD_PORT, device_id=node.name, timeout_ms=120000) as (
+            _channel,
+            stub,
+        ):
+            interrupted_write = asyncio.create_task(stub.write_mcu_eeprom(_EEPROM_PROBE, timeout_ms=120000))
+            # The AVR EEPROM handler advertises a one-byte write window. A full
+            # image takes seconds, so this leaves the transfer active before
+            # deliberately dropping the daemon's serial session.
+            await asyncio.sleep(1.0)
+            if interrupted_write.done():
+                try:
+                    result = interrupted_write.result()
+                except (asyncio.CancelledError, OSError, RuntimeError, ValueError) as exc:
+                    logger.error(
+                        "EEPROM write failed before the forced interruption",
+                        node=node.name,
+                        error=str(exc),
+                    )
+                else:
+                    logger.error(
+                        "EEPROM write completed before the forced interruption",
+                        node=node.name,
+                        bytes_transferred=result,
+                    )
+                return False
+
+            logger.warning("Forcing daemon disconnect during EEPROM pw_transfer", node=node.name)
+            await asyncio.to_thread(terminate_process_tree, [daemon], timeout=3.0)
+            done, _ = await asyncio.wait({interrupted_write}, timeout=3.0)
+            if done:
+                try:
+                    result = interrupted_write.result()
+                except asyncio.CancelledError as exc:
+                    logger.info(
+                        "Interrupted EEPROM RPC was cancelled with the daemon session",
+                        node=node.name,
+                        error_type=type(exc).__name__,
+                        error=str(exc),
+                    )
+                except Exception as exc:  # noqa: BLE001 - generated gRPC errors have no shared importable base here.
+                    logger.info(
+                        "Interrupted EEPROM RPC terminated with the daemon session",
+                        node=node.name,
+                        error_type=type(exc).__name__,
+                        error=str(exc),
+                    )
+                else:
+                    if result == len(_EEPROM_PROBE):
+                        logger.error(
+                            "EEPROM transfer unexpectedly completed during forced disconnect",
+                            node=node.name,
+                        )
+                        return False
+            else:
+                interrupted_write.cancel()
+                await asyncio.gather(interrupted_write, return_exceptions=True)
+    except (RuntimeError, TimeoutError, ConnectionError, OSError) as exc:
+        logger.error("EEPROM interruption setup failed", node=node.name, error=str(exc))
+        return False
+
+    node.status_file.unlink(missing_ok=True)
+    spawn_daemon_for_node(node, node.pty_path, log_collector)
+    if not wait_for_node_ready(node.status_file, timeout=60.0):
+        logger.error("Daemon did not recover synchronization after EEPROM interruption", node=node.name)
+        return False
+    if await get_node_version_with_reconnect(node) is None:
+        logger.error("Gateway did not restore the device session after daemon reconnect", node=node.name)
+        return False
+
+    logger.info("Rewriting complete EEPROM image after reconnect", node=node.name)
+    try:
+        async with bridge_session(host=CLOUD_HOST, port=CLOUD_PORT, device_id=node.name, timeout_ms=120000) as (
+            _channel,
+            stub,
+        ):
+            written = await stub.write_mcu_eeprom(_EEPROM_PROBE, timeout_ms=120000)
+            image = await stub.read_mcu_eeprom(timeout_ms=120000)
+    except (RuntimeError, OSError, ValueError) as exc:
+        logger.error(
+            "EEPROM recovery write/read failed after reconnect",
+            node=node.name,
+            error=str(exc),
+            error_type=type(exc).__name__,
+        )
+        return False
+
+    if written != len(_EEPROM_PROBE) or image != _EEPROM_PROBE:
+        logger.error(
+            "EEPROM recovery read-back mismatch",
+            node=node.name,
+            written=written,
+            expected=len(_EEPROM_PROBE),
+            received=len(image),
+        )
+        return False
+
+    logger.info(
+        "EEPROM interrupted-transfer recovery verified after daemon reconnect",
+        node=node.name,
+        bytes_transferred=written,
+    )
+    return True
 
 
 async def verify_file_upload(node: NodeRuntime) -> bool:
@@ -676,6 +792,10 @@ def run_fleet_mesh_hardware_e2e(timeout_seconds: float = 180.0) -> bool:
         failure = asyncio.run(verify_with_emulator_watchdog(nodes, emulators))
         if failure is not None:
             logger.error("Cross-node mesh verification failed", reason=failure)
+            return False
+
+        if not asyncio.run(verify_eeprom_interruption_recovery(node_mega, log_collector)):
+            logger.error("EEPROM interrupted-transfer recovery failed", node=node_mega.name)
             return False
 
         logger.info("Performing Rule 29 Post-Execution Status Audit on all 3 nodes...")

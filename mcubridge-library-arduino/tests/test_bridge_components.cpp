@@ -385,7 +385,7 @@ TEST(BridgeComponents, ProcessEdges) {
   // 9. Poll queue full path and empty response
   Process.reset();
   Process.poll(
-      10, ProcessType::ProcessPollHandler(&&));
+      10, ProcessType::ProcessPollHandler(&capture_poll_handler));
   Process.poll(
       11, ProcessType::ProcessPollHandler(&&));
 
@@ -514,17 +514,15 @@ TEST(BridgeComponents, DatastoreEdges) {
   DataStore._onResponse(ds_resp);
 
   // Pending gets full
-  auto dummy_handler =
-      DataStoreClass::GetHandler(&dummy_ds_edge_handler);
-  etl::array<int, 10> get_steps{};
+    etl::array<int, 10> get_steps{};
   etl::for_each(get_steps.begin(), get_steps.end(),
-                [&](int) { DataStore.get("k", DataStoreClass::GetHandler(&r22_ds_handler_1)); });
+                [&](int) { DataStore.get("k", DataStoreClass::GetHandler(&dummy_ds_edge_handler)); });
 
   // Valid handler with response
   DataStore.onLost();
   s_ds_edge_called = false;
   DataStore.get("k_valid",
-                DataStoreClass::GetHandler(&&));
+                DataStoreClass::GetHandler(&dummy_ds_valid_handler));
   rpc_pb_DatastoreGetResponse ds_resp_val =
       rpc_pb_DatastoreGetResponse_init_default;
   ds_resp_val.value.size = 2;
@@ -927,7 +925,7 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   s_rpc_status_calls = 0U;
   s_r22_poll_calls_1 = 0U;
   Process.poll(77,
-               ProcessType::ProcessPollHandler(&capture_poll_handler));
+               ProcessType::ProcessPollHandler(&r22_poll_handler_1));
   rpc_pb_ProcessPollResponse poll_err_resp =
       rpc_pb_ProcessPollResponse_init_default;
   invoke_rpc_response_with_status(ba, kProcSvc, kPollMeth,
@@ -1002,7 +1000,7 @@ TEST(BridgeComponents, DatastoreRpcCorrelationAndStatusPropagation) {
   s_rpc_status_calls = 0U;
   s_r22_ds_calls_1 = 0U;
   DataStore.get("missing",
-                DataStoreClass::GetHandler(&dummy_ds_edge_handler));
+                DataStoreClass::GetHandler(&r22_ds_handler_1));
   rpc_pb_DatastoreGetResponse empty_resp =
       rpc_pb_DatastoreGetResponse_init_default;
   invoke_rpc_response_with_status(ba, kDsSvc, kGetMeth,
@@ -1016,7 +1014,7 @@ TEST(BridgeComponents, DatastoreRpcCorrelationAndStatusPropagation) {
   // 3. SERVER_ERROR invokes on_error, emits status, frees slot for next call.
   s_rpc_status_calls = 0U;
   DataStore.get("denied",
-                DataStoreClass::GetHandler(&dummy_ds_edge_handler));
+                DataStoreClass::GetHandler(&r22_ds_handler_1));
   invoke_rpc_server_error(ba, kDsSvc, kGetMeth, pw::Status::PermissionDenied());
   EXPECT_EQ(1U, s_rpc_status_calls);
   EXPECT_EQ(static_cast<int>(pw::Status::PermissionDenied().code()),
@@ -1025,7 +1023,7 @@ TEST(BridgeComponents, DatastoreRpcCorrelationAndStatusPropagation) {
 
   // Subsequent get succeeds after error cleanup.
   DataStore.get("after_err",
-                DataStoreClass::GetHandler(&dummy_ds_edge_handler));
+                DataStoreClass::GetHandler(&r22_ds_handler_1));
   ok_resp.value.bytes[0] = 0xCDU;
   invoke_rpc_response_with_status(ba, kDsSvc, kGetMeth,
                                   rpc_pb_DatastoreGetResponse_fields, ok_resp,

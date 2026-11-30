@@ -110,7 +110,8 @@ def run_physical_mega(port: str, *, timeout_seconds: float, upload: bool, allow_
     try:
         if not allow_eeprom_overwrite:
             raise RuntimeError(
-                "EEPROM test overwrites the full 4,080-byte application resource; pass --allow-eeprom-overwrite to proceed"
+                "EEPROM test overwrites the full 4,080-byte application resource; "
+                "pass --allow-eeprom-overwrite to proceed"
             )
         if not Path(port).exists():
             raise RuntimeError(f"Serial port does not exist: {port}")

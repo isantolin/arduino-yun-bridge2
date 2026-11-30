@@ -155,7 +155,7 @@ TEST_F(BridgeEdgePathsFixture, DispatchValidPayloadHandlersUniqueSeq) {
 
   // 13. DataStoreGet response
   DataStore.get("edge_key",
-                DataStoreType::GetHandler::create<on_datastore_get>());
+                DataStoreType::GetHandler(&));
   rpc_pb_DatastoreGetResponse ds_resp =
       rpc_pb_DatastoreGetResponse_init_default;
   ds_resp.value.size = 4;
@@ -168,7 +168,7 @@ TEST_F(BridgeEdgePathsFixture, DispatchValidPayloadHandlersUniqueSeq) {
 
   // 15. ProcessRunAsync response
   Process.runAsync("ls", pw::span<const etl::string_view>(),
-                   ProcessType::ProcessRunHandler::create<on_process_run>());
+                   ProcessType::ProcessRunHandler(&));
   rpc_pb_ProcessRunAsyncResponse pr_resp =
       rpc_pb_ProcessRunAsyncResponse_init_default;
   pr_resp.pid = 123;
@@ -176,7 +176,7 @@ TEST_F(BridgeEdgePathsFixture, DispatchValidPayloadHandlersUniqueSeq) {
                   rpc_pb_ProcessRunAsyncResponse_fields, pr_resp);
 
   // 16. ProcessPoll response
-  Process.poll(123, ProcessType::ProcessPollHandler::create<on_process_poll>());
+  Process.poll(123, ProcessType::ProcessPollHandler(&));
   rpc_pb_ProcessPollResponse pp_resp = rpc_pb_ProcessPollResponse_init_default;
   pp_resp.status = 0;
   pp_resp.exit_code = 0;
@@ -225,10 +225,10 @@ TEST_F(BridgeEdgePathsFixture, DispatchMalformedPayloadPaths) {
 
   // Malformed responses
   DataStore.get("edge_key",
-                DataStoreType::GetHandler::create<on_datastore_get>());
+                DataStoreType::GetHandler(&));
   Process.runAsync("ls", pw::span<const etl::string_view>(),
-                   ProcessType::ProcessRunHandler::create<on_process_run>());
-  Process.poll(123, ProcessType::ProcessPollHandler::create<on_process_poll>());
+                   ProcessType::ProcessRunHandler(&));
+  Process.poll(123, ProcessType::ProcessPollHandler(&));
   pw::rpc::internal::Packet bad_pkt(
       pw::rpc::internal::pwpb::PacketType::RESPONSE, 1, kDsSvc,
       pw::tokenizer::Hash("Get"), 0,
@@ -500,7 +500,7 @@ TEST_F(BridgeEdgePathsFixture, ServiceCapacityAndSendFailEdges) {
       "key",
       etl::delegate<void(etl::string_view,
                          pw::span<const uint8_t>)>::create<on_datastore_get>());
-  Process.poll(123, ProcessType::ProcessPollHandler::create<on_process_poll>());
+  Process.poll(123, ProcessType::ProcessPollHandler(&));
   EXPECT_FALSE(Bridge.isSynchronized());
 }
 
@@ -1276,7 +1276,7 @@ TEST_F(BridgeEdgePathsFixture, PlaintextMalformedRpcFrameIsRejected) {
   auto& ba = TestAccessor::create(Bridge);
   ba.setSynchronized();
   g_edge_status_calls = 0U;
-  Bridge.onStatus(BridgeClass::StatusHandler::create<capture_edge_status>());
+  Bridge.onStatus(BridgeClass::StatusHandler(&capture_edge_status));
 
   const etl::array<uint8_t, 2> garbage = {0xFFU, 0xFFU};
   pw::stream::MemoryWriterBuffer<32> frame;
@@ -1362,7 +1362,7 @@ TEST_F(BridgeEdgePathsFixture, UnknownChannelRpcFrameEmitsServerErrorStatus) {
 
   g_edge_last_status = pw::OkStatus();
   g_edge_status_calls = 0U;
-  Bridge.onStatus(BridgeClass::StatusHandler::create<capture_edge_status>());
+  Bridge.onStatus(BridgeClass::StatusHandler(&capture_edge_status));
 
   EXPECT_TRUE(send_hdlc_rpc(ba, pw::tokenizer::Hash("rpc.pb.SystemService"),
                             pw::tokenizer::Hash("GetVersion"), {},
@@ -1383,7 +1383,7 @@ TEST_F(BridgeEdgePathsFixture, PreHandshakeMalformedRpcFrameEntersSafeState) {
 
   g_edge_last_status = pw::OkStatus();
   g_edge_status_calls = 0U;
-  Bridge.onStatus(BridgeClass::StatusHandler::create<capture_edge_status>());
+  Bridge.onStatus(BridgeClass::StatusHandler(&capture_edge_status));
 
   const etl::array<uint8_t, 3> garbage = {0xFFU, 0xFFU, 0xFFU};
   pw::stream::MemoryWriterBuffer<32> frame;
@@ -1482,7 +1482,7 @@ TEST_F(BridgeEdgePathsFixture,
   Mailbox.onLost();
   g_edge_mailbox_calls = 0U;
   Mailbox.registerMessageCallback(
-      MailboxClass::MessageCallback::create<on_edge_mailbox_msg>());
+      MailboxClass::MessageCallback(&));
   Mailbox._enqueue(pw::span<const uint8_t>());
   Mailbox.process();
   EXPECT_EQ(0U, g_edge_mailbox_calls);

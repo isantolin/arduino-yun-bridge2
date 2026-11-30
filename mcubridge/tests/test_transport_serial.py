@@ -788,12 +788,16 @@ async def test_serial_transport_process_hdlc_log_frame(
     runtime_config: RuntimeConfig, runtime_state: RuntimeState
 ) -> None:
     transport = SerialTransport(runtime_config, runtime_state, None)
+    peer_cipher = _install_link_cipher(runtime_config, runtime_state)
+    payload = b"\x01\x02\x03\x04"
     mock_frame = MagicMock()
     mock_frame.address = protocol.HDLC_ADDRESS_LOG
-    mock_frame.data = b"\x01\x02\x03\x04"
+    mock_frame.data = peer_cipher.encrypt(protocol.HDLC_ADDRESS_LOG, payload)
     mock_frame.raw_encoded = b"~test~"
     await transport.process_hdlc_frame(mock_frame)
-    assert runtime_state.metrics.serial_frames_received >= 1
+    assert runtime_state.metrics.serial_frames_received == 1
+    assert runtime_state.metrics.pw_log_frames_received == 1
+    assert runtime_state.metrics.pw_log_detokenize_failures == 1
 
 
 # ---------------------------------------------------------------------------

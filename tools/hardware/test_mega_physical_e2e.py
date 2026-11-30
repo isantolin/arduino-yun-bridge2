@@ -34,6 +34,7 @@ from tools.emulation.emulation_runner import (
 from tools.emulation.test_fleet_mesh_hardware_e2e import (
     NodeRuntime,
     ensure_firmware_compiled,
+    get_node_version_with_reconnect,
     spawn_daemon_for_node,
     verify_eeprom_interruption_recovery,
     wait_for_firmware_uart_ready,
@@ -83,6 +84,16 @@ def wait_for_log_marker(state: EmulationState, marker: str, timeout_seconds: flo
                 return True
         time.sleep(0.1)
     return False
+
+
+async def verify_physical_rpc_stress(node: NodeRuntime, iterations: int = 20) -> bool:
+    """Exercise repeated authenticated RPC request/response cycles over the physical UART."""
+    for iteration in range(iterations):
+        if await get_node_version_with_reconnect(node) is None:
+            logger.error("Physical Mega UART/RPC stress iteration failed", iteration=iteration + 1)
+            return False
+    logger.info("Physical Mega UART/RPC stress passed", iterations=iterations)
+    return True
 
 
 def run_physical_mega(port: str, *, timeout_seconds: float, upload: bool, allow_eeprom_overwrite: bool) -> bool:
@@ -137,6 +148,9 @@ def run_physical_mega(port: str, *, timeout_seconds: float, upload: bool, allow_
             logger.info("Physical Mega RPC, EEPROM round-trip and MCU file-upload checks passed")
         else:
             raise RuntimeError("Physical Mega service or pw_transfer acceptance checks failed")
+
+        if not asyncio.run(verify_physical_rpc_stress(node)):
+            raise RuntimeError("Physical Mega repeated UART/HDLC RPC stress failed")
 
         if not asyncio.run(verify_eeprom_interruption_recovery(node, state)):
             raise RuntimeError("Physical Mega pw_transfer disconnect/reconnect EEPROM recovery failed")

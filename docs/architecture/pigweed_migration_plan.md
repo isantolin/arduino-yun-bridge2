@@ -303,3 +303,14 @@ La lista técnica detallada y los criterios por etapa son autoritativos en `avr_
 - **Validación física:** siguen pendientes las pruebas reales en Arduino Mega 2560 de `pw_chrono`, `pw_digital_io`, `pw_assert`, `pw_log`, `pw_transfer` y la cadena `pw_metric`; el harness físico está implementado pero no se ha ejecutado en placa. No convertir CI/emulación en evidencia de validación eléctrica o power-cycle.
 - **Prioridad arquitectónica principal:** sustituir el dispatcher manual MCU → Linux por un `pw::rpc::Server` upstream dentro del proceso del daemon, sin sidecar ni segunda tabla de dispatch. Python conserva UART/HDLC/AEAD y asyncio como runtime.
 - **Bazel puro AVR:** continúa como workstream independiente; no está completado mientras firmware, probes, emulador, generación y exportación Arduino dependan de CMake/Python/compilación manual.
+
+
+## Actualización de migración Bazel — 30 de noviembre de 2026
+
+- **AVR Port PR #38:** exporta targets Bazel públicos para pw_chrono_avr_system_timer, pw_chrono_avr_system_clock y el backend tokenizado pw_log_avr. CI de las dos variantes CRC32 sigue en ejecución; un job CRC32 1-bit terminó verde, el job 4-bit continúa ejecutándose. No marcar el PR como validado todavía.
+- **Bridge PR #172:** consume directamente los targets de Chrono y Log del módulo avr_pigweed_port; el gitlink del submódulo apunta al commit que contiene esas exportaciones. Se eliminaron los bloques de copia de fuentes y headers de ambas bibliotecas de tools/bazel/avr_pigweed_host.bzl. CI del nuevo HEAD está en ejecución.
+- **Reducción comprobable del adaptador Bridge:** 74 líneas eliminadas y 18 añadidas en el estado actual del PR #172. La regla de repositorio sigue existiendo exclusivamente para copiar/parchear pw_transfer; no se debe borrar hasta que el AVR Port exporte un target equivalente y los consumidores lo usen.
+- **AVR Port PR #39:** añade paquetes Bazel públicos para pw_assert_avr y pw_metric_avr. Su compilación real queda pendiente de integrar el toolchain AVR hermético; no se considera validada por los tests host.
+- **Pendiente de retirar:** CMake raíz y tools/pw_emu_avr/CMakeLists.txt; compilación manual de AVR; scripts de parcheo/generación; dependencia del sistema para simavr; adaptador de copia/parche de pw_transfer; rutas externas de CI para firmware, probes y exportación Arduino.
+- **Secuencia obligatoria:** toolchain hermético ATmega2560/ATmega1284P → targets de firmware y test runner → RPC/Transfer probes y generación declarada → emulación simavr/pw_emu hermética → exportación Arduino y resource reports → reemplazo de todos los gates CI → eliminar CMake y scripts de build.
+- **Regla de eliminación:** no retirar el build CMake ni los scripts actuales hasta que Bazel reproduzca firmware, test runner, probes, protocolos, emulación y reportes de recursos en un entorno limpio y ambas variantes CRC32 pasen. El objetivo sigue abierto.

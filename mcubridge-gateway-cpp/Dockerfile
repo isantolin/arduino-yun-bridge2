@@ -35,6 +35,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /src
 COPY .bazelignore .bazelrc BUILD.bazel MODULE.bazel /src/
 COPY third_party/pigweed /src/third_party/pigweed
+# The AVR port is a local Bzlmod dependency of the root workspace.
+COPY third_party/avr_pigweed_port /src/third_party/avr_pigweed_port
 COPY tools/bazel /src/tools/bazel
 COPY tools/protocol /src/tools/protocol
 COPY mcubridge-gateway-cpp /src/mcubridge-gateway-cpp

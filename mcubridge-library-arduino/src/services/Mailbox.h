@@ -9,7 +9,6 @@
 #include <pw_containers/inline_queue.h>
 #include <pw_containers/vector.h>
 #include <pw_span/span.h>
-#include <utility>
 
 #include "Bridge.h"
 #include "config/bridge_config.h"
@@ -34,10 +33,10 @@ class MailboxClass : public bridge::BridgeObserver {
   static void signalProcessed(uint32_t message_id);
 
   static void registerMessageCallback(MessageCallback&& cb) {
-    _message_callback = std::move(cb);
+    _message_callback = static_cast<decltype(cb)&&>(cb);
   }
   static void registerAvailableCallback(AvailableCallback&& cb) {
-    _available_callback = std::move(cb);
+    _available_callback = static_cast<decltype(cb)&&>(cb);
   }
 
   static void _onReadResponse(const rpc_pb_MailboxReadResponse& msg,

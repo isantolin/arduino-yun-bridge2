@@ -6,6 +6,7 @@
 
 #include <etl/algorithm.h>
 #include <pw_span/span.h>
+#include <utility>
 
 #if BRIDGE_ENABLE_MAILBOX
 
@@ -107,13 +108,13 @@ void MailboxClass::_onAvailableResponse(
     Bridge.emitStatus(status);
     return;
   }
-  if (_available_callback) {
+  if (_available_callback != nullptr) {
     _available_callback(msg.count);
   }
 }
 
 void MailboxClass::process() {
-  if (!_queue.empty() && _message_callback) {
+  if (!_queue.empty() && _message_callback != nullptr) {
     const auto& m = _queue.front();
     _message_callback(pw::span<const uint8_t>(m.data(), m.size()));
     _queue.pop();

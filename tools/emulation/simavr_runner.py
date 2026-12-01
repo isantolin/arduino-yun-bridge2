@@ -51,39 +51,31 @@ stop_simavr_emulator = functools.partial(stop_pw_emu_emulator, label="simavr")
 
 
 def build_simavr_runner() -> Path | None:
-    """Build the host-side pw_emu_avr simavr_pty_runner binary if stale or missing."""
-    runner_src = repo_root / "third_party" / "avr_pigweed_port" / "tools" / "pw_emu_avr" / "simavr_pty_runner.c"
-    runner_bin = repo_root / "build" / "simavr" / "simavr_pty_runner"
-    if not runner_src.exists():
-        return None
-    if runner_bin.exists() and runner_bin.stat().st_mtime >= runner_src.stat().st_mtime:
-        return runner_bin
+    """Build the pinned host-side SimAVR runner with Bazel."""
+    runner_bin = repo_root / "bazel-bin" / "tools" / "pw_emu_avr" / "simavr_pty_runner"
+    configured = os.environ.get("PW_EMU_AVR_RUNNER")
+    if configured:
+        candidate = Path(configured).expanduser().resolve()
+        if candidate.is_file():
+            return candidate
 
-    runner_bin.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [
-        "gcc",
-        "-std=c11",
-        "-O2",
-        "-Wall",
-        "-Wextra",
-        "-I/usr/include/simavr",
-        "-I/usr/local/include/simavr",
-        str(runner_src),
-        "-lsimavr",
-        "-lutil",
-        "-o",
-        str(runner_bin),
-    ]
+    cmd = ["bazel", "build", "//tools/pw_emu_avr:simavr_pty_runner"]
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if res.returncode == 0 and runner_bin.exists():
-            logger.info("Compiled pw_emu_avr simavr_pty_runner binary", binary=str(runner_bin))
+        res = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True, check=False)
+        if res.returncode == 0 and runner_bin.is_file():
+            runner_bin = runner_bin.resolve()
+            os.environ["PW_EMU_AVR_RUNNER"] = str(runner_bin)
+            logger.info("Built pinned pw_emu_avr simavr_pty_runner with Bazel", binary=str(runner_bin))
             return runner_bin
-        logger.warning("Failed to compile simavr_pty_runner via gcc", stderr=res.stderr)
+        logger.error(
+            "Bazel failed to build pinned simavr_pty_runner",
+            returncode=res.returncode,
+            stdout=res.stdout[-4000:],
+            stderr=res.stderr[-8000:],
+        )
     except (subprocess.SubprocessError, OSError) as exc:
-        logger.warning("gcc not available to build simavr_pty_runner", error=str(exc))
+        logger.error("Bazel unavailable while building simavr_pty_runner", error=str(exc))
     return None
-
 
 def resolve_simavr_config(wdir: Path, *, gdb_port: int | None = None) -> Path:
     """Return canonical ``pw_emu`` config, optionally enabling the simavr GDB channel."""

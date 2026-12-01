@@ -348,13 +348,12 @@ jobs:
             curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"
           }
           arduino-cli core install arduino:avr
-      - name: Prepare pinned Pigweed AVR compatibility sources
-        run: bash tools/ci/prepare_bridge_pigweed.sh
       - name: Generate protocol bindings and verify they are current
         run: |
           tox -e protocol
-          # Pigweed is intentionally patched in-place by prepare_bridge_pigweed.sh.
           git diff --exit-code -- . ':!third_party/pigweed'
+      - name: Prepare pinned Pigweed AVR compatibility sources
+        run: bash tools/ci/prepare_bridge_pigweed.sh
       - name: Compile both host emulators once
         run: |
           bazel build --config=arduino_host \

@@ -82,7 +82,8 @@ def test_pw_emu_config_registers_all_backends_and_avr_targets(
     monkeypatch.chdir(tmp_path)
     cfg = PwEmuConfig(cfg_path, target="atmega2560", emu="simavr")
     assert "atmega2560" in cfg.get_targets()
-    assert "atmega328p" in cfg.get_targets()
+    # The AVR port intentionally supports Mega-class hardware only.
+    assert "atmega328p" not in cfg.get_targets()
     assert isinstance(Launcher.get("simavr", cfg_path), SimavrLauncher)
     assert isinstance(Launcher.get("qemu", cfg_path), QemuLauncher)
     assert isinstance(Launcher.get("renode", cfg_path), RenodeLauncher)

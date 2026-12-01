@@ -51,31 +51,63 @@ stop_simavr_emulator = functools.partial(stop_pw_emu_emulator, label="simavr")
 
 
 def build_simavr_runner() -> Path | None:
-    """Build the pinned host-side SimAVR runner with Bazel."""
-    runner_bin = repo_root / "bazel-bin" / "tools" / "pw_emu_avr" / "simavr_pty_runner"
+    """Build the port's pinned host-side SimAVR runner with Bazel."""
+    target = "@avr_pigweed_port//tools/pw_emu_avr:simavr_pty_runner"
     configured = os.environ.get("PW_EMU_AVR_RUNNER")
     if configured:
         candidate = Path(configured).expanduser().resolve()
         if candidate.is_file():
             return candidate
 
-    cmd = ["bazel", "build", "//tools/pw_emu_avr:simavr_pty_runner"]
     try:
-        res = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True, check=False)
-        if res.returncode == 0 and runner_bin.is_file():
-            runner_bin = runner_bin.resolve()
-            os.environ["PW_EMU_AVR_RUNNER"] = str(runner_bin)
-            logger.info("Built pinned pw_emu_avr simavr_pty_runner with Bazel", binary=str(runner_bin))
-            return runner_bin
-        logger.error(
-            "Bazel failed to build pinned simavr_pty_runner",
-            returncode=res.returncode,
-            stdout=res.stdout[-4000:],
-            stderr=res.stderr[-8000:],
+        build = subprocess.run(
+            ["bazel", "build", target],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
         )
+        if build.returncode != 0:
+            logger.error(
+                "Bazel failed to build pinned simavr_pty_runner",
+                returncode=build.returncode,
+                stdout=build.stdout[-4000:],
+                stderr=build.stderr[-8000:],
+            )
+            return None
+
+        query = subprocess.run(
+            ["bazel", "cquery", "--output=files", target],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if query.returncode != 0:
+            logger.error(
+                "Bazel could not resolve the simavr_pty_runner output",
+                returncode=query.returncode,
+                stderr=query.stderr[-4000:],
+            )
+            return None
+
+        output = next((line.strip() for line in query.stdout.splitlines() if line.strip()), "")
+        if not output:
+            logger.error("Bazel returned no output file for simavr_pty_runner")
+            return None
+        runner_bin = Path(output)
+        if not runner_bin.is_absolute():
+            runner_bin = (repo_root / runner_bin).resolve()
+        if not runner_bin.is_file():
+            logger.error("Bazel-built simavr_pty_runner is missing", binary=str(runner_bin))
+            return None
+
+        os.environ["PW_EMU_AVR_RUNNER"] = str(runner_bin)
+        logger.info("Built pinned pw_emu_avr simavr_pty_runner with Bazel", binary=str(runner_bin))
+        return runner_bin
     except (subprocess.SubprocessError, OSError) as exc:
         logger.error("Bazel unavailable while building simavr_pty_runner", error=str(exc))
-    return None
+        return None
 
 def resolve_simavr_config(wdir: Path, *, gdb_port: int | None = None) -> Path:
     """Return canonical ``pw_emu`` config, optionally enabling the simavr GDB channel."""

@@ -50,7 +50,7 @@ if [[ ! -f "${PIGWEED_MODULE}" ]]; then
   echo "ERROR: Pinned Pigweed MODULE.bazel is missing." >&2
   exit 1
 fi
-if ! grep -Eq 'bazel_dep\\(name = "toolchains_avr", version = "0\\.1\\.2", repo_name = "avr"\\)' "${PIGWEED_MODULE}"; then
+if ! grep -Eq 'bazel_dep\(name = "toolchains_avr", version = "0\.1\.2", repo_name = "avr"\)' "${PIGWEED_MODULE}"; then
   python3 - "${PIGWEED_MODULE}" <<'PY'
 from pathlib import Path
 import re
@@ -60,8 +60,8 @@ module = Path(sys.argv[1])
 content = module.read_text()
 if 'bazel_dep(name = "toolchains_avr", version = "0.1.2", repo_name = "avr")' not in content:
     updated, count = re.subn(
-        r'(?m)^(bazel_dep\\()',
-        'bazel_dep(name = "toolchains_avr", version = "0.1.2", repo_name = "avr")\\n\\1',
+        r'(?m)^(bazel_dep\()',
+        'bazel_dep(name = "toolchains_avr", version = "0.1.2", repo_name = "avr")\n\1',
         content,
         count=1,
     )
@@ -70,7 +70,7 @@ if 'bazel_dep(name = "toolchains_avr", version = "0.1.2", repo_name = "avr")' no
     module.write_text(updated)
 PY
 fi
-if ! grep -Eq 'bazel_dep\\(name = "toolchains_avr", version = "0\\.1\\.2", repo_name = "avr"\\)' "${PIGWEED_MODULE}"; then
+if ! grep -Eq 'bazel_dep\(name = "toolchains_avr", version = "0\.1\.2", repo_name = "avr"\)' "${PIGWEED_MODULE}"; then
   echo "ERROR: Failed to expose @avr in the pinned Pigweed module mapping." >&2
   exit 1
 fi

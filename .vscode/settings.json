@@ -127,7 +127,7 @@
   },
   "python-envs.defaultEnvManager": "ms-python.python:system",
   "python.analysis.diagnosticsSource": "Pylance + Pyrefly",
-  "cmake.sourceDirectory": "${workspaceFolder}/mcubridge-gateway-cpp",
+  "cmake.sourceDirectory": "/home/ignaciosantolin/arduino-yun-bridge2/third_party/avr_pigweed_port",
   "pigweed.supportBazelTargets": true,
   "pigweed.supportCmakeTargets": false,
   "pigweed.supportGnTargets": false,
@@ -160,5 +160,6 @@
   "bazel.executable": "/home/ignaciosantolin/.vscode-insiders/extensions/pigweed.pigweed-1.11.1/node_modules/@bazel/bazelisk/bazelisk-linux_amd64",
   "bazel.buildifier.executable": "/home/ignaciosantolin/.vscode-insiders/extensions/pigweed.pigweed-1.11.1/node_modules/@bazel/buildifier/buildifier-linux_amd64",
   "bazel.codeLens.enable": true,
-  "pigweed.disableBazelSettingsRecommendations": true
+  "pigweed.disableBazelSettingsRecommendations": true,
+  "bazel.buildifierExecutable": "/home/ignaciosantolin/.vscode-insiders/extensions/pigweed.pigweed-1.11.1/node_modules/@bazel/buildifier/buildifier-linux_amd64"
 }

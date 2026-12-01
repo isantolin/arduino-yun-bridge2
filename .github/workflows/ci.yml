@@ -287,6 +287,8 @@ jobs:
           arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
           arduino-cli core install arduino:avr
           arduino-cli lib install "Embedded Template Library ETL"
+      - name: Prepare pinned Pigweed AVR compatibility sources
+        run: bash tools/ci/prepare_bridge_pigweed.sh
       - name: Enforce upstream Pigweed RPC and transfer
         run: bash tools/ci/check_avr_pigweed_upstream_only.sh
       - name: Build AVR port cooperative transfer target with Bazel
@@ -349,7 +351,9 @@ jobs:
       - name: Generate protocol bindings and verify they are current
         run: |
           tox -e protocol
-          git diff --exit-code
+          git diff --exit-code -- . ':!third_party/pigweed'
+      - name: Prepare pinned Pigweed AVR compatibility sources
+        run: bash tools/ci/prepare_bridge_pigweed.sh
       - name: Compile both host emulators once
         run: |
           bazel build --config=arduino_host \
@@ -487,6 +491,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - uses: bazel-contrib/setup-bazel@0.15.0
       - uses: ./.github/actions/setup-ccache
       - uses: ./.github/actions/setup-arduino-cache
         with:
@@ -503,7 +508,7 @@ jobs:
           cache-suffix: simavr
       - name: Setup Arduino CLI & Tools
         run: |
-          bash tools/ci/apt_update_with_fallback.sh simavr libsimavr-dev gcc-avr avr-libc
+          bash tools/ci/apt_update_with_fallback.sh gcc-avr avr-libc
           BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
           echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
       - name: Install Arduino AVR Core & Libraries
@@ -704,6 +709,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - uses: bazel-contrib/setup-bazel@0.15.0
       - uses: ./.github/actions/setup-ccache
       - uses: ./.github/actions/setup-arduino-cache
         with:
@@ -720,7 +726,7 @@ jobs:
           cache-suffix: fleet-mesh
       - name: Setup System Packages & Tools
         run: |
-          bash tools/ci/apt_update_with_fallback.sh simavr libsimavr-dev libgcrypt20 libpixman-1-0 libsdl2-2.0-0 libslirp0 gcc-avr avr-libc gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
+          bash tools/ci/apt_update_with_fallback.sh libgcrypt20 libpixman-1-0 libsdl2-2.0-0 libslirp0 gcc-avr avr-libc gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
           BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
           echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
       - name: Install Arduino Cores & Libraries

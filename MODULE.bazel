@@ -5,6 +5,7 @@ module(
 
 bazel_dep(name = "pigweed", version = "0.0.1")
 bazel_dep(name = "avr_pigweed_port", version = "0.1.0")
+bazel_dep(name = "avr_libstdcpp", version = "0.1.0", repo_name = "avr_libstdcpp_module")
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "protobuf", version = "36.2", repo_name = "com_google_protobuf")
 bazel_dep(name = "rules_cc", version = "0.2.28")
@@ -21,7 +22,28 @@ local_path_override(
     path = "third_party/avr_pigweed_port",
 )
 
+# Keep the port's declared Bzlmod dependency resolvable. The apparent
+# @avr_libstdcpp name used by the generated pw_transfer repository is mapped
+# separately to the actual nested source submodule below.
+local_path_override(
+    module_name = "avr_libstdcpp",
+    path = "third_party/avr_pigweed_port/tools/bazel/avr_libstdcpp_module",
+)
+
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+new_local_repository = use_repo_rule(
+    "@bazel_tools//tools/build_defs/repo:local.bzl",
+    "new_local_repository",
+)
+
+# Export the actual pinned avr-libstdcpp submodule as a repository. Its
+# module wrapper contains metadata only; the source tree is the nested submodule.
+new_local_repository(
+    name = "avr_libstdcpp",
+    path = "third_party/avr_pigweed_port/third_party/avr-libstdcpp",
+    build_file = "//tools/bazel:avr_libstdcpp.BUILD",
+)
 
 # Cooperative upstream pw_transfer is exported and maintained by the AVR port.
 avr_pigweed_transfer = use_repo_rule(

@@ -257,7 +257,7 @@ def run_simavr_emulation(
         logger.error("Firmware ELF not found", path=str(firmware_path))
         return False
     if build_simavr_runner() is None:
-        logger.error("simavr_pty_runner could not be built; install libsimavr-dev and gcc")
+        logger.error("simavr_pty_runner could not be built; verify Bazel and the pinned AVR port dependencies")
         return False
 
     def _after_teardown(wdir: Path, _state: EmulationState, emu: Emulator | None) -> None:

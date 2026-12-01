@@ -353,7 +353,8 @@ jobs:
       - name: Generate protocol bindings and verify they are current
         run: |
           tox -e protocol
-          git diff --exit-code
+          # Pigweed is intentionally patched in-place by prepare_bridge_pigweed.sh.
+          git diff --exit-code -- . ':!third_party/pigweed'
       - name: Compile both host emulators once
         run: |
           bazel build --config=arduino_host \

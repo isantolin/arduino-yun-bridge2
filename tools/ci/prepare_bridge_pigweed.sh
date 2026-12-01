@@ -53,17 +53,19 @@ fi
 if ! grep -Eq 'bazel_dep\(name = "toolchains_avr", version = "0\.1\.2", repo_name = "avr"\)' "${PIGWEED_MODULE}"; then
   python3 - "${PIGWEED_MODULE}" <<'PY'
 from pathlib import Path
-import re
 import sys
 
 module = Path(sys.argv[1])
 content = module.read_text()
 if 'bazel_dep(name = "toolchains_avr", version = "0.1.2", repo_name = "avr")' not in content:
-    updated, count = re.subn(
-        r'(?m)^(bazel_dep\()',
-        'bazel_dep(name = "toolchains_avr", version = "0.1.2", repo_name = "avr")\n\1',
-        content,
-        count=1,
+    needle = "bazel_dep("
+    count = content.count(needle)
+    if count < 1:
+        raise SystemExit("ERROR: Could not locate a bazel_dep insertion point in Pigweed MODULE.bazel.")
+    updated = content.replace(
+        needle,
+        'bazel_dep(name = "toolchains_avr", version = "0.1.2", repo_name = "avr")\n' + needle,
+        1,
     )
     if count != 1:
         raise SystemExit("ERROR: Could not locate a bazel_dep insertion point in Pigweed MODULE.bazel.")

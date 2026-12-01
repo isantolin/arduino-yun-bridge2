@@ -6,6 +6,7 @@ import "config_schema.proto";
 import "mcu_wire.proto";
 
 message SystemStatus {
+  option (msg_cloud_topic) = "evt/rpc.pb.SystemService/SystemStatus";
   float cpu_percent = 1;
   uint64 memory_total_bytes = 2;
   uint64 memory_available_bytes = 3;
@@ -94,13 +95,6 @@ message BridgeStatus {
   BridgeSnapshot bridge = 2;
   repeated ProcessStats process_stats = 3;
   SystemStatus system = 4;
-}
-
-message TelemetryReport {
-  bytes daemon_metrics_blob = 1 [(telemetry_topic_match) = "Metrics"];
-  bytes system_status_blob = 2 [(telemetry_topic_default) = true];
-  bytes bridge_snapshot_blob = 3 [(telemetry_topic_match) = "BridgeSnapshot"];
-  bytes handshake_snapshot_blob = 4 [(telemetry_topic_match) = "HandshakeSnapshot"];
 }
 
 message GenericResponse {

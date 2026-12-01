@@ -5,13 +5,14 @@ from __future__ import annotations
 from typing import Any, Final
 
 from mcubridge.protocol import cloud_gateway_pb2, config_schema_pb2, mcu_wire_pb2
+from mcubridge.protocol.gateway import gateway_control_pb2
 from tools.protocol import generate
 
 
 def _make_codegen_proto() -> Any:
     class _UnifiedProto:
         def __init__(self) -> None:
-            for m in (config_schema_pb2, mcu_wire_pb2, cloud_gateway_pb2):
+            for m in (config_schema_pb2, mcu_wire_pb2, cloud_gateway_pb2, gateway_control_pb2):
                 for k in dir(m):
                     if not k.startswith("__"):
                         setattr(self, k, getattr(m, k))

@@ -423,6 +423,10 @@ class DeviceTelemetryService final
                                     request.bridge_snapshot_blob.end());
     snapshot.handshake_snapshot.assign(request.handshake_snapshot_blob.begin(),
                                        request.handshake_snapshot_blob.end());
+    snapshot.event_topic.assign(request.event_topic.begin(),
+                                request.event_topic.end());
+    snapshot.event_blob.assign(request.event_blob.begin(),
+                               request.event_blob.end());
     snapshot.captured_at_unix_ms = static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::system_clock::now().time_since_epoch())
@@ -991,6 +995,10 @@ class GatewayControlService final
                                           snapshot.bridge_snapshot.end());
     response.handshake_snapshot_blob.assign(snapshot.handshake_snapshot.begin(),
                                              snapshot.handshake_snapshot.end());
+    response.event_topic.assign(snapshot.event_topic.begin(),
+                                snapshot.event_topic.end());
+    response.event_blob.assign(snapshot.event_blob.begin(),
+                               snapshot.event_blob.end());
     response.captured_at_unix_ms = snapshot.captured_at_unix_ms;
     return pw::OkStatus();
   }

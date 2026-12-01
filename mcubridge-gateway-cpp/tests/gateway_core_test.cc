@@ -223,11 +223,69 @@ TEST(TelemetrySnapshotStoreTest, AcceptsMaximumAggregatePayload) {
   EXPECT_EQ(aggregate_bytes, 4U * gateway::kMaxTelemetryBlobBytes);
 }
 
+TEST(TelemetrySnapshotStoreTest, MergesIncrementalUpdatesWithoutWipingBlobs) {
+  gateway::TelemetrySnapshotStore store;
+  const auto t0 = gateway::TelemetrySnapshotStore::Clock::now();
+
+  gateway::TelemetrySnapshot first;
+  first.daemon_metrics = {std::byte{0x11}, std::byte{0x22}};
+  first.system_status = {std::byte{0x33}};
+  first.captured_at_unix_ms = 1000U;
+  ASSERT_TRUE(store.Update("device-01", first, t0).ok());
+
+  gateway::TelemetrySnapshot second;
+  second.bridge_snapshot = {std::byte{0x44}};
+  second.captured_at_unix_ms = 2000U;
+  ASSERT_TRUE(
+      store.Update("device-01", second, t0 + std::chrono::seconds(1)).ok());
+
+  gateway::TelemetrySnapshot third;
+  third.handshake_snapshot = {std::byte{0x55}};
+  third.event_topic = "br/evt/rpc.pb.GpioService/SubscribePins";
+  third.event_blob = {std::byte{0x66}, std::byte{0x77}};
+  third.captured_at_unix_ms = 3000U;
+  ASSERT_TRUE(
+      store.Update("device-01", third, t0 + std::chrono::seconds(2)).ok());
+
+  auto merged = store.Get("device-01", t0 + std::chrono::seconds(2));
+  ASSERT_TRUE(merged.ok());
+  EXPECT_EQ(merged->daemon_metrics, first.daemon_metrics);
+  EXPECT_EQ(merged->system_status, first.system_status);
+  EXPECT_EQ(merged->bridge_snapshot, second.bridge_snapshot);
+  EXPECT_EQ(merged->handshake_snapshot, third.handshake_snapshot);
+  EXPECT_EQ(merged->event_topic, third.event_topic);
+  EXPECT_EQ(merged->event_blob, third.event_blob);
+  EXPECT_EQ(merged->captured_at_unix_ms, 3000U);
+
+  // Empty-payload discrete events still update the event pair cleanly.
+  gateway::TelemetrySnapshot fourth;
+  fourth.event_topic = "br/evt/mcubridge/ping";
+  fourth.captured_at_unix_ms = 4000U;
+  ASSERT_TRUE(
+      store.Update("device-01", fourth, t0 + std::chrono::seconds(3)).ok());
+
+  auto after_empty_event = store.Get("device-01", t0 + std::chrono::seconds(3));
+  ASSERT_TRUE(after_empty_event.ok());
+  EXPECT_EQ(after_empty_event->daemon_metrics, first.daemon_metrics);
+  EXPECT_EQ(after_empty_event->system_status, first.system_status);
+  EXPECT_EQ(after_empty_event->event_topic, "br/evt/mcubridge/ping");
+  EXPECT_TRUE(after_empty_event->event_blob.empty());
+  EXPECT_EQ(after_empty_event->captured_at_unix_ms, 4000U);
+}
+
 TEST(TelemetrySnapshotStoreTest, RejectsOversizedPayload) {
   gateway::TelemetrySnapshotStore store;
   gateway::TelemetrySnapshot snapshot;
   snapshot.daemon_metrics.resize(gateway::kMaxTelemetryBlobBytes + 1U);
   EXPECT_FALSE(store.Update("device-01", std::move(snapshot)).ok());
+
+  gateway::TelemetrySnapshot bad_topic;
+  bad_topic.event_topic.assign(gateway::kMaxTelemetryTopicBytes + 1U, 't');
+  EXPECT_FALSE(store.Update("device-01", std::move(bad_topic)).ok());
+
+  gateway::TelemetrySnapshot bad_event;
+  bad_event.event_blob.resize(gateway::kMaxTelemetryBlobBytes + 1U);
+  EXPECT_FALSE(store.Update("device-01", std::move(bad_event)).ok());
   EXPECT_EQ(store.size(), 0U);
 }
 

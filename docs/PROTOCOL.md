@@ -865,11 +865,12 @@ El servicio despacha operaciones mapeadas a los servicios Pigweed / Nanopb canó
 
 ### Pigweed RPC: snapshots del bridge y telemetría de estado
 
-Además de los comandos anteriores, el daemon transmite periódicamente telemetría consolidada al Cloud Gateway mediante el servicio `mcubridge.gateway.DeviceTelemetry.ReportTelemetry`:
-- `daemon_metrics_blob`: Métricas del daemon serializadas.
-- `system_status_blob`: Estado del sistema operativo y carga de CPU/memoria.
-- `bridge_snapshot_blob`: Snapshot de enlaces serie, pipeline y capacidades del MCU.
-- `handshake_snapshot_blob`: Estado del handshake HMAC y máquina de estados FSM.
+Además de los comandos anteriores, el daemon transmite periódicamente telemetría consolidada al Cloud Gateway mediante el servicio `mcubridge.gateway.DeviceTelemetry.ReportTelemetry` (`TelemetrySnapshotStore` fusiona de forma incremental únicamente los campos no vacíos, preservando los snapshots previos del dispositivo):
+- `daemon_metrics_blob`: Métricas del daemon serializadas (`rpc.pb.DaemonMetrics`).
+- `system_status_blob`: Estado del sistema operativo y carga de CPU/memoria (`rpc.pb.SystemStatus`).
+- `bridge_snapshot_blob`: Snapshot de enlaces serie, pipeline y capacidades del MCU (`rpc.pb.BridgeSnapshot`).
+- `handshake_snapshot_blob`: Estado del handshake HMAC y máquina de estados FSM (`rpc.pb.HandshakeSnapshot`).
+- `event_topic` / `event_blob`: Tópico canónico (`<= 128` bytes) y payload binario (`<= 2048` bytes) del último evento discreto publicado por el daemon o el MCU sin sobreescribir `system_status_blob`.
 
 ---
 

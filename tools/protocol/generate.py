@@ -433,9 +433,7 @@ def _build_operations_catalog(
     for msg_name, topic in msg_topics.items():
         if msg_name in seen_names:
             continue
-        blob_field = next((bf for tm, bf in telem_map.items() if tm in topic), None) or (
-            "system_status_blob" if "status" in topic else None
-        )
+        blob_field = next((bf for tm, bf in telem_map.items() if tm in topic), None)
         operations.append(_build_topic_or_payload_op(msg_name, pb_module, cloud_topic=topic, blob_field=blob_field))
         seen_names.add(msg_name)
 
@@ -557,19 +555,21 @@ def load_spec_from_proto(proto_path: Path, pb_module: Any = None) -> dict[str, A
         proto_dir = str(proto_path.parent)
         if proto_dir not in sys.path:
             sys.path.insert(0, proto_dir)
-        for mod_name in ("config_schema_pb2", "mcu_wire_pb2", "cloud_gateway_pb2"):
+        for mod_name in ("config_schema_pb2", "mcu_wire_pb2", "cloud_gateway_pb2", "gateway.gateway_control_pb2"):
             if mod_name in sys.modules:
                 del sys.modules[mod_name]
         cfg_mod = importlib.import_module("config_schema_pb2")
         wire_mod = importlib.import_module("mcu_wire_pb2")
         cloud_mod = importlib.import_module("cloud_gateway_pb2")
+        gw_mod = importlib.import_module("gateway.gateway_control_pb2")
 
         class _UnifiedProto:
             def __init__(self) -> None:
                 self._wire_mod = wire_mod
                 self._cloud_mod = cloud_mod
                 self._cfg_mod = cfg_mod
-                for m in (cfg_mod, wire_mod, cloud_mod):
+                self._gw_mod = gw_mod
+                for m in (cfg_mod, wire_mod, cloud_mod, gw_mod):
                     for k in dir(m):
                         if not k.startswith("__"):
                             setattr(self, k, getattr(m, k))
@@ -830,6 +830,32 @@ def main(
             flags=re.MULTILINE,
         )
 
+    def _sanitize_gateway_pb2(text: str) -> str:
+        text = re.sub(
+            r"^import (config_schema_pb2|mcu_wire_pb2|cloud_gateway_pb2)\b",
+            r"from .. import \1",
+            text,
+            flags=re.MULTILINE,
+        )
+        text = re.sub(
+            r"^from (config_schema_pb2|mcu_wire_pb2|cloud_gateway_pb2)\b",
+            r"from ..\1",
+            text,
+            flags=re.MULTILINE,
+        )
+        text = re.sub(
+            r"^import (gateway_control_pb2)\b",
+            r"from . import \1",
+            text,
+            flags=re.MULTILINE,
+        )
+        return re.sub(
+            r"^from (gateway_control_pb2)\b",
+            r"from .\1",
+            text,
+            flags=re.MULTILINE,
+        )
+
     for stem in ("config_schema", "mcu_wire"):
         _dispatch_generated_file(
             proto_path.parent / f"{stem}.pb.h",
@@ -848,8 +874,8 @@ def main(
         target.mkdir(parents=True, exist_ok=True)
         init_file = target / "__init__.py"
         init_file.write_text('"""Pigweed Gateway protocol bindings."""\n', encoding="utf-8")
-    _dispatch_generated_file(gateway_proto_dir / "gateway_control_pb2.py", gateway_targets, _sanitize_pb2)
-    _dispatch_generated_file(gateway_proto_dir / "gateway_control_pb2.pyi", gateway_targets, _sanitize_pb2)
+    _dispatch_generated_file(gateway_proto_dir / "gateway_control_pb2.py", gateway_targets, _sanitize_gateway_pb2)
+    _dispatch_generated_file(gateway_proto_dir / "gateway_control_pb2.pyi", gateway_targets, _sanitize_gateway_pb2)
 
     for orphan_nanopb in (
         gateway_proto_dir / "gateway_control.pb.h",

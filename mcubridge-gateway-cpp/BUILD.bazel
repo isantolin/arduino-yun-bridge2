@@ -8,7 +8,7 @@ package(default_visibility = ["//visibility:public"])
 cc_library(
     name = "pw_rpc_config",
     defines = [
-        "PW_RPC_ENCODING_BUFFER_SIZE_BYTES=9216",
+        "PW_RPC_ENCODING_BUFFER_SIZE_BYTES=12288",
     ],
 )
 

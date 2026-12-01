@@ -662,8 +662,8 @@ class RuntimeState:
             pw_log_detokenize_failures=self.metrics.pw_log_detokenize_failures,
         )
 
-    def build_status_snapshot(self) -> cloud_gateway_pb2.BridgeStatus:
-        """Build a holistic snapshot of the bridge status. [SIL-2]"""
+    def build_system_status_snapshot(self) -> cloud_gateway_pb2.SystemStatus:
+        """Sample host OS CPU, memory, load average, and uptime into a typed SystemStatus."""
         try:
             sys_cpu = psutil.cpu_percent(interval=None)
             vmem = psutil.virtual_memory()
@@ -679,13 +679,17 @@ class RuntimeState:
             load1m = 0.0
             uptime = 0.0
 
-        system_pb = cloud_gateway_pb2.SystemStatus(
+        return cloud_gateway_pb2.SystemStatus(
             cpu_percent=sys_cpu,
             memory_total_bytes=total_mem,
             memory_available_bytes=avail_mem,
             load_avg_1m=load1m,
             uptime_seconds=uptime,
         )
+
+    def build_status_snapshot(self) -> cloud_gateway_pb2.BridgeStatus:
+        """Build a holistic snapshot of the bridge status. [SIL-2]"""
+        system_pb = self.build_system_status_snapshot()
 
         proc_stats: list[cloud_gateway_pb2.ProcessStats] = []
         try:

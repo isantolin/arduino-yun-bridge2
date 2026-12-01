@@ -286,16 +286,20 @@ def test_protobuf_descriptor_purged_elements() -> None:
 
 
 def test_telemetry_routing_table_matches_schema_metadata() -> None:
+    from mcubridge.protocol.gateway import gateway_control_pb2
+
     expected_map = {
         "Metrics": "daemon_metrics_blob",
+        "SystemStatus": "system_status_blob",
         "BridgeSnapshot": "bridge_snapshot_blob",
         "HandshakeSnapshot": "handshake_snapshot_blob",
     }
     assert expected_map == protocol.TELEMETRY_TOPIC_FIELD_MAP
-    assert protocol.TELEMETRY_DEFAULT_FIELD == "system_status_blob"
+    assert protocol.TELEMETRY_DEFAULT_FIELD == "event_blob"
+    assert "TelemetryReport" not in cloud_gateway_pb2.DESCRIPTOR.message_types_by_name
 
-    fields_by_name = cloud_gateway_pb2.TelemetryReport.DESCRIPTOR.fields_by_name
-    assert set(expected_map.values()) | {protocol.TELEMETRY_DEFAULT_FIELD} == set(fields_by_name)
+    fields_by_name = gateway_control_pb2.TelemetryReport.DESCRIPTOR.fields_by_name
+    assert set(expected_map.values()) | {"event_topic", protocol.TELEMETRY_DEFAULT_FIELD} == set(fields_by_name)
     for topic_match, field_name in expected_map.items():
         options = fields_by_name[field_name].GetOptions()
         assert options.HasExtension(config_schema_pb2.telemetry_topic_match)
@@ -604,11 +608,26 @@ def test_mcu_wire_options_and_telemetry_contract_ssot() -> None:
     assert parsed_limits[("LinkSync", "mcu_nonce")] == protocol.HANDSHAKE_NONCE_LENGTH
     assert parsed_counts[("DaemonMetrics", "mcu_pigweed_metrics")] == 32
 
-    gw_proto = (repo_root / "tools/protocol/gateway/gateway_control.proto").read_text(encoding="utf-8")
-    gw_block = re.search(r"message\s+TelemetryReport\s*\{([^}]*)\}", gw_proto, re.DOTALL)
-    assert gw_block is not None, "TelemetryReport missing from gateway_control.proto"
-    gw_fields = {name: int(num) for name, num in re.findall(r"bytes\s+(\w+)\s*=\s*(\d+)\s*;", gw_block.group(1))}
-    cloud_fields = {field.name: field.number for field in cloud_gateway_pb2.TelemetryReport.DESCRIPTOR.fields}
-    assert (
-        gw_fields == cloud_fields
-    ), f"gateway_control.proto TelemetryReport {gw_fields} diverges from cloud_gateway.proto {cloud_fields}"
+    from mcubridge.protocol.gateway import gateway_control_pb2
+
+    assert "TelemetryReport" not in cloud_gateway_pb2.DESCRIPTOR.message_types_by_name
+    report_fields = {
+        field.name: field.number
+        for field in gateway_control_pb2.TelemetryReport.DESCRIPTOR.fields
+        if field.name != "captured_at_unix_ms"
+    }
+    snapshot_fields = {
+        field.name: field.type
+        for field in gateway_control_pb2.TelemetrySnapshotResponse.DESCRIPTOR.fields
+        if field.name != "captured_at_unix_ms"
+    }
+    report_types = {field.name: field.type for field in gateway_control_pb2.TelemetryReport.DESCRIPTOR.fields}
+    assert report_fields == {
+        "daemon_metrics_blob": 1,
+        "system_status_blob": 2,
+        "bridge_snapshot_blob": 3,
+        "handshake_snapshot_blob": 4,
+        "event_topic": 5,
+        "event_blob": 6,
+    }
+    assert snapshot_fields == report_types

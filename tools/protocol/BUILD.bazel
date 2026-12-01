@@ -30,6 +30,7 @@ proto_library(
     name = "gateway_control_proto",
     srcs = [":gateway_control_proto_and_options"],
     strip_import_prefix = "/tools/protocol",
+    deps = [":config_schema_proto"],
 )
 
 pwpb_proto_library(

@@ -252,6 +252,7 @@ class GatewayAcl {
 
 constexpr size_t kMaxTelemetryDevices = 128U;
 constexpr size_t kMaxTelemetryBlobBytes = 2048U;
+constexpr size_t kMaxTelemetryTopicBytes = 128U;
 constexpr auto kTelemetrySnapshotTtl = std::chrono::minutes(10);
 
 struct TelemetrySnapshot {
@@ -259,6 +260,8 @@ struct TelemetrySnapshot {
   std::vector<std::byte> system_status;
   std::vector<std::byte> bridge_snapshot;
   std::vector<std::byte> handshake_snapshot;
+  std::string event_topic;
+  std::vector<std::byte> event_blob;
   uint64_t captured_at_unix_ms = 0;
 };
 
@@ -273,7 +276,9 @@ class TelemetrySnapshotStore {
         snapshot.daemon_metrics.size() > kMaxTelemetryBlobBytes ||
         snapshot.system_status.size() > kMaxTelemetryBlobBytes ||
         snapshot.bridge_snapshot.size() > kMaxTelemetryBlobBytes ||
-        snapshot.handshake_snapshot.size() > kMaxTelemetryBlobBytes) {
+        snapshot.handshake_snapshot.size() > kMaxTelemetryBlobBytes ||
+        snapshot.event_topic.size() > kMaxTelemetryTopicBytes ||
+        snapshot.event_blob.size() > kMaxTelemetryBlobBytes) {
       return pw::Status::InvalidArgument();
     }
     pw::ScopedLocker<pw::sync::Mutex> lock(mutex_);
@@ -289,9 +294,34 @@ class TelemetrySnapshotStore {
         }
       }
       snapshots_.erase(oldest);
+      it = snapshots_.end();
     }
-    snapshots_.insert_or_assign(
-        key, Entry{std::move(snapshot), now, now});
+    if (it == snapshots_.end()) {
+      snapshots_.emplace(key, Entry{std::move(snapshot), now, now});
+      return pw::OkStatus();
+    }
+    TelemetrySnapshot& stored = it->second.snapshot;
+    if (!snapshot.daemon_metrics.empty()) {
+      stored.daemon_metrics = std::move(snapshot.daemon_metrics);
+    }
+    if (!snapshot.system_status.empty()) {
+      stored.system_status = std::move(snapshot.system_status);
+    }
+    if (!snapshot.bridge_snapshot.empty()) {
+      stored.bridge_snapshot = std::move(snapshot.bridge_snapshot);
+    }
+    if (!snapshot.handshake_snapshot.empty()) {
+      stored.handshake_snapshot = std::move(snapshot.handshake_snapshot);
+    }
+    if (!snapshot.event_topic.empty() || !snapshot.event_blob.empty()) {
+      stored.event_topic = std::move(snapshot.event_topic);
+      stored.event_blob = std::move(snapshot.event_blob);
+    }
+    if (snapshot.captured_at_unix_ms != 0U) {
+      stored.captured_at_unix_ms = snapshot.captured_at_unix_ms;
+    }
+    it->second.received_at = now;
+    it->second.last_access = now;
     return pw::OkStatus();
   }
 

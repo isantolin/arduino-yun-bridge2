@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package mcubridge.gateway;
 
+import "config_schema.proto";
+
 // Northbound control RPCs. Only a peer authenticated with the
 // spiffe://mcubridge/client/<principal> URI SAN may invoke this service.
 message HealthRequest {}
@@ -39,10 +41,12 @@ message EdgeDispatchResponse {
 }
 
 message TelemetryReport {
-  bytes daemon_metrics_blob = 1;
-  bytes system_status_blob = 2;
-  bytes bridge_snapshot_blob = 3;
-  bytes handshake_snapshot_blob = 4;
+  bytes daemon_metrics_blob = 1 [(rpc.pb.telemetry_topic_match) = "Metrics"];
+  bytes system_status_blob = 2 [(rpc.pb.telemetry_topic_match) = "SystemStatus"];
+  bytes bridge_snapshot_blob = 3 [(rpc.pb.telemetry_topic_match) = "BridgeSnapshot"];
+  bytes handshake_snapshot_blob = 4 [(rpc.pb.telemetry_topic_match) = "HandshakeSnapshot"];
+  string event_topic = 5;
+  bytes event_blob = 6 [(rpc.pb.telemetry_topic_default) = true];
 }
 
 message TelemetryResponse {
@@ -59,6 +63,8 @@ message TelemetrySnapshotResponse {
   bytes bridge_snapshot_blob = 3;
   bytes handshake_snapshot_blob = 4;
   uint64 captured_at_unix_ms = 5;
+  string event_topic = 6;
+  bytes event_blob = 7;
 }
 
 service GatewayControl {

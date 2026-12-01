@@ -103,7 +103,8 @@ async def test_send_cloud_event_debug_logging_branch(
 
     debug_log.assert_called_once()
     mock_bridge_service.send_cloud_telemetry.assert_awaited_once_with(
-        system_status_blob=b"status_online:info:Device online"
+        event_topic=f"{mock_bridge_service.state.cloud_topic_prefix}/evt/mcubridge/status_online",
+        event_blob=b"status_online:info:Device online",
     )
 
 

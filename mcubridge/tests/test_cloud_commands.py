@@ -108,7 +108,10 @@ async def test_publish_cloud_message_wraps_command_response(
         published = await publish_cloud_msg(msg)
         assert published is True
 
-        svc.send_cloud_telemetry.assert_awaited_once_with(system_status_blob=payload)
+        svc.send_cloud_telemetry.assert_awaited_once_with(
+            event_topic="br/res/rpc.pb.GpioService/DigitalRead",
+            event_blob=payload,
+        )
     finally:
         state.cleanup()
         svc.cleanup()

@@ -1014,7 +1014,10 @@ async def test_send_cloud_event_branches(mock_bridge_service: BridgeService) -> 
     service.cloud_writer = mock_writer
     service.send_cloud_telemetry = AsyncMock(return_value=True)
     await service.send_cloud_event("heartbeat", "info", "test_msg")
-    service.send_cloud_telemetry.assert_awaited_once_with(system_status_blob=b"heartbeat:info:test_msg")
+    service.send_cloud_telemetry.assert_awaited_once_with(
+        event_topic=f"{service.state.cloud_topic_prefix}/evt/mcubridge/heartbeat",
+        event_blob=b"heartbeat:info:test_msg",
+    )
 
 
 async def test_runtime_on_mcu_datastore_get_branches(mock_bridge_service: BridgeService) -> None:

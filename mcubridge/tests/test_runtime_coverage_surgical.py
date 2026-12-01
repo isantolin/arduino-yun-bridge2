@@ -167,7 +167,10 @@ async def test_cloud_events_and_direct_rpc_dispatch(
 
     # send_cloud_event test
     await svc.send_cloud_event("test_event", "info", "Description")
-    svc.send_cloud_telemetry.assert_awaited_once_with(system_status_blob=b"test_event:info:Description")
+    svc.send_cloud_telemetry.assert_awaited_once_with(
+        event_topic=f"{svc.state.cloud_topic_prefix}/evt/mcubridge/test_event",
+        event_blob=b"test_event:info:Description",
+    )
 
     # direct RPC dispatch test via execute_rpc
     res_bytes = await svc.execute_rpc(

@@ -83,6 +83,7 @@ from ..transport.serial import SerialTransport, cancel_rpc_call
 logger = structlog.get_logger("mcubridge.service")
 
 MAX_CLOUD_TELEMETRY_BLOB_BYTES = 2048
+MAX_CLOUD_TELEMETRY_TOPIC_BYTES = 128
 
 _STATUS_VALUES: Final = {s.value for s in Status}
 CLOUD_TELEMETRY_TIMEOUT_SECONDS = 5.0
@@ -371,9 +372,25 @@ class BridgeService:
                 for topic_match, field_name in protocol.TELEMETRY_TOPIC_FIELD_MAP.items()
                 if topic_match in message.topic_name
             ),
-            protocol.TELEMETRY_DEFAULT_FIELD,
+            None,
         )
-        ok = await self.send_cloud_telemetry(**{telemetry_attr: message.payload})
+        match telemetry_attr:
+            case "daemon_metrics_blob":
+                ok = await self.send_cloud_telemetry(
+                    daemon_metrics_blob=message.payload,
+                    system_status_blob=self.state.build_system_status_snapshot().SerializeToString(),
+                )
+            case "system_status_blob":
+                ok = await self.send_cloud_telemetry(system_status_blob=message.payload)
+            case "bridge_snapshot_blob":
+                ok = await self.send_cloud_telemetry(bridge_snapshot_blob=message.payload)
+            case "handshake_snapshot_blob":
+                ok = await self.send_cloud_telemetry(handshake_snapshot_blob=message.payload)
+            case _:
+                ok = await self.send_cloud_telemetry(
+                    event_topic=message.topic_name,
+                    event_blob=message.payload,
+                )
         if ok:
             self.state.metrics.cloud_messages_published += 1
         return ok
@@ -1362,6 +1379,8 @@ class BridgeService:
         system_status_blob: bytes = b"",
         bridge_snapshot_blob: bytes = b"",
         handshake_snapshot_blob: bytes = b"",
+        event_topic: str = "",
+        event_blob: bytes = b"",
     ) -> bool:
         if not self.cloud_rpc_client or not self.cloud_writer:
             return False
@@ -1370,8 +1389,12 @@ class BridgeService:
             "system_status_blob": system_status_blob,
             "bridge_snapshot_blob": bridge_snapshot_blob,
             "handshake_snapshot_blob": handshake_snapshot_blob,
+            "event_blob": event_blob,
         }
         oversized = {name: len(blob) for name, blob in blobs.items() if len(blob) > MAX_CLOUD_TELEMETRY_BLOB_BYTES}
+        encoded_topic_len = len(event_topic.encode("utf-8"))
+        if encoded_topic_len > MAX_CLOUD_TELEMETRY_TOPIC_BYTES:
+            oversized["event_topic"] = encoded_topic_len
         if oversized:
             logger.warning(
                 "Cloud telemetry rejected because a blob exceeds the Gateway limit",
@@ -1381,7 +1404,7 @@ class BridgeService:
             return False
         call: Any = None
         try:
-            req = gateway_control_pb2.TelemetryReport(**blobs)
+            req = gateway_control_pb2.TelemetryReport(event_topic=event_topic, **blobs)
             report_method = self.cloud_rpc_client.channel(1).rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry
             loop = asyncio.get_running_loop()
             fut: asyncio.Future[Any] = loop.create_future()
@@ -1417,8 +1440,9 @@ class BridgeService:
                 description,
             )
         if self.cloud_rpc_client and self.cloud_writer:
+            topic = protocol.topic_path(self.state.cloud_topic_prefix, f"evt/mcubridge/{event_type}")
             event_blob = f"{event_type}:{severity}:{description}".encode()
-            await self.send_cloud_telemetry(system_status_blob=event_blob)
+            await self.send_cloud_telemetry(event_topic=topic, event_blob=event_blob)
 
     async def supervise(
         self,

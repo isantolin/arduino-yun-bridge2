@@ -287,6 +287,8 @@ jobs:
           arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
           arduino-cli core install arduino:avr
           arduino-cli lib install "Embedded Template Library ETL"
+      - name: Prepare pinned Pigweed AVR compatibility sources
+        run: bash tools/ci/prepare_bridge_pigweed.sh
       - name: Enforce upstream Pigweed RPC and transfer
         run: bash tools/ci/check_avr_pigweed_upstream_only.sh
       - name: Build AVR port cooperative transfer target with Bazel
@@ -346,6 +348,8 @@ jobs:
             curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"
           }
           arduino-cli core install arduino:avr
+      - name: Prepare pinned Pigweed AVR compatibility sources
+        run: bash tools/ci/prepare_bridge_pigweed.sh
       - name: Generate protocol bindings and verify they are current
         run: |
           tox -e protocol

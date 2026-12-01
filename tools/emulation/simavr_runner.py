@@ -109,6 +109,7 @@ def build_simavr_runner() -> Path | None:
         logger.error("Bazel unavailable while building simavr_pty_runner", error=str(exc))
         return None
 
+
 def resolve_simavr_config(wdir: Path, *, gdb_port: int | None = None) -> Path:
     """Return canonical ``pw_emu`` config, optionally enabling the simavr GDB channel."""
     cfg_path = PW_EMU_CONFIG_PATH

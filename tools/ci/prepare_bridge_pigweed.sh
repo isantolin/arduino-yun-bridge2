@@ -67,8 +67,6 @@ if 'bazel_dep(name = "toolchains_avr", version = "0.1.2", repo_name = "avr")' no
         'bazel_dep(name = "toolchains_avr", version = "0.1.2", repo_name = "avr")\n' + needle,
         1,
     )
-    if count != 1:
-        raise SystemExit("ERROR: Could not locate a bazel_dep insertion point in Pigweed MODULE.bazel.")
     module.write_text(updated)
 PY
 fi

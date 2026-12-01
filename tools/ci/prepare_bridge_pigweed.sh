@@ -91,7 +91,7 @@ import sys
 
 rule = Path(sys.argv[1])
 content = rule.read_text()
-dependency = '        "@avr_libstdcpp//:avr_libstdcpp",\\n'
+dependency = '        "@avr_libstdcpp//:avr_libstdcpp",\n'
 count = content.count(dependency)
 if count == 2:
     content = content.replace(dependency, "")

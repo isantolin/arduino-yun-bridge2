@@ -5,6 +5,9 @@ module(
 
 bazel_dep(name = "pigweed", version = "0.0.1")
 bazel_dep(name = "avr_pigweed_port", version = "0.1.0")
+# Pigweed constraints reference @avr from its own repository mapping.
+# Declare the port toolchain at the root so @avr is visible to Pigweed.
+bazel_dep(name = "toolchains_avr", version = "0.1.2", repo_name = "avr")
 bazel_dep(name = "avr_libstdcpp", version = "0.1.0", repo_name = "avr_libstdcpp_module")
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "protobuf", version = "36.2", repo_name = "com_google_protobuf")

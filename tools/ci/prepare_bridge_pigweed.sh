@@ -76,6 +76,33 @@ if ! grep -Eq 'bazel_dep\(name = "toolchains_avr", version = "0\.1\.2", repo_nam
 fi
 echo "PASS: Pinned Pigweed module can resolve the AVR platform repository as @avr."
 
+# The generated cooperative transfer repository is also consumed by host
+# emulators and host tests. It must use the host C++ standard library there;
+# pulling AVR libstdc++ transitively breaks std::timed_mutex and requires AVR
+# libc headers. The AVR firmware toolchain supplies AVR libstdc++ itself.
+PORT_TRANSFER_RULE="${PORT_ROOT}/tools/bazel/pw_transfer.bzl"
+if [[ ! -f "${PORT_TRANSFER_RULE}" ]]; then
+  echo "ERROR: AVR port Bazel pw_transfer rule is missing." >&2
+  exit 1
+fi
+python3 - "${PORT_TRANSFER_RULE}" <<'PY'
+from pathlib import Path
+import sys
+
+rule = Path(sys.argv[1])
+content = rule.read_text()
+dependency = '        "@avr_libstdcpp//:avr_libstdcpp",\\n'
+count = content.count(dependency)
+if count == 2:
+    content = content.replace(dependency, "")
+    rule.write_text(content)
+elif count != 0:
+    raise SystemExit(f"ERROR: Expected 0 or 2 AVR libstdc++ deps in pw_transfer.bzl, found {count}.")
+if '"@avr_libstdcpp//:avr_libstdcpp"' in content:
+    raise SystemExit("ERROR: AVR libstdc++ remains a dependency of host-capable pw_transfer targets.")
+PY
+echo "PASS: Cooperative pw_transfer uses the consuming toolchain's C++ standard library."
+
 FORMAT_SOURCE="${PIGWEED_ROOT}/pw_string/format.cc"
 if grep -q 'std::vsnprintf(' "${FORMAT_SOURCE}"; then
   sed -i 's/std::vsnprintf(/::vsnprintf(/g' "${FORMAT_SOURCE}"

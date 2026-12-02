@@ -25,6 +25,7 @@ git_override(
         "//third_party/avr_pigweed_port/patches:0001-avr-pw-transfer-and-protobuf.patch",
         "//third_party/avr_pigweed_port/patches:0002-avr-bzlmod-repository-mapping.patch",
         "//third_party/avr_pigweed_port/patches:0003b-avr-pw-transfer-bazel-targets.patch",
+        "//third_party/avr_pigweed_port/patches:0004-avr-pw-string-vsnprintf.patch",
     ],
     patch_strip = 1,
 )

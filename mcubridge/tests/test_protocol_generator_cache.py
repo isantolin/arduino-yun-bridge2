@@ -3,11 +3,12 @@ from pathlib import Path
 from tools.protocol import generate
 
 
-def test_incremental_build_invalidates_changed_inputs_and_missing_outputs(tmp_path: Path) -> None:
+def test_incremental_build_invalidates_changed_inputs_and_missing_outputs(tmp_path: Path, monkeypatch) -> None:
     proto_dir = tmp_path / "tools" / "protocol"
     template_dir = proto_dir / "templates"
     template_dir.mkdir(parents=True)
-    pigweed_root = tmp_path / "third_party" / "avr_pigweed_port" / "third_party" / "pigweed"
+    pigweed_root = tmp_path / "resolved-pigweed"
+    monkeypatch.setattr(generate, "_resolve_pigweed_root", lambda _repo_root: pigweed_root)
     input_files = {
         proto_dir / "mcubridge.proto": 'syntax = "proto3";\n',
         proto_dir / "buf.yaml": "version: v2\n",

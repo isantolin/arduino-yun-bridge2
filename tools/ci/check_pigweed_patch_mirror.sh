@@ -28,11 +28,9 @@ for patch in "${patches[@]}"; do
   fi
 done
 
-root_pigweed_commit="$(sed -n 's/^[[:space:]]*commit = "\([0-9a-f]\{40\}\)",$/\1/p' "${ROOT_DIR}/MODULE.bazel" | head -n 1)"
-port_pigweed_commit="$(sed -n 's/^[[:space:]]*commit = "\([0-9a-f]\{40\}\)",$/\1/p' "${PORT_DIR}/MODULE.bazel" | head -n 1)"
-if [[ "${root_pigweed_commit}" != "${EXPECTED_PIGWEED_COMMIT}" || "${port_pigweed_commit}" != "${EXPECTED_PIGWEED_COMMIT}" ]]; then
+if ! grep -Fq "commit = \"${EXPECTED_PIGWEED_COMMIT}\"" "${ROOT_DIR}/MODULE.bazel" ||
+   ! grep -Fq "commit = \"${EXPECTED_PIGWEED_COMMIT}\"" "${PORT_DIR}/MODULE.bazel"; then
   echo "ERROR: Bridge and AVR port must resolve the same pinned Pigweed commit." >&2
-  printf 'Bridge: %s\nPort:   %s\n' "${root_pigweed_commit}" "${port_pigweed_commit}" >&2
   exit 1
 fi
 

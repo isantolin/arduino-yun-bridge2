@@ -90,11 +90,17 @@ def _resolve_pigweed_root(repo_root: Path) -> Path:
     """Resolve the exact Pigweed source tree selected by the root Bzlmod graph."""
     query = subprocess.run(
         ["bazel", "query", "--output=location", "@pigweed//pw_rpc/internal:packet.proto"],
-        check=True,
+        check=False,
         capture_output=True,
         text=True,
         cwd=repo_root,
     )
+    if query.returncode:
+        raise RuntimeError(
+            "Bazel could not resolve the Pigweed source label "
+            "'@pigweed//pw_rpc/internal:packet.proto'. "
+            f"stdout: {query.stdout.strip()} stderr: {query.stderr.strip()}"
+        )
     location = next(
         (
             line.strip().split(":1:", 1)[0]

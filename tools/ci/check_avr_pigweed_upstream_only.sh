@@ -11,7 +11,8 @@ BRIDGE_BUILD="${ROOT_DIR}/mcubridge-library-arduino/BUILD.bazel"
 [[ -f "${PORT_MODULE}" && -f "${PORT_PATCHES}/0000-avr-libstdcpp-headers.patch" &&
    -f "${PORT_PATCHES}/0001-avr-pw-transfer-and-protobuf.patch" &&
    -f "${PORT_PATCHES}/0002-avr-bzlmod-repository-mapping.patch" &&
-   -f "${PORT_PATCHES}/0003b-avr-pw-transfer-bazel-targets.patch" ]] || {
+   -f "${PORT_PATCHES}/0003b-avr-pw-transfer-bazel-targets.patch" &&
+   -f "${PORT_PATCHES}/0004-avr-pw-string-vsnprintf.patch" ]] || {
   echo "ERROR: AVR port is missing one or more canonical Pigweed patches." >&2
   exit 1
 }

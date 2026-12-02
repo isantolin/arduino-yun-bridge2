@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Assert the Bridge imports the port-owned patched Pigweed repository directly.
-set -euo pipefail
+set -euxo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PORT_ROOT="${ROOT_DIR}/third_party/avr_pigweed_port"
 MODULE="${ROOT_DIR}/MODULE.bazel"

@@ -100,6 +100,9 @@ jobs:
           export PATH="$GITHUB_WORKSPACE/bin:$PATH"
           arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
           arduino-cli core install arduino:avr
+      - name: Verify canonical Pigweed patches and AVR STL mapping
+        if: matrix.env == 'lint'
+        run: bash tools/ci/check_pigweed_patch_mirror.sh
       - name: Check for Hardcoded Secrets
         if: matrix.env == 'lint'
         run: |
@@ -848,7 +851,7 @@ jobs:
           retention-days: 1
       - name: Build instrumented Gateway and run TLS & packaging tests
         run: |
-          # GCC 15 + -ffile-prefix-map can emit relative paths that gcovr 8.8 cannot resolve.
+          # Root gcovr at Bazel's execroot so generated source paths outside the checkout resolve.
           bazel build \
             --strategy=CppCompile=local \
             --collect_code_coverage \
@@ -870,7 +873,7 @@ jobs:
           test -n "$EXECUTION_ROOT"
           test -n "$BAZEL_BIN"
           test -x "$GCOV_EXECUTABLE"
-          gcovr -r . "$BAZEL_BIN/mcubridge-gateway-cpp/_objs" \
+          gcovr -r "$EXECUTION_ROOT" "$BAZEL_BIN/mcubridge-gateway-cpp/_objs" \
             --gcov-object-directory "$EXECUTION_ROOT" \
             --gcov-executable "$GCOV_EXECUTABLE" \
             --gcov-ignore-parse-errors=negative_hits.warn \

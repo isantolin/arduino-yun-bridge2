@@ -10,7 +10,7 @@ requires-python = ">=3.13"
 dependencies = [
     "annotated-doc==0.0.7",
     "anyio==4.16.0",
-    "cryptography==50.0.2",
+    "cryptography==51.0.0",
     "lmdb==3.0.0",
     "parse==1.22.4",
     "pigweed==0.0.24",

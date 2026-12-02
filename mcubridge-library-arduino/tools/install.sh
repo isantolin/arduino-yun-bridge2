@@ -223,8 +223,8 @@ fi
 bash "${ROOT_DIR}/tools/ci/check_avr_pigweed_upstream_only.sh"
 (
     cd "${ROOT_DIR}"
-    bazel build @avr_pigweed_port//:arduino_library_export
-    export_dir="$(bazel cquery --output=files @avr_pigweed_port//:arduino_library_export)"
+    bazel build --config=avr @avr_pigweed_port//:arduino_library_export
+    export_dir="$(bazel cquery --config=avr --output=files @avr_pigweed_port//:arduino_library_export)"
     if [ -z "$export_dir" ]; then
         echo "[ERROR] Bazel did not report the Arduino library export tree." >&2
         exit 1

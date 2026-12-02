@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Bazel-first Arduino Bridge environment; Pigweed sources are resolved by Bzlmod.
-# Sourced by the Pigweed VSCode Extension (`launchBootstrapTerminal` / `launchTerminal`)
-# and detected by `isBootstrapProject()` so the extension enables CMake / clangd
-# code intelligence without requiring a Bazel workspace.
+# Sourced by the development shell to expose repository-local Python modules.
 
 _mcubridge_project_root() {
   if [ -n "${BASH_SOURCE[0]:-}" ]; then

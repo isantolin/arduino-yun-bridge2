@@ -1,0 +1,79 @@
+diff --git a/pw_span/BUILD.bazel b/pw_span/BUILD.bazel
+--- a/pw_span/BUILD.bazel
++++ b/pw_span/BUILD.bazel
+@@ -39,5 +39,6 @@ cc_library(
+     strip_include_prefix = "public",
+-    deps = [
+-        ":config",
+-    ],
++    deps = [":config"] + select({
++        "@avr//avr/platform:atmega2560": ["@avr_libstdcpp//:avr_libstdcpp"],
++        "//conditions:default": [],
++    }),
+ )
+diff --git a/pw_bytes/BUILD.bazel b/pw_bytes/BUILD.bazel
+--- a/pw_bytes/BUILD.bazel
++++ b/pw_bytes/BUILD.bazel
+@@ -43,6 +43,9 @@ cc_library(
+         "//pw_polyfill",
+         "//pw_preprocessor",
+         "//pw_span",
+         "//pw_status",
+-    ],
++    ] + select({
++        "@avr//avr/platform:atmega2560": ["@avr_libstdcpp//:avr_libstdcpp"],
++        "//conditions:default": [],
++    }),
+ )
+diff --git a/pw_containers/BUILD.bazel b/pw_containers/BUILD.bazel
+--- a/pw_containers/BUILD.bazel
++++ b/pw_containers/BUILD.bazel
+@@ -73,4 +73,8 @@ cc_library(
+     hdrs = ["public/pw_containers/internal/intrusive_item.h"],
+     implementation_deps = ["//pw_assert:check"],
+     strip_include_prefix = "public",
++    deps = select({
++        "@avr//avr/platform:atmega2560": ["@avr_libstdcpp//:avr_libstdcpp"],
++        "//conditions:default": [],
++    }),
+ )
+diff --git a/pw_status/BUILD.bazel b/pw_status/BUILD.bazel
+--- a/pw_status/BUILD.bazel
++++ b/pw_status/BUILD.bazel
+@@ -36,5 +36,8 @@ cc_library(
+         ":config_override",
+         ":message_config",
+         "//pw_enum",
+-    ],
++    ] + select({
++        "@avr//avr/platform:atmega2560": ["@avr_libstdcpp//:avr_libstdcpp"],
++        "//conditions:default": [],
++    }),
+ )
+diff --git a/pw_chrono/BUILD.bazel b/pw_chrono/BUILD.bazel
+--- a/pw_chrono/BUILD.bazel
++++ b/pw_chrono/BUILD.bazel
+@@ -58,4 +58,7 @@ cc_library(
+         "//pw_numeric:saturating_arithmetic",
+         "//pw_preprocessor",
+-    ],
++    ] + select({
++        "@avr//avr/platform:atmega2560": ["@avr_libstdcpp//:avr_libstdcpp"],
++        "//conditions:default": [],
++    }),
+ )
+
+diff --git a/pw_unit_test/BUILD.bazel b/pw_unit_test/BUILD.bazel
+--- a/pw_unit_test/BUILD.bazel
++++ b/pw_unit_test/BUILD.bazel
+@@ -172,5 +172,9 @@
+ cc_library(
+     name = "event_handler",
+     hdrs = ["public/pw_unit_test/event_handler.h"],
+-    strip_include_prefix = "public",
++    strip_include_prefix = "public",
++    deps = select({
++        "@avr//avr/platform:atmega2560": ["@avr_libstdcpp//:avr_libstdcpp"],
++        "//conditions:default": [],
++    }),
+ )

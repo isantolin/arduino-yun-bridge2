@@ -1,9 +1,11 @@
 from pathlib import Path
 
+import pytest
+
 from tools.protocol import generate
 
 
-def test_incremental_build_invalidates_changed_inputs_and_missing_outputs(tmp_path: Path, monkeypatch) -> None:
+def test_incremental_build_invalidates_changed_inputs_and_missing_outputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     proto_dir = tmp_path / "tools" / "protocol"
     template_dir = proto_dir / "templates"
     template_dir.mkdir(parents=True)

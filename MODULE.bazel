@@ -18,10 +18,10 @@ git_override(
     remote = "https://pigweed.googlesource.com/pigweed/pigweed.git",
     commit = "247492d08e49dc912bc60e855b57c542a84257df",
     patches = [
-        "@avr_pigweed_port//patches:0000-avr-libstdcpp-headers.patch",
-        "@avr_pigweed_port//patches:0001-avr-pw-transfer-and-protobuf.patch",
-        "@avr_pigweed_port//patches:0002-avr-module-and-vsnprintf.patch",
-        "@avr_pigweed_port//patches:0003b-avr-pw-transfer-bazel-targets.patch",
+        "//tools/bazel/pigweed_patches:0000-avr-libstdcpp-headers.patch",
+        "//tools/bazel/pigweed_patches:0001-avr-pw-transfer-and-protobuf.patch",
+        "//tools/bazel/pigweed_patches:0002-avr-module-and-vsnprintf.patch",
+        "//tools/bazel/pigweed_patches:0003b-avr-pw-transfer-bazel-targets.patch",
     ],
     patch_strip = 1,
 )

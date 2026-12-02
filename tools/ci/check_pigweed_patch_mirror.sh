@@ -28,19 +28,30 @@ for patch in "${patches[@]}"; do
   fi
 done
 
+for patch in "${patches[@]}"; do
+  if ! grep -Fq "@@//tools/bazel/pigweed_patches:${patch}" "${ROOT_DIR}/MODULE.bazel" ||
+     ! grep -Fq "//patches:${patch}" "${PORT_DIR}/MODULE.bazel"; then
+    echo "ERROR: Bridge and AVR port Bzlmod overrides must apply the same patch set: ${patch}" >&2
+    exit 1
+  fi
+done
+
 if ! grep -Fq "commit = \"${EXPECTED_PIGWEED_COMMIT}\"" "${ROOT_DIR}/MODULE.bazel" ||
    ! grep -Fq "commit = \"${EXPECTED_PIGWEED_COMMIT}\"" "${PORT_DIR}/MODULE.bazel"; then
   echo "ERROR: Bridge and AVR port must resolve the same pinned Pigweed commit." >&2
   exit 1
 fi
 
-if ! grep -Fq 'bazel_dep(name = "avr_libstdcpp", version = "0.1.0")' "${ROOT_DIR}/MODULE.bazel"; then
-  echo "ERROR: Root module must use the canonical avr_libstdcpp apparent repository name." >&2
-  exit 1
-fi
-if ! grep -Fq 'path = "third_party/avr_pigweed_port/tools/bazel/avr_libstdcpp_module"' "${ROOT_DIR}/MODULE.bazel"; then
-  echo "ERROR: Root module must resolve avr_libstdcpp from the AVR port's canonical module." >&2
-  exit 1
-fi
+for module in "${ROOT_DIR}/MODULE.bazel" "${PORT_DIR}/MODULE.bazel"; do
+  if ! grep -Fq 'bazel_dep(name = "avr_libstdcpp", version = "0.1.0")' "${module}"; then
+    echo "ERROR: Both modules must use the canonical avr_libstdcpp apparent repository name." >&2
+    exit 1
+  fi
+  if ! grep -Fq 'path = "third_party/avr_pigweed_port/tools/bazel/avr_libstdcpp_module"' "${module}" &&
+     ! grep -Fq 'path = "tools/bazel/avr_libstdcpp_module"' "${module}"; then
+    echo "ERROR: Both modules must resolve the same avr_libstdcpp module." >&2
+    exit 1
+  fi
+done
 
 echo "PASS: One Pigweed revision and one AVR libstdc++ module; root patch mirrors match the port."

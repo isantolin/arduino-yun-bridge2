@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -9,8 +10,25 @@ def test_incremental_build_invalidates_changed_inputs_and_missing_outputs(tmp_pa
     proto_dir = tmp_path / "tools" / "protocol"
     template_dir = proto_dir / "templates"
     template_dir.mkdir(parents=True)
-    pigweed_root = tmp_path / "resolved-pigweed"
-    monkeypatch.setattr(generate, "_resolve_pigweed_root", lambda _repo_root: pigweed_root)
+    execution_root = tmp_path / "bazel-execroot"
+    pigweed_root = execution_root / "external" / "pigweed+"
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    bazel = fake_bin / "bazel"
+    bazel.write_text(
+        "#!/usr/bin/env python3\\n"
+        "import os, sys\\n"
+        "if sys.argv[1] == 'query':\\n"
+        "    print('external/pigweed+/pw_rpc/internal/packet.proto:1:1: source file')\\n"
+        "elif sys.argv[1:3] == ['info', 'execution_root']:\\n"
+        "    print(os.environ['FAKE_BAZEL_EXECUTION_ROOT'])\\n"
+        "else:\\n"
+        "    raise SystemExit(2)\\n",
+        encoding="utf-8",
+    )
+    bazel.chmod(0o755)
+    monkeypatch.setenv("PATH", str(fake_bin) + os.pathsep + os.environ["PATH"])
+    monkeypatch.setenv("FAKE_BAZEL_EXECUTION_ROOT", str(execution_root))
     input_files = {
         proto_dir / "mcubridge.proto": 'syntax = "proto3";\n',
         proto_dir / "buf.yaml": "version: v2\n",

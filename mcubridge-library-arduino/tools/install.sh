@@ -211,16 +211,37 @@ fi
 FLASHSTORAGE_URL="https://downloads.arduino.cc/libraries/github.com/cmaglie/FlashStorage-${FLASHSTORAGE_VERSION}.zip"
 install_dependency "FlashStorage" "$FLASHSTORAGE_URL" "src/FlashStorage.h" "$LIB_DIR" "$FLASHSTORAGE_SHA256"
 
-# Pigweed AVR library (Google Pigweed RPC, HDLC, Tokenizer, Chrono, Crypto for Arduino)
-if [ -d "${ROOT_DIR}/third_party/avr_pigweed_port" ] || [ -f "${ROOT_DIR}/.gitmodules" ]; then
-    if [ ! -f "${ROOT_DIR}/third_party/avr_pigweed_port/tools/export_arduino_library.py" ] && [ -d "${ROOT_DIR}/.git" ]; then
-        git -C "${ROOT_DIR}" submodule update --init --recursive third_party/avr_pigweed_port 2>/dev/null || true
-    fi
-    if [ -f "${ROOT_DIR}/third_party/avr_pigweed_port/tools/export_arduino_library.py" ]; then
-        mkdir -p "$LIB_DIR"
-        python3 "${ROOT_DIR}/third_party/avr_pigweed_port/tools/export_arduino_library.py" "$LIB_DIR/PigweedAVR"
-    fi
+# Pigweed AVR Arduino libraries are exported by the port's Bazel target.
+if [ ! -f "${ROOT_DIR}/third_party/avr_pigweed_port/MODULE.bazel" ]; then
+    echo "[ERROR] AVR Pigweed port submodule is missing." >&2
+    exit 1
 fi
+if ! command -v bazel >/dev/null 2>&1; then
+    echo "[ERROR] Bazel is required to export PigweedAVR; install Bazelisk and retry." >&2
+    exit 1
+fi
+bash "${ROOT_DIR}/tools/ci/check_avr_pigweed_upstream_only.sh"
+(
+    cd "${ROOT_DIR}"
+    bazel build @avr_pigweed_port//:arduino_library_export
+    export_dir="$(bazel cquery --output=files @avr_pigweed_port//:arduino_library_export)"
+    if [ -z "$export_dir" ]; then
+        echo "[ERROR] Bazel did not report the Arduino library export tree." >&2
+        exit 1
+    fi
+    case "$export_dir" in
+        /*) ;;
+        *) export_dir="${ROOT_DIR}/$export_dir" ;;
+    esac
+    for library in PigweedAVR Nanopb; do
+        if [ ! -d "$export_dir/$library" ]; then
+            echo "[ERROR] Bazel export is missing $library: $export_dir" >&2
+            exit 1
+        fi
+        rm -rf "$LIB_DIR/$library"
+        cp -a "$export_dir/$library" "$LIB_DIR/$library"
+    done
+)
 
 
 # --- Nanopb Core C Files ---

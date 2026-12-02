@@ -23,6 +23,12 @@ local_path_override(
     path = "third_party/avr_pigweed_port",
 )
 
+# Pigweed and the AVR port resolve the same pinned AVR libstdc++ module.
+local_path_override(
+    module_name = "avr_libstdcpp",
+    path = "third_party/avr_pigweed_port/tools/bazel/avr_libstdcpp_module",
+)
+
 # Keep the port's declared Bzlmod dependency resolvable. The apparent
 # @avr_libstdcpp name used by the generated pw_transfer repository is mapped
 # separately to the actual nested source submodule below.

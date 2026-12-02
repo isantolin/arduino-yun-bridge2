@@ -287,14 +287,12 @@ jobs:
           arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
           arduino-cli core install arduino:avr
           arduino-cli lib install "Embedded Template Library ETL"
-      - name: Prepare pinned Pigweed AVR compatibility sources
-        run: bash tools/ci/prepare_bridge_pigweed.sh
       - name: Enforce upstream Pigweed RPC and transfer
         run: bash tools/ci/check_avr_pigweed_upstream_only.sh
       - name: Build AVR port cooperative transfer target with Bazel
         run: |
           bazel build --config=arduino_host \
-            @avr_pigweed_port_transfer//:pw_transfer
+            @pigweed//pw_transfer:pw_transfer_avr
       - name: Run All Tests with Coverage
         run: tox -e coverage
       - name: Upload Python Coverage
@@ -351,9 +349,7 @@ jobs:
       - name: Generate protocol bindings and verify they are current
         run: |
           tox -e protocol
-          git diff --exit-code -- . ':!third_party/pigweed'
-      - name: Prepare pinned Pigweed AVR compatibility sources
-        run: bash tools/ci/prepare_bridge_pigweed.sh
+          git diff --exit-code
       - name: Compile both host emulators once
         run: |
           bazel build --config=arduino_host \

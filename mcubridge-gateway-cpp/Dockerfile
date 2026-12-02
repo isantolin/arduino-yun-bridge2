@@ -2,7 +2,7 @@
 # Multi-stage production OCI image for the standalone Pigweed Linux Gateway
 # (ADR-0003 / ADR-0007).
 #
-# Build from repository root (required for MODULE.bazel, third_party/pigweed,
+# Build from repository root (required for MODULE.bazel, the AVR port Bzlmod dependency,
 # tools/bazel, and tools/protocol):
 #   docker build -f mcubridge-gateway-cpp/Dockerfile -t mcubridge-gateway:latest .
 
@@ -34,7 +34,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /src
 COPY .bazelignore .bazelrc BUILD.bazel MODULE.bazel /src/
-COPY third_party/pigweed /src/third_party/pigweed
 # The AVR port is a local Bzlmod dependency of the root workspace.
 COPY third_party/avr_pigweed_port /src/third_party/avr_pigweed_port
 COPY tools/bazel /src/tools/bazel

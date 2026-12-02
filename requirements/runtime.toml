@@ -56,7 +56,7 @@ rationale = "Ultra-fast asyncio event loop implementation (libuv)"
 [[dependency]]
 name = "cryptography"
 openwrt = "python3-cryptography"
-pip = "cryptography==51.0.0"
+pip = "cryptography==50.0.2"
 rationale = "ChaCha20-Poly1305 frame protection and HKDF/HMAC handshake security"
 
 [[dependency]]
@@ -370,7 +370,7 @@ rationale = "Pytest plugin for measuring line and branch code coverage"
 
 [[dev_dependency]]
 name = "gcovr"
-pip = "gcovr==8.9"
+pip = "gcovr==8.8"
 rationale = "C++ code coverage analysis utility parsing gcov instrumentation data"
 
 [toolchain.renode]

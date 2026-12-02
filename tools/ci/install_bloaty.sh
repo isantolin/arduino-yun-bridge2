@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Install Pigweed's pinned Linux amd64 Bloaty binary from Google CIPD
-# (matches third_party/pigweed/pw_env_setup/py/pw_env_setup/cipd_setup/pigweed.json).
+# Install the pinned Linux amd64 Bloaty binary used by upstream Pigweed from
+# Google CIPD; the executable version is independent of the source checkout.
 readonly BLOATY_TAG="version:2@4a601b636e2347322d0371c8bf8ca5eaeaca4bac"
 readonly SHA256="86bb02aeeaf27afa47da8cf3de0452de124067f944377a19add7c92742ad7d40"
 readonly URL="https://chrome-infra-packages.appspot.com/dl/fuchsia/third_party/3pp/bloaty/linux-amd64/+/${BLOATY_TAG}"

@@ -117,8 +117,8 @@ SAN. There is no insecure mode or metadata identity fallback.
 
 ### Hardened OCI / Docker Container (`Dockerfile`)
 
-Build from the **repository root** (required because CMake compiles pinned
-sources from `third_party/pigweed` and schemas from `tools/protocol`;
+Build from the **repository root** (required because Bazel resolves Pigweed
+through Bzlmod and uses schemas from `tools/protocol`;
 `mcubridge-gateway-cpp/Dockerfile.dockerignore` scopes the BuildKit context
 without affecting `build-apk.yml`'s `Dockerfile.apk-feed`):
 

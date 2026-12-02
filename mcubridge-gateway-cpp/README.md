@@ -42,9 +42,9 @@ No arbitrary host paths are exposed.
 ## Build and Install
 
 The Gateway is built and packaged with Bazel from the repository root. The
-build uses the recursively pinned upstream Pigweed submodule and the
-repository's `MODULE.bazel` dependency graph; CMake is no longer the Gateway
-build system.
+build resolves the pinned upstream Pigweed source through the repository's
+Bzlmod graph in `MODULE.bazel`. Pigweed is not a separate Git submodule; the
+AVR port is the only third-party source submodule required by this workspace.
 
 Initialize the source submodules:
 

@@ -102,7 +102,7 @@ jobs:
           arduino-cli core install arduino:avr
       - name: Verify canonical Pigweed patches and AVR STL mapping
         if: matrix.env == 'lint'
-        run: bash tools/ci/check_pigweed_patch_mirror.sh
+        run: bash tools/ci/check_avr_pigweed_upstream_only.sh
       - name: Check for Hardcoded Secrets
         if: matrix.env == 'lint'
         run: |

@@ -89,7 +89,7 @@ def run_buf_generate(proto_dir: Path) -> None:
 def _resolve_pigweed_root(repo_root: Path) -> Path:
     """Resolve the exact Pigweed source tree selected by the root Bzlmod graph."""
     query = subprocess.run(
-        ["bazel", "query", "--output=location", "@pigweed//pw_rpc/internal:packet.proto"],
+        ["bazel", "query", "--output=location", "@pigweed//pw_rpc:internal/packet.proto"],
         check=False,
         capture_output=True,
         text=True,
@@ -98,7 +98,7 @@ def _resolve_pigweed_root(repo_root: Path) -> Path:
     if query.returncode:
         raise RuntimeError(
             "Bazel could not resolve the Pigweed source label "
-            "'@pigweed//pw_rpc/internal:packet.proto'. "
+            "'@pigweed//pw_rpc:internal/packet.proto'. "
             f"stdout: {query.stdout.strip()} stderr: {query.stderr.strip()}"
         )
     location = next(

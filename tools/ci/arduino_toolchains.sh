@@ -28,10 +28,10 @@ MCUBRIDGE_MIN_ARM_GCC_MAJOR=10
 TOOLCHAIN_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOOLCHAIN_REPO_ROOT="$(cd "${TOOLCHAIN_SCRIPT_DIR}/../.." && pwd)"
 # Resolve the single source tree selected by the root Bzlmod graph.
-PW_PACKET_LOCATION="$(bazel query --output=location @pigweed//pw_rpc/internal:packet.proto)"
+PW_PACKET_LOCATION="$(bazel query --output=location @pigweed//pw_rpc:internal/packet.proto)"
 PW_PACKET_PATH="${PW_PACKET_LOCATION%%:1:*}"
 if [[ "${PW_PACKET_PATH}" != *packet.proto ]]; then
-    echo "ERROR: Bazel did not resolve @pigweed//pw_rpc/internal:packet.proto" >&2
+    echo "ERROR: Bazel did not resolve @pigweed//pw_rpc:internal/packet.proto" >&2
     return 1
 fi
 PW_EXECUTION_ROOT="$(bazel info execution_root)"

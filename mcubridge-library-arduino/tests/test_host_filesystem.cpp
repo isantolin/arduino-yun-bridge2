@@ -3,6 +3,7 @@
 #ifndef ETL_FORCE_STD_INITIALIZER_LIST
 #define ETL_FORCE_STD_INITIALIZER_LIST
 #endif
+#include <string_view>
 #include <errno.h>
 #include <etl/array.h>
 #include <etl/string.h>
@@ -190,7 +191,7 @@ TEST(HostFilesystem, FilesystemUploadValidationAndUnavailable) {
   etl::array<char, sizeof(rpc_pb_FileUpload{}.path)> long_path{};
   long_path.fill('a');
   EXPECT_FALSE(FileSystem.upload(
-      etl::string_view(long_path.data(), long_path.size()),
+      std::string_view(long_path.data(), long_path.size()),
       pw::span<const uint8_t>(payload.data(), payload.size())));
 
   // Oversized buffer (> UINT32_MAX) on 64-bit hosts is rejected before access.

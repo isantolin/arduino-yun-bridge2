@@ -276,6 +276,18 @@ grep -Fq '":samd21_mcu"' "${ROOT_DIR}/platforms/BUILD.bazel" || {
   echo "ERROR: SAMD21 platform is not uniquely identified apart from generic Cortex-M0+." >&2
   exit 1
 }
+grep -Fq 'name = "samd21_toolchain_probe"' "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {
+  echo "ERROR: ARMv6-M toolchain-only probe target is missing." >&2
+  exit 1
+}
+grep -Fq 'target_compatible_with = ["//platforms:samd21_mcu"]' "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {
+  echo "ERROR: toolchain probe is not scoped to SAMD21." >&2
+  exit 1
+}
+grep -Fq 'bazel build --config=samd21 //tools/bazel:samd21_toolchain_probe' "${ROOT_DIR}/.github/workflows/ci.yml" || {
+  echo "ERROR: CI does not validate the upstream SAMD21 ARM toolchain." >&2
+  exit 1
+}
 if grep -Fq '"ARDUINO_ARCH_SAMD=1"' "${ROOT_DIR}/tools/arduino_stub/BUILD.bazel"; then
   echo "ERROR: host emulation must not impersonate the SAMD architecture." >&2
   exit 1
@@ -284,7 +296,7 @@ fi
   echo "ERROR: obsolete SAMD FlashStorage stub remains." >&2
   exit 1
 }
-if grep -n -E 'arduino:samd|samd_toolchain_props|build_pigweed_archive_samd|PW_SAMD|samd21_toolchain_probe|bazel build --config=samd21.*bridge_lib|bazel cquery --config=samd21.*bridge_lib' \
+if grep -n -E 'arduino:samd|samd_toolchain_props|build_pigweed_archive_samd|PW_SAMD|bazel build --config=samd21.*bridge_lib|bazel cquery --config=samd21.*bridge_lib' \
   "${TOOLCHAIN_SCRIPT}" "${ROOT_DIR}/tools/ci/compile_firmware.sh" "${ROOT_DIR}/tools/ci/ci_arduino.sh" "${ROOT_DIR}/.github/workflows/ci.yml"; then
   echo "ERROR: active Arduino SAMD firmware build path remains." >&2
   exit 1

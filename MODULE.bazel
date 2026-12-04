@@ -79,11 +79,6 @@ use_repo(
 )
 register_toolchains("@avr//cc/toolchain:all")
 
-""",
-    integrity = "sha256-s+elVEeV7I9KGyq0b26I/beL5aB3OPAIzhHdN+0UtuQ=",
-    strip_prefix = "etl-20.49.0",
-    urls = ["https://github.com/ETLCPP/etl/archive/refs/tags/20.49.0.tar.gz"],
-)
 
 http_archive(
     name = "wolfssl",

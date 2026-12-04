@@ -114,7 +114,7 @@ def main() -> int:
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=Path("arduino-logs/bazel-avr-mega/BridgeControl"),
+        default=Path("arduino-logs/bazel/arduino-avr-mega/BridgeControl"),
     )
     parser.add_argument("--skip-build", action="store_true")
     args = parser.parse_args()

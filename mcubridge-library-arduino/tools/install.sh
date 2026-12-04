@@ -103,9 +103,8 @@ install_dependency() {
 
         if [ -f "$target_base/$name/$INSTALL_MARKER" ] && \
            grep -qxF "$url" "$target_base/$name/$INSTALL_MARKER" && \
-           { [ -f "$target_base/$name/$check_file" ] || \
-             [ -f "$target_base/$name/src/$check_file" ] || \
-             [ -f "$target_base/$name/src/$check_file" ]; }; then
+            { [ -f "$target_base/$name/$check_file" ] || \
+              [ -f "$target_base/$name/src/$check_file" ]; }; then
             echo "[INFO] $name already installed."
             exit 0
         fi
@@ -172,9 +171,6 @@ FLASHSTORAGE_SHA256="2f5a349e1c5dc4ec7f7e22268c0f998af3f471b98ed873abd6e671ac679
 
 # 1. Official Dependencies (Library Manager)
 # Install and patch dependencies in LIB_DIR directly.
-    fi
-    fi
-fi
 
 WOLFSSL_URL="https://downloads.arduino.cc/libraries/github.com/wolfSSL/wolfssl-${WOLFSSL_VERSION}.zip"
 install_dependency "wolfssl" "$WOLFSSL_URL" "library.properties" "$LIB_DIR" "$WOLFSSL_SHA256"

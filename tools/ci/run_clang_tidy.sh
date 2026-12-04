@@ -13,7 +13,7 @@ python3 "${ROOT_DIR}/tools/arduino_core_metadata.py" \
     --write-header "${METADATA_DIR}/ArduinoCoreMetadata.h"
 
 # Ensure Arduino libraries are present
-   [ ! -f "$ARDUINO_LIBS/wolfssl/src/user_settings.h" ] || \
+if [ ! -f "$ARDUINO_LIBS/wolfssl/src/user_settings.h" ] || \
    [ ! -d "$ARDUINO_LIBS/PigweedAVR/src/pw_transfer" ] || \
    [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_transfer/transfer_thread.h" ] || \
    [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_log_avr/log_avr.h" ] || \

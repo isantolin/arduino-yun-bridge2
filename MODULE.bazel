@@ -53,21 +53,6 @@ local_path_override(
 )
 
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
-git_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:git.bzl", "git_repository")
-
-# SAMD consumes an unpatched upstream Pigweed checkout. Its only local extension
-# is the generic cooperative pw_transfer backend needed by a single-threaded MCU.
-git_repository(
-    name = "pigweed_samd",
-    remote = "https://pigweed.googlesource.com/pigweed/pigweed.git",
-    commit = "247492d08e49dc912bc60e855b57c542a84257df",
-    patches = [
-        "//tools/bazel/samd21:pigweed_cooperative_transfer.patch",
-        "//tools/bazel/samd21:pigweed_cooperative_transfer_target.patch",
-    ],
-    patch_args = ["-p1"],
-)
-
 # Bzlmod does not import toolchain-extension repositories from dependencies.
 # The bridge consumes AVR targets through @avr_pigweed_port, therefore the
 # root owns the distribution selection and registers the resulting toolchain.
@@ -150,5 +135,5 @@ use_repo(
 # SAMD21 is ARM Cortex-M0+. Use Pigweed upstream's hermetic Clang toolchain,
 # independently of the AVR port.
 register_toolchains(
-    "@pigweed_samd//pw_toolchain/arm_clang:arm_clang_cc_toolchain_cortex-m0plus",
+    "@pigweed//pw_toolchain/arm_clang:arm_clang_cc_toolchain_cortex-m0plus",
 )

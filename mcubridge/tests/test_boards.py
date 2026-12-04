@@ -26,9 +26,9 @@ runner = CliRunner()
 
 
 def test_official_boards_metadata() -> None:
-    assert len(OFFICIAL_BOARDS) == 3
+    assert len(OFFICIAL_BOARDS) == 2
     assert BOARD_MEGA in OFFICIAL_BOARDS
-    assert BOARD_MKRWIFI1010 in OFFICIAL_BOARDS
+    assert BOARD_MKRWIFI1010 not in OFFICIAL_BOARDS
     assert BOARD_NANO_ESP32 in OFFICIAL_BOARDS
 
     assert BOARD_MEGA.fqbn == "arduino:avr:mega"
@@ -63,11 +63,7 @@ def test_board_lookups() -> None:
 
     assert BOARDS_BY_SLUG["arduino-avr-mega"] == BOARD_MEGA
     assert BOARDS_BY_FQBN["arduino:avr:mega"] == BOARD_MEGA
-    assert get_official_fqbns() == (
-        "arduino:avr:mega",
-        "arduino:samd:mkrwifi1010",
-        "esp32:esp32:nano_nora",
-    )
+    assert get_official_fqbns() == ("arduino:avr:mega", "esp32:esp32:nano_nora")
 
 
 def test_emulation_matrices() -> None:
@@ -90,22 +86,22 @@ def test_section_names() -> None:
 def test_cli_fqbns() -> None:
     result = runner.invoke(cli, ["fqbns"])
     assert result.exit_code == 0
-    assert result.stdout.strip() == "arduino:avr:mega arduino:samd:mkrwifi1010 esp32:esp32:nano_nora"
+    assert result.stdout.strip() == "arduino:avr:mega esp32:esp32:nano_nora"
 
     custom_delim = runner.invoke(cli, ["fqbns", "--delimiter", ","])
     assert custom_delim.exit_code == 0
-    assert custom_delim.stdout.strip() == "arduino:avr:mega,arduino:samd:mkrwifi1010,esp32:esp32:nano_nora"
+    assert custom_delim.stdout.strip() == "arduino:avr:mega,esp32:esp32:nano_nora"
 
 
 def test_cli_slugs() -> None:
     result = runner.invoke(cli, ["slugs"])
     assert result.exit_code == 0
-    assert result.stdout.strip() == "arduino-avr-mega arduino-samd-mkrwifi1010 esp32-esp32-nano_nora"
+    assert result.stdout.strip() == "arduino-avr-mega esp32-esp32-nano_nora"
 
 
 def test_cli_list() -> None:
     result = runner.invoke(cli, ["list"])
     assert result.exit_code == 0
     assert "Arduino Mega 2560 | FQBN: arduino:avr:mega" in result.stdout
-    assert "Arduino MKR WiFi 1010 | FQBN: arduino:samd:mkrwifi1010" in result.stdout
+    assert "Arduino MKR WiFi 1010 | FQBN: arduino:samd:mkrwifi1010" not in result.stdout
     assert "Arduino Nano ESP32 | FQBN: esp32:esp32:nano_nora" in result.stdout

@@ -52,7 +52,7 @@ static void onMailboxMessage(pw::span<const uint8_t> payload) {
   Console.write(payload.data(), payload.size());
   Console.println();
 
-  if (msg.starts_with("TARGET:")) {
+  if (msg.substr(0, 7) == "TARGET:") {
     pw::InlineString<64> reply;
     constexpr std::string_view kPrefix = "RESP:";
     const std::string_view rest = msg.substr(7);

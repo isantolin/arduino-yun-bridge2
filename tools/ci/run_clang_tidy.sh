@@ -8,7 +8,7 @@ cd "${ROOT_DIR}"
 # compile_commands.json per configured platform under .compile_commands/.
 # This replaces manually staged Arduino/Pigweed headers and hand-written
 # compiler flags, which could drift from the production Bazel graph.
-bazel run //:compile_commands
+bazel run //:compile_commands -- --verbose
 
 python3 - <<'PY'
 import json

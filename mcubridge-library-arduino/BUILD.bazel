@@ -140,6 +140,10 @@ cc_library(
         "//conditions:default": [
             "//tools/arduino_stub",
             "@pigweed//pw_assert:assert",
+            "@pigweed//pw_analog:analog_input",
+            "@pigweed//pw_digital_io",
+            "@pigweed//pw_spi:initiator",
+            "@pigweed//pw_spi:chip_selector",
             "@pigweed//pw_bytes",
             "@pigweed//pw_chrono:system_clock",
             "@pigweed//pw_chrono:system_timer",

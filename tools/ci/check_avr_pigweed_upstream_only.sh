@@ -49,10 +49,10 @@ extract_pigweed_patches() {
 }
 diff -u \
   <(extract_pigweed_patches "${PORT_MODULE}") \
-  <(extract_pigweed_patches "${MODULE}" | grep -v '^pigweed_cooperative_transfer_target[.]patch
-    echo "ERROR: Bridge and AVR port apply different Pigweed patch manifests or ordering." >&2
-    exit 1
-  }
+  <(extract_pigweed_patches "${MODULE}" | grep -v '^pigweed_cooperative_transfer_target[.]patch$') || {
+  echo "ERROR: Bridge and AVR port apply different Pigweed patch manifests or ordering." >&2
+  exit 1
+}
 grep -Fq '"//tools/bazel/samd21:pigweed_cooperative_transfer_target.patch"' "${MODULE}" || {
   echo "ERROR: Bridge does not provide its SAMD-safe cooperative Transfer target." >&2
   exit 1

@@ -161,7 +161,7 @@ compile_sketch() {
         "--warnings" "default"
         "${AVR_PROPS[@]}"
         "--build-property" "compiler.cpp.extra_flags=-std=gnu++17 -fno-exceptions $COMMON_FLAGS $ARCH_INC"
-        "--build-property" "compiler.c.extra_flags=-std=gnu11 $COMMON_FLAGS $ARCH_INC -I$USER_LIB_DIR/Embedded_Template_Library/include"
+        "--build-property" "compiler.c.extra_flags=-std=gnu11 $COMMON_FLAGS $ARCH_INC"
     )
     BUILD_FLAGS+=("${LINK_FLAGS[@]}")
     BUILD_FLAGS+=("${EXTRA_PROPS[@]}")

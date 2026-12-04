@@ -56,6 +56,8 @@ cc_library(
         "src/Bridge.cpp",
         "src/fsm/bridge_fsm.cpp",
         "src/hal/hal.cpp",
+        "src/hal/pigweed_arduino_io.cpp",
+        "src/hal/pigweed_arduino_spi.cpp",
         "src/security/security.cpp",
         "src/services/Console.cpp",
         "src/services/DataStore.cpp",
@@ -65,25 +67,19 @@ cc_library(
         "src/services/SPIService.cpp",
     ] + select({
         ":samd21_target": [
-            "//tools/bazel/samd21:spi_backend.cpp",
-            "//tools/bazel/samd21:gpio_adc.cpp",
             "//tools/bazel/samd21:diagnostics.cpp",
             "//tools/bazel/samd21:platform_transfer.cpp",
+            "//tools/bazel/samd21:pin_count.cpp",
         ],
         ":host_target": [
+            "//tools/bazel/host:diagnostics.cpp",
             "//tools/bazel/host:platform_transfer.cpp",
+            "src/hal/backends/pin_count_avr.cpp",
         ],
         "//conditions:default": [
-            "src/services/backends/spi_backend_avr.cpp",
-            "src/hal/backends/gpio_adc_avr.cpp",
             "src/hal/backends/diagnostics_avr.cpp",
             "src/services/backends/platform_transfer_avr.cpp",
-        ],
-    }) + select({
-        ":samd21_target": [],
-        "//conditions:default": [
-            "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr_sources",
-            "@avr_pigweed_port//pw_spi_avr:pw_spi_avr_sources",
+            "src/hal/backends/pin_count_avr.cpp",
         ],
     }) + glob(
         ["src/protocol/*.pb.c"],
@@ -114,6 +110,10 @@ cc_library(
         ":samd21_target": [
             "//tools/arduino_stub:arduino_stub_samd",
             "@pigweed//pw_assert:assert",
+            "@pigweed//pw_analog:analog_input",
+            "@pigweed//pw_digital_io",
+            "@pigweed//pw_spi:initiator",
+            "@pigweed//pw_spi:chip_selector",
             "@pigweed//pw_bytes",
             "@pigweed//pw_chrono:system_clock",
             "@pigweed//pw_chrono:system_timer",
@@ -165,9 +165,6 @@ cc_library(
     }) + select({
         ":samd21_target": [],
         "//conditions:default": [
-            "@avr_pigweed_port//pw_analog_avr",
-            "@avr_pigweed_port//pw_digital_io_avr",
-            "@avr_pigweed_port//pw_spi_avr",
             "@avr_pigweed_port//pw_assert_avr:pw_assert_avr",
             "@avr_pigweed_port//pw_log_avr:pw_log_avr",
             "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer",

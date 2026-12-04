@@ -59,7 +59,8 @@ build:esp32s3_target --extra_toolchains=@avr_pigweed_port//tools/bazel/esp32s3_t
 build:esp32s3_target --cxxopt=-std=gnu++20
 build:esp32s3_target --@pigweed//pw_assert:assert_backend=@avr_pigweed_port//tools/bazel:pw_assert_nano_esp32
 build:esp32s3_target --@pigweed//pw_assert:backend_impl=@avr_pigweed_port//tools/bazel:pw_assert_nano_esp32
-build:esp32s3_target --@pigweed//pw_assert:check_backend=@pigweed//pw_assert:print_and_abort_check_backend
+build:esp32s3_target --@pigweed//pw_assert:check_backend=@avr_pigweed_port//tools/bazel:pw_assert_nano_esp32
+build:esp32s3_target --@pigweed//pw_assert:check_backend_impl=@avr_pigweed_port//tools/bazel:pw_assert_nano_esp32
 build:esp32s3_target --@pigweed//pw_log:backend=@avr_pigweed_port//pw_log_avr:pw_log_avr
 build:esp32s3_target --@pigweed//pw_log:backend_impl=@avr_pigweed_port//pw_log_avr:pw_log_avr_impl
 build:esp32s3_target --@pigweed//pw_assert:check_backend_impl=@pigweed//pw_build:empty_cc_library

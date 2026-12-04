@@ -243,45 +243,34 @@ for shared_file in \
     exit 1
   fi
 done
-for samd_backend in \
+# SAMD21 is a toolchain/platform experiment only until Pigweed upstream
+# provides the required hardware implementations. Never ship local substitutes.
+if grep -R -n -E 'tools/bazel/samd21/(diagnostics|platform_transfer|pin_count|system_clock_arduino|system_timer)[.]cpp|pw_transfer_cooperative_target[.]patch' \
+  "${ROOT_DIR}/MODULE.bazel" "${BRIDGE_BUILD}" "${ROOT_DIR}/tools"; then
+  echo "ERROR: local SAMD Pigweed backend or Pigweed patch remains." >&2
+  exit 1
+fi
+for removed_samd_file in \
   "${ROOT_DIR}/tools/bazel/samd21/diagnostics.cpp" \
   "${ROOT_DIR}/tools/bazel/samd21/platform_transfer.cpp" \
   "${ROOT_DIR}/tools/bazel/samd21/pin_count.cpp" \
   "${ROOT_DIR}/tools/bazel/samd21/system_clock_arduino.cpp" \
   "${ROOT_DIR}/tools/bazel/samd21/system_timer.cpp"; do
-  [[ -f "${samd_backend}" ]] || {
-    echo "ERROR: SAMD-specific backend is missing: ${samd_backend}" >&2
+  [[ ! -e "${removed_samd_file}" ]] || {
+    echo "ERROR: local SAMD backend source must not exist: ${removed_samd_file}" >&2
     exit 1
   }
 done
-if find "${ROOT_DIR}/mcubridge-library-arduino/src" -type f \
-  \( -name '*_samd.cpp' -o -path '*/samd/*.cpp' \) | grep -q .; then
-  echo "ERROR: SAMD backend source remains under Arduino's auto-compiled src tree." >&2
-  exit 1
-fi
-grep -Fq '":samd21_target": [' "${BRIDGE_BUILD}" || {
-  echo "ERROR: Bazel does not select SAMD backend sources explicitly." >&2
+grep -Fq 'target_compatible_with = select({' "${BRIDGE_BUILD}" || {
+  echo "ERROR: SAMD21 Bridge firmware target is not explicitly marked unsupported." >&2
   exit 1
 }
-if grep -Eq '@avr_pigweed_port//pw_(analog|digital_io|spi)_avr' "${BRIDGE_BUILD}"; then
-  echo "ERROR: Bridge must implement Arduino GPIO, ADC, and SPI through shared upstream Pigweed facades." >&2
-  exit 1
-fi
-grep -Fq '"@pigweed//pw_transfer:pw_transfer_cooperative"' "${BRIDGE_BUILD}" || {
-  echo "ERROR: SAMD must use the Bridge-owned cooperative upstream pw_transfer target." >&2
+grep -Fq '":samd21_target": ["@platforms//:incompatible"]' "${BRIDGE_BUILD}" || {
+  echo "ERROR: SAMD21 Bridge firmware must remain incompatible until upstream support exists." >&2
   exit 1
 }
-if awk '
-  /deps = \[/ && !found_deps { found_deps = 1 }
-  found_deps && /":samd21_target": \[/ { in_samd = 1; next }
-  in_samd && /\/\/conditions:default/ { exit }
-  in_samd { print }
-' "${BRIDGE_BUILD}" | grep -q '@avr_pigweed_port'; then
-  echo "ERROR: SAMD dependency selection still references the AVR port." >&2
-  exit 1
-fi
-grep -Fq '":samd21_target": []' "${BRIDGE_BUILD}" || {
-  echo "ERROR: Bazel does not exclude AVR-only source and dependency targets for SAMD." >&2
+grep -Fq '"@pigweed//pw_toolchain/arm_clang:arm_clang_cc_toolchain_cortex-m0plus"' "${MODULE}" || {
+  echo "ERROR: upstream Cortex-M0+ toolchain is not registered." >&2
   exit 1
 }
-echo "PASS: Bridge resolves one pinned Pigweed source using patches owned by the AVR port."
+echo "PASS: Bridge resolves one pinned Pigweed source; SAMD21 remains toolchain-only without local backends."

@@ -70,6 +70,20 @@ if grep -A8 -F 'name = "pw_chrono_cooperative_system_timer"' "${PORT_CHRONO_BUIL
   echo "ERROR: cooperative timer is coupled to a concrete AVR clock backend." >&2
   exit 1
 fi
+TOOLCHAIN_SCRIPT="${ROOT_DIR}/tools/ci/arduino_toolchains.sh"
+grep -Fq 'pw_chrono_mcu/src/system_timer.cpp' "${TOOLCHAIN_SCRIPT}" || {
+  echo "ERROR: Arduino toolchain does not compile the port-owned cooperative timer source." >&2
+  exit 1
+}
+if grep -Fq 'pw_chrono_avr/src/system_timer.cpp' "${TOOLCHAIN_SCRIPT}"; then
+  echo "ERROR: Arduino toolchain still references the obsolete AVR timer source path." >&2
+  exit 1
+fi
+grep -Fq 'pw_chrono_mcu/public_overrides_timer' "${TOOLCHAIN_SCRIPT}" || {
+  echo "ERROR: Arduino toolchain omits the cooperative timer backend include tree." >&2
+  exit 1
+}
+
 grep -Fq '@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer' "${BRIDGE_BUILD}" || {
   echo "ERROR: Bridge does not consume the port's canonical cooperative timer target." >&2
   exit 1

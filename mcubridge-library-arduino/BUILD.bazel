@@ -369,6 +369,29 @@ avr_cc_binary(
     ],
 )
 
+# Fully linked Arduino Nano ESP32 Bridge firmware. The canonical port owns
+# the Arduino core, SDK response files, Xtensa toolchain and SDK libraries;
+# Bridge contributes only its production entrypoints and shared bridge_lib.
+cc_binary(
+    name = "bridge_firmware_nano_esp32",
+    srcs = [
+        "src/BridgeInstance.cpp",
+        "src/BridgeControlFirmware.cpp",
+        "@avr_pigweed_port//:esp32s3_arduino_main",
+    ],
+    copts = ESP32_FIRMWARE_COPTS,
+    deps = [
+        ":bridge_lib",
+        "@avr_pigweed_port//:esp32s3_arduino_core",
+        "@avr_pigweed_port//:esp32s3_sdkconfig",
+    ],
+    additional_linker_inputs = [
+        "@avr_pigweed_port//:esp32s3_sdk_static_libraries",
+        "@avr_pigweed_port//:esp32s3_sdk_linker_inputs",
+    ],
+    target_compatible_with = ["@avr_pigweed_port//platforms:esp32s3"],
+)
+
 HOST_TEST_SUITES = [
     "test_integrated",
     "test_bridge_components",

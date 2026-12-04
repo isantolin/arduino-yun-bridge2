@@ -113,6 +113,7 @@ cc_library(
             "src/services/backends/platform_transfer_avr.cpp",
             "src/hal/backends/pin_count_avr.cpp",
         ],
+        "//conditions:default": [],
     }) + glob(
         ["src/protocol/*.pb.c"],
         allow_empty = True,

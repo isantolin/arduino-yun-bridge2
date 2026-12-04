@@ -25,6 +25,14 @@ build:arduino_host --platforms=//:arduino_host_platform
 # port checkout.
 build:avr --platforms=@avr_pigweed_port//:atmega2560
 build:avr --cxxopt=-std=gnu++20
+build:avr --copt=-DF_CPU=16000000UL
+build:avr --copt=-ffunction-sections
+build:avr --copt=-fdata-sections
+build:avr --copt=-Wno-conversion
+build:avr --cxxopt=-fno-exceptions
+build:avr --cxxopt=-fno-rtti
+build:avr --cxxopt=-fno-threadsafe-statics
+build:avr --cxxopt=-fno-use-cxa-atexit
 build:avr --cxxopt=-DPW_RPC_ENCODING_BUFFER_SIZE_BYTES=256
 build:avr --cxxopt=-DPW_RPC_DYNAMIC_ALLOCATION=0
 build:avr --@pigweed//pw_assert:backend=@avr_pigweed_port//pw_assert_avr:pw_assert_avr

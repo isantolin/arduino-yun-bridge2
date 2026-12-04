@@ -1,11 +1,17 @@
 load("@pigweed//pw_unit_test:pw_cc_test.bzl", "pw_cc_test")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("@avr//cc:defs.bzl", "avr_cc_binary")
 
 package(default_visibility = ["//visibility:public"])
 
 config_setting(
     name = "samd21_target",
     constraint_values = ["//platforms:samd21_mcu"],
+)
+
+config_setting(
+    name = "avr_target",
+    constraint_values = ["@avr//avr/platform:atmega2560"],
 )
 
 config_setting(
@@ -19,6 +25,21 @@ HOST_COPTS = [
     "-Werror",
     "-Wno-unused-parameter",
     "-fno-exceptions",
+]
+
+AVR_FIRMWARE_COPTS = [
+    "-flto",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-Wno-unused-parameter",
+    "-Wno-pedantic",
+    "-DPW_CHECKSUM_CRC32_DEFAULT_IMPL=PW_CHECKSUM_CRC32_4BITS",
+]
+
+AVR_FIRMWARE_LINKOPTS = [
+    "-Wl,--gc-sections",
+    "-flto",
 ]
 
 TEST_COPTS = HOST_COPTS + [
@@ -56,7 +77,9 @@ cc_library(
     # Keep the platform available without advertising Bridge firmware support.
     target_compatible_with = select({
         ":samd21_target": ["@platforms//:incompatible"],
-        "//conditions:default": [],
+        ":host_target": [],
+        ":avr_target": [],
+        "//conditions:default": ["@platforms//:incompatible"],
     }),
     srcs = [
         "src/Bridge.cpp",
@@ -77,7 +100,7 @@ cc_library(
             "//tools/bazel/host:platform_transfer.cpp",
             "src/hal/backends/pin_count_avr.cpp",
         ],
-        "//conditions:default": [
+        ":avr_target": [
             "src/hal/backends/diagnostics_avr.cpp",
             "src/services/backends/platform_transfer_avr.cpp",
             "src/hal/backends/pin_count_avr.cpp",
@@ -98,6 +121,7 @@ cc_library(
     # the selected Bazel platform/toolchain.
     copts = select({
         ":host_target": HOST_COPTS,
+        ":avr_target": AVR_FIRMWARE_COPTS,
         "//conditions:default": [],
     }),
     defines = select({
@@ -141,11 +165,19 @@ cc_library(
         "@pigweed//pw_tokenizer",
     ] + select({
         ":samd21_target": [],
-        "//conditions:default": [
+        ":host_target": [
             "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer",
             "//tools/arduino_stub",
             "@pigweed//pw_transfer:pw_transfer_avr",
         ],
+        ":avr_target": [
+            "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer",
+            "@arduino_avr_core//:core",
+            "@arduino_avr_core//:spi",
+            "@arduino_avr_core//:eeprom",
+            "@pigweed//pw_transfer:pw_transfer_avr",
+        ],
+        "//conditions:default": [],
     }),
 )
 
@@ -231,6 +263,52 @@ cc_binary(
         ":host_filesystem_mock",
         "@pigweed//pw_assert:backend_impl",
         "@pigweed//pw_log:backend_impl",
+    ],
+)
+
+
+# Production ATmega2560 firmware, linked with the pinned Arduino AVR core.
+avr_cc_binary(
+    name = "bridge_firmware_mega2560",
+    srcs = [
+        "src/BridgeInstance.cpp",
+        "src/BridgeControlFirmware.cpp",
+        "@arduino_avr_core//:arduino_main",
+        "@avr_pigweed_port//:src/cxx_abi_stubs.cpp",
+    ],
+    compatible_mcus = ["atmega2560"],
+    copts = AVR_FIRMWARE_COPTS,
+    includes = [
+        "src",
+        "src/config",
+        "src/protocol",
+    ],
+    linkopts = AVR_FIRMWARE_LINKOPTS,
+    deps = [
+        ":bridge_control_sketch",
+        ":bridge_lib",
+        "@arduino_avr_core//:core",
+        "@arduino_avr_core//:spi",
+        "@arduino_avr_core//:eeprom",
+        "@avr_libstdcpp//:avr_libstdcpp",
+        "@avr_pigweed_port//:avr_tokenizer_linker_script",
+        "@avr_pigweed_port//pw_chrono_avr:pw_chrono_avr_system_clock",
+        "@avr_pigweed_port//pw_metric_avr:pw_metric_avr",
+        "@pigweed//pw_assert:assert_backend_impl",
+        "@pigweed//pw_assert:check_backend_impl",
+        "@pigweed//pw_build:default_link_extra_lib",
+        "@pigweed//pw_bytes",
+        "@pigweed//pw_chrono:system_clock",
+        "@pigweed//pw_checksum",
+        "@pigweed//pw_containers:vector",
+        "@pigweed//pw_hdlc:pw_hdlc",
+        "@pigweed//pw_log:backend_impl",
+        "@pigweed//pw_result",
+        "@pigweed//pw_span",
+        "@pigweed//pw_status",
+        "@pigweed//pw_stream",
+        "@pigweed//pw_sync:no_lock",
+        "@pigweed//pw_varint",
     ],
 )
 

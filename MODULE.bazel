@@ -53,6 +53,16 @@ local_path_override(
 )
 
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+git_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:git.bzl", "git_repository")
+# Pin the official Arduino AVR core independently of the Arduino IDE. The
+# Bazel firmware target compiles this exact upstream source revision.
+git_repository(
+    name = "arduino_avr_core",
+    remote = "https://github.com/arduino/ArduinoCore-avr.git",
+    commit = "86df345b3cf46754a5db38fb983ec2808ce31303",
+    build_file = "//tools/bazel:arduino_avr_core.BUILD",
+)
+
 # Bzlmod does not import toolchain-extension repositories from dependencies.
 # The bridge consumes AVR targets through @avr_pigweed_port, therefore the
 # root owns the distribution selection and registers the resulting toolchain.

@@ -276,6 +276,14 @@ grep -Fq '":samd21_mcu"' "${ROOT_DIR}/platforms/BUILD.bazel" || {
   echo "ERROR: SAMD21 platform is not uniquely identified apart from generic Cortex-M0+." >&2
   exit 1
 }
+grep -Fq '"@pigweed//pw_cpu_exception_cortex_m:cpu_state"' "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {
+  echo "ERROR: SAMD21 compile probe omits upstream Cortex-M CPU state support." >&2
+  exit 1
+}
+grep -Fq '"@pigweed//pw_cpu_exception_cortex_m:util"' "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {
+  echo "ERROR: SAMD21 compile probe omits upstream Cortex-M exception utilities." >&2
+  exit 1
+}
 grep -Fq 'name = "samd21_pigweed_portable_probe"' "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {
   echo "ERROR: ARMv6-M toolchain-only probe target is missing." >&2
   exit 1

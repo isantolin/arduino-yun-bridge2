@@ -50,6 +50,9 @@ inline uint32_t nowMillis() {
  */
 void forceSafeState();
 
+void installPanicHook(void (*hook)(int));
+void setLogSink(Stream* stream);
+
 bool isValidDigitalPin(uint32_t pin);
 bool isValidDigitalOutputPin(uint32_t pin);
 

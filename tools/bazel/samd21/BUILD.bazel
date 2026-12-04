@@ -1,5 +1,0 @@
-exports_files([
-    "diagnostics.cpp",
-    "platform_transfer.cpp",
-    "pigweed_cooperative_transfer_target.patch",
-])

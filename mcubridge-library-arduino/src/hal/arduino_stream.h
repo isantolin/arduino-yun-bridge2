@@ -3,14 +3,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#if defined(ARDUINO_ARCH_AVR) || defined(__AVR__)
-#include <PigweedAVR.h>
-#else
 #include <pw_bytes/span.h>
 #include <pw_status/status.h>
 #include <pw_status/status_with_size.h>
 #include <pw_stream/stream.h>
-#endif
 
 #if defined(ARDUINO) || __has_include(<Stream.h>) || __has_include(<Arduino.h>)
 #include <Arduino.h>
@@ -18,11 +14,8 @@
 
 namespace bridge::stream {
 
-#if defined(ARDUINO_ARCH_AVR) || defined(__AVR__)
-using ArduinoStream = ::avr_port::ArduinoStream;
-#else
-/// Stream adapter that bridges any Arduino Stream / HardwareSerial (Serial,
-/// Serial1, etc.) into Pigweed's pw::stream::NonSeekableReaderWriter interface.
+/// Stream adapter shared by every Arduino MCU target. This is a Bridge
+/// transport adapter, not an AVR-port backend.
 class ArduinoStream final : public pw::stream::NonSeekableReaderWriter {
  public:
   constexpr ArduinoStream() : stream_(nullptr) {}
@@ -65,7 +58,6 @@ class ArduinoStream final : public pw::stream::NonSeekableReaderWriter {
 
   ::Stream* stream_ = nullptr;
 };
-#endif
 
 }  // namespace bridge::stream
 #endif

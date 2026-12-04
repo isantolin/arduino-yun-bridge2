@@ -341,7 +341,7 @@ def test_check_external_versions_reports_native_mechanism_updates(tmp_path: Path
         "renode/renode": "v1.17.1",
         "arduino/arduino-cli": "v1.6.0",
         "espressif/arduino-esp32": "4.0.1",
-        "bazelbuild/rules_cc": "0.2.28",
+        "bazelbuild/rules_cc": "0.2.29",
     }
 
     def _no_commit(_repo: str) -> str | None:

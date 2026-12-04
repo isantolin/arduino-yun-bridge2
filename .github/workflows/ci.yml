@@ -146,7 +146,7 @@ jobs:
         run: bazel build --config=avr //mcubridge-library-arduino:bridge_firmware_mega2560
 
   bazel-esp32s3-toolchain:
-    name: Bazel ESP32-S3 Xtensa Toolchain Probe
+    name: Bazel ESP32-S3 SDK Firmware Build
     runs-on: ubuntu-26.04
     needs: [tox-checks]
     timeout-minutes: 25
@@ -175,6 +175,7 @@ jobs:
           bazel build --verbose_failures --config=esp32s3_target
           --platforms=@avr_pigweed_port//:esp32s3
           @avr_pigweed_port//:esp32s3_bazel_cxx_toolchain_probe
+          @avr_pigweed_port//:esp32s3_firmware_nano_esp32
 
   arduino-examples:
     name: Arduino Examples Compilation

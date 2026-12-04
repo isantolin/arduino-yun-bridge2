@@ -3,6 +3,15 @@ load(
     "pw_compile_commands_generator",
 )
 
+# ArduinoCore-ESP32's external Bazel package resolves @// to the consuming
+# workspace. Re-export the port-owned SDK config target at the Bridge root so
+# the exact pinned ESP-IDF sdkconfig is shared without duplicating generation.
+alias(
+    name = "esp32s3_sdkconfig",
+    actual = "@avr_pigweed_port//:esp32s3_sdkconfig",
+    visibility = ["//visibility:public"],
+)
+
 platform(
     name = "arduino_host_platform",
     flags = [

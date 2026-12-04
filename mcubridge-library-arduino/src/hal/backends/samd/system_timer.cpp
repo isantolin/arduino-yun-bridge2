@@ -1,4 +1,4 @@
-#include "hal/samd/public_overrides/pw_chrono_backend/system_timer_native.h"
+#include "pw_chrono_backend/system_timer_native.h"
 
 #include <stdint.h>
 

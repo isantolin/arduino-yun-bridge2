@@ -40,6 +40,7 @@ cc_library(
             "src/dtls.c",
             "src/dtls13.c",
             "src/sniffer*.c",
+            "src/ssl_*.c",
             "wolfcrypt/src/sp_*.c",
         ],
     ),

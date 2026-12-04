@@ -306,7 +306,6 @@ jobs:
         run: |
           mkdir -p arduino-logs
           tox -e arduino-profile -- arduino-build --output arduino-logs/symbol_profile.md
-          tox -e arduino-profile -- arduino-logs/arduino-avr-mega/BridgeControl --output arduino-logs/mega2560_bridge_profile.md
           tox -e arduino-profile -- arduino-logs/arduino-avr-mega/pw_transfer_compile --output arduino-logs/mega2560_pw_transfer_profile.md
           tox -e arduino-profile -- arduino-logs/bazel/arduino-avr-mega/BridgeControl --output arduino-logs/bazel_mega2560_bridge_profile.md
           if ! grep -q "Pigweed Size Report (pw_bloat)" arduino-logs/mega2560_bridge_profile.md; then

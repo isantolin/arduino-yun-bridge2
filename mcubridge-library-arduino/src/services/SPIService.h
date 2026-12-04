@@ -6,7 +6,7 @@
 #if BRIDGE_ENABLE_SPI
 
 #include <pw_span/span.h>
-#include "hal/pigweed_arduino_spi.h"
+#include <pw_spi_avr/initiator.h>
 
 #include "protocol/mcu_wire.pb.h"
 

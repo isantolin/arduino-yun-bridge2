@@ -7,6 +7,7 @@
 #include <pw_bytes/endian.h>
 
 #include "hal_internal.h"
+#include <pw_digital_io_avr/digital_io.h>
 #if defined(ARDUINO_ARCH_AVR)
 #include <EEPROM.h>
 #include <avr/pgmspace.h>

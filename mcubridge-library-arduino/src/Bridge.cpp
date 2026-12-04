@@ -12,7 +12,8 @@
 #include <pw_chrono_cooperative/system_timer.h>
 
 #include "hal/hal.h"
-#include "hal/pigweed_arduino_io.h"
+#include <pw_analog_avr/analog_input.h>
+#include <pw_digital_io_avr/digital_io.h>
 #include "security/security.h"
 #include "services/Console.h"
 #include "services/DataStore.h"

@@ -41,9 +41,6 @@
 #if defined(ARDUINO_ARCH_AVR)
 inline constexpr uint8_t TEST_PWM_PIN = 9;
 inline constexpr uint8_t TEST_IN_PIN = 7;
-#elif defined(ARDUINO_ARCH_SAMD)
-inline constexpr uint8_t TEST_PWM_PIN = 5;
-inline constexpr uint8_t TEST_IN_PIN = 4;
 #else
 inline constexpr uint8_t TEST_PWM_PIN = 8;
 inline constexpr uint8_t TEST_IN_PIN = 7;

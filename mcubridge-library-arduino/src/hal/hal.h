@@ -14,12 +14,8 @@
 #undef max
 #undef abs
 #undef round
-#if defined(ARDUINO_ARCH_AVR) || defined(__AVR__)
-#include <PigweedAVR.h>
-#else
 #include <pw_bytes/span.h>
 #include <pw_status/status.h>
-#endif
 #include <etl/string_view.h>
 #include <pw_chrono/system_clock.h>
 #include <stdint.h>

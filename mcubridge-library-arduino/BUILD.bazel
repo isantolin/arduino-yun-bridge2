@@ -64,7 +64,6 @@ cc_library(
         [
             "src/**/*.h",
             "src/**/*.hpp",
-            "tests/*.h",
         ],
         allow_empty = True,
     ),
@@ -90,7 +89,6 @@ cc_library(
         "@pigweed//pw_assert:assert",
         "@pigweed//pw_assert:check",
         "@pigweed//pw_bytes",
-        "@pigweed//pw_checksum",
         "@pigweed//pw_chrono:system_clock",
         "@pigweed//pw_chrono:system_timer",
         "@pigweed//pw_containers:inline_queue",
@@ -102,23 +100,28 @@ cc_library(
         "@pigweed//pw_metric:global",
         "@pigweed//pw_metric:metric",
         "@pigweed//pw_metric:metric_service_pwpb",
-        "@pigweed//pw_polyfill",
-        "@pigweed//pw_preprocessor",
-        "@pigweed//pw_protobuf",
         "@pigweed//pw_result",
         "@pigweed//pw_rpc",
         "@pigweed//pw_rpc/nanopb:client_api",
         "@pigweed//pw_rpc/nanopb:server_api",
-        "@pigweed//pw_rpc/raw:client_api",
         "@pigweed//pw_span",
         "@pigweed//pw_status",
         "@pigweed//pw_stream",
         "@pigweed//pw_string:util",
-        "@pigweed//pw_sync:interrupt_spin_lock",
-        "@pigweed//pw_sync:no_lock",
         "@pigweed//pw_tokenizer",
-        "@pigweed//pw_varint",
         "@wolfssl",
+    ],
+)
+
+# Test-only headers are kept out of the production bridge_lib target.
+# Their Pigweed checksum helper dependency belongs to the host test graph only.
+cc_library(
+    name = "bridge_test_support",
+    hdrs = glob(["tests/*.h"], allow_empty = True),
+    includes = ["tests"],
+    deps = [
+        ":bridge_lib",
+        "@pigweed//pw_checksum",
     ],
 )
 
@@ -203,6 +206,7 @@ HOST_TEST_SUITES = [
         defines = HOST_DEFINES,
         deps = [
             ":bridge_core",
+            ":bridge_test_support",
             ":host_filesystem_mock",
             "@pigweed//pw_assert:backend_impl",
             "@pigweed//pw_log:backend_impl",
@@ -222,6 +226,7 @@ pw_cc_test(
         ":bridge_core",
         "@pigweed//pw_assert:backend_impl",
         "@pigweed//pw_log:backend_impl",
+        "@pigweed//pw_protobuf",
         "@pigweed//pw_unit_test",
     ],
 )

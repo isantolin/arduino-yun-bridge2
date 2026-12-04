@@ -188,6 +188,26 @@ if grep -E 'pw_(checksum|polyfill|preprocessor|protobuf|varint)|pw_assert:check|
   exit 1
 fi
 
+# ETL is no longer a firmware, example, test, or host-emulation dependency.
+if grep -R -n -E 'etl::|#include[[:space:]]*[<"]etl/' \
+    "${ROOT_DIR}/mcubridge-library-arduino/src" \
+    "${ROOT_DIR}/mcubridge-library-arduino/examples" \
+    "${ROOT_DIR}/mcubridge-library-arduino/tests" \
+    "${ROOT_DIR}/tools/arduino_stub"; then
+  echo "ERROR: ETL usage remains after the Pigweed migration." >&2
+  exit 1
+fi
+if grep -n -E 'ETL_NO_STL|ETL_FORCE_STD_INITIALIZER_LIST|Embedded_Template_Library|@etl' \
+    "${ROOT_DIR}/MODULE.bazel" \
+    "${ROOT_DIR}/mcubridge-library-arduino/BUILD.bazel" \
+    "${ROOT_DIR}/mcubridge-library-arduino/library.properties" \
+    "${ROOT_DIR}/tools/ci/compile_firmware.sh" \
+    "${ROOT_DIR}/tools/ci/arduino_toolchains.sh" \
+    "${ROOT_DIR}/tools/arduino_stub/BUILD.bazel"; then
+  echo "ERROR: ETL remains in production dependency or build metadata." >&2
+  exit 1
+fi
+
 # Arduino GPIO/ADC/SPI/Stream adapters are owned by the AVR port. Bridge
 # consumes those targets directly; do not keep duplicate local implementations.
 grep -Fq 'avr_port::ArduinoStream _arduino_stream;' "${ROOT_DIR}/mcubridge-library-arduino/src/Bridge.h" || {

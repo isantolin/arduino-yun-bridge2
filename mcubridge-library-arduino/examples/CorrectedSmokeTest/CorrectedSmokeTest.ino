@@ -2,9 +2,7 @@
  * CorrectedSmokeTest.ino - Full-stack E2E Verification
  */
 #include <Bridge.h>
-#include <etl/algorithm.h>
-#include <etl/array.h>
-#include <etl/string_view.h>
+#include <algorithm>
 #include <pw_span/span.h>
 #include <services/Console.h>
 
@@ -40,15 +38,16 @@ void loop() {
   Bridge.process();
 
   // Example: Echo serial console input back to verify bi-directional link
-  etl::array<uint8_t, 32> echo_buf{};
-  const size_t avail =
-      etl::min(static_cast<size_t>(Console.available()), echo_buf.size());
-  etl::for_each(echo_buf.begin(), echo_buf.begin() + avail, [](uint8_t) {
-    int c = Console.read();
-    if (c >= 0) {
-      Console.write(static_cast<uint8_t>(c));
+  const int available = Console.available();
+  const size_t avail = available > 0
+                           ? std::min(static_cast<size_t>(available), 32U)
+                           : 0U;
+  for (size_t i = 0; i < avail; ++i) {
+    const int value = Console.read();
+    if (value >= 0) {
+      Console.write(static_cast<uint8_t>(value));
     }
-  });
+  }
 
   /*
   static long lastPrint = 0;

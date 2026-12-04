@@ -73,7 +73,6 @@ cc_library(
         "src",
         "src/config",
         "src/protocol",
-        "tests",
     ],
     deps = [
         "@avr_pigweed_port//pw_analog_avr",

@@ -38,3 +38,7 @@ build:avr --@pigweed//pw_chrono:system_timer_backend=@avr_pigweed_port//pw_chron
 
 coverage --combined_report=lcov
 coverage --instrumentation_filter="^//mcubridge-gateway-cpp[/:],^//mcubridge-library-arduino[/:]"
+
+# SAMD21 uses Pigweed upstream ARM Cortex-M0+.
+build:samd21 --platforms=//platforms:samd21
+build:samd21 --cxxopt=-std=gnu++17

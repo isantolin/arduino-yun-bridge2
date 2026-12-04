@@ -6,7 +6,7 @@
 #if BRIDGE_ENABLE_SPI
 
 #include <pw_span/span.h>
-#include "SPIBackend.h"
+#include "hal/pigweed_arduino_spi.h"
 
 #include "protocol/mcu_wire.pb.h"
 
@@ -22,6 +22,7 @@ class SPIServiceClass : public bridge::BridgeObserver {
   void onLost() override { end(); }
 
  private:
+  pw::spi::ArduinoInitiator _initiator;
 };
 
 using SPIServiceType = SPIServiceClass;

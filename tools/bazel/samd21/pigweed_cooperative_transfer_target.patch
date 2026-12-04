@@ -1,7 +1,7 @@
 diff --git a/pw_transfer/BUILD.bazel b/pw_transfer/BUILD.bazel
 --- a/pw_transfer/BUILD.bazel
 +++ b/pw_transfer/BUILD.bazel
-@@ -107,2 +107,16 @@
+@@ -106,2 +106,16 @@
  # End AVR-specific Transfer targets.
 +_COOPERATIVE_SOURCES = _AVR_COOPERATIVE_SOURCES
 +_COOPERATIVE_DEPS = _AVR_COOPERATIVE_DEPS

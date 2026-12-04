@@ -25,10 +25,17 @@ cc_library(
 # configuration. The MCU's WOLFCRYPT_ONLY settings are not reused here.
 cc_library(
     name = "wolfssl_tls",
-    srcs = glob([
-        "src/*.c",
-        "wolfcrypt/src/*.c",
-    ]),
+    srcs = glob(
+        [
+            "src/*.c",
+            "wolfcrypt/src/*.c",
+        ],
+        # Single-precision architecture implementations are selected by
+        # wolfSSL's configure system and some include generated/adjacent C
+        # sources directly. This generic Linux build uses the portable TFM
+        # implementations instead.
+        exclude = ["wolfcrypt/src/sp_*.c"],
+    ),
     hdrs = glob(["wolfssl/**/*.h"]),
     includes = ["."],
     defines = [

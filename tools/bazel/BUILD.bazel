@@ -1,1 +1,11 @@
 # Starlark helpers for the root Bazel module.
+
+ 
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+# Compile-only probe proving Bazel resolves Pigweed's Cortex-M0+ toolchain.
+cc_library(
+    name = "samd21_toolchain_probe",
+    srcs = ["samd21_toolchain_probe.cc"],
+    visibility = ["//visibility:public"],
+)

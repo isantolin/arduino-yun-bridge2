@@ -53,6 +53,34 @@ diff -u \
     echo "ERROR: Bridge and AVR port apply different Pigweed patch manifests or ordering." >&2
     exit 1
   }
+# All modules in the shared graph must request the same rules_cc release.
+PORT_STDLIB_MODULE="${PORT_ROOT}/tools/bazel/avr_libstdcpp_module/MODULE.bazel"
+for module_file in "${MODULE}" "${PORT_MODULE}" "${PORT_STDLIB_MODULE}"; do
+  grep -Fq 'bazel_dep(name = "rules_cc", version = "0.2.29")' "${module_file}" || {
+    echo "ERROR: rules_cc version is not aligned at 0.2.29 in ${module_file}." >&2
+    exit 1
+  }
+done
+
+# The cooperative timer depends on the selected SystemClock facade, not a
+# concrete AVR clock implementation. This allows the same timer backend to
+# pair with the deterministic host clock in Bridge tests.
+PORT_CHRONO_BUILD="${PORT_ROOT}/pw_chrono_mcu/BUILD.bazel"
+if grep -A8 -F 'name = "pw_chrono_cooperative_system_timer"' "${PORT_CHRONO_BUILD}" | grep -Fq '//pw_chrono_avr:pw_chrono_avr_system_clock'; then
+  echo "ERROR: cooperative timer is coupled to a concrete AVR clock backend." >&2
+  exit 1
+fi
+grep -Fq '@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer' "${BRIDGE_BUILD}" || {
+  echo "ERROR: Bridge does not consume the port's canonical cooperative timer target." >&2
+  exit 1
+}
+if grep -R -n -E 'pw_chrono_avr_system_timer|pw_chrono_avr/system_timer[.]h' \
+  "${ROOT_DIR}/.bazelrc" "${ROOT_DIR}/BUILD.bazel" "${BRIDGE_BUILD}" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src"; then
+  echo "ERROR: obsolete AVR system timer target or header remains in Bridge." >&2
+  exit 1
+fi
+
 if grep -Fq 'register_toolchains("//:esp32s3_cc_toolchain_registration")' "${PORT_MODULE}"; then
   echo "ERROR: Xtensa toolchain must not be globally registered for AVR-only consumers." >&2
   exit 1

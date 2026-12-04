@@ -54,11 +54,6 @@ uint8_t digitalPinCount();
 bool isValidDigitalPin(uint32_t pin);
 bool isValidDigitalOutputPin(uint32_t pin);
 
-pw::Status configureDigitalInput(uint8_t pin, bool pullup = false);
-pw::Status configureDigitalOutput(uint8_t pin, bool active);
-pw::Status readDigital(uint8_t pin, bool& active,
-                       bool configure_input = false, bool pullup = false);
-pw::Status readAnalog(uint8_t pin, uint16_t& sample);
 
 /**
  * @brief Kick/reset the hardware watchdog timer.

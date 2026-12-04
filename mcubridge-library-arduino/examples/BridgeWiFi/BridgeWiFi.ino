@@ -18,7 +18,7 @@
 #else
 // Transparent UART Coprocessor Stream for AVR architectures / hardware
 // emulation
-#if defined(HAVE_HWSERIAL1) || defined(ARDUINO_ARCH_SAMD) || \
+#if defined(HAVE_HWSERIAL1) || \
     defined(ARDUINO_ARCH_SAM)
 #define WIFI_UART_STREAM Serial1
 #else

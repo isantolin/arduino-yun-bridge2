@@ -257,6 +257,21 @@ jobs:
   # ═══════════════════════════════════════════════════════════════════════════
 
 
+  # Validate the upstream ARMv6-M compiler independently of Bridge firmware.
+  # This deliberately does not build or link any SAMD hardware backend.
+  samd21-toolchain:
+    name: SAMD21 ARMv6-M Toolchain Probe
+    runs-on: ubuntu-26.04
+    needs: [tox-checks]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: bazel-contrib/setup-bazel@0.15.0
+      - name: Compile the ARMv6-M toolchain probe
+        run: bazel build --config=samd21 //tools/bazel:samd21_toolchain_probe
+
   unified-tests:
     name: Unified Host Tests & Coverage
     runs-on: ubuntu-26.04
@@ -910,6 +925,7 @@ jobs:
     needs:
       [
         unified-tests,
+        samd21-toolchain,
         gateway-cpp,
         arduino-examples,
         arduino-emulation,

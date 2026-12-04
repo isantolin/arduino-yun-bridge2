@@ -4,17 +4,15 @@
 #include "SPIService.h"
 
 #if BRIDGE_ENABLE_SPI
-SPIServiceClass::SPIServiceClass() : _backend(GetSPIBackend()) {}
-
-void SPIServiceClass::begin() { _backend.begin(); }
-void SPIServiceClass::end() { _backend.end(); }
+void SPIServiceClass::begin() { bridge::spi::backend::begin(); }
+void SPIServiceClass::end() { bridge::spi::backend::end(); }
 
 pw::Status SPIServiceClass::setConfig(const rpc_pb_SpiConfig& config) {
-  return _backend.setConfig(config);
+  return bridge::spi::backend::setConfig(config);
 }
 
 pw::Status SPIServiceClass::transfer(pw::span<uint8_t> buffer) {
-  return _backend.transfer(buffer);
+  return bridge::spi::backend::transfer(buffer);
 }
 
 SPIServiceType SPIService;

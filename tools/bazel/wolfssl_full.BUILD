@@ -47,6 +47,7 @@ cc_library(
     includes = ["."],
     defines = [
         "WOLFSSL_TLS13",
+        "NO_INLINE",
         "OPENSSL_EXTRA",
         "WOLFSSL_ALT_NAMES",
         "HAVE_TLS_EXTENSIONS",

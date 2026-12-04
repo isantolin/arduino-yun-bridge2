@@ -328,6 +328,8 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.15.0
       - name: Validate Pigweed upstream SAMD21 Cortex-M0+ toolchain
         run: bazel build --config=samd21 //tools/bazel:samd21_toolchain_probe
+      - name: Compile shared Bridge library for SAMD21 with Bazel
+        run: bazel build --config=samd21 //mcubridge-library-arduino:bridge_lib
       - uses: ./.github/actions/setup-protoc
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8

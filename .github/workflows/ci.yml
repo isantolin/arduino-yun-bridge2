@@ -73,6 +73,9 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.15.0
       - name: Initialize pinned Bazel before Tox protocol generation
         run: bazel --version
+      - name: Resolve Pigweed source before Tox protocol generation
+        if: matrix.env == 'typecheck' || matrix.env == 'codebase-auditor'
+        run: bazel query --output=location @pigweed//pw_rpc:internal/packet.proto
       - uses: ./.github/actions/setup-arduino-cache
         if: matrix.env == 'cppcheck' || matrix.env == 'lint'
         with:

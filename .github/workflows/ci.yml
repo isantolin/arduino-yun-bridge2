@@ -326,6 +326,8 @@ jobs:
           submodules: recursive
       - uses: ./.github/actions/setup-ccache
       - uses: bazel-contrib/setup-bazel@0.15.0
+      - name: Validate Pigweed upstream SAMD21 Cortex-M0+ toolchain
+        run: bazel build --config=samd21 //tools/bazel:samd21_toolchain_probe
       - uses: ./.github/actions/setup-protoc
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8

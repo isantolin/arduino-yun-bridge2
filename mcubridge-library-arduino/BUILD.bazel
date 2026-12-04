@@ -69,6 +69,8 @@ cc_library(
         "src/services/Mailbox.cpp",
         "src/services/Process.cpp",
         "src/services/SPIService.cpp",
+        "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr_sources",
+        "@avr_pigweed_port//pw_spi_avr:pw_spi_avr_sources",
     ] + select({
         ":host_target": [
             "//tools/bazel/host:diagnostics.cpp",

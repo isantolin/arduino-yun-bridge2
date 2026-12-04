@@ -1,12 +1,13 @@
 diff --git a/pw_transfer/BUILD.bazel b/pw_transfer/BUILD.bazel
 --- a/pw_transfer/BUILD.bazel
 +++ b/pw_transfer/BUILD.bazel
-@@ -106,2 +106,16 @@
+@@ -106,2 +106,17 @@
  # End AVR-specific Transfer targets.
 +_COOPERATIVE_SOURCES = _AVR_COOPERATIVE_SOURCES
 +_COOPERATIVE_DEPS = _AVR_COOPERATIVE_DEPS
 +cc_library(
 +    name = "pw_transfer_cooperative",
++    visibility = ["//visibility:public"],
 +    srcs = _COOPERATIVE_SOURCES,
 +    hdrs = glob(["public/pw_transfer/**/*.h"], exclude = ["public/pw_transfer/internal/config.h"]),
 +    strip_include_prefix = "public",

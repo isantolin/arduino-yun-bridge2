@@ -34,7 +34,7 @@ def run(command: list[str], *, cwd: Path) -> str:
     )
     if result.returncode:
         raise RuntimeError(
-            f"Command failed ({result.returncode}): {' '.join(command)}\n" f"{result.stdout}\n{result.stderr}"
+            f"Command failed ({result.returncode}): {' '.join(command)}\n{result.stdout}\n{result.stderr}"
         )
     return result.stdout
 
@@ -147,7 +147,7 @@ def main() -> int:
     )
     if not stack_records:
         report["stack_usage_scope"] = (
-            "GCC .su side outputs were not exposed by this Bazel compile action; " "runtime stack peak is not measured"
+            "GCC .su side outputs were not exposed by this Bazel compile action; runtime stack peak is not measured"
         )
     (output_dir / "resource_report.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n",

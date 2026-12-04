@@ -3,6 +3,9 @@
 #include <Arduino.h>
 #undef min
 #undef max
+#ifndef NUM_ANALOG_INPUTS
+#define NUM_ANALOG_INPUTS 0
+#endif
 #include <stdint.h>
 
 #include <pw_analog/analog_input.h>

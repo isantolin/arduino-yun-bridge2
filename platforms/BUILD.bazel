@@ -4,8 +4,8 @@ package(default_visibility = ["//visibility:public"])
 platform(
     name = "samd21",
     constraint_values = [
-        "@pigweed//pw_build/constraints/arm:cortex-m0plus",
-        "@pigweed//pw_rpc:use_global_mutex_false",
-        "@pigweed//pw_rpc:yield_mode_busy_loop",
+        "@pigweed_samd//pw_build/constraints/arm:cortex-m0plus",
+        "@pigweed_samd//pw_rpc:use_global_mutex_false",
+        "@pigweed_samd//pw_rpc:yield_mode_busy_loop",
     ],
 )

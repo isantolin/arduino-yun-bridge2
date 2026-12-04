@@ -21,9 +21,9 @@ if [ ! -d "$ARDUINO_LIBS/Embedded_Template_Library" ] || \
    [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_log_backend/log_backend.h" ] || \
    [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_chrono_cooperative/system_timer.h" ] || \
    [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_chrono_backend/system_timer_native.h" ] || \
-   [ ! -f "$SRC_DIR/pb_common.h" ] || \
-   [ ! -f "$SRC_DIR/pb_decode.h" ] || \
-   [ ! -f "$SRC_DIR/pb_encode.h" ]; then
+   [ ! -f "$ARDUINO_LIBS/Nanopb/pb_common.h" ] || \
+   [ ! -f "$ARDUINO_LIBS/Nanopb/pb_decode.h" ] || \
+   [ ! -f "$ARDUINO_LIBS/Nanopb/pb_encode.h" ]; then
     mkdir -p "${ARDUINO_LIBS}"
     "${LIB_DIR}/tools/install.sh" "${ARDUINO_LIBS}"
 fi
@@ -39,6 +39,7 @@ INCLUDES=(
     "-I${SRC_DIR}"
     "-I${SRC_DIR}/config"
     "-I${SRC_DIR}/protocol"
+    "-I${ARDUINO_LIBS}/Nanopb"
     "-I${METADATA_DIR}"
     "-I${STUB_DIR}"
     "-isystem${ETL_INC}"

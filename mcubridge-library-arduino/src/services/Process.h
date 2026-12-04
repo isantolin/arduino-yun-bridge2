@@ -6,7 +6,7 @@
 #endif
 
 #include <etl/delegate.h>
-#include <etl/string_view.h>
+#include <string_view>
 #include <etl/utility.h>
 #include <pw_span/span.h>
 
@@ -22,8 +22,8 @@ class ProcessClass : public bridge::BridgeObserver {
   using PendingPoll = etl::pair<int32_t, ProcessPollHandler>;
 
   ProcessClass() = default;
-  static void runAsync(etl::string_view cmd,
-                       pw::span<const etl::string_view> args,
+  static void runAsync(std::string_view cmd,
+                       pw::span<const std::string_view> args,
                        ProcessRunHandler handler);
   void poll(int32_t pid, ProcessPollHandler handler);
   static void kill(int32_t pid);

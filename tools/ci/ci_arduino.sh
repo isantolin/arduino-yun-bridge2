@@ -145,7 +145,7 @@ compile_sketch() {
         COMMON_FLAGS+=" $PW_COOPERATIVE_DEFS"
         ARCH_INC="$PW_ESP32_INC"
     elif [[ "$FQBN" == arduino:avr:* ]]; then
-        COMMON_FLAGS+=" -flto -Wno-lto-type-mismatch -D__cpp_lib_endian=201907L -DETL_FORCE_STD_INITIALIZER_LIST"
+        COMMON_FLAGS+=" -flto -Wno-lto-type-mismatch -D__cpp_lib_endian=201907L"
         avr_toolchain_props "$USER_LIB_DIR"
         LINK_FLAGS=(
             "--build-property" "compiler.c.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,-T,${PW_TOKENIZER_DEFAULT_LD}"
@@ -160,7 +160,7 @@ compile_sketch() {
         "--libraries" "$USER_LIB_DIR"
         "--warnings" "default"
         "${AVR_PROPS[@]}"
-        "--build-property" "compiler.cpp.extra_flags=-std=gnu++17 -fno-exceptions $COMMON_FLAGS -DETL_NO_STL $ARCH_INC -I$USER_LIB_DIR/Embedded_Template_Library/include"
+        "--build-property" "compiler.cpp.extra_flags=-std=gnu++17 -fno-exceptions $COMMON_FLAGS $ARCH_INC"
         "--build-property" "compiler.c.extra_flags=-std=gnu11 $COMMON_FLAGS $ARCH_INC -I$USER_LIB_DIR/Embedded_Template_Library/include"
     )
     BUILD_FLAGS+=("${LINK_FLAGS[@]}")

@@ -199,7 +199,6 @@ cc_binary(
 
 HOST_TEST_SUITES = [
     "test_integrated",
-    "test_bridge_core",
     "test_bridge_components",
     "test_host_filesystem",
     "test_protocol",
@@ -210,6 +209,23 @@ HOST_TEST_SUITES = [
     "test_arduino_stress",
     "test_bridge_edge_paths",
 ]
+
+pw_cc_test(
+    name = "test_bridge_core",
+    size = "small",
+    srcs = ["tests/test_bridge_core.cpp"],
+    copts = TEST_COPTS,
+    defines = HOST_DEFINES,
+    deps = [
+        ":bridge_core",
+        ":bridge_test_support",
+        ":host_filesystem_mock",
+        "@pigweed//pw_assert:backend_impl",
+        "@pigweed//pw_log:backend_impl",
+        "@pigweed//pw_protobuf",
+        "@pigweed//pw_unit_test",
+    ],
+)
 
 [
     pw_cc_test(
@@ -240,7 +256,6 @@ pw_cc_test(
         ":bridge_core",
         "@pigweed//pw_assert:backend_impl",
         "@pigweed//pw_log:backend_impl",
-        "@pigweed//pw_protobuf",
-        "@pigweed//pw_unit_test",
+       "@pigweed//pw_unit_test",
     ],
 )

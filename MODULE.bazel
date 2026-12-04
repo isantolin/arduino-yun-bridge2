@@ -68,7 +68,7 @@ git_repository(
 git_repository(
     name = "wolfssl_full",
     remote = "https://github.com/wolfSSL/wolfssl.git",
-    commit = "59f4fa568615396fbf381b073b220d1e8d61e4c2",
+    commit = "3c5eead44904df64e6a5a1f4ebdce377d35a849a",
     build_file = "//tools/bazel:wolfssl_full.BUILD",
 )
 

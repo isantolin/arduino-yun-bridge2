@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(ARDUINO_ARCH_SAMD)
+#if defined(ARDUINO_ARCH_SAMD) || defined(BRIDGE_HOST_BOARD_METADATA_SAMD)
 #include "ArduinoCoreMetadataSAMD.h"
 #else
 #include "ArduinoCoreMetadata.h"

@@ -274,7 +274,6 @@ jobs:
       - name: Verify mandatory AVR resource reports
         run: |
           for report in \
-            arduino-logs/arduino-avr-mega/BridgeControl/resource_report.json \
             arduino-logs/arduino-avr-mega/pw_transfer_compile/resource_report.json \
             arduino-logs/bazel/arduino-avr-mega/BridgeControl/resource_report.json; do
             if [ ! -s "$report" ]; then

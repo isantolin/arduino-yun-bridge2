@@ -2,7 +2,8 @@
 
 namespace bridge::hal {
 
-bool isValidDigitalPin(uint32_t pin) { return pin < NUM_DIGITAL_PINS; }
+uint8_t digitalPinCount() { return NUM_DIGITAL_PINS + NUM_ANALOG_INPUTS; }
+bool isValidDigitalPin(uint32_t pin) { return pin < NUM_DIGITAL_PINS + NUM_ANALOG_INPUTS; }
 bool isValidDigitalOutputPin(uint32_t pin) { return isValidDigitalPin(pin); }
 
 pw::Status configureDigitalInput(uint8_t pin, bool pullup) {

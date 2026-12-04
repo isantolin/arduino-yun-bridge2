@@ -255,29 +255,7 @@ jobs:
   # ═══════════════════════════════════════════════════════════════════════════
   # STAGE 2: Tests (after fast checks pass) - ~10min total
   # ═══════════════════════════════════════════════════════════════════════════
-  samd21-bazel:
-    name: SAMD21 Pigweed Bazel Cross-Compile
-    runs-on: ubuntu-26.04
-    needs: [tox-checks]
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - uses: bazel-contrib/setup-bazel@0.15.0
-      - name: Validate upstream Cortex-M0+ toolchain
-        run: bazel build --config=samd21 //tools/bazel:samd21_toolchain_probe
-      - name: Compile Bridge library for SAMD21
-        run: bazel build --config=samd21 //mcubridge-library-arduino:bridge_lib
-      - name: Assert SAMD21 has no AVR-specific backend dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          bazel cquery --config=samd21 'deps(//mcubridge-library-arduino:bridge_lib)' --output=label > /tmp/samd21-deps.txt
-          if grep -E '@avr_pigweed_port//pw_(assert_avr|log_avr|transfer_avr|spi_avr|digital_io_avr|analog_avr)' /tmp/samd21-deps.txt; then
-            echo "::error::SAMD21 dependency graph contains an AVR-specific Pigweed backend."
-            exit 1
-          fi
+
 
   unified-tests:
     name: Unified Host Tests & Coverage

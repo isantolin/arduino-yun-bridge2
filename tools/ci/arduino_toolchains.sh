@@ -12,7 +12,7 @@
 #   - SAMD21 (arm-none-eabi newlib): std::chrono::steady_clock::now() calls
 #     gettimeofday(), which links against libnosys's stub _gettimeofday() that
 #     always sets ENOSYS and returns -1 without populating struct timeval.
-#     SAMD21 therefore uses tools/pw_chrono_arduino (Arduino millis()-backed,
+#     SAMD21 therefore uses avr_pigweed_port/pw_chrono_mcu (Arduino millis()-backed,
 #     64-bit rollover-safe, interrupt-masked).
 #   - ESP32-S3 (xtensa-esp32s3-elf + ESP-IDF): std::chrono::steady_clock::now()
 #     calls clock_gettime(CLOCK_MONOTONIC) -> esp_time_impl_get_time(), which is
@@ -43,7 +43,7 @@ PW_ROOT="$(cd "$(dirname "${PW_PACKET_PATH}")/../.." && pwd)"
     echo "ERROR: resolved Pigweed source tree is incomplete: ${PW_ROOT}" >&2
     return 1
 }
-PW_CHRONO_ARDUINO_DIR="${TOOLCHAIN_REPO_ROOT}/tools/pw_chrono_arduino"
+PW_CHRONO_MCU_DIR="${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_mcu"
 
 PW_COOPERATIVE_DEFINES=(
     -DPW_TRANSFER_COOPERATIVE=1
@@ -59,8 +59,8 @@ PW_CHRONO_ARDUINO_INC_FLAGS=(
     -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_avr/public"
     -I"${PW_ROOT}/pw_chrono/public"
 )
-PW_CHRONO_ARDUINO_SRCS=(
-    "${PW_CHRONO_ARDUINO_DIR}/system_clock.cc"
+PW_CHRONO_MCU_SRCS=(
+    "${PW_CHRONO_MCU_DIR}/src/system_clock_arduino.cpp"
 )
 
 # The upstream STL clock configuration takes precedence for ESP32; the shared
@@ -331,7 +331,7 @@ build_pigweed_archive_samd() {
         "$arm_gcc" "$arm_gxx" "$arm_ar" \
         "-mcpu=cortex-m0plus -mthumb -std=gnu11 -Wno-psabi -ffunction-sections -fdata-sections -Os" \
         "-mcpu=cortex-m0plus -mthumb -std=gnu++17 -Wno-psabi ${PW_ARCHIVE_COMMON_CXX_FLAGS}" \
-        "${PW_CHRONO_ARDUINO_SRCS[@]}" "${PW_ROOT}/pw_atomic/atomic_cortex_m.c"
+        "${PW_CHRONO_MCU_SRCS[@]}" "${PW_ROOT}/pw_atomic/atomic_cortex_m.c"
 }
 
 find_esp32_toolchain() {

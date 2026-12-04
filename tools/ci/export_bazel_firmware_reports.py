@@ -34,8 +34,7 @@ def run(command: list[str], *, cwd: Path) -> str:
     )
     if result.returncode:
         raise RuntimeError(
-            f"Command failed ({result.returncode}): {' '.join(command)}\n"
-            f"{result.stdout}\n{result.stderr}"
+            f"Command failed ({result.returncode}): {' '.join(command)}\n" f"{result.stdout}\n{result.stderr}"
         )
     return result.stdout
 
@@ -47,11 +46,7 @@ def find_firmware_elf(workspace: Path) -> Path:
         cwd=workspace,
     )
     candidates = sorted(
-        {
-            (workspace / line.strip()).resolve()
-            for line in files.splitlines()
-            if line.strip().endswith(".elf")
-        }
+        {(workspace / line.strip()).resolve() for line in files.splitlines() if line.strip().endswith(".elf")}
     )
     candidates = [path for path in candidates if path.is_file()]
     if len(candidates) != 1:
@@ -74,9 +69,7 @@ def measure_elf(elf_path: Path, stack_usage_dir: Path | None = None) -> dict[str
 
     missing = {".text", ".data", ".bss"} - sections.keys()
     if missing:
-        raise ValueError(
-            f"ELF is missing required AVR sections: {', '.join(sorted(missing))}"
-        )
+        raise ValueError(f"ELF is missing required AVR sections: {', '.join(sorted(missing))}")
 
     flash = sections[".text"] + sections[".data"]
     ram = sections[".data"] + sections[".bss"] + sections.get(".noinit", 0)
@@ -111,13 +104,9 @@ def measure_elf(elf_path: Path, stack_usage_dir: Path | None = None) -> dict[str
     if stack_usage_dir is not None:
         report.update(parse_stack_usage(stack_usage_dir))
     if flash > BOARD_MEGA.max_flash:
-        raise ValueError(
-            f"Firmware Flash usage {flash} exceeds {BOARD_MEGA.max_flash} bytes"
-        )
+        raise ValueError(f"Firmware Flash usage {flash} exceeds {BOARD_MEGA.max_flash} bytes")
     if ram > BOARD_MEGA.max_ram:
-        raise ValueError(
-            f"Firmware static RAM usage {ram} exceeds {BOARD_MEGA.max_ram} bytes"
-        )
+        raise ValueError(f"Firmware static RAM usage {ram} exceeds {BOARD_MEGA.max_ram} bytes")
     return report
 
 
@@ -132,11 +121,7 @@ def main() -> int:
     args = parser.parse_args()
 
     workspace = Path.cwd().resolve()
-    output_dir = (
-        args.output_dir
-        if args.output_dir.is_absolute()
-        else workspace / args.output_dir
-    )
+    output_dir = args.output_dir if args.output_dir.is_absolute() else workspace / args.output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
 
     if not args.skip_build:
@@ -147,13 +132,9 @@ def main() -> int:
     exported_elf = output_dir / "firmware.elf"
     shutil.copy2(elf_path, exported_elf)
 
-    execution_root = Path(
-        run(["bazel", "info", "execution_root"], cwd=workspace).strip()
-    )
+    execution_root = Path(run(["bazel", "info", "execution_root"], cwd=workspace).strip())
     stack_usage_root = execution_root / "bazel-out"
-    stack_records = (
-        sorted(stack_usage_root.rglob("*.su")) if stack_usage_root.is_dir() else []
-    )
+    stack_records = sorted(stack_usage_root.rglob("*.su")) if stack_usage_root.is_dir() else []
     exported_stack_dir = output_dir / "stack_usage"
     for record in stack_records:
         destination = exported_stack_dir / record.relative_to(stack_usage_root)
@@ -166,8 +147,7 @@ def main() -> int:
     )
     if not stack_records:
         report["stack_usage_scope"] = (
-            "GCC .su side outputs were not exposed by this Bazel compile action; "
-            "runtime stack peak is not measured"
+            "GCC .su side outputs were not exposed by this Bazel compile action; " "runtime stack peak is not measured"
         )
     (output_dir / "resource_report.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n",

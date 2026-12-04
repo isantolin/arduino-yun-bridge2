@@ -4,8 +4,12 @@
 #include <pw_analog_avr/analog_input.h>
 #include <pw_chrono/system_clock.h>
 #include "config/bridge_config.h"
+#include "ArchTraits.h"
 
 namespace bridge::hal {
+
+bool isValidDigitalPin(uint32_t pin) { return pin < NUM_DIGITAL_PINS; }
+bool isValidDigitalOutputPin(uint32_t pin) { return isValidDigitalPin(pin); }
 
 pw::Status configureDigitalInput(uint8_t pin, bool pullup) {
   pw::digital_io::ArduinoDigitalIn input(pin, pullup);

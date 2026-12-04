@@ -66,6 +66,7 @@ done
 # concrete AVR clock implementation. This allows the same timer backend to
 # pair with the deterministic host clock in Bridge tests.
 PORT_CHRONO_BUILD="${PORT_ROOT}/pw_chrono_mcu/BUILD.bazel"
+TOOLCHAIN_SCRIPT="${ROOT_DIR}/tools/ci/arduino_toolchains.sh"
 PORT_CLOCK_CONFIG="${PORT_ROOT}/pw_chrono_mcu/public_overrides/pw_chrono_backend/system_clock_config.h"
 [[ -f "${PORT_CLOCK_CONFIG}" ]] || {
   echo "ERROR: shared MCU SystemClock configuration is missing from the AVR port." >&2
@@ -92,7 +93,6 @@ if grep -A8 -F 'name = "pw_chrono_cooperative_system_timer"' "${PORT_CHRONO_BUIL
   echo "ERROR: cooperative timer is coupled to a concrete AVR clock backend." >&2
   exit 1
 fi
-TOOLCHAIN_SCRIPT="${ROOT_DIR}/tools/ci/arduino_toolchains.sh"
 grep -Fq 'pw_chrono_mcu/src/system_timer.cpp' "${TOOLCHAIN_SCRIPT}" || {
   echo "ERROR: Arduino toolchain does not compile the port-owned cooperative timer source." >&2
   exit 1

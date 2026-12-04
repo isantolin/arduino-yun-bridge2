@@ -240,15 +240,22 @@ for shared_file in \
   fi
 done
 for samd_backend in \
-  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/backends/gpio_adc_samd.cpp" \
-  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/backends/diagnostics_samd.cpp" \
-  "${ROOT_DIR}/mcubridge-library-arduino/src/services/backends/spi_backend_samd.cpp" \
-  "${ROOT_DIR}/mcubridge-library-arduino/src/services/backends/platform_transfer_samd.cpp"; do
+  "${ROOT_DIR}/tools/bazel/samd21/gpio_adc.cpp" \
+  "${ROOT_DIR}/tools/bazel/samd21/diagnostics.cpp" \
+  "${ROOT_DIR}/tools/bazel/samd21/spi_backend.cpp" \
+  "${ROOT_DIR}/tools/bazel/samd21/platform_transfer.cpp" \
+  "${ROOT_DIR}/tools/bazel/samd21/system_clock_arduino.cpp" \
+  "${ROOT_DIR}/tools/bazel/samd21/system_timer.cpp"; do
   [[ -f "${samd_backend}" ]] || {
     echo "ERROR: SAMD-specific backend is missing: ${samd_backend}" >&2
     exit 1
   }
 done
+if find "${ROOT_DIR}/mcubridge-library-arduino/src" -type f \
+  \( -name '*_samd.cpp' -o -path '*/samd/*.cpp' \) | grep -q .; then
+  echo "ERROR: SAMD backend source remains under Arduino's auto-compiled src tree." >&2
+  exit 1
+fi
 grep -Fq '":samd21_target": [' "${BRIDGE_BUILD}" || {
   echo "ERROR: Bazel does not select SAMD backend sources explicitly." >&2
   exit 1

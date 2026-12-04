@@ -10,7 +10,7 @@ build --host_per_file_copt=external/.*@-Wno-deprecated-declarations
 build --@pigweed//pw_log:backend=@pigweed//pw_log_basic
 build --@pigweed//pw_log_basic:config_override=//mcubridge-gateway-cpp:pw_log_basic_config
 build --@pigweed//pw_rpc:config_override=//mcubridge-gateway-cpp:pw_rpc_config
-build --@pigweed_samd//pw_sys_io:backend=@pigweed//pw_sys_io_stdio
+build --@pigweed//pw_sys_io:backend=@pigweed//pw_sys_io_stdio
 build --@pigweed//pw_assert:assert_backend=@pigweed//pw_assert_basic
 build --@pigweed//pw_assert:check_backend=@pigweed//pw_assert_basic
 build --@pigweed//pw_assert:backend_impl=@pigweed//pw_assert_basic:impl
@@ -33,8 +33,8 @@ build:avr --@pigweed//pw_assert:backend_impl=@avr_pigweed_port//pw_assert_avr:pw
 build:avr --@pigweed//pw_assert:check_backend_impl=@avr_pigweed_port//pw_assert_avr:pw_assert_avr
 build:avr --@pigweed//pw_log:backend=@avr_pigweed_port//pw_log_avr:pw_log_avr
 build:avr --@pigweed//pw_log:backend_impl=@avr_pigweed_port//pw_log_avr:pw_log_avr_impl
-build:avr --@pigweed_samd//pw_chrono:system_clock_backend=@avr_pigweed_port//pw_chrono_avr:pw_chrono_avr_system_clock
-build:avr --@pigweed_samd//pw_chrono:system_timer_backend=@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer
+build:avr --@pigweed//pw_chrono:system_clock_backend=@avr_pigweed_port//pw_chrono_avr:pw_chrono_avr_system_clock
+build:avr --@pigweed//pw_chrono:system_timer_backend=@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer
 
 coverage --combined_report=lcov
 coverage --instrumentation_filter="^//mcubridge-gateway-cpp[/:],^//mcubridge-library-arduino[/:]"
@@ -42,6 +42,6 @@ coverage --instrumentation_filter="^//mcubridge-gateway-cpp[/:],^//mcubridge-lib
 # SAMD21 uses Pigweed upstream ARM Cortex-M0+.
 build:samd21 --platforms=//platforms:samd21
 build:samd21 --cxxopt=-std=gnu++17
-build:samd21 --@pigweed_samd//pw_chrono:system_clock_backend=//tools/bazel/samd21:system_clock_arduino
-build:samd21 --@pigweed_samd//pw_chrono:system_timer_backend=//tools/bazel/samd21:cooperative_system_timer
-build:samd21 --@pigweed_samd//pw_sys_io:backend=@pigweed//pw_sys_io_arduino:pw_sys_io_arduino
+build:samd21 --@pigweed//pw_chrono:system_clock_backend=//tools/bazel/samd21:system_clock_arduino
+build:samd21 --@pigweed//pw_chrono:system_timer_backend=//tools/bazel/samd21:cooperative_system_timer
+build:samd21 --@pigweed//pw_sys_io:backend=@pigweed//pw_sys_io_arduino:pw_sys_io_arduino

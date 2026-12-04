@@ -15,16 +15,6 @@ cc_library(
         "wolfcrypt/src/misc.c",
     ],
     hdrs = glob(["wolfssl/**/*.h"]),
-    # These C files are textually included by ssl.c; stage them in the sandbox
-    # without compiling them as independent translation units.
-    textual_hdrs = glob([
-        "src/ssl_*.c",
-        "src/bio.c",
-        "src/conf.c",
-        "src/pk.c",
-        "src/pk_ec.c",
-        "src/pk_rsa.c",
-    ]),
     includes = ["."],
     defines = ["WOLFSSL_USER_SETTINGS"],
     deps = ["@@//mcubridge-library-arduino:wolfssl_user_settings"],
@@ -58,6 +48,16 @@ cc_library(
         ],
     ),
     hdrs = glob(["wolfssl/**/*.h"]),
+    # These C files are textually included by ssl.c; stage them in the sandbox
+    # without compiling them as independent translation units.
+    textual_hdrs = glob([
+        "src/ssl_*.c",
+        "src/bio.c",
+        "src/conf.c",
+        "src/pk.c",
+        "src/pk_ec.c",
+        "src/pk_rsa.c",
+    ]),
     includes = ["."],
     defines = [
         "WOLFSSL_TLS13",

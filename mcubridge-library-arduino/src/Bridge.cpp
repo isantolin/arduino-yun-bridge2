@@ -478,13 +478,13 @@ BridgeClass::BridgeClass(Stream& stream)
       _transfer_client(_rpc_client, 1, _transfer_thread,
                        kTransferChunkBufferSize),
       _baudrate_timer([this](pw::chrono::SystemClock::time_point) {
-        _onBaudrateChange();
+        this->_onBaudrateChange();
       }),
       _bootloader_timer([](pw::chrono::SystemClock::time_point) {
         bridge::hal::enterBootloader();
       }),
       _handshake_timer([this](pw::chrono::SystemClock::time_point) {
-        _onHandshakeTimeout();
+        this->_onHandshakeTimeout();
       }) {
 bridge::hal::installPanicHook(BridgePanicHook);
 }

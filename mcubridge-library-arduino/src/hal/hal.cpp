@@ -90,9 +90,12 @@ void forceSafeState() {
       continue;
     } else if (bridge::config::SAFE_START_PINS_ENABLED &&
                isValidDigitalOutputPin(pin)) {
-      (void)configureDigitalOutput(pin, false);
+      pw::digital_io::ArduinoDigitalOut output(
+          pin, pw::digital_io::State::kInactive);
+      (void)output.Enable();
     } else {
-      (void)configureDigitalInput(pin, true);
+      pw::digital_io::ArduinoDigitalIn input(pin, true);
+      (void)input.Enable();
     }
   }
 }
@@ -374,16 +377,15 @@ __attribute__((weak)) pw::Status removeFile(etl::string_view) {
 }
 
 void applySafetyPin(uint8_t pin, SafetyPinState state) {
-  if (pin >= NUM_DIGITAL_PINS) return;
-#if defined(ARDUINO_ARCH_ESP32)
-  if (!digitalPinIsValid(pin)) return;
-#endif
+  if (!isValidDigitalPin(pin)) return;
   if (state == SafetyPinState::SAFE_PIN_LOW ||
       state == SafetyPinState::SAFE_PIN_HIGH) {
-#if defined(ARDUINO_ARCH_ESP32)
-    if (!digitalPinCanOutput(pin)) return;
-#endif
-    (void)configureDigitalOutput(pin, state == SafetyPinState::SAFE_PIN_HIGH);
+    if (!isValidDigitalOutputPin(pin)) return;
+    pw::digital_io::ArduinoDigitalOut output(
+        pin, state == SafetyPinState::SAFE_PIN_HIGH
+                 ? pw::digital_io::State::kActive
+                 : pw::digital_io::State::kInactive);
+    (void)output.Enable();
   } else {
     pw::digital_io::ArduinoDigitalIn input(
         pin, state == SafetyPinState::SAFE_PIN_INPUT_PULLUP);

@@ -15,7 +15,7 @@ cc_library(
     name = "system_clock_config_headers",
     hdrs = ["pw_chrono_backend/system_clock_config.h"],
     includes = ["."],
-    deps = ["@pigweed//pw_chrono:system_clock.facade"],
+    deps = ["@pigweed_samd//pw_chrono:system_clock.facade"],
 )
 
 cc_library(
@@ -23,7 +23,7 @@ cc_library(
     srcs = ["system_clock_arduino.cpp"],
     deps = [
         ":system_clock_config_headers",
-        "@pigweed//pw_chrono:system_clock.facade",
+        "@pigweed_samd//pw_chrono:system_clock.facade",
     ],
 )
 
@@ -32,9 +32,9 @@ cc_library(
     hdrs = ["pw_chrono_backend/system_timer_native.h"],
     includes = ["."],
     deps = [
-        "@pigweed//pw_chrono:system_clock.facade",
-        "@pigweed//pw_chrono:system_timer.facade",
-        "@pigweed//pw_function",
+        "@pigweed_samd//pw_chrono:system_clock.facade",
+        "@pigweed_samd//pw_chrono:system_timer.facade",
+        "@pigweed_samd//pw_function",
     ],
 )
 

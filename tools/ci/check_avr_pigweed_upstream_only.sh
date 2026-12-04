@@ -53,6 +53,43 @@ diff -u \
     echo "ERROR: Bridge and AVR port apply different Pigweed patch manifests or ordering." >&2
     exit 1
   }
+# Nanopb's generator, Bazel runtime and Arduino library are one pinned
+# upstream source owned by the AVR port. The Bridge must not download a second
+# C runtime or keep a local copy in McuBridge/src.
+PORT_NANOPB_REVISION="$(cat "${PORT_ROOT}/tools/ci/nanopb_revision.txt")"
+for module_file in "${MODULE}" "${PORT_MODULE}"; do
+  grep -Fq 'bazel_dep(name = "nanopb", version = "0.4.9")' "${module_file}" || {
+    echo "ERROR: Nanopb Bzlmod dependency is missing from ${module_file}." >&2
+    exit 1
+  }
+  grep -Fq "commit = \"${PORT_NANOPB_REVISION}\"" "${module_file}" || {
+    echo "ERROR: Nanopb source pin differs from the AVR port revision in ${module_file}." >&2
+    exit 1
+  }
+done
+grep -Fq '"@nanopb//:nanopb"' "${BRIDGE_BUILD}" || {
+  echo "ERROR: Bridge does not consume the canonical Nanopb runtime target." >&2
+  exit 1
+}
+grep -Fq 'version=0.4.9.3' "${PORT_ROOT}/arduino/Nanopb/library.properties" || {
+  echo "ERROR: exported Arduino Nanopb library is not aligned to 0.4.9.3." >&2
+  exit 1
+}
+grep -Fq 'nanopb==0.4.9.3' "${ROOT_DIR}/requirements/runtime.toml" || {
+  echo "ERROR: Nanopb generator version is not aligned to the port runtime." >&2
+  exit 1
+}
+grep -Fq 'PB_CONVERT_DOUBLE_FLOAT 1' "${PORT_ROOT}/tools/export_arduino_library.py" || {
+  echo "ERROR: AVR Nanopb double conversion is not owned by the port exporter." >&2
+  exit 1
+}
+if grep -R -n -E 'nanopb_c|nanopb_core|NANOPB_CORE_FILES|NANOPB_VERSION|install_nanopb_core' \
+  "${MODULE}" "${BRIDGE_BUILD}" "${ROOT_DIR}/mcubridge-library-arduino/tools/install.sh" \
+  "${ROOT_DIR}/requirements/runtime.toml" "${ROOT_DIR}/tools/audit/sync_runtime_deps.py"; then
+  echo "ERROR: a second Bridge-local Nanopb runtime remains." >&2
+  exit 1
+fi
+
 # All modules in the shared graph must request the same rules_cc release.
 PORT_STDLIB_MODULE="${PORT_ROOT}/tools/bazel/avr_libstdcpp_module/MODULE.bazel"
 for module_file in "${MODULE}" "${PORT_MODULE}" "${PORT_STDLIB_MODULE}"; do

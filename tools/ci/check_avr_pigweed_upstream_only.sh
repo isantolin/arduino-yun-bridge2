@@ -263,6 +263,10 @@ grep -Fq '":samd21_target": [' "${BRIDGE_BUILD}" || {
   echo "ERROR: Bazel does not select SAMD backend sources explicitly." >&2
   exit 1
 }
+if grep -Eq '@avr_pigweed_port//pw_(analog|digital_io|spi)_avr' "${BRIDGE_BUILD}"; then
+  echo "ERROR: Bridge must implement Arduino GPIO, ADC, and SPI through shared upstream Pigweed facades." >&2
+  exit 1
+fi
 grep -Fq '"@pigweed//pw_transfer:pw_transfer_cooperative"' "${BRIDGE_BUILD}" || {
   echo "ERROR: SAMD must use the Bridge-owned cooperative upstream pw_transfer target." >&2
   exit 1

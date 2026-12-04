@@ -60,7 +60,7 @@
 #include <pw_function/function.h>
 #include <pw_chrono/system_clock.h>
 #include <pw_chrono/system_timer.h>
-#include <pw_chrono_avr/system_timer.h>
+#include <pw_chrono_cooperative/system_timer.h>
 #include <pw_digital_io_avr/digital_io.h>
 #include <pw_spi_avr/initiator.h>
 #include <pw_stream_avr/arduino_stream.h>

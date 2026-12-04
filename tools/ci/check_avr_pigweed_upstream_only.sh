@@ -110,6 +110,14 @@ grep -Fq '@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer' "
   echo "ERROR: Bridge does not consume the port's canonical cooperative timer target." >&2
   exit 1
 }
+grep -Fq 'build:arduino_host --platforms=//:arduino_host_platform' "${ROOT_DIR}/.bazelrc" || {
+  echo "ERROR: Arduino host config does not select its canonical Bazel platform." >&2
+  exit 1
+}
+if grep -E '^build:arduino_host --@pigweed//pw_(log|chrono):' "${ROOT_DIR}/.bazelrc"; then
+  echo "ERROR: Arduino host backend flags are duplicated outside the platform definition." >&2
+  exit 1
+fi
 if grep -R -n -E 'pw_chrono_avr_system_timer|pw_chrono_avr/system_timer[.]h' \
   "${ROOT_DIR}/.bazelrc" "${ROOT_DIR}/BUILD.bazel" "${BRIDGE_BUILD}" \
   "${ROOT_DIR}/mcubridge-library-arduino/src"; then

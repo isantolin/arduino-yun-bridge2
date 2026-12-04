@@ -7,10 +7,5 @@ package(default_visibility = ["//visibility:public"])
 # used by native emulators and 32-bit bare-metal firmware.
 cc_library(
     name = "host_system_clock",
-    hdrs = ["public_overrides/pw_chrono_backend/system_clock_config.h"],
-    strip_include_prefix = "public_overrides",
-    deps = [
-        "@pigweed//pw_chrono:epoch",
-        "@pigweed//pw_chrono:system_clock.facade",
-    ],
+    deps = ["@avr_pigweed_port//pw_chrono_mcu:system_clock_config_headers"],
 )

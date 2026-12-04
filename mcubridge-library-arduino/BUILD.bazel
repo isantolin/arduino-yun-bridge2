@@ -127,15 +127,15 @@ cc_library(
         ":host_target": [
             "//tools/bazel/host:diagnostics.cpp",
             "//tools/bazel/host:platform_transfer.cpp",
-            "src/hal/backends/pin_count_avr.cpp",
+            "src/hal/backends/pin_count_arduino.cpp",
         ],
         ":avr_target": [
             "src/hal/backends/diagnostics_avr.cpp",
             "src/services/backends/platform_transfer_avr.cpp",
-            "src/hal/backends/pin_count_avr.cpp",
+            "src/hal/backends/pin_count_arduino.cpp",
         ],
         ":esp32s3_target": [
-            "src/hal/backends/pin_count_avr.cpp",
+            "src/hal/backends/pin_count_arduino.cpp",
         ],
         "//conditions:default": [],
     }) + glob(

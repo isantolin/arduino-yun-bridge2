@@ -193,14 +193,14 @@ grep -Fq 'bridge::stream::ArduinoStream _arduino_stream;' "${ROOT_DIR}/mcubridge
   echo "ERROR: Bridge must use its architecture-neutral Arduino Stream adapter." >&2
   exit 1
 }
-grep -Fq 'using ArduinoStream = ::avr_port::ArduinoStream;' "${ROOT_DIR}/mcubridge-library-arduino/src/hal/arduino_stream.h" || {
-  echo "ERROR: AVR must continue to resolve its stream implementation through the AVR port." >&2
-  exit 1
-}
 grep -Fq 'class ArduinoStream final : public pw::stream::NonSeekableReaderWriter' "${ROOT_DIR}/mcubridge-library-arduino/src/hal/arduino_stream.h" || {
-  echo "ERROR: non-AVR Arduino Stream implementation is missing from Bridge." >&2
+  echo "ERROR: shared architecture-neutral Arduino Stream adapter is missing." >&2
   exit 1
 }
+if grep -E 'ARDUINO_ARCH|avr_port::|PigweedAVR' "${ROOT_DIR}/mcubridge-library-arduino/src/hal/arduino_stream.h"; then
+  echo "ERROR: Arduino Stream adapter must not branch on MCU architecture or consume AVR port code." >&2
+  exit 1
+fi
 if grep -Fq '"@avr_pigweed_port//pw_stream_avr:pw_stream_avr"' "${BRIDGE_BUILD}"; then
   echo "ERROR: Bridge build graph still pulls the AVR Stream backend unconditionally." >&2
   exit 1

@@ -16,7 +16,7 @@
 #undef round
 #include <pw_bytes/span.h>
 #include <pw_status/status.h>
-#include <etl/string_view.h>
+#include <string_view>
 #include <pw_chrono/system_clock.h>
 #include <stdint.h>
 
@@ -86,7 +86,7 @@ bool hasSD();
 /**
  * @brief Remove a file from the SD card.
  */
-pw::Status removeFile(etl::string_view path);
+pw::Status removeFile(std::string_view path);
 
 /**
  * @brief Populate MCU capabilities directly into the Protobuf message.

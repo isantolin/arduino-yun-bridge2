@@ -459,11 +459,11 @@ TEST_F(BridgeCoreFixture, BridgeFsmResetsAndLinkReset) {
   reset_bridge_core(Bridge, stream);
   auto& ba = TestAccessor::create(Bridge);
 
-  ba.trigger(bridge::fsm::EvReset());
-  ba.trigger(bridge::fsm::EvHandshakeStart());
-  ba.trigger(bridge::fsm::EvReset());
+  ba.trigger(bridge::fsm::Event::kReset);
+  ba.trigger(bridge::fsm::Event::kHandshakeStart);
+  ba.trigger(bridge::fsm::Event::kReset);
   ba.setSynchronized();
-  ba.trigger(bridge::fsm::EvReset());
+  ba.trigger(bridge::fsm::Event::kReset);
   EXPECT_FALSE(Bridge.isSynchronized());
 
   // LinkReset via RPC

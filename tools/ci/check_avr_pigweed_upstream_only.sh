@@ -12,6 +12,7 @@ BRIDGE_BUILD="${ROOT_DIR}/mcubridge-library-arduino/BUILD.bazel"
    -f "${PORT_PATCHES}/0001-avr-pw-transfer-and-protobuf.patch" &&
    -f "${PORT_PATCHES}/0002-avr-bzlmod-repository-mapping.patch" &&
    -f "${PORT_PATCHES}/0003b-avr-pw-transfer-bazel-targets.patch" &&
+   -f "${PORT_PATCHES}/0003c-cooperative-transfer-registration.patch" &&
    -f "${PORT_PATCHES}/0004-avr-pw-string-vsnprintf.patch" ]] || {
   echo "ERROR: AVR port is missing one or more canonical Pigweed patches." >&2
   exit 1
@@ -23,6 +24,15 @@ grep -Fq '"//third_party/avr_pigweed_port/patches:0000-avr-libstdcpp-headers.pat
 grep -Fq '"//third_party/avr_pigweed_port/patches:0001-avr-pw-transfer-and-protobuf.patch"' "${MODULE}"
 grep -Fq '"//third_party/avr_pigweed_port/patches:0002-avr-bzlmod-repository-mapping.patch"' "${MODULE}"
 grep -Fq '"//third_party/avr_pigweed_port/patches:0003b-avr-pw-transfer-bazel-targets.patch"' "${MODULE}"
+grep -Fq '"//third_party/avr_pigweed_port/patches:0003c-cooperative-transfer-registration.patch"' "${MODULE}"
+grep -Fq '"@avr_pigweed_port//pw_stream_avr:pw_stream_avr"' "${BRIDGE_BUILD}" || {
+  echo "ERROR: Bridge does not consume the AVR port-owned Arduino Stream adapter." >&2
+  exit 1
+}
+if [[ -e "${ROOT_DIR}/mcubridge-library-arduino/src/hal/arduino_stream.h" ]]; then
+  echo "ERROR: Bridge-local Arduino Stream adapter remains; consume the AVR port target directly." >&2
+  exit 1
+fi
 grep -Fq '"@pigweed//pw_transfer:pw_transfer_avr"' "${BRIDGE_BUILD}" || {
   echo "ERROR: Bridge does not consume canonical upstream pw_transfer target." >&2
   exit 1

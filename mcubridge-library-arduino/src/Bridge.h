@@ -63,9 +63,9 @@
 #include <pw_chrono_avr/system_timer.h>
 #include <pw_digital_io_avr/digital_io.h>
 #include <pw_spi_avr/initiator.h>
+#include <pw_stream_avr/arduino_stream.h>
 #include <wolfssl.h>
 
-#include "hal/arduino_stream.h"
 
 // clang-format off
 #if defined(ARDUINO_BOARD)
@@ -301,7 +301,7 @@ class BridgeClass {
 
   Stream* _stream = nullptr;
   HardwareSerial* _hardware_serial = nullptr;
-  bridge::stream::ArduinoStream _arduino_stream;
+  avr_port::ArduinoStream _arduino_stream;
   // Match DecoderBuffer's storage size while retaining mutable ownership in
   // BridgeClass for in-place AEAD decryption and plaintext zeroization.
   etl::array<pw::ByteSpan::element_type, bridge::config::RX_BUFFER_SIZE>

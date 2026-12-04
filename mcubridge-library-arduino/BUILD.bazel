@@ -80,6 +80,7 @@ cc_library(
         "@avr_pigweed_port//pw_analog_avr",
         "@avr_pigweed_port//pw_digital_io_avr",
         "@avr_pigweed_port//pw_spi_avr",
+        "@avr_pigweed_port//pw_stream_avr:pw_stream_avr",
         "//tools/arduino_stub",
         "@avr_pigweed_port//pw_log_avr:pw_log_avr",
         "@avr_pigweed_port//pw_chrono_avr:pw_chrono_avr_system_timer",

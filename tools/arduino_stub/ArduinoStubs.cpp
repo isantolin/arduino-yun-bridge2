@@ -1,4 +1,4 @@
-#include <etl/algorithm.h>
+#include <algorithm>
 #include <pw_chrono/system_clock.h>
 
 #include "Arduino.h"
@@ -8,7 +8,7 @@
 ArduinoStubPinState g_arduino_stub_pin_states[NUM_DIGITAL_PINS + NUM_ANALOG_INPUTS]{};
 
 void resetArduinoStubPinStates() {
-  etl::fill(g_arduino_stub_pin_states,
+  std::fill(g_arduino_stub_pin_states,
             g_arduino_stub_pin_states + NUM_DIGITAL_PINS + NUM_ANALOG_INPUTS,
             ArduinoStubPinState{});
 }
@@ -32,10 +32,6 @@ void delay(unsigned long ms) {
 }
 #endif
 
-#include <etl/exception.h>
-namespace etl {
-void __attribute__((weak)) handle_error(const etl::exception& e) { (void)e; }
-}  // namespace etl
 
 namespace pw::chrono::backend {
 int64_t GetSystemClockTickCount() { return static_cast<int64_t>(::millis()); }

@@ -79,17 +79,6 @@ use_repo(
 )
 register_toolchains("@avr//cc/toolchain:all")
 
-http_archive(
-    name = "etl",
-    build_file_content = """
-load("@rules_cc//cc:defs.bzl", "cc_library")
-cc_library(
-    name = "etl",
-    hdrs = glob(["include/**/*.h", "arduino/**/*.h"]),
-    includes = ["include", "arduino"],
-    defines = ["ETL_NO_STL", "ETL_FORCE_STD_INITIALIZER_LIST"],
-    visibility = ["//visibility:public"],
-)
 """,
     integrity = "sha256-s+elVEeV7I9KGyq0b26I/beL5aB3OPAIzhHdN+0UtuQ=",
     strip_prefix = "etl-20.49.0",

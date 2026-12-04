@@ -14,7 +14,6 @@ cc_library(
     ],
     includes = ["include"],
     deps = [
-        "@etl",
         "@pigweed//pw_chrono:system_clock",
     ],
     visibility = ["//visibility:public"],

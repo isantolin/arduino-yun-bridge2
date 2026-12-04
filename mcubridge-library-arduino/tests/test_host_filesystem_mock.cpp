@@ -3,7 +3,7 @@
 #endif
 
 #include <string_view>
-#include <etl/string.h>
+#include <string>
 #include <unistd.h>
 
 #include "hal/hal.h"
@@ -19,7 +19,7 @@ constexpr char kHostFilesystemRoot[] = "/tmp/mcubridge-host-fs";
 constexpr size_t kHostFilesystemRootLength = sizeof(kHostFilesystemRoot) - 1U;
 constexpr size_t kHostFilesystemPathCapacity =
     kHostFilesystemRootLength + sizeof(rpc_pb_FileRemove{}.path) + 2U;
-using PathString = etl::string<kHostFilesystemPathCapacity>;
+using PathString = std::string;
 
 static bool resolve_to_full_path(std::string_view path, PathString& full_path) {
   if (path.empty() || path.front() == '/' ||

@@ -121,7 +121,18 @@ cc_library(
     includes = ["tests"],
     deps = [
         ":bridge_lib",
+        "//tools/arduino_stub",
+        "@etl",
+        "@nanopb_c",
+        "@pigweed//pw_bytes",
         "@pigweed//pw_checksum",
+        "@pigweed//pw_hdlc",
+        "@pigweed//pw_result",
+        "@pigweed//pw_rpc",
+        "@pigweed//pw_span",
+        "@pigweed//pw_status",
+        "@pigweed//pw_stream",
+        "@wolfssl",
     ],
 )
 

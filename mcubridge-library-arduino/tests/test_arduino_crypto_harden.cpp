@@ -3,9 +3,6 @@
  * Copyright (C) 2025-2026 Ignacio Santolin and contributors
  */
 
-#ifndef ETL_FORCE_STD_INITIALIZER_LIST
-#define ETL_FORCE_STD_INITIALIZER_LIST
-#endif
 
 #include <algorithm>
 #include <array>

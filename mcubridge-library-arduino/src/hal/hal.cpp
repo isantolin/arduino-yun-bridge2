@@ -3,10 +3,6 @@
 #include <etl/algorithm.h>
 #include <etl/array.h>
 #include <pw_bytes/endian.h>
-#if !defined(ARDUINO_ARCH_SAMD)
-#include <pw_digital_io_avr/digital_io.h>
-#include <pw_analog_avr/analog_input.h>
-#endif
 
 #include "hal_internal.h"
 #if defined(ARDUINO_ARCH_AVR)
@@ -41,73 +37,6 @@ extern uint32_t __StackTop;
 #endif
 
 namespace bridge::hal {
-
-pw::Status configureDigitalInput(uint8_t pin, bool pullup) {
-#if defined(ARDUINO_ARCH_SAMD)
-  pinMode(pin, pullup ? INPUT_PULLUP : INPUT);
-  return pw::OkStatus();
-#else
-  pw::digital_io::ArduinoDigitalIn input(pin, pullup);
-  return input.Enable();
-#endif
-}
-
-pw::Status configureDigitalOutput(uint8_t pin, bool active) {
-#if defined(ARDUINO_ARCH_SAMD)
-  digitalWrite(pin, active ? HIGH : LOW);
-  pinMode(pin, OUTPUT);
-  return pw::OkStatus();
-#else
-  pw::digital_io::ArduinoDigitalOut output(
-      pin, active ? pw::digital_io::State::kActive
-                  : pw::digital_io::State::kInactive);
-  return output.Enable();
-#endif
-}
-
-pw::Status readDigital(uint8_t pin, bool& active, bool configure_input,
-                       bool pullup) {
-#if defined(ARDUINO_ARCH_SAMD)
-  if (configure_input) {
-    pinMode(pin, pullup ? INPUT_PULLUP : INPUT);
-  }
-  active = digitalRead(pin) == HIGH;
-  return pw::OkStatus();
-#else
-  if (configure_input) {
-    pw::digital_io::ArduinoDigitalIn input(pin, pullup);
-    const pw::Status enabled = input.Enable();
-    if (!enabled.ok()) return enabled;
-    const auto state = input.GetState();
-    if (!state.ok()) return state.status();
-    active = state.value() == pw::digital_io::State::kActive;
-    return pw::OkStatus();
-  }
-  pw::digital_io::ArduinoDigitalInOut input(
-      pin, false, pw::digital_io::State::kInactive, false);
-  const pw::Status enabled = input.Enable();
-  if (!enabled.ok()) return enabled;
-  const auto state = input.GetState();
-  if (!state.ok()) return state.status();
-  active = state.value() == pw::digital_io::State::kActive;
-  return pw::OkStatus();
-#endif
-}
-
-pw::Status readAnalog(uint8_t pin, uint16_t& sample) {
-#if defined(ARDUINO_ARCH_SAMD)
-  sample = static_cast<uint16_t>(analogRead(pin));
-  return pw::OkStatus();
-#else
-  pw::analog::ArduinoAnalogInput input(pin, bridge::config::ADC_MAX_SAMPLE);
-  const auto result =
-      input.TryReadUntil(pw::chrono::SystemClock::time_point::max());
-  if (!result.ok()) return result.status();
-  sample = static_cast<uint16_t>(result.value());
-  return pw::OkStatus();
-#endif
-}
-
 
 namespace {
 using Traits = CurrentArchTraits;

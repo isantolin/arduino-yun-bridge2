@@ -256,7 +256,7 @@ if grep -E 'tools/bazel/samd21|pw_transfer_cooperative|arduino_stub_samd|ARDUINO
   echo "ERROR: local SAMD backend or Arduino architecture define remains in the Bridge Bazel graph." >&2
   exit 1
 fi
-[[ ! -d "${ROOT_DIR}/tools/bazel/samd21" ]] || {
+[[ ! -d "${ROOT_DIR}/tools/bazel/samd21" && ! -d "${ROOT_DIR}/mcubridge-library-arduino/src/hal/backends/samd" ]] || {
   echo "ERROR: local SAMD backend package must not exist." >&2
   exit 1
 }

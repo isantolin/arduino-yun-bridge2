@@ -29,8 +29,7 @@ grep -Fq '"//third_party/avr_pigweed_port/patches:0004-avr-pw-string-vsnprintf.p
 
 # Bzlmod root overrides are intentionally declared by each standalone root:
 # dependency-module overrides are ignored when the port is consumed by Bridge.
-# Keep the port-owned patch manifest identical; Bridge adds only its
-# architecture-neutral cooperative Transfer target extension for SAMD.
+# Keep the port-owned patch manifest identical; Bridge owns no Pigweed patches.
 extract_pigweed_patches() {
   local module_file="$1"
   awk '

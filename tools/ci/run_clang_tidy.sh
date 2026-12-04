@@ -2,69 +2,68 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-LIB_DIR="${ROOT_DIR}/mcubridge-library-arduino"
-SRC_DIR="${LIB_DIR}/src"
-STUB_DIR="${ROOT_DIR}/tools/arduino_stub/include"
-METADATA_DIR="${ROOT_DIR}/build/clang-tidy"
-ARDUINO_LIBS="${ARDUINO_LIB_DIR:-$HOME/Arduino/libraries}"
+cd "${ROOT_DIR}"
 
-python3 "${ROOT_DIR}/tools/arduino_core_metadata.py" \
-    --host-test \
-    --write-header "${METADATA_DIR}/ArduinoCoreMetadata.h"
+# Pigweed's generator queries the actual Bazel actions and emits one
+# compile_commands.json per configured platform under .compile_commands/.
+# This replaces manually staged Arduino/Pigweed headers and hand-written
+# compiler flags, which could drift from the production Bazel graph.
+bazel run //:compile_commands
 
-# Ensure Arduino libraries are present
-if [ ! -f "$ARDUINO_LIBS/wolfssl/src/user_settings.h" ] || \
-   [ ! -d "$ARDUINO_LIBS/PigweedAVR/src/pw_transfer" ] || \
-   [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_transfer/transfer_thread.h" ] || \
-   [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_log_avr/log_avr.h" ] || \
-   [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_assert_avr/assert_avr.h" ] || \
-   [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_log_backend/log_backend.h" ] || \
-   [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_chrono_cooperative/system_timer.h" ] || \
-   [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_chrono_backend/system_timer_native.h" ] || \
-   [ ! -f "$ARDUINO_LIBS/Nanopb/src/pb_common.h" ] || \
-   [ ! -f "$ARDUINO_LIBS/Nanopb/src/pb_decode.h" ] || \
-   [ ! -f "$ARDUINO_LIBS/Nanopb/src/pb_encode.h" ]; then
-    mkdir -p "${ARDUINO_LIBS}"
-    "${LIB_DIR}/tools/install.sh" "${ARDUINO_LIBS}"
-fi
+python3 - <<'PY'
+import json
+import subprocess
+from pathlib import Path
 
-# shellcheck source=tools/ci/arduino_toolchains.sh
-source "${ROOT_DIR}/tools/ci/arduino_toolchains.sh"
-
-WOLFSSL_INC="$ARDUINO_LIBS/wolfssl/src"
-stage_cooperative_pw_transfer "$METADATA_DIR/pw_transfer" "$ARDUINO_LIBS"
-
-INCLUDES=(
-    "-I${SRC_DIR}"
-    "-I${SRC_DIR}/config"
-    "-I${SRC_DIR}/protocol"
-    "-I${ARDUINO_LIBS}/Nanopb/src"
-    "-I${METADATA_DIR}"
-    "-I${ROOT_DIR}/third_party/avr_pigweed_port/tools/bazel"
-    "-I${STUB_DIR}"
-    "-isystem${WOLFSSL_INC}"
-    "-isystem${ARDUINO_LIBS}/wolfssl"
-    "${PW_HOST_INC_FLAGS[@]}"
+root = Path.cwd().resolve()
+database_root = root / ".compile_commands"
+source_roots = (
+    root / "mcubridge-library-arduino" / "src",
+    root / "mcubridge-gateway-cpp" / "src",
+    root / "tools" / "arduino_stub",
 )
+extensions = {".cc", ".cpp", ".cxx", ".c++"}
+databases = sorted(database_root.rglob("compile_commands.json"))
+if not databases:
+    raise SystemExit(
+        f"No Pigweed Bazel compilation databases found under {database_root}"
+    )
 
-COMPILE_FLAGS=(
-    "-std=c++17"
-    "-DPROGMEM="
-    "-DPB_PROTO_HEADER_VERSION=40"
-    "-DWOLFSSL_USER_SETTINGS"
-    "-DPW_RPC_USE_GLOBAL_MUTEX=0"
-    "${PW_COOPERATIVE_DEFINES[@]}"
-    "${INCLUDES[@]}"
-)
+checked = 0
+for database in databases:
+    entries = json.loads(database.read_text(encoding="utf-8"))
+    sources = set()
+    for entry in entries:
+        source = Path(entry["file"])
+        if not source.is_absolute():
+            source = Path(entry["directory"]) / source
+        source = source.resolve()
+        if source.suffix not in extensions:
+            continue
+        if any(source.is_relative_to(source_root) for source_root in source_roots):
+            sources.add(source)
 
-echo "[clang-tidy] Auditing C++ sources with clang-tidy..."
-# AVR-only translation units are validated by the AVR Bazel firmware build;
-# host clang-tidy lacks the AVR compiler headers and target predefines.
-SOURCES=($(find "${SRC_DIR}" -name "*.cpp" ! -name "pb_*.c" ! -name "*.pb.c" ! -name "platform_transfer_avr.cpp" ! -name "EepromTransfer.cpp") "${PW_PERIPHERAL_STAGED_SRCS[@]}")
+    if not sources:
+        continue
 
-for src in "${SOURCES[@]}"; do
-    echo "[clang-tidy] Checking $(basename "$src")..."
-    clang-tidy "$src" -- "${COMPILE_FLAGS[@]}"
-done
+    ordered_sources = sorted(sources)
+    print(
+        f"[clang-tidy] {database.parent.relative_to(root)}: "
+        f"checking {len(ordered_sources)} Bazel translation units",
+        flush=True,
+    )
+    subprocess.run(
+        ["clang-tidy", "--quiet", "-p", str(database.parent)]
+        + [str(source) for source in ordered_sources],
+        cwd=root,
+        check=True,
+    )
+    checked += len(ordered_sources)
 
-echo "[clang-tidy] All C++ sources passed static analysis successfully."
+if checked == 0:
+    raise SystemExit(
+        "Pigweed compile-command databases contained no Bridge/Gateway C++ sources"
+    )
+
+print(f"[clang-tidy] Checked {checked} Bazel translation units.")
+PY

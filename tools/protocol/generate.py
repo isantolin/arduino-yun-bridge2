@@ -102,11 +102,7 @@ def _resolve_pigweed_root(repo_root: Path) -> Path:
             f"stdout: {query.stdout.strip()} stderr: {query.stderr.strip()}"
         )
     location = next(
-        (
-            line.strip().split(":1:", 1)[0]
-            for line in query.stdout.splitlines()
-            if "packet.proto" in line
-        ),
+        (line.strip().split(":1:", 1)[0] for line in query.stdout.splitlines() if "packet.proto" in line),
         None,
     )
     if location is None:

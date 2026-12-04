@@ -67,7 +67,7 @@
 #include <etl/array.h>
 #include <etl/debounce.h>
 #include <etl/delegate.h>
-#include <etl/string_view.h>
+#include <string_view>
 // clang-format on
 
 #include <pw_rpc/channel.h>
@@ -110,7 +110,7 @@ class BridgeObserver : public pw::IntrusiveForwardList<BridgeObserver>::Item {
 };
 
 namespace pb {
-inline void copy_string(char* dst, size_t dst_cap, etl::string_view src) {
+inline void copy_string(char* dst, size_t dst_cap, std::string_view src) {
   if (dst_cap == 0) return;
   if (src.data() == nullptr || src.empty()) {
     dst[0] = '\0';
@@ -197,7 +197,7 @@ class BridgeClass {
     }
   }
 
-  void emitStatus(pw::Status s, etl::string_view p) {
+  void emitStatus(pw::Status s, std::string_view p) {
     emitStatus(s, pw::span<const uint8_t>(
                       reinterpret_cast<const uint8_t*>(p.data()), p.size()));
   }

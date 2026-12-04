@@ -49,47 +49,7 @@ cc_library(
 )
 
 # Production firmware library without global Bridge instantiation so unit tests
-# (TestAccessor via bridge_core) and native emulators (BridgeInstance.cpp) share
-# one identical compilation graph.
-cc_library(
-    name = "samd_system_clock_config_headers",
-    hdrs = ["src/hal/backends/samd/public_overrides/pw_chrono_backend/system_clock_config.h"],
-    includes = ["src/hal/backends/samd/public_overrides"],
-    deps = ["@pigweed//pw_chrono:system_clock.facade"],
-)
-
-cc_library(
-    name = "samd_system_clock_arduino",
-    srcs = ["src/hal/backends/samd/system_clock_arduino.cpp"],
-    deps = [
-        ":samd_system_clock_config_headers",
-        "@pigweed//pw_chrono:system_clock.facade",
-    ],
-)
-
-cc_library(
-    name = "samd_cooperative_timer_headers",
-    hdrs = [
-        "src/hal/cooperative_system_timer.h",
-        "src/hal/backends/samd/public_overrides/pw_chrono_backend/system_timer_native.h",
-    ],
-    includes = [
-        "src",
-        "src/hal/backends/samd/public_overrides",
-    ],
-    deps = [
-        "@pigweed//pw_chrono:system_clock.facade",
-        "@pigweed//pw_chrono:system_timer.facade",
-        "@pigweed//pw_function",
-    ],
-)
-
-cc_library(
-    name = "samd_cooperative_system_timer",
-    srcs = ["src/hal/backends/samd/system_timer.cpp"],
-    deps = [":samd_cooperative_timer_headers"],
-)
-
+# (TestAccessor via bridge_core) and native emulators share one compilation graph.
 cc_library(
     name = "bridge_lib",
     srcs = [
@@ -105,13 +65,13 @@ cc_library(
         "src/services/SPIService.cpp",
     ] + select({
         ":samd21_target": [
-            "src/services/backends/spi_backend_samd.cpp",
-            "src/hal/backends/gpio_adc_samd.cpp",
-            "src/hal/backends/diagnostics_samd.cpp",
-            "src/services/backends/platform_transfer_samd.cpp",
+            "//tools/bazel/samd21:spi_backend.cpp",
+            "//tools/bazel/samd21:gpio_adc.cpp",
+            "//tools/bazel/samd21:diagnostics.cpp",
+            "//tools/bazel/samd21:platform_transfer.cpp",
         ],
         ":host_target": [
-            "src/services/backends/platform_transfer_host.cpp",
+            "//tools/bazel/host:platform_transfer.cpp",
         ],
         "//conditions:default": [
             "src/services/backends/spi_backend_avr.cpp",
@@ -185,8 +145,8 @@ cc_library(
         ],
     }) + select({
         ":samd21_target": [
-            ":samd_system_clock_arduino",
-            ":samd_cooperative_system_timer",
+            "//tools/bazel/samd21:system_clock_arduino",
+            "//tools/bazel/samd21:cooperative_system_timer",
         ],
         "//conditions:default": [],
     }),

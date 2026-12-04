@@ -288,12 +288,13 @@ for upstream_exception_target in \
     exit 1
   }
 done
-for upstream_exception_constraint in \
-  '"@pigweed//pw_cpu_exception_cortex_m:entry_backend"' \
-  '"@pigweed//pw_cpu_exception_cortex_m:support_backend"' \
-  '"@pigweed//pw_cpu_exception:basic_handler_backend"'; do
-  grep -Fq "${upstream_exception_constraint}" "${ROOT_DIR}/platforms/BUILD.bazel" || {
-    echo "ERROR: SAMD21 platform does not select upstream Cortex-M exception constraint ${upstream_exception_constraint}." >&2
+for upstream_exception_flag in \
+  '--@pigweed//pw_cpu_exception:entry_backend=@pigweed//pw_cpu_exception_cortex_m:cpu_exception' \
+  '--@pigweed//pw_cpu_exception:entry_backend_impl=@pigweed//pw_cpu_exception_cortex_m:cpu_exception_impl' \
+  '--@pigweed//pw_cpu_exception:handler_backend=@pigweed//pw_cpu_exception:basic_handler' \
+  '--@pigweed//pw_cpu_exception:support_backend=@pigweed//pw_cpu_exception_cortex_m:support'; do
+  grep -Fq "${upstream_exception_flag}" "${ROOT_DIR}/platforms/BUILD.bazel" || {
+    echo "ERROR: SAMD21 platform does not select upstream Cortex-M exception facade ${upstream_exception_flag}." >&2
     exit 1
   }
 done
@@ -306,7 +307,7 @@ grep -Fq '"@pigweed//pw_cpu_exception_cortex_m:util"' "${ROOT_DIR}/tools/bazel/B
   exit 1
 }
 grep -Fq 'name = "samd21_pigweed_portable_probe"' "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {
-  echo "ERROR: ARMv6-M toolchain-only probe target is missing." >&2
+  echo "ERROR: SAMD21 Pigweed portable probe target is missing." >&2
   exit 1
 }
 grep -Fq 'target_compatible_with = ["//platforms:samd21_mcu"]' "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {

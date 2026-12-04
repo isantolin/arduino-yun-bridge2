@@ -17,6 +17,7 @@ if [ ! -f "$ARDUINO_LIBS/wolfssl/src/user_settings.h" ] || \
    [ ! -d "$ARDUINO_LIBS/PigweedAVR/src/pw_transfer" ] || \
    [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_transfer/transfer_thread.h" ] || \
    [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_log_avr/log_avr.h" ] || \
+   [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_assert_avr/assert_avr.h" ] || \
    [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_log_backend/log_backend.h" ] || \
    [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_chrono_cooperative/system_timer.h" ] || \
    [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_chrono_backend/system_timer_native.h" ] || \

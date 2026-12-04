@@ -169,6 +169,7 @@ stage_cooperative_pw_transfer() {
         pw_transfer/transfer.pwpb.h \
         pw_transfer/transfer.raw_rpc.pb.h \
         pw_log_avr/log_avr.h \
+        pw_assert_avr/assert_avr.h \
         pw_log_backend/log_backend.h \
         pw_spi/initiator.h \
         pw_spi/chip_selector.h \
@@ -193,6 +194,7 @@ stage_cooperative_pw_transfer() {
     mkdir -p "${PW_TRANSFER_STAGED_INC_DIR}" "${PW_TRANSFER_STAGED_SRC_DIR}"
     cp -a "${export_src}/pw_transfer" "${PW_TRANSFER_STAGED_INC_DIR}/"
     cp -a "${export_src}/pw_log_avr" "${PW_TRANSFER_STAGED_INC_DIR}/"
+    cp -a "${export_src}/pw_assert_avr" "${PW_TRANSFER_STAGED_INC_DIR}/"
     cp -a "${export_src}/pw_log_backend" "${PW_TRANSFER_STAGED_INC_DIR}/"
     for module in pw_spi pw_spi_avr pw_stream_avr pw_digital_io pw_digital_io_avr pw_analog pw_analog_avr pw_chrono_cooperative pw_chrono_backend; do
         cp -a "${export_src}/${module}" "${PW_TRANSFER_STAGED_INC_DIR}/"

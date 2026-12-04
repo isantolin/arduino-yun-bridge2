@@ -132,3 +132,9 @@ use_repo(
     "debian_bookworm_slim_linux_amd64",
     "debian_bookworm_slim_linux_arm64",
 )
+
+# SAMD21 is ARM Cortex-M0+. Use Pigweed upstream's hermetic Clang toolchain,
+# independently of the AVR port.
+register_toolchains(
+    "@pigweed//pw_toolchain/arm_clang:arm_clang_cc_toolchain_cortex-m0plus",
+)

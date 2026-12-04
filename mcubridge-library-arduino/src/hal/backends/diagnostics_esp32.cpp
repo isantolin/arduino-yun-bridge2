@@ -1,0 +1,27 @@
+#include "hal/hal.h"
+
+#include "pw_assert_nano_esp32.h"
+#include "pw_log_avr/log_avr.h"
+
+namespace {
+
+void (*g_panic_hook)(int) = nullptr;
+
+void InvokePanicHook() {
+  if (g_panic_hook != nullptr) {
+    g_panic_hook(0);
+  }
+}
+
+}  // namespace
+
+namespace bridge::hal {
+
+void installPanicHook(void (*hook)(int)) {
+  g_panic_hook = hook;
+  pw_assert_nano_esp32_SetPanicHook(InvokePanicHook);
+}
+
+void setLogSink(LogSink sink) { pw_log_avr_SetLogSink(sink); }
+
+}  // namespace bridge::hal

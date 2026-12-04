@@ -135,6 +135,7 @@ cc_library(
             "src/hal/backends/pin_count_arduino.cpp",
         ],
         ":esp32s3_target": [
+            "src/hal/backends/diagnostics_esp32.cpp",
             "//tools/bazel/host/platform_transfer.cpp",
             "src/hal/backends/pin_count_arduino.cpp",
         ],
@@ -218,6 +219,8 @@ cc_library(
             "@pigweed//pw_transfer:pw_transfer_avr",
         ],
         ":esp32s3_target": [
+            "@avr_pigweed_port//tools/bazel:pw_assert_nano_esp32",
+            "@avr_pigweed_port//pw_log_avr:pw_log_avr",
             "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr",
             "@avr_pigweed_port//pw_analog_avr:pw_analog_avr",
             "@avr_pigweed_port//pw_spi_avr:pw_spi_avr",

@@ -8,7 +8,7 @@ platform(
     flags = [
         "--@pigweed//pw_log:backend=@avr_pigweed_port//pw_log_avr:pw_log_avr",
         "--@pigweed//pw_log:backend_impl=@avr_pigweed_port//pw_log_avr:pw_log_avr_impl",
-        "--@pigweed//pw_chrono:system_clock_backend=//tools/pw_chrono_arduino:host_system_clock",
+        "--@pigweed//pw_chrono:system_clock_backend=@avr_pigweed_port//pw_chrono_mcu:pw_chrono_mcu_system_clock_arduino",
         "--@pigweed//pw_chrono:system_timer_backend=@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer",
     ],
     parents = ["@bazel_tools//tools:host_platform"],

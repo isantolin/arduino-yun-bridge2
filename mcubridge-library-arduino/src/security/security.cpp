@@ -44,7 +44,7 @@ static_assert(RPC_HANDSHAKE_TAG_LENGTH <= RPC_SHA256_DIGEST_SIZE,
 static_assert(RPC_AEAD_KEY_SIZE * 2U <= 255U * RPC_SHA256_DIGEST_SIZE,
               "Session key output exceeds the HKDF-SHA256 limit");
 #if defined(__AVR__) || defined(ARDUINO_ARCH_AVR) || \
-    defined(ARDUINO_ARCH_SAMD) || defined(ARDUINO_ARCH_ESP32)
+    defined(ARDUINO_ARCH_ESP32)
 static_assert(sizeof(size_t) <= sizeof(word32),
               "Embedded span sizes must fit WolfCrypt word32 lengths");
 #endif

@@ -1,29 +1,9 @@
 #!/usr/bin/env bash
-# Shared toolchain selection for 32-bit Arduino targets and host builds (sourced, not executed).
+# Shared toolchain selection for AVR, ESP32-S3 and host builds (sourced, not executed).
 #
-# Upstream (mainstream) Pigweed, used on SAMD and ESP32 since the per-architecture
-# Pigweed split, requires a modern GCC: C++17 library traits such as
-# std::has_unique_object_representations_v and a working PW_CONSTINIT. The
-# arduino:samd core still ships arm-none-eabi-gcc 7-2017q4, so SAMD builds use a
-# modern system toolchain through a build-property override, the same technique
-# these scripts already use for avr-gcc.
-#
-# pw_chrono backend selection (verified against toolchain libstdc++.a):
-#   - SAMD21 (arm-none-eabi newlib): std::chrono::steady_clock::now() calls
-#     gettimeofday(), which links against libnosys's stub _gettimeofday() that
-#     always sets ENOSYS and returns -1 without populating struct timeval.
-#     SAMD21 therefore uses avr_pigweed_port/pw_chrono_mcu (Arduino millis()-backed,
-#     64-bit rollover-safe, interrupt-masked).
-#   - ESP32-S3 (xtensa-esp32s3-elf + ESP-IDF): std::chrono::steady_clock::now()
-#     calls clock_gettime(CLOCK_MONOTONIC) -> esp_time_impl_get_time(), which is
-#     ESP-IDF's 64-bit FreeRTOS/SMP-safe monotonic hardware timer. ESP32-S3
-#     therefore uses upstream pw_chrono_stl.
-#   - Linux host tests & native emulators: use PW_CHRONO_ARDUINO_INC_FLAGS with
-#     GetSystemClockTickCount() in tools/arduino_stub/ArduinoStubs.cpp delegating
-#     to ::millis() so deterministic mock clocks and native emulators share one
-#     pw::chrono::SystemClock millisecond contract.
-
-MCUBRIDGE_MIN_ARM_GCC_MAJOR=10
+# ESP32-S3 uses upstream pw_chrono_stl backed by ESP-IDF's monotonic clock.
+# Linux host tests use the deterministic Arduino stub clock so native emulators
+# share the same millisecond SystemClock contract.
 
 TOOLCHAIN_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOOLCHAIN_REPO_ROOT="$(cd "${TOOLCHAIN_SCRIPT_DIR}/../.." && pwd)"
@@ -58,12 +38,7 @@ PW_CHRONO_ARDUINO_INC_FLAGS=(
     -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_mcu/public"
     -I"${PW_ROOT}/pw_chrono/public"
 )
-PW_CHRONO_MCU_SRCS=(
-    "${PW_CHRONO_MCU_DIR}/src/system_clock_arduino.cpp"
-)
-
-# The upstream STL clock configuration takes precedence for ESP32; the shared
-# MCU clock contract and timer backend remain available to AVR/SAMD consumers.
+# The upstream STL clock configuration is selected for ESP32-S3.
 PW_CHRONO_STL_INC_FLAGS=(
     -I"${PW_ROOT}/pw_chrono_stl/clock_public_overrides"
     -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_mcu/public_overrides_timer"
@@ -126,8 +101,6 @@ PW_TRANSFER_STAGED_INC_DIR=""
 PW_TRANSFER_STAGED_SRC_DIR=""
 PW_TRANSFER_STAGED_SRCS=()
 PW_PERIPHERAL_STAGED_SRCS=()
-PW_SAMD_INC_FLAGS=()
-PW_SAMD_INC=""
 PW_ESP32_INC_FLAGS=()
 PW_ESP32_INC=""
 PW_HOST_INC_FLAGS=()
@@ -261,13 +234,6 @@ p.write_text(s, encoding="utf-8")
         return 1
     fi
 
-    PW_SAMD_INC_FLAGS=(
-        -I"${PW_TRANSFER_STAGED_INC_DIR}"
-        "${PW_CHRONO_ARDUINO_INC_FLAGS[@]}"
-        "${PW_COMMON_INC_FLAGS[@]}"
-    )
-    PW_SAMD_INC="${PW_SAMD_INC_FLAGS[*]}"
-
     PW_ESP32_INC_FLAGS=(
         -I"${PW_TRANSFER_STAGED_INC_DIR}"
         "${PW_CHRONO_STL_INC_FLAGS[@]}"
@@ -287,50 +253,7 @@ p.write_text(s, encoding="utf-8")
     PW_INC="${PW_HOST_INC}"
 }
 
-# Populates the global array SAMD_TOOLCHAIN_PROPS with the arduino-cli build
-# properties that point the SAMD core at a modern arm-none-eabi toolchain.
-# Returns non-zero (with an actionable message) when no suitable toolchain exists.
-samd_toolchain_props() {
-    SAMD_TOOLCHAIN_PROPS=()
-    local gcc_bin
-    gcc_bin="$(command -v arm-none-eabi-gcc || true)"
-    if [ -z "$gcc_bin" ]; then
-        echo "ERROR: arm-none-eabi-gcc >= ${MCUBRIDGE_MIN_ARM_GCC_MAJOR} is required for SAMD builds" \
-            "(Debian/Ubuntu: apt-get install gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib; Fedora: dnf install arm-none-eabi-gcc-cs-c++ arm-none-eabi-newlib)." >&2
-        return 1
-    fi
-    local major
-    major="$("$gcc_bin" -dumpversion | cut -d. -f1)"
-    if [ "$major" -lt "$MCUBRIDGE_MIN_ARM_GCC_MAJOR" ]; then
-        echo "ERROR: arm-none-eabi-gcc ${major} is too old; upstream Pigweed needs >= ${MCUBRIDGE_MIN_ARM_GCC_MAJOR}." >&2
-        return 1
-    fi
-    echo "[toolchain] SAMD: using $("$gcc_bin" --version | head -n 1) from $(dirname "$gcc_bin")" >&2
-    SAMD_TOOLCHAIN_PROPS=("--build-property" "compiler.path=$(dirname "$gcc_bin")/")
-}
-
 PW_ARCHIVE_COMMON_CXX_FLAGS="-fno-exceptions -fno-rtti -ffunction-sections -fdata-sections -DETL_NO_STL -DPB_BUFFER_ONLY=1 -DPB_NO_ERRMSG=1 -DPW_RPC_USE_GLOBAL_MUTEX=0 ${PW_COOPERATIVE_DEFS} -Os"
-
-build_pigweed_archive_samd() {
-    local output_archive="$1"
-    local extra_inc="${2:-}"
-    local arduino_libs="${3:-${ARDUINO_LIB_DIR:-${HOME}/Arduino/libraries}}"
-    samd_toolchain_props || return 1
-    local arm_gcc arm_bin_dir arm_gxx arm_ar
-    arm_gcc="$(command -v arm-none-eabi-gcc)"
-    arm_bin_dir="$(dirname "$arm_gcc")"
-    arm_gxx="${arm_bin_dir}/arm-none-eabi-g++"
-    arm_ar="${arm_bin_dir}/arm-none-eabi-ar"
-    if [ ! -f "$arm_gxx" ] || [ ! -f "$arm_ar" ]; then
-        echo "ERROR: arm-none-eabi-g++ or arm-none-eabi-ar not found in ${arm_bin_dir}" >&2
-        return 1
-    fi
-    _build_pigweed_archive "$output_archive" "$extra_inc" "$arduino_libs" "samd" \
-        "$arm_gcc" "$arm_gxx" "$arm_ar" \
-        "-mcpu=cortex-m0plus -mthumb -std=gnu11 -Wno-psabi -ffunction-sections -fdata-sections -Os" \
-        "-mcpu=cortex-m0plus -mthumb -std=gnu++17 -Wno-psabi ${PW_ARCHIVE_COMMON_CXX_FLAGS}" \
-        "${PW_CHRONO_MCU_SRCS[@]}" "${PW_ROOT}/pw_atomic/atomic_cortex_m.c"
-}
 
 find_esp32_toolchain() {
     XTENSA_GCC="$(find "${HOME}/.arduino15/packages/esp32/tools/esp-x32" "${HOME}/.arduino15/packages/esp32" -type f -name xtensa-esp32s3-elf-gcc 2>/dev/null | head -n 1 || true)"
@@ -381,12 +304,7 @@ _build_pigweed_archive() {
         staged_locally=1
     fi
 
-    local inc_args=()
-    if [ "$arch_tag" = "samd" ]; then
-        inc_args=("${PW_SAMD_INC_FLAGS[@]}")
-    else
-        inc_args=("${PW_ESP32_INC_FLAGS[@]}")
-    fi
+    local inc_args=("${PW_ESP32_INC_FLAGS[@]}")
     if [ -n "$extra_inc" ]; then
         inc_args+=("-I${extra_inc}")
     fi

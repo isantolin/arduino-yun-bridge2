@@ -50,6 +50,7 @@ void installPanicHook(void (*hook)(int));
 using LogSink = void (*)(uint8_t level, const uint8_t* data, size_t size);
 void setLogSink(LogSink sink);
 
+uint8_t digitalPinCount();
 bool isValidDigitalPin(uint32_t pin);
 bool isValidDigitalOutputPin(uint32_t pin);
 

@@ -6,7 +6,6 @@
 #include "Bridge.h"
 
 #include <algorithm>
-#include <etl/exception.h>
 #include <pw_assert/assert.h>
 #include <pw_bytes/endian.h>
 #include <pw_chrono_cooperative/system_timer.h>
@@ -22,12 +21,6 @@
 #include "services/Mailbox.h"
 #include "services/Process.h"
 #include "services/SPIService.h"
-
-namespace etl {
-void __attribute__((weak)) handle_error(const etl::exception&) {
-  Bridge.enterSafeState();
-}
-}  // namespace etl
 
 namespace {
 

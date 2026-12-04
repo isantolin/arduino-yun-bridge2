@@ -101,7 +101,6 @@ cc_library(
         "src/protocol",
     ],
     deps = [
-        "@etl",
         "@nanopb//:nanopb",
         "@wolfssl",
         "@pigweed//pw_assert:assert",
@@ -150,7 +149,6 @@ cc_library(
     deps = [
         ":bridge_lib",
         "//tools/arduino_stub",
-        "@etl",
         "@nanopb//:nanopb",
         "@pigweed//pw_assert:check",
         "@pigweed//pw_bytes",

@@ -8,7 +8,7 @@
 #ifndef ETL_NO_STL
 #define ETL_NO_STL
 #endif
-#if defined(ARDUINO_ARCH_ESP32) || defined(ARDUINO_ARCH_SAMD)
+#if defined(ARDUINO_ARCH_ESP32)
 #define ETL_FORCE_STD_INITIALIZER_LIST
 #endif
 #define ETL_STL_NOT_AVAILABLE

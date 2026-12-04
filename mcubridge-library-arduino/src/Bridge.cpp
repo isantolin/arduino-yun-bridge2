@@ -1030,7 +1030,7 @@ void BridgeClass::_emitStackWatermarkLog() {
 }
 
 void BridgeClass::_timerTask() {
-  (void)pw::chrono::avr::PollSystemTimers();
+  (void)pw::chrono::cooperative::PollSystemTimers();
 }
 
 bool BridgeClass::isSynchronized() const { return _fsm.isSynchronized(); }

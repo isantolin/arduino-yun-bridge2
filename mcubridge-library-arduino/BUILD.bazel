@@ -47,6 +47,45 @@ cc_library(
 # (TestAccessor via bridge_core) and native emulators (BridgeInstance.cpp) share
 # one identical compilation graph.
 cc_library(
+    name = "samd_system_clock_config_headers",
+    hdrs = ["src/hal/backends/samd/public_overrides/pw_chrono_backend/system_clock_config.h"],
+    includes = ["src/hal/backends/samd/public_overrides"],
+    deps = ["@pigweed//pw_chrono:system_clock.facade"],
+)
+
+cc_library(
+    name = "samd_system_clock_arduino",
+    srcs = ["src/hal/backends/samd/system_clock_arduino.cpp"],
+    deps = [
+        ":samd_system_clock_config_headers",
+        "@pigweed//pw_chrono:system_clock.facade",
+    ],
+)
+
+cc_library(
+    name = "samd_cooperative_timer_headers",
+    hdrs = [
+        "src/hal/cooperative_system_timer.h",
+        "src/hal/backends/samd/public_overrides/pw_chrono_backend/system_timer_native.h",
+    ],
+    includes = [
+        "src",
+        "src/hal/backends/samd/public_overrides",
+    ],
+    deps = [
+        "@pigweed//pw_chrono:system_clock.facade",
+        "@pigweed//pw_chrono:system_timer.facade",
+        "@pigweed//pw_function",
+    ],
+)
+
+cc_library(
+    name = "samd_cooperative_system_timer",
+    srcs = ["src/hal/backends/samd/system_timer.cpp"],
+    deps = [":samd_cooperative_timer_headers"],
+)
+
+cc_library(
     name = "bridge_lib",
     srcs = [
         "src/Bridge.cpp",

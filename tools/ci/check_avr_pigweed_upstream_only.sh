@@ -260,6 +260,19 @@ grep -Fq '":samd21_target": [' "${BRIDGE_BUILD}" || {
   echo "ERROR: Bazel does not select SAMD backend sources explicitly." >&2
   exit 1
 }
+grep -Fq '"@pigweed//pw_transfer:pw_transfer_cooperative"' "${BRIDGE_BUILD}" || {
+  echo "ERROR: SAMD must use the Bridge-owned cooperative upstream pw_transfer target." >&2
+  exit 1
+}
+if awk '
+  /deps = \[/ && !found_deps { found_deps = 1 }
+  found_deps && /":samd21_target": \[/ { in_samd = 1; next }
+  in_samd && /\/\/conditions:default/ { exit }
+  in_samd { print }
+' "${BRIDGE_BUILD}" | grep -q '@avr_pigweed_port'; then
+  echo "ERROR: SAMD dependency selection still references the AVR port." >&2
+  exit 1
+fi
 grep -Fq '":samd21_target": []' "${BRIDGE_BUILD}" || {
   echo "ERROR: Bazel does not exclude AVR-only source and dependency targets for SAMD." >&2
   exit 1

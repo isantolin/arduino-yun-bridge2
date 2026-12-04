@@ -18,14 +18,11 @@ enum class ArchId : uint8_t {
   ARCH_UNKNOWN = 0,
   ARCH_AVR = 1,
   ARCH_ESP32 = 2,
-  ARCH_SAMD = 3,
   ARCH_HOST = 4
 };
 
 #if defined(ARDUINO_ARCH_AVR)
 #define BRIDGE_CURRENT_ARCH_ID ArchId::ARCH_AVR
-#elif defined(ARDUINO_ARCH_SAMD)
-#define BRIDGE_CURRENT_ARCH_ID ArchId::ARCH_SAMD
 #elif defined(ARDUINO_ARCH_ESP32)
 #define BRIDGE_CURRENT_ARCH_ID ArchId::ARCH_ESP32
 #elif defined(__STDC_HOSTED__) && (__STDC_HOSTED__ == 1)

@@ -50,6 +50,9 @@ inline uint32_t nowMillis() {
  */
 void forceSafeState();
 
+bool isValidDigitalPin(uint32_t pin);
+bool isValidDigitalOutputPin(uint32_t pin);
+
 pw::Status configureDigitalInput(uint8_t pin, bool pullup = false);
 pw::Status configureDigitalOutput(uint8_t pin, bool active);
 pw::Status readDigital(uint8_t pin, bool& active,

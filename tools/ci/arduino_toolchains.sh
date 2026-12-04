@@ -208,7 +208,7 @@ stage_cooperative_pw_transfer() {
         pw_digital_io_avr/digital_io.h \
         pw_analog/analog_input.h \
         pw_analog_avr/analog_input.h \
-        pw_chrono_avr/system_timer.h \
+        pw_chrono_cooperative/system_timer.h \
         pw_chrono_backend/system_timer_native.h \
         pw_chrono_backend/system_timer_inline.h; do
         if [ ! -f "${export_src}/${req_hdr}" ]; then

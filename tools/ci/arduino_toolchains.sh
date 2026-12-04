@@ -53,23 +53,20 @@ PW_COOPERATIVE_DEFINES=(
 PW_COOPERATIVE_DEFS="${PW_COOPERATIVE_DEFINES[*]}"
 
 PW_CHRONO_ARDUINO_INC_FLAGS=(
-    -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_avr/public_overrides"
+    -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_mcu/public_overrides"
     -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_mcu/public_overrides_timer"
     -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_mcu/public"
     -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_avr/public"
-    -I"${PW_CHRONO_ARDUINO_DIR}/public_overrides"
     -I"${PW_ROOT}/pw_chrono/public"
 )
 PW_CHRONO_ARDUINO_SRCS=(
     "${PW_CHRONO_ARDUINO_DIR}/system_clock.cc"
 )
 
-# The STL clock backend's configuration must win over the AVR port's
-# millisecond clock configuration. The AVR include paths are still required
-# below for its cooperative SystemTimer native backend.
+# The upstream STL clock configuration takes precedence for ESP32; the shared
+# MCU clock contract and timer backend remain available to AVR/SAMD consumers.
 PW_CHRONO_STL_INC_FLAGS=(
     -I"${PW_ROOT}/pw_chrono_stl/clock_public_overrides"
-    -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_avr/public_overrides"
     -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_mcu/public_overrides_timer"
     -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_mcu/public"
     -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_avr/public"

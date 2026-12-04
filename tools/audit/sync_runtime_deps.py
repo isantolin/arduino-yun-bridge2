@@ -258,12 +258,10 @@ def update_cpp_install_script(cpp_deps: Sequence[_CppDepEntry], *, dry_run: bool
     var_map = {
         "Embedded_Template_Library": "ETL_VERSION",
         "wolfssl": "WOLFSSL_VERSION",
-        "FlashStorage": "FLASHSTORAGE_VERSION",
     }
     # Archives downloaded as release zips must carry a pinned digest.
     sha_map = {
         "wolfssl": "WOLFSSL_SHA256",
-        "FlashStorage": "FLASHSTORAGE_SHA256",
     }
     lines: list[str] = []
     for dep in cpp_deps:

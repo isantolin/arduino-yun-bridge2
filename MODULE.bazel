@@ -63,6 +63,15 @@ git_repository(
     build_file = "//tools/bazel:arduino_avr_core.BUILD",
 )
 
+# Full upstream wolfSSL source is required for Linux TLS 1.3. The Arduino
+# distribution below remains the MCU's wolfCrypt-only provider.
+git_repository(
+    name = "wolfssl_full",
+    remote = "https://github.com/wolfSSL/wolfssl.git",
+    commit = "59f4fa568615396fbf381b073b220d1e8d61e4c2",
+    build_file = "//tools/bazel:wolfssl_full.BUILD",
+)
+
 # Bzlmod does not import toolchain-extension repositories from dependencies.
 # The bridge consumes AVR targets through @avr_pigweed_port, therefore the
 # root owns the distribution selection and registers the resulting toolchain.
@@ -103,27 +112,6 @@ cc_library(
     visibility = ["//visibility:public"],
 )
 
-# Linux Gateway TLS uses the full wolfSSL stack; keep it separate from the
-# MCU's WOLFCRYPT_ONLY build settings and compile the pinned upstream sources.
-cc_library(
-    name = "wolfssl_tls",
-    srcs = glob(["src/*.c", "src/wolfcrypt/src/*.c"]),
-    hdrs = glob(["src/**/*.h"]),
-    includes = ["src"],
-    defines = [
-        "WOLFSSL_TLS13",
-        "OPENSSL_EXTRA",
-        "WOLFSSL_ALT_NAMES",
-        "HAVE_TLS_EXTENSIONS",
-        "HAVE_SUPPORTED_CURVES",
-        "HAVE_ECC",
-        "HAVE_AESGCM",
-        "HAVE_HKDF",
-        "WOLFSSL_HKDF",
-        "WOLFSSL_SHA512",
-    ],
-    visibility = ["//visibility:public"],
-)
 """,
     patch_cmds = ["rm -f src/user_settings.h"],
     sha256 = "a3199eb282afdff6ed7ee438a175842a8c425a4264022019153e430def20ef96",

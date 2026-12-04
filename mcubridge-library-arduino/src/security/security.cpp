@@ -55,7 +55,7 @@ static std::array<uint8_t, N> copy_progmem(const std::array<uint8_t, N>& src) {
 #if defined(__AVR__) || defined(ARDUINO_ARCH_AVR)
   memcpy_P(dst.data(), src.data(), N);
 #else
-  etl::copy(src.begin(), src.end(), dst.begin());
+  std::copy(src.begin(), src.end(), dst.begin());
 #endif
   return dst;
 }
@@ -113,7 +113,7 @@ bool compute_hmac_sha256(pw::span<const uint8_t> key,
   if (ok) ok = wc_HmacFinal(&hmac, full_digest.data()) == 0;
   wc_HmacFree(&hmac);
   if (ok) {
-    etl::copy(full_digest.begin(), full_digest.end(), digest_scratch.begin());
+    std::copy(full_digest.begin(), full_digest.end(), digest_scratch.begin());
   } else {
     secure_zero(digest_scratch);
   }
@@ -175,8 +175,8 @@ bool concat_handshake_nonces(pw::span<const uint8_t> host_nonce,
   const bool valid = (host_nonce.size() == RPC_HANDSHAKE_NONCE_LENGTH) &
                      (mcu_nonce.size() == RPC_HANDSHAKE_NONCE_LENGTH);
   if (!valid) return false;
-  etl::copy(host_nonce.begin(), host_nonce.end(), out.begin());
-  etl::copy(mcu_nonce.begin(), mcu_nonce.end(),
+  std::copy(host_nonce.begin(), host_nonce.end(), out.begin());
+  std::copy(mcu_nonce.begin(), mcu_nonce.end(),
             out.begin() + RPC_HANDSHAKE_NONCE_LENGTH);
   return true;
 }

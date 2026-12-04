@@ -114,6 +114,12 @@ cc_library(
         "WOLFSSL_TLS13",
         "OPENSSL_EXTRA",
         "WOLFSSL_ALT_NAMES",
+        "HAVE_TLS_EXTENSIONS",
+        "HAVE_SUPPORTED_CURVES",
+        "HAVE_ECC",
+        "HAVE_AESGCM",
+        "HAVE_HKDF",
+        "WOLFSSL_SHA512",
     ],
     visibility = ["//visibility:public"],
 )

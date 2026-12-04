@@ -24,3 +24,12 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
 )
+
+# Arduino-ESP32's external Bazel package resolves @// against the consuming
+# workspace. Re-export the port-owned board config at the Bridge root so the
+# pinned Nano ESP32 core compiles with its matching board identity.
+alias(
+    name = "nano_esp32_build_config.h",
+    actual = "@avr_pigweed_port//tools/bazel:nano_esp32_build_config.h",
+    visibility = ["//visibility:public"],
+)

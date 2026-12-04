@@ -70,7 +70,7 @@ def measure_elf(elf_path: Path, stack_usage_dir: Path | None = None) -> dict[str
         for section in elf.iter_sections():
             name = section.name
             if name in {".text", ".data", ".bss", ".noinit"}:
-                sections[name] = int(section["sh_size"])
+                sections[name] = section["sh_size"]
 
     missing = {".text", ".data", ".bss"} - sections.keys()
     if missing:

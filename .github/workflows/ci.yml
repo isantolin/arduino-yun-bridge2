@@ -891,7 +891,7 @@ jobs:
           install-buf: "true"
           cache-suffix: gateway
       - name: Install Gateway build dependencies
-        run: bash tools/ci/apt_update_with_fallback.sh build-essential libssl-dev
+        run: bash tools/ci/apt_update_with_fallback.sh build-essential
       - name: Generate daemon protocol bindings for Gateway tests
         run: tox -e protocol
       - name: Run Gateway Pigweed native unit tests

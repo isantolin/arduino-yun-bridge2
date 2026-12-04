@@ -217,6 +217,9 @@ from pathlib import Path
 p = Path("'"${PW_TRANSFER_STAGED_INC_DIR}/pw_peripheral_backends/initiator.cpp"'")
 s = p.read_text(encoding="utf-8")
 s = s.replace("uint8_t arduino_order", "auto arduino_order").replace("uint8_t level", "auto level")
+# cp -a preserves the export archive mode, which may be read-only. This is a
+# private staging copy; make it writable before applying the host-only rewrite.
+p.chmod(p.stat().st_mode | 0o200)
 p.write_text(s, encoding="utf-8")
 '
     mapfile -t PW_TRANSFER_STAGED_SRCS < <(

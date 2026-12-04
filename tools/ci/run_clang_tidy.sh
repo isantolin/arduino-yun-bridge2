@@ -12,6 +12,7 @@ bazel run //:compile_commands
 
 python3 - <<'PY'
 import json
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -32,6 +33,23 @@ if not databases:
 checked = 0
 for database in databases:
     entries = json.loads(database.read_text(encoding="utf-8"))
+    # Bazel's GCC actions include this GCC-only flag. clang-tidy uses Clang
+    # to parse the same command database, so remove only the incompatible
+    # driver option while preserving every target include/define/optimization.
+    for entry in entries:
+        if "arguments" in entry:
+            entry["arguments"] = [
+                arg for arg in entry["arguments"]
+                if arg != "-fno-canonical-system-headers"
+            ]
+        elif "command" in entry:
+            args = shlex.split(entry["command"])
+            args = [
+                arg for arg in args
+                if arg != "-fno-canonical-system-headers"
+            ]
+            entry["command"] = shlex.join(args)
+    database.write_text(json.dumps(entries, indent=2) + "\\n", encoding="utf-8")
     sources = set()
     for entry in entries:
         source = Path(entry["file"])

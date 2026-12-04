@@ -10,7 +10,7 @@ The sketches under `mcubridge-library-arduino/examples/` act as smoke tests for 
 
 ## BridgeWiFi
 
-- Implements a wireless TCP bridge over WiFi (ESP32, SAMD, WiFiNINA, WiFi101).
+- Implements a wireless TCP bridge over WiFi (ESP32, WiFiNINA, WiFi101).
 - Connects to an access point, establishes a TCP stream to the OpenWrt daemon (e.g. `wifi://192.168.1.1:9000`), and forwards frames with automatic reconnection.
 - Demonstrates how to pass a `WiFiClient` directly to `Bridge.begin(client)`.
 
@@ -39,8 +39,8 @@ arduino-cli upload --fqbn arduino:avr:mcu --port /dev/ttyACM0 \
   mcubridge-library-arduino/examples/<SketchDir>
 ```
 
-The CI compilation matrix builds every example for Arduino Mega 2560, MKR WiFi 1010, and Nano ESP32. Cycle-accurate simavr emulation remains AVR-only and runs on the Mega; Renode emulates the SAMD21 and QEMU emulates the ESP32-S3.
-The matrix installs the AVR, SAMD, and Arduino ESP32 cores plus WiFiNINA, and sets the C++17 flags required by the library. Manual builds must use equivalent core configuration.
+The active CI compilation matrix builds every example for Arduino Mega 2560 and Nano ESP32. Cycle-accurate simavr runs on the Mega and QEMU emulates the ESP32-S3. SAMD21 is retained only as an ARM Cortex-M0+ Bazel toolchain platform; Bridge firmware support is paused until Pigweed upstream supplies the required hardware APIs.
+The matrix installs the AVR and Arduino ESP32 cores plus WiFiNINA, and sets the C++17 flags required by the library. Manual builds must use equivalent core configuration.
 
 Tips:
 

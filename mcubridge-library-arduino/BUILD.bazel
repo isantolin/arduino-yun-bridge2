@@ -83,7 +83,7 @@ cc_library(
         "@avr_pigweed_port//pw_stream_avr:pw_stream_avr",
         "//tools/arduino_stub",
         "@avr_pigweed_port//pw_log_avr:pw_log_avr",
-        "@avr_pigweed_port//pw_chrono_avr:pw_chrono_avr_system_timer",
+        "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer",
         "@pigweed//pw_transfer:pw_transfer_avr",
         "@etl",
         "@nanopb_c",

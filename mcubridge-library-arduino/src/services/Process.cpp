@@ -5,7 +5,7 @@
 #include <string_view>
 #include "services/Process.h"
 
-#include <etl/algorithm.h>
+#include <algorithm>
 #include <pw_span/span.h>
 #include <pw_string/string.h>
 
@@ -32,7 +32,7 @@ void ProcessClass::runAsync(std::string_view cmd,
   bool ok = (cmd.size() <= command_buffer.max_size());
   if (ok) {
     command_buffer.append(cmd.data(), cmd.size());
-    ok = etl::all_of(args.begin(), args.end(), [&](const auto& arg) {
+    ok = std::all_of(args.begin(), args.end(), [&](const auto& arg) {
       if (1U + arg.size() > command_buffer.max_size() - command_buffer.size()) {
         return false;
       }

@@ -6,7 +6,7 @@
 #define BRIDGE_ENABLE_TEST_INTERFACE 1
 #endif
 #include <Arduino.h>
-#include <etl/array.h>
+#include <array>
 #include <pw_span/span.h>
 
 #include "Bridge.h"
@@ -37,7 +37,7 @@ TEST(ArduinoHarden, BridgeMalformedRpcPacket) {
 
   // Send invalid varint/protobuf byte sequence on address 1 (RPC)
   const uint8_t malformed_rpc[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-  etl::array<uint8_t, 64> frame_buf;
+  std::array<uint8_t, 64> frame_buf;
   size_t frame_len = TestHdlc::encodeUIFrame(
       1, pw::span<const uint8_t>(malformed_rpc, sizeof(malformed_rpc)),
       frame_buf);
@@ -57,7 +57,7 @@ TEST(ArduinoHarden, BridgeUnknownCommandJumpTable) {
   ba.setSynchronized();
 
   // Send an RPC request with unknown service and method
-  etl::array<uint8_t, 256> frame_buf;
+  std::array<uint8_t, 256> frame_buf;
   size_t len = build_hdlc_rpc_frame(
       1, pw::rpc::internal::pwpb::PacketType::REQUEST, 0xDEADBEEF, 0xCAFEBABE,
       pw::span<const uint8_t>(), frame_buf, 42, 1);
@@ -76,7 +76,7 @@ TEST(ArduinoHarden, BridgeConsoleStreamRx) {
 
   // Feed raw console stream data on HDLC address 3
   const uint8_t console_data[] = {'H', 'e', 'l', 'l', 'o'};
-  etl::array<uint8_t, 64> frame_buf;
+  std::array<uint8_t, 64> frame_buf;
   size_t len = TestHdlc::encodeUIFrame(
       3, pw::span<const uint8_t>(console_data, sizeof(console_data)),
       frame_buf);
@@ -96,7 +96,7 @@ TEST(ArduinoHarden, BridgePacketReceivedEdgeCases) {
   ba.feedHdlcBytes(pw::span<const uint8_t>(short_pkt, sizeof(short_pkt)));
 
   // 2. Corrupt CRC frame
-  etl::array<uint8_t, 256> frame_buf;
+  std::array<uint8_t, 256> frame_buf;
   size_t len =
       build_hdlc_rpc_frame(1, pw::rpc::internal::pwpb::PacketType::REQUEST,
                            pw::tokenizer::Hash("rpc.pb.SystemService"),
@@ -139,7 +139,7 @@ TEST(ArduinoHarden, BridgeLinksyncAuthFailure) {
       pb_ostream_from_buffer(payload_buf, sizeof(payload_buf));
   EXPECT_TRUE(pb_encode(&ostream, rpc_pb_LinkSync_fields, &sync_msg));
 
-  etl::array<uint8_t, 256> frame_buf;
+  std::array<uint8_t, 256> frame_buf;
   size_t len = build_hdlc_rpc_frame(
       1, pw::rpc::internal::pwpb::PacketType::REQUEST,
       pw::tokenizer::Hash("rpc.pb.SystemService"),
@@ -161,7 +161,7 @@ TEST(ArduinoHarden, BridgeSecurityPreSyncRejection) {
   Bridge.begin(rpc::RPC_DEFAULT_BAUDRATE, secret);
 
   // Try to send a restricted service command (e.g. FileSystem) before sync
-  etl::array<uint8_t, 256> frame_buf;
+  std::array<uint8_t, 256> frame_buf;
   size_t len =
       build_hdlc_rpc_frame(1, pw::rpc::internal::pwpb::PacketType::REQUEST,
                            pw::tokenizer::Hash("rpc.pb.FileSystemService"),
@@ -193,7 +193,7 @@ TEST(ArduinoHarden, BridgeNonceReuseAttack) {
       pb_ostream_from_buffer(payload_buf, sizeof(payload_buf));
   EXPECT_TRUE(pb_encode(&ostream, rpc_pb_LinkSync_fields, &sync_msg));
 
-  etl::array<uint8_t, 256> frame_buf;
+  std::array<uint8_t, 256> frame_buf;
   size_t len = build_hdlc_rpc_frame(
       1, pw::rpc::internal::pwpb::PacketType::REQUEST,
       pw::tokenizer::Hash("rpc.pb.SystemService"),

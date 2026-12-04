@@ -5,12 +5,10 @@
 #ifndef BRIDGE_ENABLE_TEST_INTERFACE
 #define BRIDGE_ENABLE_TEST_INTERFACE 1
 #endif
-#include <string_view>
 #include <Arduino.h>
 #include <BridgeFaultInjection.h>
-#include <etl/array.h>
-#include <etl/numeric.h>
-#include <etl/string_view.h>
+#include <array>
+#include <string_view>
 #include <pw_bytes/endian.h>
 #include <pw_log/log.h>
 #include <pw_metric_proto/metric_service.pwpb.h>
@@ -96,19 +94,19 @@ TEST_F(BridgeCoreFixture, BridgeHandshakeResponseUsesTagLength) {
   stream.tx_buf.clear();
   auto& ba = TestAccessor::create(Bridge);
 
-  etl::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> nonce = {};
+  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> nonce = {};
   nonce.fill(0x42U);
   const auto secret =
       pw::span<const uint8_t>(reinterpret_cast<const uint8_t*>(kSharedSecret),
                               sizeof(kSharedSecret) - 1U);
-  etl::array<uint8_t, rpc::RPC_HANDSHAKE_TAG_LENGTH> request_tag = {};
+  std::array<uint8_t, rpc::RPC_HANDSHAKE_TAG_LENGTH> request_tag = {};
   EXPECT_TRUE(
       rpc::security::handshake_generate_tag(secret, nonce, request_tag));
 
   rpc_pb_LinkSync request = rpc_pb_LinkSync_init_default;
-  etl::copy_n(nonce.begin(), nonce.size(), request.nonce.bytes);
+  std::copy_n(nonce.begin(), nonce.size(), request.nonce.bytes);
   request.nonce.size = nonce.size();
-  etl::copy_n(request_tag.begin(), request_tag.size(), request.tag.bytes);
+  std::copy_n(request_tag.begin(), request_tag.size(), request.tag.bytes);
   request.tag.size = request_tag.size();
 
   EXPECT_GT(send_rpc_request(ba, pw::tokenizer::Hash("rpc.pb.SystemService"),
@@ -122,7 +120,7 @@ TEST_F(BridgeCoreFixture, BridgeHandshakeResponseUsesTagLength) {
   // Handshake v2: the MCU returns its own nonce and the tag covers both.
   EXPECT_EQ(rpc::RPC_HANDSHAKE_NONCE_LENGTH, response.mcu_nonce.size);
 
-  etl::array<uint8_t, rpc::RPC_HANDSHAKE_TAG_LENGTH> expected_response_tag = {};
+  std::array<uint8_t, rpc::RPC_HANDSHAKE_TAG_LENGTH> expected_response_tag = {};
   EXPECT_TRUE(rpc::security::handshake_generate_response_tag(
       secret, nonce,
       pw::span<const uint8_t>(response.mcu_nonce.bytes,
@@ -137,7 +135,7 @@ TEST_F(BridgeCoreFixture, BridgeSendFrame) {
   auto& ba = TestAccessor::create(Bridge);
   ba.setSynchronized();
 
-  etl::array<uint8_t, 2> payload = {0xAA, 0xBB};
+  std::array<uint8_t, 2> payload = {0xAA, 0xBB};
   EXPECT_TRUE(
       Bridge.sendConsoleStream(pw::span<const uint8_t>(payload.data(), 2)));
   EXPECT_TRUE(Bridge.sendLogStream(pw::span<const uint8_t>(payload.data(), 2)));
@@ -179,7 +177,7 @@ TEST_F(BridgeCoreFixture, BridgeDedupConsoleWrite) {
 
   // Console raw stream arrives on HDLC Address 0x03
   const char* text = "TEST";
-  etl::array<uint8_t, 64> hdlc_buf;
+  std::array<uint8_t, 64> hdlc_buf;
   size_t len = TestHdlc::encodeUIFrame(
       3, pw::span<const uint8_t>(reinterpret_cast<const uint8_t*>(text), 4),
       hdlc_buf);
@@ -274,7 +272,7 @@ TEST_F(BridgeCoreFixture, BridgeQueueFullAndFlowControl) {
   auto& ba = TestAccessor::create(Bridge);
   ba.setSynchronized();
 
-  etl::array<uint8_t, 10> cdata{};
+  std::array<uint8_t, 10> cdata{};
   cdata.fill('c');
   EXPECT_TRUE(Bridge.sendConsoleStream(cdata));
   EXPECT_TRUE(Bridge.isSynchronized());
@@ -297,7 +295,7 @@ TEST_F(BridgeCoreFixture, BridgeEmitStatusVariants) {
             static_cast<int>(g_last_status.code()));
   EXPECT_EQ(5U, g_last_status_len);
 
-  const etl::array<uint8_t, 3> raw = {1U, 2U, 3U};
+  const std::array<uint8_t, 3> raw = {1U, 2U, 3U};
   Bridge.emitStatus(pw::Status::InvalidArgument(),
                     pw::span<const uint8_t>(raw.data(), raw.size()));
   EXPECT_EQ(3U, g_status_calls);
@@ -372,7 +370,7 @@ TEST_F(BridgeCoreFixture, BridgeFrameErrorsAndZeroSpi) {
   ba.feedHdlcBytes(pw::span<const uint8_t>(malformed, sizeof(malformed)));
 
   // 2. Corrupt CRC frame
-  etl::array<uint8_t, 128> frame_raw;
+  std::array<uint8_t, 128> frame_raw;
   size_t len = build_hdlc_rpc_frame(
       1, pw::rpc::internal::pwpb::PacketType::REQUEST,
       pw::tokenizer::Hash("rpc.pb.SystemService"),
@@ -426,10 +424,10 @@ TEST_F(BridgeCoreFixture, BridgeSerialTasksAndFlowControl) {
 }
 
 TEST_F(BridgeCoreFixture, BridgeHandshakeAuthenticationEdges) {
-  etl::array<uint8_t, 32> secret = {0};
-  etl::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> nonce = {0};
-  etl::array<uint8_t, rpc::RPC_HANDSHAKE_HKDF_OUTPUT_LENGTH> out_tag = {0};
-  etl::array<uint8_t, 5> bad_tag = {0};
+  std::array<uint8_t, 32> secret = {0};
+  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> nonce = {0};
+  std::array<uint8_t, rpc::RPC_HANDSHAKE_HKDF_OUTPUT_LENGTH> out_tag = {0};
+  std::array<uint8_t, 5> bad_tag = {0};
   bool ok = rpc::security::handshake_verify_tag(secret, nonce, bad_tag);
   EXPECT_FALSE(ok);
 
@@ -440,11 +438,11 @@ TEST_F(BridgeCoreFixture, BridgeHandshakeAuthenticationEdges) {
   const bool generated =
       rpc::security::handshake_generate_tag(secret, nonce, out_tag);
   EXPECT_TRUE(generated);
-  etl::array<uint8_t, rpc::RPC_HANDSHAKE_TAG_LENGTH> valid_tag = {};
-  etl::copy_n(out_tag.begin(), valid_tag.size(), valid_tag.begin());
+  std::array<uint8_t, rpc::RPC_HANDSHAKE_TAG_LENGTH> valid_tag = {};
+  std::copy_n(out_tag.begin(), valid_tag.size(), valid_tag.begin());
   EXPECT_TRUE(rpc::security::handshake_verify_tag(secret, nonce, valid_tag));
 
-  etl::array<uint8_t, 16> wrong_tag;
+  std::array<uint8_t, 16> wrong_tag;
   wrong_tag.fill(0xFF);
   bool tag_mismatch_ok =
       rpc::security::handshake_verify_tag(secret, nonce, wrong_tag);
@@ -564,7 +562,7 @@ TEST_F(BridgeCoreFixture, BridgeAuthenticatedDigitalWriteFrame) {
   resetArduinoStubPinStates();
   auto& ba = TestAccessor::create(Bridge);
 
-  etl::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> handshake_nonce = {};
+  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> handshake_nonce = {};
   EXPECT_TRUE(
       perform_test_link_sync(ba, 0xABU, pw::span<uint8_t>(handshake_nonce)));
   EXPECT_TRUE(ba.isSynchronized());
@@ -586,7 +584,7 @@ TEST_F(BridgeCoreFixture, BridgeAuthenticatedDigitalWriteFrame) {
       rpc_packet, sizeof(rpc_packet));
   EXPECT_GT(rpc_packet_size, 0);
 
-  etl::array<uint8_t, rpc::RPC_AEAD_KEY_SIZE * 2U> session_keys = {};
+  std::array<uint8_t, rpc::RPC_AEAD_KEY_SIZE * 2U> session_keys = {};
   const auto host_to_mcu_key =
       pw::span<const uint8_t>(session_keys.data(), rpc::RPC_AEAD_KEY_SIZE);
   const auto mcu_to_host_key = pw::span<const uint8_t>(
@@ -608,9 +606,9 @@ TEST_F(BridgeCoreFixture, BridgeAuthenticatedDigitalWriteFrame) {
                       rpc::RPC_AEAD_KEY_SIZE));
 
   constexpr uint64_t kCounter = 1U;
-  etl::array<uint8_t, rpc::RPC_AEAD_NONCE_SIZE> nonce = {};
-  etl::array<uint8_t, 1U + rpc::RPC_AEAD_COUNTER_SIZE> aad = {};
-  etl::array<uint8_t, 128> envelope = {};
+  std::array<uint8_t, rpc::RPC_AEAD_NONCE_SIZE> nonce = {};
+  std::array<uint8_t, 1U + rpc::RPC_AEAD_COUNTER_SIZE> aad = {};
+  std::array<uint8_t, 128> envelope = {};
   aad[0] = 1U;
   for (size_t i = 0; i < rpc::RPC_AEAD_COUNTER_SIZE; ++i) {
     const size_t shift = (rpc::RPC_AEAD_COUNTER_SIZE - 1U - i) * 8U;
@@ -630,7 +628,7 @@ TEST_F(BridgeCoreFixture, BridgeAuthenticatedDigitalWriteFrame) {
 
   const size_t envelope_size =
       rpc::RPC_AEAD_COUNTER_SIZE + rpc_packet_size + rpc::RPC_AEAD_TAG_SIZE;
-  etl::array<uint8_t, 160> hdlc_buf;
+  std::array<uint8_t, 160> hdlc_buf;
   tag[0] ^= 0x01U;
   size_t len = TestHdlc::encodeUIFrame(
       1, pw::span<const uint8_t>(envelope.data(), envelope_size), hdlc_buf);
@@ -839,7 +837,7 @@ void decode_single_metric(pw::ConstByteSpan metric_bytes,
   static constexpr uint32_t kTokStackUsed = PW_METRIC_TOKEN("stack_used_bytes");
 
   pw::protobuf::Decoder decoder(metric_bytes);
-  etl::array<uint32_t, 4> token_path{};
+  std::array<uint32_t, 4> token_path{};
   size_t path_len = 0U;
   uint32_t value = 0U;
   bool has_value = false;
@@ -851,7 +849,7 @@ void decode_single_metric(pw::ConstByteSpan metric_bytes,
       pw::ConstByteSpan packed;
       if (decoder.ReadBytes(&packed).ok()) {
         const size_t count =
-            etl::min(packed.size() / sizeof(uint32_t), token_path.size());
+            std::min(packed.size() / sizeof(uint32_t), token_path.size());
         for (size_t i = 0; i < count; ++i) {
           token_path[i] = pw::bytes::ReadInOrder<uint32_t>(
               pw::endian::little, packed.data() + (i * sizeof(uint32_t)));
@@ -923,7 +921,7 @@ TEST_F(BridgeCoreFixture, BridgePwMetricServiceGetAndWalk) {
 
   // Drive observable metric updates: WCET, TX frames, and safe-state entry.
   Bridge.process();
-  const etl::array<uint8_t, 4> console_bytes = {'P', 'I', 'N', 'G'};
+  const std::array<uint8_t, 4> console_bytes = {'P', 'I', 'N', 'G'};
   EXPECT_TRUE(Bridge.sendConsoleStream(
       pw::span<const uint8_t>(console_bytes.data(), console_bytes.size())));
   Bridge.enterSafeState();

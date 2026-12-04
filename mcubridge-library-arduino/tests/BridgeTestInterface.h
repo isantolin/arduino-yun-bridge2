@@ -6,6 +6,8 @@
 #endif
 
 #include <pw_rpc/internal/packet.h>
+#include <array>
+#include <algorithm>
 #include <pw_span/span.h>
 
 #include "Bridge.h"
@@ -50,12 +52,12 @@ class TestAccessor : public BridgeClass {
   void computeHandshakeTag(const uint8_t* nonce_ptr, size_t len,
                            uint8_t* tag_out) {
     if (_shared_secret.empty()) return;
-    etl::array<uint8_t, rpc::RPC_HANDSHAKE_TAG_LENGTH> out_tag = {};
+    std::array<uint8_t, rpc::RPC_HANDSHAKE_TAG_LENGTH> out_tag = {};
     if (rpc::security::handshake_generate_tag(
             pw::span<const uint8_t>(_shared_secret),
             pw::span<const uint8_t>(nonce_ptr, len),
             pw::span<uint8_t>(out_tag))) {
-      etl::copy_n(out_tag.begin(), out_tag.size(), tag_out);
+      std::copy_n(out_tag.begin(), out_tag.size(), tag_out);
     }
   }
 

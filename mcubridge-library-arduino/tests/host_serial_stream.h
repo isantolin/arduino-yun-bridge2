@@ -5,7 +5,7 @@
 #endif
 
 #include <Arduino.h>
-#include <etl/algorithm.h>
+#include <algorithm>
 #include <poll.h>
 #include <pw_span/span.h>
 #include <stdint.h>
@@ -40,7 +40,7 @@ class HostSerialStream : public Stream {
   size_t write(const uint8_t* buffer, size_t size) override {
     if (Debug) {
       pw::span<const uint8_t> buf_span(buffer, size);
-      etl::for_each(buf_span.begin(), buf_span.end(), [](uint8_t b) {
+      std::for_each(buf_span.begin(), buf_span.end(), [](uint8_t b) {
         fprintf(stderr, "[MCU -> SERIAL] %02X\n", b);
       });
     }

@@ -14,8 +14,8 @@
 
 #define BRIDGE_ENABLE_TEST_INTERFACE 1
 #include <BridgeFaultInjection.h>
-#include <etl/algorithm.h>
-#include <etl/array.h>
+#include <algorithm>
+#include <array>
 #include <pw_span/span.h>
 
 #include "Bridge.h"
@@ -95,9 +95,9 @@ static uint8_t last_message_data[64] = {0};
 static size_t last_message_len = 0;
 static void my_message_callback(pw::span<const uint8_t> data) {
   message_callback_called = true;
-  last_message_len = etl::min(data.size(), sizeof(last_message_data));
+  last_message_len = std::min(data.size(), sizeof(last_message_data));
   if (last_message_len > 0) {
-    etl::copy_n(data.data(), last_message_len, last_message_data);
+    std::copy_n(data.data(), last_message_len, last_message_data);
   }
 }
 
@@ -213,7 +213,7 @@ TEST(BridgeComponents, SendPinEventApi) {
 
 TEST(BridgeComponents, SpiDataModesMapToNativeSettings) {
   SPIService.begin();
-  etl::array<uint8_t, 1> payload = {0xA5};
+  std::array<uint8_t, 1> payload = {0xA5};
   rpc_pb_SpiConfig config = rpc_pb_SpiConfig_init_default;
   config.frequency = 1000000;
   config.bit_order = rpc_pb_SpiBitOrder_SPI_BIT_ORDER_LSB_FIRST;
@@ -353,11 +353,11 @@ TEST(BridgeComponents, ProcessEdges) {
   Process.reset();
 
   // 5. Oversized arg failure
-  etl::array<char, rpc::MAX_PAYLOAD_SIZE + 1> long_arg_storage = {};
+  std::array<char, rpc::MAX_PAYLOAD_SIZE + 1> long_arg_storage = {};
   long_arg_storage.fill('a');
   const std::string_view oversized_arg(long_arg_storage.data(),
                                        rpc::MAX_PAYLOAD_SIZE);
-  etl::array<std::string_view, 2> overflow_args = {oversized_arg,
+  std::array<std::string_view, 2> overflow_args = {oversized_arg,
                                                    std::string_view("y")};
   Process.runAsync(
       "x", pw::span<const std::string_view>(overflow_args.data(), 2),
@@ -365,9 +365,9 @@ TEST(BridgeComponents, ProcessEdges) {
   EXPECT_EQ(-1, s_captured_pid);
 
   // 6. Prepend-space capacity failure
-  etl::array<char, rpc::MAX_PAYLOAD_SIZE> near_full_cmd = {};
+  std::array<char, rpc::MAX_PAYLOAD_SIZE> near_full_cmd = {};
   near_full_cmd.fill('c');
-  etl::array<std::string_view, 1> single_arg = {std::string_view("z")};
+  std::array<std::string_view, 1> single_arg = {std::string_view("z")};
   Process.runAsync(
       std::string_view(near_full_cmd.data(), rpc::MAX_PAYLOAD_SIZE - 1U),
       pw::span<const std::string_view>(single_arg.data(), 1),
@@ -407,7 +407,7 @@ TEST(BridgeComponents, ProcessEdges) {
 
   // 11. Oversized command string alone without args (cmd.size() > 64)
   char huge_cmd[80];
-  etl::fill_n(huge_cmd, 79, 'q');
+  std::fill_n(huge_cmd, 79, 'q');
   huge_cmd[79] = '\0';
   Process.runAsync(
       huge_cmd, {},
@@ -436,7 +436,7 @@ TEST(BridgeComponents, ProcessEdges) {
       "8c6ecc8216447ee1525c0743737f3a5c0eef0c03a045ab50e5ea95687e826ebe";
   ba.setSharedSecret(pw::span<const uint8_t>(
       reinterpret_cast<const uint8_t*>(secret_str), strlen(secret_str)));
-  etl::array<char, 60> large_cmd_buf;
+  std::array<char, 60> large_cmd_buf;
   large_cmd_buf.fill('x');
   large_cmd_buf[59] = '\0';
   Process.runAsync(
@@ -471,28 +471,28 @@ TEST(BridgeComponents, ConsoleEdges) {
   // Fill _tx_buffer completely then write with buffer when tx disabled to hit
   // line 43
   auto& ba = TestAccessor::create(Bridge);
-  etl::array<uint8_t, bridge::config::CONSOLE_TX_BUFFER_SIZE> fill = {};
+  std::array<uint8_t, bridge::config::CONSOLE_TX_BUFFER_SIZE> fill = {};
   fill.fill('x');
   Console.write(fill.data(), fill.size());
   ba.setTxEnabled(false);
-  const etl::array<uint8_t, 1> extra = {'y'};
+  const std::array<uint8_t, 1> extra = {'y'};
   EXPECT_EQ(0, Console.write(extra.data(), extra.size()));
   ba.setTxEnabled(true);
 
   // Multi-byte write exceeding available buffer to trigger to_write < size
   uint8_t large_console_buf[100];
-  etl::fill_n(large_console_buf, 100, 'Z');
+  std::fill_n(large_console_buf, 100, 'Z');
   Console.write(large_console_buf, 100);
   Console.write(large_console_buf, 50);
 
   // Full buffer write when send fails (retains data)
   ba.setTxEnabled(false);
-  etl::array<uint8_t, 70> console_chars{};
+  std::array<uint8_t, 70> console_chars{};
   size_t char_idx = 0;
-  etl::generate(console_chars.begin(), console_chars.end(), [&char_idx]() {
+  std::generate(console_chars.begin(), console_chars.end(), [&char_idx]() {
     return static_cast<uint8_t>('A' + (char_idx++ % 26));
   });
-  etl::for_each(console_chars.begin(), console_chars.end(),
+  std::for_each(console_chars.begin(), console_chars.end(),
                 [](uint8_t c) { Console.write(c); });
   ba.setTxEnabled(true);
   Console.onLost();
@@ -517,8 +517,8 @@ TEST(BridgeComponents, DatastoreEdges) {
   DataStore._onResponse(ds_resp);
 
   // Pending gets full
-  etl::array<int, 10> get_steps{};
-  etl::for_each(get_steps.begin(), get_steps.end(),
+  std::array<int, 10> get_steps{};
+  std::for_each(get_steps.begin(), get_steps.end(),
                 [&](int) {
                   DataStore.get(
                       "k", DataStoreClass::GetHandler(&dummy_ds_edge_handler));
@@ -592,7 +592,7 @@ TEST(BridgeComponents, SpiEdges) {
   EXPECT_TRUE(SPIService.setConfig(sc).ok());
 
   // 2. Normal transfer, empty transfer, uninitialized transfer
-  etl::array<uint8_t, 4> buf = {1, 2, 3, 4};
+  std::array<uint8_t, 4> buf = {1, 2, 3, 4};
   EXPECT_TRUE(SPIService.transfer(pw::span<uint8_t>(buf)).ok());
   EXPECT_TRUE(SPIService.transfer(pw::span<uint8_t>()).ok());
 
@@ -639,8 +639,8 @@ TEST(BridgeComponents, MailboxEdges) {
   mb_msg.data.bytes[0] = 1;
   mb_msg.data.bytes[1] = 2;
   mb_msg.data.bytes[2] = 3;
-  constexpr etl::array<uint8_t, 5> push_attempts{};
-  etl::for_each(push_attempts.begin(), push_attempts.end(), [&mb_msg](uint8_t) {
+  constexpr std::array<uint8_t, 5> push_attempts{};
+  std::for_each(push_attempts.begin(), push_attempts.end(), [&mb_msg](uint8_t) {
     MailboxClass::_enqueue(
         pw::span<const uint8_t>(mb_msg.data.bytes, mb_msg.data.size));
   });
@@ -680,7 +680,7 @@ TEST(BridgeComponents, MailboxEdges) {
 
   // Exercise _serialTask() full HDLC frame decode and kResponse / kServerStream
   // / kClientError
-  etl::array<uint8_t, 64> hdlc_buf;
+  std::array<uint8_t, 64> hdlc_buf;
   size_t sz = build_hdlc_rpc_frame(
       1, pw::rpc::internal::pwpb::PacketType::REQUEST,
       pw::tokenizer::Hash("rpc.pb.SystemService"),
@@ -1150,7 +1150,7 @@ TEST(BridgeComponents, MailboxRpcCorrelationAndStatusPropagation) {
   EXPECT_EQ(1U, s_rpc_status_calls);
 
   // 3. Push OK response, non-OK response, and SERVER_ERROR paths.
-  const etl::array<uint8_t, 2> push_bytes = {0x01U, 0x02U};
+  const std::array<uint8_t, 2> push_bytes = {0x01U, 0x02U};
   rpc_pb_Empty empty_msg = rpc_pb_Empty_init_default;
   s_rpc_status_calls = 0U;
   Mailbox.push(push_bytes);

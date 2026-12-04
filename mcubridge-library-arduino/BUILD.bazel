@@ -52,6 +52,12 @@ cc_library(
 # (TestAccessor via bridge_core) and native emulators share one compilation graph.
 cc_library(
     name = "bridge_lib",
+    # SAMD21 currently has only an upstream ARM toolchain, not upstream MCU drivers.
+    # Keep the platform available without advertising Bridge firmware support.
+    target_compatible_with = select({
+        ":samd21_target": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
     srcs = [
         "src/Bridge.cpp",
         "src/fsm/bridge_fsm.cpp",
@@ -66,11 +72,6 @@ cc_library(
         "src/services/Process.cpp",
         "src/services/SPIService.cpp",
     ] + select({
-        ":samd21_target": [
-            "//tools/bazel/samd21:diagnostics.cpp",
-            "//tools/bazel/samd21:platform_transfer.cpp",
-            "src/hal/backends/samd/pin_count.cpp",
-        ],
         ":host_target": [
             "//tools/bazel/host:diagnostics.cpp",
             "//tools/bazel/host:platform_transfer.cpp",
@@ -93,10 +94,7 @@ cc_library(
         allow_empty = True,
     ),
     copts = HOST_COPTS,
-    defines = HOST_DEFINES + select({
-        ":samd21_target": ["ARDUINO_ARCH_SAMD=1"],
-        "//conditions:default": [],
-    }),
+    defines = HOST_DEFINES,
     includes = [
         "src",
         "src/config",
@@ -132,14 +130,11 @@ cc_library(
         "@pigweed//pw_stream",
         "@pigweed//pw_string:util",
         "@pigweed//pw_tokenizer",
-        "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer",
     ] + select({
-        ":samd21_target": [
-            "//tools/arduino_stub:arduino_stub_samd",
-            "@pigweed//pw_transfer:pw_transfer_cooperative",
-        ],
+        ":samd21_target": [],
         "//conditions:default": [
-            "//tools/arduino_stub:arduino_stub",
+            "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer",
+            "//tools/arduino_stub",
             "@pigweed//pw_transfer:pw_transfer_avr",
         ],
     }),

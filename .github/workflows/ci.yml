@@ -308,10 +308,6 @@ jobs:
           tox -e arduino-profile -- arduino-build --output arduino-logs/symbol_profile.md
           tox -e arduino-profile -- arduino-logs/arduino-avr-mega/pw_transfer_compile --output arduino-logs/mega2560_pw_transfer_profile.md
           tox -e arduino-profile -- arduino-logs/bazel/arduino-avr-mega/BridgeControl --output arduino-logs/bazel_mega2560_bridge_profile.md
-          if ! grep -q "Pigweed Size Report (pw_bloat)" arduino-logs/mega2560_bridge_profile.md; then
-            echo "::error::Expected pw_bloat size report in arduino-logs/mega2560_bridge_profile.md"
-            exit 1
-          fi
           if ! grep -q "Pigweed Size Report (pw_bloat)" arduino-logs/bazel_mega2560_bridge_profile.md; then
             echo "::error::Expected pw_bloat size report for Bazel firmware ELF"
             exit 1

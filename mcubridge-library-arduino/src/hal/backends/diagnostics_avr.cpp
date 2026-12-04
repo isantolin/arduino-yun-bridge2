@@ -5,5 +5,5 @@
 
 namespace bridge::hal {
 void installPanicHook(void (*hook)(int)) { pw_assert_avr_SetPanicHook(hook); }
-void setLogSink(Stream* stream) { pw_log_avr_SetLogSink(stream); }
+void setLogSink(LogSink sink) { pw_log_avr_SetLogSink(sink); }
 }  // namespace bridge::hal

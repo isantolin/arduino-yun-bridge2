@@ -38,7 +38,6 @@ cc_library(
         "ARDUINO=10819",
         "ARDUINO_ARCH_AVR",
         "ARDUINO_AVR_MEGA2560",
-        "F_CPU=16000000L",
     ],
     copts = ["-w"],
 )

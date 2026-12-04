@@ -217,7 +217,15 @@ CRITICAL_FAIL=0
 
 SKETCHES=()
 while IFS= read -r s; do
-    [ -n "$s" ] && SKETCHES+=("$s")
+    [ -n "$s" ] || continue
+    # BridgeControl is compiled and linked from the canonical Bazel firmware
+    # targets for Mega2560 and Nano ESP32. Do not rebuild the same production
+    # firmware through Arduino CLI in the examples matrix.
+    if [[ "$s" == "$EXAMPLES_DIR/BridgeControl/BridgeControl.ino" ]]; then
+        echo "[ci_arduino] Skipping BridgeControl: production firmware is built by Bazel."
+        continue
+    fi
+    SKETCHES+=("$s")
 done < <(find "$EXAMPLES_DIR" -name "*.ino" | sort)
 
 compile_board() {

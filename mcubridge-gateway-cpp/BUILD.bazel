@@ -25,7 +25,7 @@ cc_library(
     hdrs = ["src/gateway_core.h"],
     includes = ["src"],
     deps = [
-        "@wolfssl_full//:wolfssl_tls",
+        "@wolfssl//:wolfssl_tls",
         "@pigweed//pw_assert:check",
         "@pigweed//pw_bytes",
         "@pigweed//pw_result",

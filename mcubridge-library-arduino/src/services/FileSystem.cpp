@@ -4,7 +4,7 @@
 
 #include "services/FileSystem.h"
 
-#include <etl/string_view.h>
+#include <string_view>
 #include <pw_span/span.h>
 
 #include "Bridge.h"
@@ -110,7 +110,7 @@ bool FileSystemClass::uploadPending() { return g_upload_pending; }
 
 pw::Status FileSystemClass::lastUploadStatus() { return g_last_upload_status; }
 
-bool FileSystemClass::upload(etl::string_view path,
+bool FileSystemClass::upload(std::string_view path,
                              pw::span<const uint8_t> data) {
   const bool invalid = g_upload_pending || path.empty() || data.empty() ||
                        path.size() >= sizeof(rpc_pb_FileUpload{}.path) ||
@@ -133,7 +133,7 @@ bool FileSystemClass::upload(etl::string_view path,
   return true;
 }
 
-void FileSystemClass::remove(etl::string_view path) {
+void FileSystemClass::remove(std::string_view path) {
   if (!Bridge.isRpcTxReady()) {
     Bridge.emitStatus(pw::Status::Unavailable());
     return;
@@ -145,7 +145,7 @@ void FileSystemClass::remove(etl::string_view path) {
 }
 
 void FileSystemClass::_onRemove(const rpc_pb_FileRemove& msg) {
-  bridge::hal::removeFile(etl::string_view(msg.path)).IgnoreError();
+  bridge::hal::removeFile(std::string_view(msg.path)).IgnoreError();
 }
 
 FileSystemType FileSystem;

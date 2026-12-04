@@ -49,16 +49,8 @@ extract_pigweed_patches() {
 }
 diff -u \
   <(extract_pigweed_patches "${PORT_MODULE}") \
-  <(extract_pigweed_patches "${MODULE}" | grep -v '^pigweed_cooperative_transfer_target[.]patch$') || {
+  <(extract_pigweed_patches "${MODULE}") || {
   echo "ERROR: Bridge and AVR port apply different Pigweed patch manifests or ordering." >&2
-  exit 1
-}
-grep -Fq '"//tools/bazel/samd21:pigweed_cooperative_transfer_target.patch"' "${MODULE}" || {
-  echo "ERROR: Bridge does not provide its SAMD-safe cooperative Transfer target." >&2
-  exit 1
-}
-[[ -f "${ROOT_DIR}/tools/bazel/samd21/pigweed_cooperative_transfer_target.patch" ]] || {
-  echo "ERROR: Bridge-owned cooperative Transfer target patch is missing." >&2
   exit 1
 }
 # The Nanopb C runtime and Arduino library are one pinned upstream source

@@ -316,6 +316,7 @@ def test_nanopb_toolchain_versions_match_pigweed_compatibility_set() -> None:
     for path in standalone_bootstrap_paths:
         assert nanopb_requirement in path.read_text(encoding="utf-8"), str(path)
 
+
 def test_check_external_versions_reports_native_mechanism_updates(tmp_path: Path) -> None:
     (tmp_path / "requirements").mkdir(parents=True)
     (tmp_path / "requirements" / "runtime.toml").write_text(

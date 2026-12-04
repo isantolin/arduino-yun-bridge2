@@ -5,7 +5,7 @@ package(default_visibility = ["//visibility:public"])
 
 config_setting(
     name = "samd21_target",
-    constraint_values = ["@pigweed//pw_build/constraints/arm:cortex-m0plus"],
+    constraint_values = ["//platforms:samd21_mcu"],
 )
 
 config_setting(

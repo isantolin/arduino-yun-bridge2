@@ -1,10 +1,6 @@
 #ifndef SERVICES_DATASTORE_H
 #define SERVICES_DATASTORE_H
 
-#ifndef ETL_FORCE_STD_INITIALIZER_LIST
-#define ETL_FORCE_STD_INITIALIZER_LIST
-#endif
-
 #include <string_view>
 #include <pw_span/span.h>
 

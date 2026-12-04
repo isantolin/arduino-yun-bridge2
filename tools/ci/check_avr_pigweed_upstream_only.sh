@@ -245,11 +245,15 @@ for shared_file in \
 done
 # SAMD21 is a toolchain/platform experiment only until Pigweed upstream
 # provides the required hardware implementations. Never ship local substitutes.
-if grep -R -n -E 'tools/bazel/samd21/(diagnostics|platform_transfer|pin_count|system_clock_arduino|system_timer)[.]cpp|pw_transfer_cooperative_target[.]patch' \
-  "${ROOT_DIR}/MODULE.bazel" "${BRIDGE_BUILD}" "${ROOT_DIR}/tools"; then
-  echo "ERROR: local SAMD Pigweed backend or Pigweed patch remains." >&2
+if grep -n -E 'tools/bazel/samd21/(diagnostics|platform_transfer|pin_count|system_clock_arduino|system_timer)[.]cpp|pw_transfer_cooperative_target[.]patch' \
+  "${ROOT_DIR}/MODULE.bazel" "${BRIDGE_BUILD}"; then
+  echo "ERROR: local SAMD Pigweed backend or Pigweed patch remains in the Bazel graph." >&2
   exit 1
 fi
+[[ ! -d "${ROOT_DIR}/tools/bazel/samd21" ]] || {
+  echo "ERROR: local SAMD backend package must not exist." >&2
+  exit 1
+}
 for removed_samd_file in \
   "${ROOT_DIR}/tools/bazel/samd21/diagnostics.cpp" \
   "${ROOT_DIR}/tools/bazel/samd21/platform_transfer.cpp" \

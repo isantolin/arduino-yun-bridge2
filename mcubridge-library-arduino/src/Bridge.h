@@ -52,17 +52,17 @@
 #include <pw_stream/memory_stream.h>
 #include <pw_stream/stream.h>
 #include <pw_string/util.h>
-#include <pw_tokenizer/hash.h>
-#include <pw_tokenizer/tokenize.h>
-#endif
-
-#include <pw_analog_avr/analog_input.h>
 #include <pw_function/function.h>
 #include <pw_chrono/system_clock.h>
 #include <pw_chrono/system_timer.h>
 #include <pw_chrono_cooperative/system_timer.h>
+#include <pw_analog_avr/analog_input.h>
 #include <pw_digital_io_avr/digital_io.h>
 #include <pw_spi_avr/initiator.h>
+#include <pw_tokenizer/hash.h>
+#include <pw_tokenizer/tokenize.h>
+#endif
+
 #include <pw_stream_avr/arduino_stream.h>
 #include <wolfssl.h>
 

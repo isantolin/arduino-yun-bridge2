@@ -54,7 +54,7 @@ struct ArduinoStubPinState {
   uint8_t value{0xFF};
 };
 
-extern ArduinoStubPinState g_arduino_stub_pin_states[NUM_DIGITAL_PINS];
+extern ArduinoStubPinState g_arduino_stub_pin_states[NUM_DIGITAL_PINS + NUM_ANALOG_INPUTS];
 void resetArduinoStubPinStates();
 
 // Print bases
@@ -100,7 +100,7 @@ inline void delay(unsigned long) {}
 inline void delayMicroseconds(unsigned int /*us*/) {}
 inline void yield() {}
 inline void pinMode(uint8_t pin, uint8_t mode) {
-  if (pin < NUM_DIGITAL_PINS) {
+  if (pin < NUM_DIGITAL_PINS + NUM_ANALOG_INPUTS) {
     g_arduino_stub_pin_states[pin].mode = mode;
   }
 }

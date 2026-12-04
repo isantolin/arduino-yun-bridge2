@@ -131,6 +131,7 @@ cc_library(
         "@pigweed//pw_span",
         "@pigweed//pw_status",
         "@pigweed//pw_stream",
+        "@pigweed//pw_tokenizer",
         "@wolfssl",
     ],
 )

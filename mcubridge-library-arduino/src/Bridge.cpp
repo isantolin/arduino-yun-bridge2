@@ -1,5 +1,6 @@
 #define PW_LOG_MODULE_NAME "BRG"
 
+#include <array>
 #include <string_view>
 #include "Bridge.h"
 
@@ -148,7 +149,7 @@ enum class PinRuntimeMode : uint8_t {
   kPwmHigh,
 };
 
-etl::array<PinRuntimeMode, NUM_DIGITAL_PINS + NUM_ANALOG_INPUTS> g_pin_runtime_modes{};
+std::array<PinRuntimeMode, NUM_DIGITAL_PINS + NUM_ANALOG_INPUTS> g_pin_runtime_modes{};
 
 bool isValidDigitalPin(uint32_t pin) {
 return bridge::hal::isValidDigitalPin(pin);
@@ -726,8 +727,8 @@ void BridgeClass::_serialTask() {
   static_assert(bridge::config::RX_BUFFER_SIZE % kReadChunkSize == 0U);
   constexpr size_t kReadPasses =
       bridge::config::RX_BUFFER_SIZE / kReadChunkSize;
-  etl::array<pw::ByteSpan::element_type, kReadChunkSize> chunk;
-  const etl::array<uint8_t, kReadPasses> passes{};
+  std::array<pw::ByteSpan::element_type, kReadChunkSize> chunk;
+  const std::array<uint8_t, kReadPasses> passes{};
   // all_of stops at the first pass that finds no data.
   (void)etl::all_of(passes.begin(), passes.end(), [this, &chunk](uint8_t) {
     const auto read_result =
@@ -895,8 +896,8 @@ bool BridgeClass::_writeEncryptedHdlcFrame(uint64_t address,
 
   static_assert(rpc::RPC_AEAD_NONCE_SIZE == 4U + rpc::RPC_AEAD_COUNTER_SIZE);
   static_assert(rpc::RPC_AEAD_COUNTER_SIZE == sizeof(uint64_t));
-  etl::array<uint8_t, rpc::RPC_AEAD_NONCE_SIZE> nonce = {};
-  etl::array<uint8_t, 1U + rpc::RPC_AEAD_COUNTER_SIZE> aad = {};
+  std::array<uint8_t, rpc::RPC_AEAD_NONCE_SIZE> nonce = {};
+  std::array<uint8_t, 1U + rpc::RPC_AEAD_COUNTER_SIZE> aad = {};
   const uint64_t counter = ++_tx_aead_counter;
   aad[0] = static_cast<uint8_t>(address);
   pw::bytes::CopyInOrder(pw::endian::big, counter, nonce.data() + 4U);
@@ -943,8 +944,8 @@ bool BridgeClass::_decryptHdlcFrame(uint64_t address,
     return false;
   }
 
-  etl::array<uint8_t, rpc::RPC_AEAD_NONCE_SIZE> nonce = {};
-  etl::array<uint8_t, 1U + rpc::RPC_AEAD_COUNTER_SIZE> aad = {};
+  std::array<uint8_t, rpc::RPC_AEAD_NONCE_SIZE> nonce = {};
+  std::array<uint8_t, 1U + rpc::RPC_AEAD_COUNTER_SIZE> aad = {};
   aad[0] = static_cast<uint8_t>(address);
   etl::copy_n(envelope.data(), rpc::RPC_AEAD_COUNTER_SIZE, nonce.data() + 4U);
   etl::copy_n(envelope.data(), rpc::RPC_AEAD_COUNTER_SIZE, aad.data() + 1U);

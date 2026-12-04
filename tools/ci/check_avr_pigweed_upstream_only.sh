@@ -25,6 +25,23 @@ grep -Fq '"//third_party/avr_pigweed_port/patches:0001-avr-pw-transfer-and-proto
 grep -Fq '"//third_party/avr_pigweed_port/patches:0002-avr-bzlmod-repository-mapping.patch"' "${MODULE}"
 grep -Fq '"//third_party/avr_pigweed_port/patches:0003b-avr-pw-transfer-bazel-targets.patch"' "${MODULE}"
 grep -Fq '"//third_party/avr_pigweed_port/patches:0003c-cooperative-transfer-registration.patch"' "${MODULE}"
+grep -Fq '"//third_party/avr_pigweed_port/patches:0004-avr-pw-string-vsnprintf.patch"' "${MODULE}"
+
+# Bzlmod root overrides are intentionally declared by each standalone root:
+# dependency-module overrides are ignored when the port is consumed by Bridge.
+# Keep the ordered patch manifest identical while storing every patch only in
+# the AVR port submodule.
+extract_pigweed_patches() {
+  local module_file="$1"
+  sed -n '/^[[:space:]]*patches = \[$/,/^[[:space:]]*\],/p' "${module_file}" |
+    sed -n 's/.*\([0-9][0-9][0-9][0-9][a-z]*-[^"]*\.patch\)".*/\1/p'
+}
+diff -u \
+  <(extract_pigweed_patches "${PORT_MODULE}") \
+  <(extract_pigweed_patches "${MODULE}") || {
+    echo "ERROR: Bridge and AVR port apply different Pigweed patch manifests or ordering." >&2
+    exit 1
+  }
 if grep -Fq 'register_toolchains("//:esp32s3_cc_toolchain_registration")' "${PORT_MODULE}"; then
   echo "ERROR: Xtensa toolchain must not be globally registered for AVR-only consumers." >&2
   exit 1

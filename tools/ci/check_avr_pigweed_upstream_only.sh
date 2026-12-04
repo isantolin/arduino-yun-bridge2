@@ -276,6 +276,27 @@ grep -Fq '":samd21_mcu"' "${ROOT_DIR}/platforms/BUILD.bazel" || {
   echo "ERROR: SAMD21 platform is not uniquely identified apart from generic Cortex-M0+." >&2
   exit 1
 }
+for upstream_exception_target in \
+  '"@pigweed//pw_cpu_exception:basic_handler"' \
+  '"@pigweed//pw_cpu_exception_cortex_m:cpu_exception"' \
+  '"@pigweed//pw_cpu_exception_cortex_m:cpu_exception_impl"' \
+  '"@pigweed//pw_cpu_exception_cortex_m:support"' \
+  '"@pigweed//pw_cpu_exception_cortex_m:cpu_state"' \
+  '"@pigweed//pw_cpu_exception_cortex_m:util"'; do
+  grep -Fq "${upstream_exception_target}" "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {
+    echo "ERROR: SAMD21 probe omits upstream Cortex-M exception target ${upstream_exception_target}." >&2
+    exit 1
+  }
+done
+for upstream_exception_constraint in \
+  '"@pigweed//pw_cpu_exception_cortex_m:entry_backend"' \
+  '"@pigweed//pw_cpu_exception_cortex_m:support_backend"' \
+  '"@pigweed//pw_cpu_exception:basic_handler_backend"'; do
+  grep -Fq "${upstream_exception_constraint}" "${ROOT_DIR}/platforms/BUILD.bazel" || {
+    echo "ERROR: SAMD21 platform does not select upstream Cortex-M exception constraint ${upstream_exception_constraint}." >&2
+    exit 1
+  }
+done
 grep -Fq '"@pigweed//pw_cpu_exception_cortex_m:cpu_state"' "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {
   echo "ERROR: SAMD21 compile probe omits upstream Cortex-M CPU state support." >&2
   exit 1

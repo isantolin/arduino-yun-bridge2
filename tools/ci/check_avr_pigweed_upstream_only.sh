@@ -289,4 +289,17 @@ grep -Fq '":samd21_mcu"' "${ROOT_DIR}/platforms/BUILD.bazel" || {
   echo "ERROR: SAMD21 platform is not uniquely identified apart from generic Cortex-M0+." >&2
   exit 1
 }
+if grep -Fq '"ARDUINO_ARCH_SAMD=1"' "${ROOT_DIR}/tools/arduino_stub/BUILD.bazel"; then
+  echo "ERROR: host emulation must not impersonate the SAMD architecture." >&2
+  exit 1
+fi
+[[ ! -e "${ROOT_DIR}/tools/arduino_stub/include/FlashStorage.h" ]] || {
+  echo "ERROR: obsolete SAMD FlashStorage stub remains." >&2
+  exit 1
+}
+if grep -n -E 'arduino:samd|samd_toolchain_props|build_pigweed_archive_samd|PW_SAMD' \
+  "${TOOLCHAIN_SCRIPT}" "${ROOT_DIR}/tools/ci/compile_firmware.sh" "${ROOT_DIR}/.github/workflows/ci.yml"; then
+  echo "ERROR: active Arduino SAMD firmware build path remains." >&2
+  exit 1
+fi
 echo "PASS: Bridge resolves one pinned Pigweed source; SAMD21 remains ARM-toolchain-only without local backends."

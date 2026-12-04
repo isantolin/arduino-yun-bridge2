@@ -569,23 +569,21 @@ jobs:
         run: tox -e fuzz
 
   simavr-emulation:
-    name: simavr AVR Emulation (Multi-Board Matrix)
+    name: simavr AVR Emulation (Bazel ATmega2560 Firmware)
     runs-on: ubuntu-26.04
-    needs: [tox-checks, gateway-cpp]
+    needs: [tox-checks, gateway-cpp, bazel-avr-firmware]
     timeout-minutes: 15
     env:
       SIMAVR_METRICS_DIR: simavr-logs
       CONSOLIDATE_EMULATION_SUMMARY: "1"
       MCUBRIDGE_GATEWAY_BINARY: ${{ github.workspace }}/build/mcubridge-gateway/mcubridge-gateway-cpp
+      SIMAVR_FIRMWARE: ${{ github.workspace }}/arduino-logs/bazel/arduino-avr-mega/BridgeControl/firmware.elf
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
       - uses: bazel-contrib/setup-bazel@0.15.0
       - uses: ./.github/actions/setup-ccache
-      - uses: ./.github/actions/setup-arduino-cache
-        with:
-          cache-scope: avr
       - uses: ./.github/actions/setup-protoc
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
@@ -596,15 +594,11 @@ jobs:
         with:
           install-buf: "true"
           cache-suffix: simavr
-      - name: Setup Arduino CLI & Tools
-        run: |
-          bash tools/ci/apt_update_with_fallback.sh gcc-avr avr-libc
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
-          echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
-      - name: Install Arduino AVR Core & Libraries
-        run: |
-          arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
-          arduino-cli core install arduino:avr
+      - name: Download Bazel ATmega2560 firmware ELF and reports
+        uses: actions/download-artifact@v8
+        with:
+          name: bazel-avr-firmware-reports
+          path: arduino-logs/bazel
       - name: Download standalone Gateway binary
         uses: actions/download-artifact@v7
         with:

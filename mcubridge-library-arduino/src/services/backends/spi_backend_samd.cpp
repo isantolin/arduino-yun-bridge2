@@ -5,9 +5,9 @@
 #undef max
 
 namespace {
-class SamdSPIBackend final : public SPIBackend {
+class SamdSPIBackend {
  public:
-  void begin() override {
+  void begin() {
     SPI.begin();
     initialized_ = true;
   }
@@ -58,4 +58,13 @@ class SamdSPIBackend final : public SPIBackend {
 SamdSPIBackend backend;
 }  // namespace
 
-SPIBackend& GetSPIBackend() { return backend; }
+namespace bridge::spi::backend {
+void begin() { backend.begin(); }
+void end() { backend.end(); }
+pw::Status setConfig(const rpc_pb_SpiConfig& config) {
+  return backend.setConfig(config);
+}
+pw::Status transfer(pw::span<uint8_t> buffer) {
+  return backend.transfer(buffer);
+}
+}  // namespace bridge::spi::backend

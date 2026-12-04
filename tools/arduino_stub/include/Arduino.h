@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(BRIDGE_HOST_BOARD_METADATA_SAMD)
+#if defined(BRIDGE_HOST_BOARD_METADATA_SAMD) || defined(ARDUINO_ARCH_SAMD)
 #include "ArduinoCoreMetadataSAMD.h"
 #else
 #include "ArduinoCoreMetadata.h"
@@ -105,14 +105,14 @@ inline void pinMode(uint8_t pin, uint8_t mode) {
   }
 }
 inline void digitalWrite(uint8_t pin, uint8_t value) {
-  if (pin < NUM_DIGITAL_PINS) {
+  if (pin < NUM_DIGITAL_PINS + NUM_ANALOG_INPUTS) {
     g_arduino_stub_pin_states[pin].value = value;
   }
 }
 // Reads back the level last driven on the pin (tests drive inputs through the
 // same state); untouched pins (0xFF sentinel) read LOW.
 inline int digitalRead(uint8_t pin) {
-  return (pin < NUM_DIGITAL_PINS &&
+  return (pin < NUM_DIGITAL_PINS + NUM_ANALOG_INPUTS &&
           g_arduino_stub_pin_states[pin].value == HIGH)
              ? HIGH
              : LOW;

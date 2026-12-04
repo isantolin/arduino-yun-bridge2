@@ -564,7 +564,7 @@ void BridgeClass::_initializeRuntime() {
   _state_flags = 0U;
   _clearLinkSession();
 
-  pw_log_avr_SetLogSink(
+  bridge::hal::setLogSink(
       [](uint8_t /*level*/, const uint8_t* log_data, size_t size) {
         (void)Bridge.sendLogStream(pw::span<const uint8_t>(log_data, size));
       });

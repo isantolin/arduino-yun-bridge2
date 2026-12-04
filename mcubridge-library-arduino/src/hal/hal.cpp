@@ -50,18 +50,42 @@ constexpr uint8_t CURRENT_ARCH =
 
 }  // namespace
 
+uint8_t digitalPinCount();
+
+bool isValidDigitalPin(uint32_t pin) {
+  if (pin >= digitalPinCount()) return false;
+#if defined(ARDUINO_ARCH_ESP32)
+  return digitalPinIsValid(static_cast<uint8_t>(pin));
+#else
+  return true;
+#endif
+}
+
+bool isValidDigitalOutputPin(uint32_t pin) {
+  if (!isValidDigitalPin(pin)) return false;
+#if defined(ARDUINO_ARCH_ESP32)
+  return digitalPinCanOutput(static_cast<uint8_t>(pin));
+#else
+  return true;
+#endif
+}
+
 void forceSafeState() {
   const uint8_t pin_count = digitalPinCount();
   for (uint8_t pin = 0; pin < pin_count; ++pin) {
     if (!isValidDigitalPin(pin)) continue;
     if (pin == PIN_SPI_SS) {
-      (void)configureDigitalOutput(pin, true);
+      pw::digital_io::ArduinoDigitalOut output(pin, pw::digital_io::State::kActive);
+      (void)output.Enable();
     } else if (pin == PIN_SPI_SCK || pin == PIN_SPI_MOSI) {
-      (void)configureDigitalOutput(pin, false);
+      pw::digital_io::ArduinoDigitalOut output(pin, pw::digital_io::State::kInactive);
+      (void)output.Enable();
     } else if (pin == PIN_SPI_MISO) {
-      (void)configureDigitalInput(pin, false);
+      pw::digital_io::ArduinoDigitalIn input(pin, false);
+      (void)input.Enable();
     } else if (pin == PIN_WIRE_SDA || pin == PIN_WIRE_SCL) {
-      (void)configureDigitalInput(pin, true);
+      pw::digital_io::ArduinoDigitalIn input(pin, true);
+      (void)input.Enable();
     } else if (pin < 2U) {
       continue;
     } else if (bridge::config::SAFE_START_PINS_ENABLED &&
@@ -361,8 +385,9 @@ void applySafetyPin(uint8_t pin, SafetyPinState state) {
 #endif
     (void)configureDigitalOutput(pin, state == SafetyPinState::SAFE_PIN_HIGH);
   } else {
-    (void)configureDigitalInput(
+    pw::digital_io::ArduinoDigitalIn input(
         pin, state == SafetyPinState::SAFE_PIN_INPUT_PULLUP);
+    (void)input.Enable();
   }
 }
 

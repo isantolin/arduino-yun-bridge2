@@ -6,7 +6,6 @@
 #include "Bridge.h"
 
 #include <algorithm>
-#include <etl/fixed_iterator.h>
 #include <etl/utility.h>
 #include <pw_assert/assert.h>
 #include <pw_bytes/endian.h>
@@ -1012,19 +1011,15 @@ bool BridgeClass::awaitSynchronization(uint32_t timeout_ms,
                                        uint32_t poll_delay_ms) {
   const uint32_t start_ms = bridge::hal::nowMillis();
   const uint32_t step_ms = std::max<uint32_t>(poll_delay_ms, 1U);
-  uint8_t cursor = 0U;
-  uint8_t sentinel = 0U;
-  (void)std::find_if(etl::fixed_iterator<uint8_t*>(&cursor),
-                     etl::fixed_iterator<uint8_t*>(&sentinel),
-                     [this, start_ms, timeout_ms, step_ms](uint8_t) {
-                       process();
-                       if (isSynchronized()) return true;
-                       if (bridge::hal::nowMillis() - start_ms >= timeout_ms) {
-                         return true;
-                       }
-                       ::delay(step_ms);
-                       return false;
-                     });
+  while (!isSynchronized() &&
+         bridge::hal::nowMillis() - start_ms < timeout_ms) {
+    process();
+    if (isSynchronized() ||
+        bridge::hal::nowMillis() - start_ms >= timeout_ms) {
+      break;
+    }
+    ::delay(step_ms);
+  }
   if (isSynchronized()) return true;
   enterSafeState();
   return false;

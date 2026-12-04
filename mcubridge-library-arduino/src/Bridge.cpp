@@ -1,5 +1,6 @@
 #define PW_LOG_MODULE_NAME "BRG"
 
+#include <string_view>
 #include "Bridge.h"
 
 #include <etl/algorithm.h>
@@ -612,7 +613,7 @@ void BridgeClass::begin(uint32_t baudrate, const char* secret) {
   _shared_secret.clear();
   bool secret_too_long = false;
   if (secret != nullptr) {
-    const etl::string_view s(secret);
+    const std::string_view s(secret);
     if (s.size() > _shared_secret.capacity()) {
       secret_too_long = true;
     } else {

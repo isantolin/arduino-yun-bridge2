@@ -46,7 +46,7 @@ def test_cli_exposes_dry_run_option() -> None:
     assert "--check-latest" in result.stdout
 
 
-def test_nanopb_runtime_is_owned_by_avr_port_bzlmod() -> None:
+def test_nanopb_c_runtime_is_owned_by_avr_port_bzlmod() -> None:
     manifest = sync_runtime_deps.load_manifest()
     nanopb = next(dep for dep in manifest.runtime if dep["name"] == "nanopb")
     module = (sync_runtime_deps.ROOT / "MODULE.bazel").read_text(encoding="utf-8")
@@ -57,7 +57,7 @@ def test_nanopb_runtime_is_owned_by_avr_port_bzlmod() -> None:
     installer = sync_runtime_deps.ARDUINO_INSTALL_SCRIPT_PATH.read_text(encoding="utf-8")
     revision = "93550bb52a6216a7396d0a168a42b3a88223d811"
 
-    assert nanopb["pip"] == "nanopb==0.4.9.3"
+    assert nanopb["pip"] == "nanopb==0.4.9.1"
     assert not nanopb["check_latest"]
     assert revision in module
     assert revision in port_module
@@ -318,7 +318,7 @@ def test_nanopb_toolchain_versions_match_pigweed_compatibility_set() -> None:
 
     assert runtime["pigweed"]["pip"] == "pigweed==0.0.24"
     assert runtime["protobuf"]["pip"] == "protobuf==5.28.3"
-    assert runtime["nanopb"]["pip"] == "nanopb==0.4.9.3"
+    assert runtime["nanopb"]["pip"] == "nanopb==0.4.9.1"
     assert not runtime["nanopb"]["check_latest"]
     assert not any(dep["name"] == "nanopb_core" for dep in manifest.cpp)
 

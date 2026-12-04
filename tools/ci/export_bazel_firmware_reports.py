@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Build the canonical AVR firmware with Bazel and export ELF-based reports.
+"""Export resource, tokenizer, and stack reports from the canonical Bazel AVR ELF.
 
-This intentionally runs beside the Arduino CLI example build during migration:
-the two outputs can be compared before the Arduino CLI firmware path is removed.
+The production BridgeControl firmware is built only by Bazel. Arduino CLI remains
+available for compiling independent library examples and API integration sketches.
 """
 
 from __future__ import annotations

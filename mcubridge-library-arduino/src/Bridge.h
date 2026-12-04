@@ -6,10 +6,6 @@
 #ifndef BRIDGE_H
 #define BRIDGE_H
 
-#ifndef ETL_FORCE_STD_INITIALIZER_LIST
-#define ETL_FORCE_STD_INITIALIZER_LIST
-#endif
-
 #include <Arduino.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -54,18 +50,8 @@
 
 
 // clang-format off
-#if defined(ARDUINO_BOARD)
-#pragma push_macro("ARDUINO_BOARD")
-#undef ARDUINO_BOARD
-#include <Embedded_Template_Library.h>
-#pragma pop_macro("ARDUINO_BOARD")
-#else
-#include <Embedded_Template_Library.h>
-#endif
-
 #include <algorithm>
 #include <array>
-#include <etl/debounce.h>
 #include <string_view>
 // clang-format on
 
@@ -205,9 +191,10 @@ class BridgeClass {
 
   [[nodiscard]] bool sendPinEvent(uint8_t pin, uint16_t value);
 
-  template <uint16_t ValidCount = 1>
+  template <uint16_t ValidCount = 1, typename Debouncer>
   [[nodiscard]] bool sendDebouncedPinEvent(
-      uint8_t pin, bool raw_state, etl::debounce<ValidCount>& debouncer) {
+      uint8_t pin, bool raw_state, Debouncer& debouncer) {
+    (void)ValidCount;
     if (debouncer.add(raw_state)) {
       return sendPinEvent(pin, debouncer.is_set() ? 1U : 0U);
     }

@@ -11,7 +11,7 @@
 
 #if BRIDGE_ENABLE_FILESYSTEM
 
-#include <etl/optional.h>
+#include <optional>
 #include <pw_stream/memory_stream.h>
 #include <pw_transfer/cooperative_handler_registration.h>
 #include <pw_transfer/handler.h>
@@ -67,7 +67,7 @@ class UploadTransferHandler final : public pw::transfer::ReadOnlyHandler {
  private:
   pw::transfer::CooperativeHandlerRegistration registration_;
   pw::ConstByteSpan data_;
-  etl::optional<pw::stream::MemoryReader> reader_;
+  std::optional<pw::stream::MemoryReader> reader_;
 };
 
 UploadTransferHandler g_upload_handler;

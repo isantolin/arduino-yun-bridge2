@@ -147,7 +147,7 @@ enum class PinRuntimeMode : uint8_t {
   kPwmHigh,
 };
 
-etl::array<PinRuntimeMode, NUM_DIGITAL_PINS> g_pin_runtime_modes{};
+etl::array<PinRuntimeMode, NUM_DIGITAL_PINS + NUM_ANALOG_INPUTS> g_pin_runtime_modes{};
 
 bool isValidDigitalPin(uint32_t pin) {
 return bridge::hal::isValidDigitalPin(pin);
@@ -158,7 +158,7 @@ return bridge::hal::isValidDigitalOutputPin(pin);
 }
 
 void resetPinRuntimeModesToSafeState() {
-  for (uint16_t index = 0; index < NUM_DIGITAL_PINS; ++index) {
+  for (uint16_t index = 0; index < bridge::hal::digitalPinCount(); ++index) {
     const uint8_t pin = static_cast<uint8_t>(index);
     if (pin == PIN_SPI_SS) {
       g_pin_runtime_modes[pin] = PinRuntimeMode::kOutputHigh;

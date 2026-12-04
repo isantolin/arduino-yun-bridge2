@@ -12,7 +12,7 @@
 #include <BluetoothSerial.h>
 BluetoothSerial SerialBT;
 #define BT_STREAM SerialBT
-#elif defined(HAVE_HWSERIAL1) || defined(ARDUINO_ARCH_SAMD) || \
+#elif defined(HAVE_HWSERIAL1) || \
     defined(ARDUINO_ARCH_SAM) || defined(ESP32)
 #define BT_STREAM Serial1
 // For single-UART boards (e.g. Arduino Uno / Nano) connected to Bluetooth
@@ -33,7 +33,7 @@ void setup() {
 
 #if defined(ESP32) && defined(CONFIG_BT_SPP_ENABLED)
   SerialBT.begin("McuBridge_Device");
-#elif defined(HAVE_HWSERIAL1) || defined(ARDUINO_ARCH_SAMD) || \
+#elif defined(HAVE_HWSERIAL1) || \
     defined(ARDUINO_ARCH_SAM) || defined(ESP32)
   Serial1.begin(115200);
 #else

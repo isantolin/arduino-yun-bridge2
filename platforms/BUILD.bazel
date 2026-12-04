@@ -5,5 +5,7 @@ platform(
     name = "samd21",
     constraint_values = [
         "@pigweed//pw_build/constraints/arm:cortex-m0plus",
+        "@pigweed//pw_rpc:use_global_mutex_false",
+        "@pigweed//pw_rpc:yield_mode_busy_loop",
     ],
 )

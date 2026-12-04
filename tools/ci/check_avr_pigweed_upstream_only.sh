@@ -284,7 +284,7 @@ fi
   echo "ERROR: obsolete SAMD FlashStorage stub remains." >&2
   exit 1
 }
-if grep -n -E 'arduino:samd|samd_toolchain_props|build_pigweed_archive_samd|PW_SAMD' \
+if grep -n -E 'arduino:samd|samd_toolchain_props|build_pigweed_archive_samd|PW_SAMD|samd21_toolchain_probe|bazel build --config=samd21.*bridge_lib|bazel cquery --config=samd21.*bridge_lib' \
   "${TOOLCHAIN_SCRIPT}" "${ROOT_DIR}/tools/ci/compile_firmware.sh" "${ROOT_DIR}/tools/ci/ci_arduino.sh" "${ROOT_DIR}/.github/workflows/ci.yml"; then
   echo "ERROR: active Arduino SAMD firmware build path remains." >&2
   exit 1

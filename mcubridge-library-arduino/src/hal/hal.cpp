@@ -2,7 +2,7 @@
 #include <string_view>
 #include "hal.h"
 
-#include <etl/algorithm.h>
+#include <algorithm>
 #include <array>
 #include <pw_bytes/endian.h>
 
@@ -174,8 +174,8 @@ static bool run_sram_march_test() {
 #else
     const uint8_t pat = patterns[i];
 #endif
-    etl::fill(march_probe.begin(), march_probe.end(), pat);
-    if (!etl::all_of(march_probe.begin(), march_probe.end(),
+    std::fill(march_probe.begin(), march_probe.end(), pat);
+    if (!std::all_of(march_probe.begin(), march_probe.end(),
                      [pat](uint8_t v) { return v == pat; }))
       return false;
   }
@@ -249,7 +249,7 @@ struct LinkEpochUpdate {
 LinkEpochUpdate next_link_epoch(uint64_t slot_a, uint64_t slot_b) {
   if (slot_a == UINT64_MAX) slot_a = 0U;
   if (slot_b == UINT64_MAX) slot_b = 0U;
-  return {etl::max(slot_a, slot_b) + 1U, slot_a <= slot_b};
+  return {std::max(slot_a, slot_b) + 1U, slot_a <= slot_b};
 }
 }  // namespace
 #endif
@@ -348,7 +348,7 @@ void fillCapabilities(rpc_pb_Capabilities& caps) {
   static constexpr char board_name[] = BRIDGE_BOARD_NAME;
 #endif
   const size_t len =
-      etl::min(sizeof(board_name) - 1, sizeof(caps.board_name) - 1);
+      std::min(sizeof(board_name) - 1, sizeof(caps.board_name) - 1);
   for (size_t i = 0; i < len; ++i) {
 #if defined(ARDUINO_ARCH_AVR)
     caps.board_name[i] = static_cast<char>(pgm_read_byte(&board_name[i]));

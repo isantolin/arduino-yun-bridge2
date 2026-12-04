@@ -5,6 +5,7 @@
 #ifndef BRIDGE_ENABLE_TEST_INTERFACE
 #define BRIDGE_ENABLE_TEST_INTERFACE 1
 #endif
+#include <string_view>
 #include <Arduino.h>
 #include <BridgeFaultInjection.h>
 #include <etl/array.h>
@@ -290,7 +291,7 @@ TEST_F(BridgeCoreFixture, BridgeEmitStatusVariants) {
             static_cast<int>(g_last_status.code()));
   EXPECT_EQ(0U, g_last_status_len);
 
-  Bridge.emitStatus(pw::Status::Internal(), etl::string_view("Error"));
+  Bridge.emitStatus(pw::Status::Internal(), std::string_view("Error"));
   EXPECT_EQ(2U, g_status_calls);
   EXPECT_EQ(static_cast<int>(pw::Status::Internal().code()),
             static_cast<int>(g_last_status.code()));
@@ -308,7 +309,7 @@ TEST_F(BridgeCoreFixture, BridgeEmitStatusVariants) {
             static_cast<int>(g_last_status.code()));
 
   Bridge.onStatus(BridgeClass::StatusHandler());
-  Bridge.emitStatus(pw::OkStatus(), etl::string_view(""));
+  Bridge.emitStatus(pw::OkStatus(), std::string_view(""));
   EXPECT_EQ(4U, g_status_calls);
   EXPECT_TRUE(Bridge.isPostPassed());
 }

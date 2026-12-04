@@ -1,6 +1,3 @@
-#ifndef ETL_FORCE_STD_INITIALIZER_LIST
-#define ETL_FORCE_STD_INITIALIZER_LIST
-#endif
 
 #include <string_view>
 #include <string>

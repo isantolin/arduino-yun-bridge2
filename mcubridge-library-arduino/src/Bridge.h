@@ -64,7 +64,7 @@
 #endif
 
 #include <etl/algorithm.h>
-#include <etl/array.h>
+#include <array>
 #include <etl/debounce.h>
 #include <etl/delegate.h>
 #include <string_view>
@@ -290,7 +290,7 @@ class BridgeClass {
   bridge::stream::ArduinoStream _arduino_stream;
   // Match DecoderBuffer's storage size while retaining mutable ownership in
   // BridgeClass for in-place AEAD decryption and plaintext zeroization.
-  etl::array<pw::ByteSpan::element_type, bridge::config::RX_BUFFER_SIZE>
+  std::array<pw::ByteSpan::element_type, bridge::config::RX_BUFFER_SIZE>
       _hdlc_rx_storage{};
   pw::hdlc::Decoder _hdlc_decoder;
   RpcChannelOutput _rpc_channel_output;
@@ -308,9 +308,9 @@ class BridgeClass {
                 "RX buffer must hold a maximum encrypted RPC packet");
   static_assert(kTransferEncodeBufferSize > kTransferChunkBufferSize,
                 "pw_transfer encode buffer must exceed its chunk buffer");
-  etl::array<pw::ByteSpan::element_type, kTransferChunkBufferSize>
+  std::array<pw::ByteSpan::element_type, kTransferChunkBufferSize>
       _transfer_chunk_storage{};
-  etl::array<pw::ByteSpan::element_type, kTransferEncodeBufferSize>
+  std::array<pw::ByteSpan::element_type, kTransferEncodeBufferSize>
       _transfer_encode_storage{};
   pw::transfer::Thread<1, 1> _transfer_thread;
   pw::transfer::TransferService _transfer_service;
@@ -330,7 +330,7 @@ class BridgeClass {
 
   pw::Vector<uint8_t, 64> _shared_secret;
   // Contiguous RX||TX session keys let HKDF write directly into final storage.
-  etl::array<uint8_t, rpc::RPC_AEAD_KEY_SIZE * 2U> _session_aead_keys{};
+  std::array<uint8_t, rpc::RPC_AEAD_KEY_SIZE * 2U> _session_aead_keys{};
   uint64_t _tx_aead_counter{0};
   uint64_t _rx_aead_counter{0};
   bool _session_keys_ready{false};

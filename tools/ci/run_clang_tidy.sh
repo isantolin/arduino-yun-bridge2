@@ -49,7 +49,7 @@ for database in databases:
                 if arg != "-fno-canonical-system-headers"
             ]
             entry["command"] = shlex.join(args)
-    database.write_text(json.dumps(entries, indent=2) + "\\n", encoding="utf-8")
+    database.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
     sources = set()
     for entry in entries:
         source = Path(entry["file"])

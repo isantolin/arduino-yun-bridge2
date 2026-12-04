@@ -220,6 +220,7 @@ cc_library(
             "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr",
             "@avr_pigweed_port//pw_analog_avr:pw_analog_avr",
             "@avr_pigweed_port//pw_spi_avr:pw_spi_avr",
+            "@avr_pigweed_port//pw_stream_avr:pw_stream_avr",
             "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_timer_headers",
             "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer_esp32s3",
             "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_esp32s3_system_clock",

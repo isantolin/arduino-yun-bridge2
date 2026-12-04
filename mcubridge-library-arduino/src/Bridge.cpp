@@ -6,7 +6,7 @@
 #include "Bridge.h"
 
 #include <algorithm>
-#include <etl/utility.h>
+#include <etl/exception.h>
 #include <pw_assert/assert.h>
 #include <pw_bytes/endian.h>
 #include <pw_chrono_cooperative/system_timer.h>

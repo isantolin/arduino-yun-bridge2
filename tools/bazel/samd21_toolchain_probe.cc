@@ -22,7 +22,7 @@ static_assert(sizeof(void*) == 4, "SAMD21 must use a 32-bit pointer ABI");
 // Compile-time coverage of Pigweed's portable APIs only. These aliases force
 // the upstream headers and their Bazel dependency graph through the ARM
 // compiler; they do not provide hardware drivers or runtime backends.
-using Samd21CortexMState = pw::cpu_exception::cortex_m::pw_cpu_exception_State;
+using Samd21CortexMState = ::pw_cpu_exception_State;
 using Samd21PigweedStatus = pw::Status;
 using Samd21PigweedResult = pw::Result<std::uint8_t>;
 using Samd21PigweedVector = pw::Vector<std::uint8_t, 4>;

@@ -39,8 +39,11 @@ build:avr --@pigweed//pw_chrono:system_timer_backend=@avr_pigweed_port//pw_chron
 coverage --combined_report=lcov
 coverage --instrumentation_filter="^//mcubridge-gateway-cpp[/:],^//mcubridge-library-arduino[/:]"
 
-# SAMD21 selects Pigweed's upstream ARM Cortex-M0+ toolchain only. The Bridge
-# firmware target is incompatible until upstream provides the required hardware
-# APIs; do not select Arduino sys_io or local chrono/timer backends.
+# SAMD21 uses Pigweed's upstream ARM Cortex-M0+ toolchain and facades.
+# Arduino GPIO/ADC/SPI implementations are shared with AVR; the cooperative
+# timer is the generic MCU backend, not an AVR-specific implementation.
 build:samd21 --platforms=//platforms:samd21
 build:samd21 --cxxopt=-std=gnu++20
+build:samd21 --@pigweed//pw_sys_io:backend=@pigweed//pw_sys_io_arduino:pw_sys_io_arduino
+build:samd21 --@pigweed//pw_chrono:system_clock_backend=@avr_pigweed_port//pw_chrono_mcu:pw_chrono_mcu_system_clock_arduino
+build:samd21 --@pigweed//pw_chrono:system_timer_backend=@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer

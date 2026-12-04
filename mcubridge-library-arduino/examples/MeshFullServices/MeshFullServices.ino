@@ -19,6 +19,7 @@
  * Safety / Architecture: Zero-Heap, No STL, ETL Algorithms (Rule 8), SIL-2.
  */
 
+#include <string_view>
 #include <Arduino.h>
 #include <Bridge.h>
 #include <etl/algorithm.h>
@@ -47,7 +48,7 @@ inline constexpr uint8_t TEST_IN_PIN = 7;
 #endif
 
 static void onMailboxMessage(pw::span<const uint8_t> payload) {
-  etl::string_view msg(reinterpret_cast<const char*>(payload.data()),
+  std::string_view msg(reinterpret_cast<const char*>(payload.data()),
                        payload.size());
   Console.print(F("[MAILBOX_IN] "));
   Console.write(payload.data(), payload.size());
@@ -55,7 +56,7 @@ static void onMailboxMessage(pw::span<const uint8_t> payload) {
 
   if (msg.starts_with("TARGET:")) {
     etl::string<64> reply = "RESP:";
-    etl::string_view rest = msg.substr(7);
+    std::string_view rest = msg.substr(7);
     reply.append(rest.data(), rest.size());
     Mailbox.push(pw::span<const uint8_t>(
         reinterpret_cast<const uint8_t*>(reply.data()), reply.size()));
@@ -66,7 +67,7 @@ static void onMailboxMessage(pw::span<const uint8_t> payload) {
   }
 }
 
-static void onDataStoreRead(etl::string_view key,
+static void onDataStoreRead(std::string_view key,
                             pw::span<const uint8_t> value) {
   Console.print(F("[DATASTORE_GET] key="));
   if (!key.empty() && key.data() != nullptr) {

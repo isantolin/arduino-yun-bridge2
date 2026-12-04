@@ -254,30 +254,22 @@ class GpioRpcService final
     if (!isValidDigitalPin(request.pin)) {
       return pw::Status::InvalidArgument();
     }
-    // Observation-only mode samples the physical pin without changing its
-    // direction, pull-up configuration, or output latch.
-    pw::digital_io::ArduinoDigitalInOut input(
-        static_cast<uint8_t>(request.pin), false,
-        pw::digital_io::State::kInactive, false);
-    (void)input.Enable();
-    auto value = input.GetState();
-    response.value =
-        (value.ok() && value.value() == pw::digital_io::State::kActive) ? 1U
-                                                                        : 0U;
-    return value.status();
+    // Observation-only mode leaves pin direction and pull-up unchanged.
+    bool active = false;
+    const pw::Status status =
+        bridge::hal::readDigital(static_cast<uint8_t>(request.pin), active);
+    response.value = active ? 1U : 0U;
+    return status;
   }
 
   pw::Status AnalogRead(const rpc_pb_PinRead& request,
                         rpc_pb_AnalogReadResponse& response) {
     if (!isValidDigitalPin(request.pin)) return pw::Status::InvalidArgument();
-    pw::analog::ArduinoAnalogInput input(static_cast<uint8_t>(request.pin),
-                                         bridge::config::ADC_MAX_SAMPLE);
-    auto sample =
-        input.TryReadUntil(pw::chrono::SystemClock::time_point::max());
-    if (sample.ok()) {
-      response.value = static_cast<uint32_t>(sample.value());
-    }
-    return sample.status();
+    uint16_t sample = 0U;
+    const pw::Status status =
+        bridge::hal::readAnalog(static_cast<uint8_t>(request.pin), sample);
+    if (status.ok()) response.value = sample;
+    return status;
   }
 
   void SubscribePins(
@@ -1157,14 +1149,12 @@ pw::Status BridgeClass::_handleSetPinMode(const rpc_pb_PinMode& m) {
   const uint8_t pin = static_cast<uint8_t>(m.pin);
   switch (m.mode) {
     case rpc_pb_PinModeType_PIN_INPUT: {
-      pw::digital_io::ArduinoDigitalIn input(pin);
       g_pin_runtime_modes[pin] = PinRuntimeMode::kInput;
-      return input.Enable();
+      return bridge::hal::configureDigitalInput(pin, false);
     }
     case rpc_pb_PinModeType_PIN_INPUT_PULLUP: {
-      pw::digital_io::ArduinoDigitalIn input(pin, true);
       g_pin_runtime_modes[pin] = PinRuntimeMode::kInputPullup;
-      return input.Enable();
+      return bridge::hal::configureDigitalInput(pin, true);
     }
     case rpc_pb_PinModeType_PIN_OUTPUT: {
 #if defined(ARDUINO_ARCH_ESP32)
@@ -1175,12 +1165,9 @@ pw::Status BridgeClass::_handleSetPinMode(const rpc_pb_PinMode& m) {
           previous_mode == PinRuntimeMode::kInputPullup ||
           previous_mode == PinRuntimeMode::kOutputHigh ||
           previous_mode == PinRuntimeMode::kPwmHigh;
-      pw::digital_io::ArduinoDigitalOut output(
-          pin, initial_active ? pw::digital_io::State::kActive
-                              : pw::digital_io::State::kInactive);
       g_pin_runtime_modes[pin] = initial_active ? PinRuntimeMode::kOutputHigh
                                                 : PinRuntimeMode::kOutputLow;
-      return output.Enable();
+      return bridge::hal::configureDigitalOutput(pin, initial_active);
     }
     default:
       return pw::Status::InvalidArgument();
@@ -1191,12 +1178,9 @@ pw::Status BridgeClass::_handleDigitalWrite(const rpc_pb_DigitalWrite& m) {
   if (!isValidDigitalOutputPin(m.pin)) return pw::Status::InvalidArgument();
   const uint8_t pin = static_cast<uint8_t>(m.pin);
   const bool active = m.value != 0U;
-  pw::digital_io::ArduinoDigitalOut output(
-      pin, active ? pw::digital_io::State::kActive
-                  : pw::digital_io::State::kInactive);
   g_pin_runtime_modes[pin] =
       active ? PinRuntimeMode::kOutputHigh : PinRuntimeMode::kOutputLow;
-  return output.Enable();
+  return bridge::hal::configureDigitalOutput(pin, active);
 }
 
 pw::Status BridgeClass::_handleAnalogWrite(const rpc_pb_AnalogWrite& m) {
@@ -1246,9 +1230,8 @@ void BridgeClass::_handlePinSubscribe(
     const uint8_t pin = static_cast<uint8_t>(m.pin);
     if (m.mode == rpc_pb_PinModeType_PIN_INPUT ||
         m.mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP) {
-      pw::digital_io::ArduinoDigitalIn input(
+      (void)bridge::hal::configureDigitalInput(
           pin, m.mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP);
-      (void)input.Enable();
       g_pin_runtime_modes[pin] = m.mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP
                                      ? PinRuntimeMode::kInputPullup
                                      : PinRuntimeMode::kInput;
@@ -1358,21 +1341,15 @@ void BridgeClass::_subscriptionTask() {
           uint16_t val = 0U;
           if (sub.mode == rpc_pb_PinModeType_PIN_INPUT ||
               sub.mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP) {
-            pw::digital_io::ArduinoDigitalIn input(
-                sub.pin, sub.mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP,
-                false);
-            (void)input.Enable();
-            auto state = input.GetState();
-            val =
-                (state.ok() && state.value() == pw::digital_io::State::kActive)
-                    ? 1U
-                    : 0U;
+            bool active = false;
+            (void)bridge::hal::readDigital(
+                sub.pin, active, true,
+                sub.mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP);
+            val = active ? 1U : 0U;
           } else {
-            pw::analog::ArduinoAnalogInput input(
-                sub.pin, bridge::config::ADC_MAX_SAMPLE);
-            auto sample =
-                input.TryReadUntil(pw::chrono::SystemClock::time_point::max());
-            val = sample.ok() ? static_cast<uint16_t>(sample.value()) : 0U;
+            uint16_t sample = 0U;
+            (void)bridge::hal::readAnalog(sub.pin, sample);
+            val = sample;
           }
           const uint16_t diff =
               (val > sub.last_value)

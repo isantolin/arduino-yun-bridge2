@@ -188,22 +188,42 @@ if grep -E 'pw_(checksum|polyfill|preprocessor|protobuf|varint)|pw_assert:check|
   exit 1
 fi
 
-grep -Fq 'bridge::stream::ArduinoStream _arduino_stream;' "${ROOT_DIR}/mcubridge-library-arduino/src/Bridge.h" || {
-  echo "ERROR: Bridge must use its architecture-neutral Arduino Stream adapter." >&2
+# Arduino GPIO/ADC/SPI/Stream adapters are owned by the AVR port. Bridge
+# consumes those targets directly; do not keep duplicate local implementations.
+grep -Fq 'avr_port::ArduinoStream _arduino_stream;' "${ROOT_DIR}/mcubridge-library-arduino/src/Bridge.h" || {
+  echo "ERROR: Bridge does not consume the port-owned Arduino Stream adapter." >&2
   exit 1
 }
-grep -Fq 'class ArduinoStream final : public pw::stream::NonSeekableReaderWriter' "${ROOT_DIR}/mcubridge-library-arduino/src/hal/arduino_stream.h" || {
-  echo "ERROR: shared architecture-neutral Arduino Stream adapter is missing." >&2
+PORT_STREAM_HEADER="${PORT_ROOT}/pw_stream_avr/public/pw_stream_avr/arduino_stream.h"
+grep -Fq 'class ArduinoStream final : public pw::stream::NonSeekableReaderWriter' "${PORT_STREAM_HEADER}" || {
+  echo "ERROR: AVR port Arduino Stream adapter is missing." >&2
   exit 1
 }
-if grep -E 'ARDUINO_ARCH|avr_port::|PigweedAVR' "${ROOT_DIR}/mcubridge-library-arduino/src/hal/arduino_stream.h"; then
-  echo "ERROR: Arduino Stream adapter must not branch on MCU architecture or consume AVR port code." >&2
+if grep -E 'ARDUINO_ARCH|ARDUINO_AVR|__AVR__' "${PORT_STREAM_HEADER}"; then
+  echo "ERROR: port-owned Arduino Stream adapter must remain Arduino API based, not MCU-specific." >&2
   exit 1
 fi
-if grep -Fq '"@avr_pigweed_port//pw_stream_avr:pw_stream_avr"' "${BRIDGE_BUILD}"; then
-  echo "ERROR: Bridge build graph still pulls the AVR Stream backend unconditionally." >&2
-  exit 1
-fi
+for port_target in \
+  '"@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr"' \
+  '"@avr_pigweed_port//pw_analog_avr:pw_analog_avr"' \
+  '"@avr_pigweed_port//pw_spi_avr:pw_spi_avr"' \
+  '"@avr_pigweed_port//pw_stream_avr:pw_stream_avr"'; do
+  grep -Fq "${port_target}" "${BRIDGE_BUILD}" || {
+    echo "ERROR: Bridge does not consume AVR port Arduino API target ${port_target}." >&2
+    exit 1
+  }
+done
+for duplicate in \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/arduino_stream.h" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/pigweed_arduino_io.h" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/pigweed_arduino_io.cpp" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/pigweed_arduino_spi.h" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/pigweed_arduino_spi.cpp"; do
+  [[ ! -e "${duplicate}" ]] || {
+    echo "ERROR: duplicate Bridge-local Arduino Pigweed adapter remains: ${duplicate}" >&2
+    exit 1
+  }
+done
 grep -Fq '"@pigweed//pw_transfer:pw_transfer_avr"' "${BRIDGE_BUILD}" || {
   echo "ERROR: Bridge does not consume canonical upstream pw_transfer target." >&2
   exit 1
@@ -230,14 +250,9 @@ for shared_file in \
   "${ROOT_DIR}/mcubridge-library-arduino/src/Bridge.h" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/Bridge.cpp" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/hal/hal.h" \
-  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/arduino_stream.h" \
-  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/pigweed_arduino_io.h" \
-  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/pigweed_arduino_io.cpp" \
-  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/pigweed_arduino_spi.h" \
-  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/pigweed_arduino_spi.cpp" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/services/SPIService.h" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/services/SPIService.cpp"; do
-  if grep -E 'ARDUINO_ARCH|ARDUINO_AVR|__AVR__|PigweedAVR|avr_port::' "${shared_file}"; then
+  if grep -E 'ARDUINO_ARCH|ARDUINO_AVR|__AVR__|PigweedAVR' "${shared_file}"; then
     echo "ERROR: architecture-specific implementation leaked into shared Bridge code: ${shared_file}" >&2
     exit 1
   fi

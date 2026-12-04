@@ -50,42 +50,29 @@ constexpr uint8_t CURRENT_ARCH =
 
 }  // namespace
 
-namespace {
-template <size_t I>
-void _forceSinglePin() {
-  constexpr uint8_t pin = static_cast<uint8_t>(I);
-#if defined(ARDUINO_ARCH_ESP32)
-  if (!digitalPinIsValid(pin)) return;
-#endif
-  if constexpr (I == PIN_SPI_SS) {
-    (void)configureDigitalOutput(pin, true);
-  } else if constexpr (I == PIN_SPI_SCK || I == PIN_SPI_MOSI) {
-    (void)configureDigitalOutput(pin, false);
-  } else if constexpr (I == PIN_SPI_MISO) {
-    (void)configureDigitalInput(pin, false);
-  } else if constexpr (I == PIN_WIRE_SDA || I == PIN_WIRE_SCL) {
-    (void)configureDigitalInput(pin, true);
-  } else if constexpr (I < 2) {
-    return;
-  } else if constexpr (bridge::config::SAFE_START_PINS_ENABLED) {
-#if defined(ARDUINO_ARCH_ESP32)
-    if (!digitalPinCanOutput(pin)) return;
-#endif
-    (void)configureDigitalOutput(pin, false);
-  } else {
-    (void)configureDigitalInput(pin, true);
+void forceSafeState() {
+  const uint8_t pin_count = digitalPinCount();
+  for (uint8_t pin = 0; pin < pin_count; ++pin) {
+    if (!isValidDigitalPin(pin)) continue;
+    if (pin == PIN_SPI_SS) {
+      (void)configureDigitalOutput(pin, true);
+    } else if (pin == PIN_SPI_SCK || pin == PIN_SPI_MOSI) {
+      (void)configureDigitalOutput(pin, false);
+    } else if (pin == PIN_SPI_MISO) {
+      (void)configureDigitalInput(pin, false);
+    } else if (pin == PIN_WIRE_SDA || pin == PIN_WIRE_SCL) {
+      (void)configureDigitalInput(pin, true);
+    } else if (pin < 2U) {
+      continue;
+    } else if (bridge::config::SAFE_START_PINS_ENABLED &&
+               isValidDigitalOutputPin(pin)) {
+      (void)configureDigitalOutput(pin, false);
+    } else {
+      (void)configureDigitalInput(pin, true);
+    }
   }
 }
 
-template <size_t... Is>
-void _forceSafePins(etl::index_sequence<Is...>) {
-  (_forceSinglePin<Is>(), ...);
-}
-}  // namespace
-
-void forceSafeState() {
-  _forceSafePins(etl::make_index_sequence<NUM_DIGITAL_PINS>{});
-}
 
 void watchdog_kick() {
   if constexpr (bridge::config::ENABLE_WATCHDOG) {

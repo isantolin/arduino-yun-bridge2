@@ -9,7 +9,6 @@ exports_files([
     "system_clock_arduino.cpp",
     "pw_chrono_backend/system_timer_native.h",
     "pw_chrono_backend/system_clock_config.h",
-    "pigweed_cooperative_transfer.patch",
     "pigweed_cooperative_transfer_target.patch",
 ])
 

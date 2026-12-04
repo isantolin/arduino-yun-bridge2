@@ -276,16 +276,16 @@ grep -Fq '":samd21_mcu"' "${ROOT_DIR}/platforms/BUILD.bazel" || {
   echo "ERROR: SAMD21 platform is not uniquely identified apart from generic Cortex-M0+." >&2
   exit 1
 }
-grep -Fq 'name = "samd21_toolchain_probe"' "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {
+grep -Fq 'name = "samd21_pigweed_portable_probe"' "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {
   echo "ERROR: ARMv6-M toolchain-only probe target is missing." >&2
   exit 1
 }
 grep -Fq 'target_compatible_with = ["//platforms:samd21_mcu"]' "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {
-  echo "ERROR: toolchain probe is not scoped to SAMD21." >&2
+  echo "ERROR: Pigweed portable compile probe is not scoped to SAMD21." >&2
   exit 1
 }
-grep -Fq 'bazel build --config=samd21 //tools/bazel:samd21_toolchain_probe' "${ROOT_DIR}/.github/workflows/ci.yml" || {
-  echo "ERROR: CI does not validate the upstream SAMD21 ARM toolchain." >&2
+grep -Fq 'bazel build --config=samd21 //tools/bazel:samd21_pigweed_portable_probe' "${ROOT_DIR}/.github/workflows/ci.yml" || {
+  echo "ERROR: CI does not compile the upstream Pigweed portable APIs for SAMD21." >&2
   exit 1
 }
 if grep -Fq '"ARDUINO_ARCH_SAMD=1"' "${ROOT_DIR}/tools/arduino_stub/BUILD.bazel"; then

@@ -189,7 +189,7 @@ if grep -E 'pw_(checksum|polyfill|preprocessor|protobuf|varint)|pw_assert:check|
 fi
 
 # ETL is no longer a firmware, example, test, or host-emulation dependency.
-if grep -R -n -E 'etl::|#include[[:space:]]*[<"]etl/' \
+if grep -R -n -E 'etl::|#include[[:space:]]*[<"]etl/|ETL_NO_STL|ETL_FORCE_STD_INITIALIZER_LIST' \
     "${ROOT_DIR}/mcubridge-library-arduino/src" \
     "${ROOT_DIR}/mcubridge-library-arduino/examples" \
     "${ROOT_DIR}/mcubridge-library-arduino/tests" \

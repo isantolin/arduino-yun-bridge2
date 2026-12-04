@@ -4,7 +4,7 @@
 #include <string_view>
 #include "Bridge.h"
 
-#include <etl/algorithm.h>
+#include <algorithm>
 #include <etl/fixed_iterator.h>
 #include <etl/utility.h>
 #include <pw_assert/assert.h>
@@ -350,9 +350,9 @@ class SpiRpcService final
 
   pw::Status Transfer(const rpc_pb_SpiTransfer& request,
                       rpc_pb_SpiTransferResponse& response) {
-    const size_t len = etl::min(static_cast<size_t>(request.data.size),
+    const size_t len = std::min(static_cast<size_t>(request.data.size),
                                 sizeof(response.data.bytes));
-    etl::copy_n(request.data.bytes, len, response.data.bytes);
+    std::copy_n(request.data.bytes, len, response.data.bytes);
     const pw::Status status =
         SPIService.transfer(pw::span<uint8_t>(response.data.bytes, len));
     if (!status.ok()) return status;
@@ -682,7 +682,7 @@ void BridgeClass::process() {
   Mailbox.process();
 #endif
   const uint32_t elapsed_us = ::micros() - start_us;
-  _wcet_max_micros = etl::max(_wcet_max_micros, elapsed_us);
+  _wcet_max_micros = std::max(_wcet_max_micros, elapsed_us);
   g_metric_wcet_max_us.Set(_wcet_max_micros);
 }
 
@@ -730,7 +730,7 @@ void BridgeClass::_serialTask() {
   std::array<pw::ByteSpan::element_type, kReadChunkSize> chunk;
   const std::array<uint8_t, kReadPasses> passes{};
   // all_of stops at the first pass that finds no data.
-  (void)etl::all_of(passes.begin(), passes.end(), [this, &chunk](uint8_t) {
+  (void)std::all_of(passes.begin(), passes.end(), [this, &chunk](uint8_t) {
     const auto read_result =
         _arduino_stream.Read(pw::ByteSpan(chunk.data(), chunk.size()));
     if (!read_result.ok())
@@ -901,7 +901,7 @@ bool BridgeClass::_writeEncryptedHdlcFrame(uint64_t address,
   const uint64_t counter = ++_tx_aead_counter;
   aad[0] = static_cast<uint8_t>(address);
   pw::bytes::CopyInOrder(pw::endian::big, counter, nonce.data() + 4U);
-  etl::copy_n(nonce.data() + 4U, rpc::RPC_AEAD_COUNTER_SIZE, aad.data() + 1U);
+  std::copy_n(nonce.data() + 4U, rpc::RPC_AEAD_COUNTER_SIZE, aad.data() + 1U);
 
   // Stream counter || ciphertext || tag straight into the HDLC encoder. The
   // bytes on the wire are identical to encrypting into a frame-sized envelope
@@ -947,8 +947,8 @@ bool BridgeClass::_decryptHdlcFrame(uint64_t address,
   std::array<uint8_t, rpc::RPC_AEAD_NONCE_SIZE> nonce = {};
   std::array<uint8_t, 1U + rpc::RPC_AEAD_COUNTER_SIZE> aad = {};
   aad[0] = static_cast<uint8_t>(address);
-  etl::copy_n(envelope.data(), rpc::RPC_AEAD_COUNTER_SIZE, nonce.data() + 4U);
-  etl::copy_n(envelope.data(), rpc::RPC_AEAD_COUNTER_SIZE, aad.data() + 1U);
+  std::copy_n(envelope.data(), rpc::RPC_AEAD_COUNTER_SIZE, nonce.data() + 4U);
+  std::copy_n(envelope.data(), rpc::RPC_AEAD_COUNTER_SIZE, aad.data() + 1U);
 
   const size_t ciphertext_size = envelope.size() - overhead;
   uint8_t* const ciphertext =
@@ -1009,7 +1009,7 @@ bool BridgeClass::isSynchronized() const { return _fsm.isSynchronized(); }
 bool BridgeClass::awaitSynchronization(uint32_t timeout_ms,
                                        uint32_t poll_delay_ms) {
   const uint32_t start_ms = bridge::hal::nowMillis();
-  const uint32_t step_ms = etl::max<uint32_t>(poll_delay_ms, 1U);
+  const uint32_t step_ms = std::max<uint32_t>(poll_delay_ms, 1U);
   uint8_t cursor = 0U;
   uint8_t sentinel = 0U;
   (void)etl::find_if(etl::fixed_iterator<uint8_t*>(&cursor),

@@ -324,6 +324,25 @@ cc_binary(
 )
 
 
+# Compile-only integration probe for the public Bridge pw_transfer API.
+# The sketch is included verbatim through a C++ translation unit and built with
+# the same selected AVR toolchain and upstream Pigweed graph as production.
+cc_library(
+    name = "pw_transfer_compile_probe",
+    srcs = ["tests/pw_transfer_compile/pw_transfer_compile.cpp"],
+    copts = AVR_FIRMWARE_COPTS,
+    deps = [
+        ":bridge_lib",
+        "@arduino_avr_core//:core",
+        "@pigweed//pw_stream",
+        "@pigweed//pw_transfer:pw_transfer_avr",
+    ],
+    target_compatible_with = select({
+        ":avr_target": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
 # Production ATmega2560 firmware, linked with the pinned Arduino AVR core.
 avr_cc_binary(
     name = "bridge_firmware_mega2560",

@@ -42,7 +42,7 @@ No arbitrary host paths are exposed.
 ## Build and Install
 
 The Gateway is built and packaged with Bazel from the repository root. TLS 1.3
-and mutual certificate authentication use the pinned wolfSSL 5.8.4 TLS stack;
+and mutual certificate authentication use the pinned wolfSSL 5.9.4 TLS stack;
 the MCU's separate `WOLFCRYPT_ONLY` settings are not reused by the Gateway. The
 build resolves the pinned upstream Pigweed source through the repository's
 Bzlmod graph in `MODULE.bazel`. Pigweed is not a separate Git submodule; the

@@ -12,12 +12,12 @@ class SamdSPIBackend {
     initialized_ = true;
   }
 
-  void end() override {
+  void end() {
     if (initialized_) SPI.end();
     initialized_ = false;
   }
 
-  pw::Status setConfig(const rpc_pb_SpiConfig& config) override {
+  pw::Status setConfig(const rpc_pb_SpiConfig& config) {
     switch (config.data_mode) {
       case rpc_pb_SpiDataMode_SPI_DATA_MODE_0: data_mode_ = SPI_MODE0; break;
       case rpc_pb_SpiDataMode_SPI_DATA_MODE_1: data_mode_ = SPI_MODE1; break;
@@ -35,7 +35,7 @@ class SamdSPIBackend {
     return pw::OkStatus();
   }
 
-  pw::Status transfer(pw::span<uint8_t> buffer) override {
+  pw::Status transfer(pw::span<uint8_t> buffer) {
     if (!initialized_ || frequency_ == 0U) {
       return pw::Status::FailedPrecondition();
     }

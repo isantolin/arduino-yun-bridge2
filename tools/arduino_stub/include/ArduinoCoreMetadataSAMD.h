@@ -1,5 +1,6 @@
 #pragma once
-// Compile-only metadata for Arduino SAMD21 MKR WiFi 1010.
+// Host-test pin metadata matching the SAMD21 MKR WiFi 1010 layout.
+// This does not enable or emulate the SAMD MCU architecture.
 #define F_CPU 48000000L
 #define LED_BUILTIN 6
 #define NUM_DIGITAL_PINS 15

@@ -125,7 +125,8 @@ void ProcessClass::_onRunAsyncResponse(
 void ProcessClass::_onRunAsyncError(pw::Status status) {
   Bridge.emitStatus(status);
   if (_pending_run_handler != nullptr) {
-    ProcessRunHandler handler = _pending_run_handler;
+    ProcessRunHandler handler =
+        static_cast<decltype(_pending_run_handler)&&>(_pending_run_handler);
     _pending_run_handler = {};
     handler(kProcessInvalidPid);
   }
@@ -151,7 +152,8 @@ void ProcessClass::_onPollResponse(const rpc_pb_ProcessPollResponse& msg,
 void ProcessClass::_onPollError(pw::Status status) {
   Bridge.emitStatus(status);
   if (_pending_poll_handler != nullptr) {
-    ProcessPollHandler handler = _pending_poll_handler;
+    ProcessPollHandler handler =
+        static_cast<decltype(_pending_poll_handler)&&>(_pending_poll_handler);
     _pending_poll_handler = {};
     handler(status, 0U, {}, {});
   }

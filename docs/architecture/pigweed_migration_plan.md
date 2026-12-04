@@ -277,19 +277,20 @@ No contabilizar código generado como reducción de código manual ni comparar l
 
 La migración a Bazel puro del repositorio `isantolin/avr_pigweed_port` es un workstream de build independiente de la auditoría funcional de Pigweed descrita en este plan. No debe contarse como migración de una biblioteca Pigweed ni como prueba de que la integración MCU/daemon/Gateway está completa.
 
-**Estado verificado:** el AVR Port ya tiene Bzlmod (`MODULE.bazel` y `MODULE.bazel.lock`), Bazel 9.3.3 y targets host para parte de los backends `pw_digital_io`, `pw_spi`, `pw_analog` y `pw_log`. CI ejecuta los tests host y verifica el lockfile. Sin embargo, el firmware AVR, el test runner, los probes RPC/Transfer, la generación de bindings, el runner simavr y el flujo de exportación Arduino todavía dependen del build CMake/Python existente. El repositorio conserva el `CMakeLists.txt` raíz, `tools/pw_emu_avr/CMakeLists.txt` y la configuración de toolchain AVR de CMake.
+**Estado verificado en el submódulo fijado por Bridge:** `third_party/avr_pigweed_port` ya no contiene `CMakeLists.txt` ni archivos `.cmake`. El port posee targets Bazel para firmware ATmega2560, probes RPC/Transfer, test runner, SimAVR, exportación Arduino y reportes de memoria. Bzlmod resuelve dependencias fijadas y CI valida la resolución del lockfile generado, aunque este no se versiona. La deuda actual corresponde a consumidores y CI del Bridge, no al build system del port.
 
-**Pendientes del AVR Port, en orden:**
+**Pendientes de integración Bridge, en orden:**
 
-1. Toolchain AVR reproducible en Bazel para ATmega2560 y probes aislados ATmega1284P.
-2. Grafo Bazel completo de módulos Pigweed y backends AVR usados por firmware/tests.
-3. Firmware Mega y test runner compilados/enlazados por Bazel, con paridad de flags y dependencias respecto del build actual.
-4. Probes upstream `pw_rpc`/`pw_transfer` y generación Nanopb/PWPB/raw-RPC como acciones Bazel declaradas.
-5. Runner PTY simavr y paquete/tests `pw_emu` bajo Bazel, sin compilaciones directas host en CI.
-6. Exportación Arduino, consumer probe y reportes Flash/SRAM/stack generados por Bazel.
+1. Mantener Bazel como único build de firmware de producción BridgeControl; retirar compilaciones Arduino CLI duplicadas.
+2. Validar `bridge_firmware_nano_esp32` como binario enlazado real con SDK/toolchain del port.
+3. Convertir `pw_transfer_compile` en un probe Bazel equivalente antes de retirar su compilación Arduino CLI.
+4. Reducir el staging y compilado manual de Pigweed en `arduino_toolchains.sh` cuando los sketches restantes consuman el grafo Bazel/export Arduino.
+5. Derivar clang-tidy de los flags/acciones Bazel, eliminando el grafo manual de includes.
+6. Reducir condicionales arquitectónicos de HAL solo donde Pigweed upstream o selección de fuentes Bazel cubran la función; no crear backends paralelos.
+7. Conservar reportes ELF, tokenizer y `pw_bloat` derivados del mismo ELF Bazel.
 7. Retirada de CMake/Ninja y de las rutas manuales de compilación solo después de que todo lo anterior y sus gates CI estén verdes.
 
-**Criterio de cierre:** build limpio, tests host y AVR, emulación, generación de protocolos, exportación Arduino y reportes de recursos ejecutables con Bazel exclusivamente; ambas variantes CRC32 validadas. ATmega2560 sigue siendo el mínimo de aplicación. No eliminar CMake antes de demostrar paridad completa.
+**Criterio de cierre del port:** build y validación del port ejecutados exclusivamente con Bazel, incluyendo firmware, probes, test runner, SimAVR, exportación y reportes. **Criterio de cierre de Bridge:** firmware AVR y ESP32-S3 enlazados desde Bazel, reportes desde ELF Bazel, ningún build alternativo de firmware de producción y eliminación de compilaciones manuales de Pigweed cuando ya no sean necesarias para ejemplos independientes.
 
 La lista técnica detallada y los criterios por etapa son autoritativos en `avr_pigweed_port/docs/architecture/pure_bazel_migration.md`. Esta sección mantiene el plan Pigweed de Bridge sincronizado sin mezclar la deuda Bazel con los porcentajes de utilización de bibliotecas Pigweed.
 
@@ -302,7 +303,7 @@ La lista técnica detallada y los criterios por etapa son autoritativos en `avr_
 - **ETL restante:** `etl::string_view`, `etl::array`, `etl::pair`, algoritmos, optional e index_sequence requieren migración individual con equivalencia semántica y compatibilidad AVR demostradas. `etl::fsm` se conserva hasta demostrar un reemplazo funcional equivalente.
 - **Validación física:** siguen pendientes las pruebas reales en Arduino Mega 2560 de `pw_chrono`, `pw_digital_io`, `pw_assert`, `pw_log`, `pw_transfer` y la cadena `pw_metric`; el harness físico está implementado pero no se ha ejecutado en placa. No convertir CI/emulación en evidencia de validación eléctrica o power-cycle.
 - **Prioridad arquitectónica principal:** sustituir el dispatcher manual MCU → Linux por un `pw::rpc::Server` upstream dentro del proceso del daemon, sin sidecar ni segunda tabla de dispatch. Python conserva UART/HDLC/AEAD y asyncio como runtime.
-- **Bazel puro AVR:** continúa como workstream independiente; no está completado mientras firmware, probes, emulador, generación y exportación Arduino dependan de CMake/Python/compilación manual.
+- **Bazel puro AVR Port:** el árbol fijado por Bridge ya está basado en Bazel; el trabajo pendiente es cerrar la integración y eliminar caminos paralelos que aún existan en Bridge.
 
 ## Actualización ETL → Pigweed — PR #171 (29 de noviembre de 2026)
 
@@ -318,7 +319,7 @@ La lista técnica detallada y los criterios por etapa son autoritativos en `avr_
 - **AVR Port PR #36–#40:** todos están mergeados en `main`. Los exports públicos de Chrono, Log, Assert, Metric y la regla Bazel de `pw_transfer` ya forman parte del port. La validación de cada backend debe seguir basándose en los jobs AVR/CRC y no en la mera presencia de los targets.
 - **Bridge PR #172:** consume los targets públicos de Chrono y Log y el target cooperativo `pw_transfer` del AVR port. Se eliminó el adaptador Bridge `tools/bazel/avr_pigweed_host.bzl`; el gitlink debe fijarse al HEAD integrado del AVR port, no a una rama de PR ya mergeada. El CI del HEAD sincronizado está pendiente.
 - **Propiedad del build:** la regla de repositorio para el upstream `pw_transfer` queda mantenida por el AVR port; Bridge solo la consume. No debe reintroducirse copia/parche de fuentes en el Bridge.
-- **AVR Port Bazel:** siguen pendientes la toolchain AVR hermética, firmware/test runner Bazel, generación de protocolos, emulación hermética, exportación Arduino y reportes de recursos. La presencia de targets de backend no equivale a compilación AVR completa.
-- **Pendiente de retirar:** CMake raíz y tools/pw_emu_avr/CMakeLists.txt; compilación manual de AVR; scripts de parcheo/generación; dependencia del sistema para simavr; adaptador de copia/parche de pw_transfer; rutas externas de CI para firmware, probes y exportación Arduino.
-- **Secuencia obligatoria:** toolchain hermético ATmega2560/ATmega1284P → targets de firmware y test runner → RPC/Transfer probes y generación declarada → emulación simavr/pw_emu hermética → exportación Arduino y resource reports → reemplazo de todos los gates CI → eliminar CMake y scripts de build.
-- **Regla de eliminación:** no retirar el build CMake ni los scripts actuales hasta que Bazel reproduzca firmware, test runner, probes, protocolos, emulación y reportes de recursos en un entorno limpio y ambas variantes CRC32 pasen. El objetivo sigue abierto.
+- **AVR Port Bazel:** toolchain, firmware, probes, test runner, SimAVR, exportación y reportes pertenecen al grafo Bazel del submódulo fijado; no hay CMake que retirar en ese árbol.
+- **Pendiente Bridge:** convertir el probe `pw_transfer_compile` a Bazel y retirar los pasos Arduino CLI equivalentes; reducir después el staging manual de Pigweed y el grafo manual de clang-tidy.
+- **Secuencia obligatoria:** demostrar equivalencia de cada consumidor → migrarlo a Bazel → retirar el camino antiguo → validar el grafo limpio y CI. No eliminar la compilación Arduino CLI de sketches independientes mientras siga siendo su único test de compatibilidad Arduino.
+- **Regla de eliminación:** no retirar el build Arduino CLI de ejemplos independientes ni el probe `pw_transfer_compile` hasta que Bazel cubra exactamente sus consumidores y salidas.

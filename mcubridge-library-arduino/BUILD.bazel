@@ -34,6 +34,7 @@ HOST_COPTS = [
 
 AVR_FIRMWARE_COPTS = [
     "-flto",
+    "-fstack-usage",
     "-Wall",
     "-Wextra",
     "-Werror",

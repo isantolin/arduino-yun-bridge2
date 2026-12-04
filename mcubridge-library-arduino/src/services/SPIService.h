@@ -12,7 +12,7 @@
 
 class SPIServiceClass : public bridge::BridgeObserver {
  public:
-  SPIServiceClass();
+  SPIServiceClass() = default;
 
   void begin();
   void end();
@@ -22,7 +22,6 @@ class SPIServiceClass : public bridge::BridgeObserver {
   void onLost() override { end(); }
 
  private:
-  SPIBackend& _backend;
 };
 
 using SPIServiceType = SPIServiceClass;

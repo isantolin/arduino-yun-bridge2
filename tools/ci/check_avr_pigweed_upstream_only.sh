@@ -117,7 +117,7 @@ grep -Fq 'name = "bridge_test_support"' "${BRIDGE_BUILD}" || {
   echo "ERROR: host test headers are not isolated in bridge_test_support." >&2
   exit 1
 }
-if grep -E 'pw_(checksum|polyfill|preprocessor|protobuf|varint)|pw_sync:' <<<"${BRIDGE_LIB_BLOCK}"; then
+if grep -E 'pw_(checksum|polyfill|preprocessor|protobuf|varint)|pw_assert:check|pw_sync:' <<<"${BRIDGE_LIB_BLOCK}"; then
   echo "ERROR: test-only or transitively supplied Pigweed dependencies remain direct bridge_lib deps." >&2
   exit 1
 fi

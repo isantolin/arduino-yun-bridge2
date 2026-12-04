@@ -92,9 +92,17 @@ cc_library(
         "src/services/Mailbox.cpp",
         "src/services/Process.cpp",
         "src/services/SPIService.cpp",
-        "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr_sources",
-        "@avr_pigweed_port//pw_spi_avr:pw_spi_avr_sources",
     ] + select({
+        ":host_target": [
+            "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr_sources",
+            "@avr_pigweed_port//pw_spi_avr:pw_spi_avr_sources",
+        ],
+        ":avr_target": [
+            "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr_sources",
+            "@avr_pigweed_port//pw_spi_avr:pw_spi_avr_sources",
+        ],
+        "//conditions:default": [],
+    }) + select({
         ":host_target": [
             "//tools/bazel/host:diagnostics.cpp",
             "//tools/bazel/host:platform_transfer.cpp",
@@ -137,14 +145,9 @@ cc_library(
         "@nanopb//:nanopb",
         "@wolfssl",
         "@pigweed//pw_assert:assert",
-        "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr",
-        "@avr_pigweed_port//pw_analog_avr:pw_analog_avr",
-        "@avr_pigweed_port//pw_spi_avr:pw_spi_avr",
-        "@avr_pigweed_port//pw_stream_avr:pw_stream_avr",
         "@pigweed//pw_bytes",
         "@pigweed//pw_chrono:system_clock",
         "@pigweed//pw_chrono:system_timer",
-        "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_timer_headers",
         "@pigweed//pw_containers:inline_queue",
         "@pigweed//pw_containers:intrusive_forward_list",
         "@pigweed//pw_containers:vector",
@@ -166,11 +169,21 @@ cc_library(
     ] + select({
         ":samd21_target": [],
         ":host_target": [
+            "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr",
+            "@avr_pigweed_port//pw_analog_avr:pw_analog_avr",
+            "@avr_pigweed_port//pw_spi_avr:pw_spi_avr",
+            "@avr_pigweed_port//pw_stream_avr:pw_stream_avr",
+            "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_timer_headers",
             "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer",
             "//tools/arduino_stub",
             "@pigweed//pw_transfer:pw_transfer_avr",
         ],
         ":avr_target": [
+            "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr",
+            "@avr_pigweed_port//pw_analog_avr:pw_analog_avr",
+            "@avr_pigweed_port//pw_spi_avr:pw_spi_avr",
+            "@avr_pigweed_port//pw_stream_avr:pw_stream_avr",
+            "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_timer_headers",
             "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer",
             "@arduino_avr_core//:core",
             "@arduino_avr_core//:spi",

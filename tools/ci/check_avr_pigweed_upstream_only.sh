@@ -33,8 +33,19 @@ grep -Fq '"//third_party/avr_pigweed_port/patches:0004-avr-pw-string-vsnprintf.p
 # the AVR port submodule.
 extract_pigweed_patches() {
   local module_file="$1"
-  sed -n '/^[[:space:]]*patches = \[$/,/^[[:space:]]*\],/p' "${module_file}" |
-    sed -n 's/.*\([0-9][0-9][0-9][0-9][a-z]*-[^"]*\.patch\)".*/\1/p'
+  awk '
+    /git_override\\(/ { in_override = 1; is_pigweed = 0 }
+    /module_name = "pigweed"/ && in_override { is_pigweed = 1 }
+    /patches = \\[/{ if (is_pigweed) in_patches = 1; next }
+    in_patches && /\\],/ { exit }
+    in_patches && /\\.patch"/ {
+      patch = $0
+      sub(/^.*\\//, "", patch)
+      sub(/".*$/, "", patch)
+      print patch
+    }
+    /^\\)/ && in_override { in_override = 0; is_pigweed = 0 }
+  ' "${module_file}"
 }
 diff -u \
   <(extract_pigweed_patches "${PORT_MODULE}") \

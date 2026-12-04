@@ -44,7 +44,7 @@ void ProcessClass::runAsync(std::string_view cmd,
 
   if (!ok) {
     Bridge.emitStatus(pw::Status::InvalidArgument());
-    if (handler.is_valid()) handler(kProcessInvalidPid);
+    if (handler != nullptr) handler(kProcessInvalidPid);
     return;
   }
 
@@ -55,7 +55,7 @@ void ProcessClass::runAsync(std::string_view cmd,
 
   if (!Bridge.isRpcTxReady()) {
     Bridge.emitStatus(pw::Status::Unavailable());
-    if (handler.is_valid()) handler(kProcessInvalidPid);
+    if (handler != nullptr) handler(kProcessInvalidPid);
     return;
   }
   Process._pending_run_handler = static_cast<decltype(handler)&&>(handler);
@@ -71,7 +71,7 @@ void ProcessClass::poll(int32_t pid,
                         typename ProcessClass::ProcessPollHandler&& handler) {
   if (_poll_call.active()) {
     Bridge.emitStatus(pw::Status::ResourceExhausted());
-    if (handler.is_valid()) {
+    if (handler != nullptr) {
       handler(pw::Status::ResourceExhausted(), 0U, {}, {});
     }
     return;
@@ -79,7 +79,7 @@ void ProcessClass::poll(int32_t pid,
 
   if (!Bridge.isRpcTxReady()) {
     Bridge.emitStatus(pw::Status::Unavailable());
-    if (handler.is_valid()) {
+    if (handler != nullptr) {
       handler(pw::Status::Unavailable(), 0U, {}, {});
     }
     return;
@@ -123,7 +123,7 @@ void ProcessClass::_onRunAsyncResponse(
 
 void ProcessClass::_onRunAsyncError(pw::Status status) {
   Bridge.emitStatus(status);
-  if (_pending_run_handler.is_valid()) {
+  if (_pending_run_handler != nullptr) {
     ProcessRunHandler handler = _pending_run_handler;
     _pending_run_handler = {};
     handler(kProcessInvalidPid);
@@ -148,7 +148,7 @@ void ProcessClass::_onPollResponse(const rpc_pb_ProcessPollResponse& msg,
 
 void ProcessClass::_onPollError(pw::Status status) {
   Bridge.emitStatus(status);
-  if (_pending_poll_handler.is_valid()) {
+  if (_pending_poll_handler != nullptr) {
     ProcessPollHandler handler = _pending_poll_handler;
     _pending_poll_handler = {};
     handler(status, 0U, {}, {});

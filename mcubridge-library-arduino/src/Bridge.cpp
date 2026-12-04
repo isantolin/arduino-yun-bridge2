@@ -156,21 +156,11 @@ enum class PinRuntimeMode : uint8_t {
 etl::array<PinRuntimeMode, NUM_DIGITAL_PINS> g_pin_runtime_modes{};
 
 bool isValidDigitalPin(uint32_t pin) {
-#if defined(ARDUINO_ARCH_ESP32)
-  return pin < NUM_DIGITAL_PINS &&
-         digitalPinIsValid(static_cast<uint8_t>(pin));
-#else
-  return pin < NUM_DIGITAL_PINS;
-#endif
+return bridge::hal::isValidDigitalPin(pin);
 }
 
 bool isValidDigitalOutputPin(uint32_t pin) {
-#if defined(ARDUINO_ARCH_ESP32)
-  return isValidDigitalPin(pin) &&
-         digitalPinCanOutput(static_cast<uint8_t>(pin));
-#else
-  return isValidDigitalPin(pin);
-#endif
+return bridge::hal::isValidDigitalOutputPin(pin);
 }
 
 void resetPinRuntimeModesToSafeState() {
@@ -188,9 +178,7 @@ void resetPinRuntimeModesToSafeState() {
       // HAL deliberately leaves the supervisor UART pins unchanged.
       continue;
     } else if constexpr (bridge::config::SAFE_START_PINS_ENABLED) {
-#if defined(ARDUINO_ARCH_ESP32)
-      if (!digitalPinCanOutput(pin)) continue;
-#endif
+if (!bridge::hal::isValidDigitalOutputPin(pin)) continue;
       g_pin_runtime_modes[pin] = PinRuntimeMode::kOutputLow;
     } else {
       g_pin_runtime_modes[pin] = PinRuntimeMode::kInputPullup;
@@ -201,13 +189,9 @@ void resetPinRuntimeModesToSafeState() {
 void setPinRuntimeModeForSafety(uint8_t pin,
                                 bridge::hal::SafetyPinState state) {
   if (!isValidDigitalPin(pin)) return;
-#if defined(ARDUINO_ARCH_ESP32)
-  if ((state == bridge::hal::SafetyPinState::SAFE_PIN_LOW ||
+if ((state == bridge::hal::SafetyPinState::SAFE_PIN_LOW ||
        state == bridge::hal::SafetyPinState::SAFE_PIN_HIGH) &&
-      !isValidDigitalOutputPin(pin)) {
-    return;
-  }
-#endif
+      !isValidDigitalOutputPin(pin)) return;
   switch (state) {
     case bridge::hal::SafetyPinState::SAFE_PIN_LOW:
       g_pin_runtime_modes[pin] = PinRuntimeMode::kOutputLow;
@@ -1009,24 +993,16 @@ void BridgeClass::_clearLinkSession() {
 }
 
 void BridgeClass::_emitStackWatermarkLog() {
-#if defined(ARDUINO_ARCH_SAMD) || defined(ARDUINO_ARCH_ESP32)
-  if (!isSynchronized() || !isRpcTxReady()) return;
+if (!isSynchronized() || !isRpcTxReady()) return;
   const auto wm = bridge::hal::getStackWatermark();
   if (wm.budget_bytes == 0U || wm.used_bytes == _last_reported_stack_used) {
     return;
   }
   _last_reported_stack_used = wm.used_bytes;
   g_metric_stack_used_bytes.Set(wm.used_bytes);
-#if defined(ARDUINO_ARCH_SAMD)
-  PW_LOG_INFO("MCU_STACK_WATERMARK arch=SAMD21 used=%u budget=%u",
+PW_LOG_INFO("MCU_STACK_WATERMARK used=%u budget=%u",
               static_cast<unsigned>(wm.used_bytes),
               static_cast<unsigned>(wm.budget_bytes));
-#else
-  PW_LOG_INFO("MCU_STACK_WATERMARK arch=ESP32 used=%u budget=%u",
-              static_cast<unsigned>(wm.used_bytes),
-              static_cast<unsigned>(wm.budget_bytes));
-#endif
-#endif
 }
 
 void BridgeClass::_timerTask() {
@@ -1157,9 +1133,7 @@ pw::Status BridgeClass::_handleSetPinMode(const rpc_pb_PinMode& m) {
       return bridge::hal::configureDigitalInput(pin, true);
     }
     case rpc_pb_PinModeType_PIN_OUTPUT: {
-#if defined(ARDUINO_ARCH_ESP32)
-      if (!isValidDigitalOutputPin(m.pin)) return pw::Status::InvalidArgument();
-#endif
+if (!isValidDigitalOutputPin(m.pin)) return pw::Status::InvalidArgument();
       const PinRuntimeMode previous_mode = g_pin_runtime_modes[pin];
       const bool initial_active =
           previous_mode == PinRuntimeMode::kInputPullup ||

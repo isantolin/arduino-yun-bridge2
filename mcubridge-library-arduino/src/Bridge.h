@@ -54,7 +54,11 @@
 #include <pw_function/function.h>
 #include <pw_chrono/system_clock.h>
 #include <pw_chrono/system_timer.h>
+#if defined(ARDUINO_ARCH_SAMD)
+#include "hal/cooperative_system_timer.h"
+#else
 #include <pw_chrono_cooperative/system_timer.h>
+#endif
 #include <pw_tokenizer/hash.h>
 #include <pw_tokenizer/tokenize.h>
 #endif

@@ -1,9 +1,21 @@
 package(default_visibility = ["//visibility:public"])
 
-# Arduino SAMD21 boards use the ARMv6-M Cortex-M0+ ISA.
+constraint_setting(
+    name = "mcu",
+)
+
+constraint_value(
+    name = "samd21_mcu",
+    constraint_setting = ":mcu",
+)
+
+# SAMD21 is identified separately from the generic Cortex-M0+ CPU constraint.
+# This platform exposes Pigweed's upstream ARM toolchain only; it is not a
+# supported Bridge firmware target until upstream supplies its hardware APIs.
 platform(
     name = "samd21",
     constraint_values = [
+        ":samd21_mcu",
         "@pigweed//pw_build/constraints/arm:cortex-m0plus",
         "@pigweed//pw_rpc:use_global_mutex_false",
         "@pigweed//pw_rpc:yield_mode_busy_loop",

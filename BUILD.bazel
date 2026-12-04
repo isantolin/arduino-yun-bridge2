@@ -44,9 +44,31 @@ pw_compile_commands_generator(
 )
 
 pw_compile_commands_generator(
+    name = "avr_compile_commands",
+    display_name = "Bridge Firmware (ATmega2560)",
+    platform = "@avr_pigweed_port//:atmega2560",
+    bazel_args = ["--config=avr"],
+    target_patterns = [
+        "//mcubridge-library-arduino:bridge_firmware_mega2560",
+    ],
+)
+
+pw_compile_commands_generator(
+    name = "esp32s3_compile_commands",
+    display_name = "Bridge Firmware (ESP32-S3)",
+    platform = "@avr_pigweed_port//:esp32s3",
+    bazel_args = ["--config=esp32s3_target"],
+    target_patterns = [
+        "//mcubridge-library-arduino:bridge_firmware_nano_esp32",
+    ],
+)
+
+pw_compile_commands_generator(
     name = "compile_commands",
     deps = [
         ":arduino_compile_commands",
+        ":avr_compile_commands",
+        ":esp32s3_compile_commands",
         ":gateway_compile_commands",
     ],
 )

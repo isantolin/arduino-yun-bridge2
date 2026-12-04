@@ -63,10 +63,14 @@ cc_library(
         ":samd21_target": [
             "src/services/backends/spi_backend_samd.cpp",
             "src/hal/backends/gpio_adc_samd.cpp",
+            "src/hal/backends/diagnostics_samd.cpp",
+            "src/services/backends/platform_transfer_samd.cpp",
         ],
         "//conditions:default": [
             "src/services/backends/spi_backend_avr.cpp",
             "src/hal/backends/gpio_adc_avr.cpp",
+            "src/hal/backends/diagnostics_avr.cpp",
+            "src/services/backends/platform_transfer_avr.cpp",
         ],
     }) + select({
         ":samd21_target": [],
@@ -129,6 +133,7 @@ cc_library(
             "@avr_pigweed_port//pw_analog_avr",
             "@avr_pigweed_port//pw_digital_io_avr",
             "@avr_pigweed_port//pw_spi_avr",
+            "@avr_pigweed_port//pw_assert_avr:pw_assert_avr",
             "@avr_pigweed_port//pw_log_avr:pw_log_avr",
             "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer",
             "@pigweed//pw_transfer:pw_transfer_avr",

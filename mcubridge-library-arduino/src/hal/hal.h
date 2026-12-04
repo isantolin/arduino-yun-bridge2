@@ -22,7 +22,6 @@
 #endif
 #include <etl/string_view.h>
 #include <pw_chrono/system_clock.h>
-#include <pw_digital_io_avr/digital_io.h>
 #include <stdint.h>
 
 #include "protocol/mcu_wire.pb.h"
@@ -50,6 +49,12 @@ inline uint32_t nowMillis() {
  * @brief Force all safety-critical pins to a safe state (e.g. LOW/Input).
  */
 void forceSafeState();
+
+pw::Status configureDigitalInput(uint8_t pin, bool pullup = false);
+pw::Status configureDigitalOutput(uint8_t pin, bool active);
+pw::Status readDigital(uint8_t pin, bool& active,
+                       bool configure_input = false, bool pullup = false);
+pw::Status readAnalog(uint8_t pin, uint16_t& sample);
 
 /**
  * @brief Kick/reset the hardware watchdog timer.

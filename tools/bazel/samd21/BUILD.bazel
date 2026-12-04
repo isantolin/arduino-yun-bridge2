@@ -1,0 +1,45 @@
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "gpio_adc.cpp",
+    "diagnostics.cpp",
+    "spi_backend.cpp",
+    "platform_transfer.cpp",
+    "system_timer.cpp",
+    "system_clock_arduino.cpp",
+    "pw_chrono_backend/system_timer_native.h",
+    "pw_chrono_backend/system_clock_config.h",
+])
+
+cc_library(
+    name = "system_clock_config_headers",
+    hdrs = ["pw_chrono_backend/system_clock_config.h"],
+    includes = ["."],
+    deps = ["@pigweed//pw_chrono:system_clock.facade"],
+)
+
+cc_library(
+    name = "system_clock_arduino",
+    srcs = ["system_clock_arduino.cpp"],
+    deps = [
+        ":system_clock_config_headers",
+        "@pigweed//pw_chrono:system_clock.facade",
+    ],
+)
+
+cc_library(
+    name = "cooperative_timer_headers",
+    hdrs = ["pw_chrono_backend/system_timer_native.h"],
+    includes = ["."],
+    deps = [
+        "@pigweed//pw_chrono:system_clock.facade",
+        "@pigweed//pw_chrono:system_timer.facade",
+        "@pigweed//pw_function",
+    ],
+)
+
+cc_library(
+    name = "cooperative_system_timer",
+    srcs = ["system_timer.cpp"],
+    deps = [":cooperative_timer_headers"],
+)

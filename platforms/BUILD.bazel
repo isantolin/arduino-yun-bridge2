@@ -19,10 +19,12 @@ platform(
         "@pigweed//pw_build/constraints/arm:cortex-m0plus",
         "@pigweed//pw_rpc:use_global_mutex_false",
         "@pigweed//pw_rpc:yield_mode_busy_loop",
-        # Pigweed upstream provides Cortex-M0/M0+ exception entry and state
-        # capture. Select its own entry/support backends and basic handler.
-        "@pigweed//pw_cpu_exception_cortex_m:entry_backend",
-        "@pigweed//pw_cpu_exception_cortex_m:support_backend",
-        "@pigweed//pw_cpu_exception:basic_handler_backend",
+    ],
+    flags = [
+        # Use Pigweed's upstream ARMv6-M exception entry and state support.
+        "--@pigweed//pw_cpu_exception:entry_backend=@pigweed//pw_cpu_exception_cortex_m:cpu_exception",
+        "--@pigweed//pw_cpu_exception:entry_backend_impl=@pigweed//pw_cpu_exception_cortex_m:cpu_exception_impl",
+        "--@pigweed//pw_cpu_exception:handler_backend=@pigweed//pw_cpu_exception:basic_handler",
+        "--@pigweed//pw_cpu_exception:support_backend=@pigweed//pw_cpu_exception_cortex_m:support",
     ],
 )

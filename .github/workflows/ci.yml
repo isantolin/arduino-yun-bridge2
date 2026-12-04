@@ -167,9 +167,14 @@ jobs:
           tar -xJf "$archive" --strip-components=1 -C .toolchains/xtensa-esp-elf
           test -x .toolchains/xtensa-esp-elf/bin/xtensa-esp-elf-g++
           test -s .toolchains/xtensa-esp-elf/lib/xtensa_esp32s3.so
+          test -s .toolchains/xtensa-esp-elf/xtensa-esp-elf/include/c++/16.2.0/array
+          test -s .toolchains/xtensa-esp-elf/lib/gcc/xtensa-esp-elf/16.2.0/include/stdarg.h
       - uses: bazel-contrib/setup-bazel@0.15.0
       - name: Resolve and compile with the canonical port-owned toolchain
-        run: bazel build --config=esp32s3_target @avr_pigweed_port//:esp32s3_bazel_cxx_toolchain_probe
+        run: >-
+          bazel build --verbose_failures --config=esp32s3_target
+          --platforms=@avr_pigweed_port//:esp32s3
+          @avr_pigweed_port//:esp32s3_bazel_cxx_toolchain_probe
 
   arduino-examples:
     name: Arduino Examples Compilation

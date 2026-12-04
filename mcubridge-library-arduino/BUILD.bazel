@@ -8,6 +8,11 @@ config_setting(
     constraint_values = ["@pigweed//pw_build/constraints/arm:cortex-m0plus"],
 )
 
+config_setting(
+    name = "host_target",
+    constraint_values = ["@platforms//os:linux"],
+)
+
 HOST_COPTS = [
     "-Wall",
     "-Wextra",
@@ -105,6 +110,9 @@ cc_library(
             "src/hal/backends/diagnostics_samd.cpp",
             "src/services/backends/platform_transfer_samd.cpp",
         ],
+        ":host_target": [
+            "src/services/backends/platform_transfer_host.cpp",
+        ],
         "//conditions:default": [
             "src/services/backends/spi_backend_avr.cpp",
             "src/hal/backends/gpio_adc_avr.cpp",
@@ -142,7 +150,7 @@ cc_library(
         "@etl",
         "@nanopb//:nanopb",
         "@pigweed//pw_assert:assert",
-       "@pigweed//pw_bytes",
+        "@pigweed//pw_bytes",
         "@pigweed//pw_chrono:system_clock",
         "@pigweed//pw_chrono:system_timer",
         "@pigweed//pw_containers:inline_queue",

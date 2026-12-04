@@ -549,7 +549,7 @@ jobs:
   # Paused until Pigweed upstream provides the required SAMD21 hardware APIs.
   renode-emulation:
     if: ${{ false }}
-    name: Renode SAMD21 Emulation (paused: upstream backend unavailable)
+    name: "Renode SAMD21 Emulation (paused: upstream backend unavailable)"
     runs-on: ubuntu-26.04
     needs: [tox-checks, gateway-cpp]
     timeout-minutes: 15
@@ -702,7 +702,7 @@ jobs:
   # The three-node mesh currently requires the unavailable SAMD21 firmware.
   fleet-mesh-emulation:
     if: ${{ false }}
-    name: Master Fleet Mesh Emulation (paused: SAMD21 upstream support unavailable)
+    name: "Master Fleet Mesh Emulation (paused: SAMD21 upstream support unavailable)"
     runs-on: ubuntu-26.04
     needs: [tox-checks, gateway-cpp]
     timeout-minutes: 25

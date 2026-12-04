@@ -17,7 +17,7 @@
 #undef max
 #endif
 
-#include <etl/algorithm.h>
+#include <algorithm>
 #include <array>
 #include <pw_assert/assert.h>
 #include <pw_span/span.h>
@@ -201,7 +201,7 @@ bool derive_handshake_tag(pw::span<const uint8_t> secret,
   const bool hmac_ok = compute_hmac_sha256(auth_key, nonce, auth_key);
   const bool tag_ok = combine_ok(key_ok, hmac_ok);
   if (tag_ok) {
-    etl::copy_n(auth_key.begin(), RPC_HANDSHAKE_TAG_LENGTH, out_tag.begin());
+    std::copy_n(auth_key.begin(), RPC_HANDSHAKE_TAG_LENGTH, out_tag.begin());
   } else {
     secure_zero(out_tag);
   }
@@ -309,7 +309,7 @@ bool aead_encrypt_chunked(pw::span<const uint8_t> key,
   // keeping a pass-count array alive on the already constrained AVR stack.
   for (size_t pass = 0U; ok && pass < kMaxChunks; ++pass) {
     if (offset >= plaintext.size()) break;
-    const size_t count = etl::min(chunk.size(), plaintext.size() - offset);
+    const size_t count = std::min(chunk.size(), plaintext.size() - offset);
     const bool encrypted =
         wc_ChaCha20Poly1305_UpdateData(&aead, plaintext.data() + offset,
                                        chunk.data(),

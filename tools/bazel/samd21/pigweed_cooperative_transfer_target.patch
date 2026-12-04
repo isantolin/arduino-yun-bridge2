@@ -1,0 +1,54 @@
+diff --git a/pw_transfer/BUILD.bazel b/pw_transfer/BUILD.bazel
+--- a/pw_transfer/BUILD.bazel
++++ b/pw_transfer/BUILD.bazel
+@@ -35,3 +35,51 @@
+ licenses(["notice"])
+ 
++# Cooperative bare-metal implementation of the upstream Transfer engine.
++_COOPERATIVE_SOURCES = [
++    "chunk.cc",
++    "client.cc",
++    "client_context.cc",
++    "context.cc",
++    "rate_estimate.cc",
++    "server_context.cc",
++    "transfer.cc",
++    "transfer_thread.cc",
++]
++_COOPERATIVE_DEPS = [
++    "//pw_assert:assert",
++    "//pw_assert:check",
++    "//pw_bytes",
++    "//pw_chrono:system_clock",
++    "//pw_containers:intrusive_forward_list",
++    "//pw_function",
++    "//pw_log",
++    "//pw_log:rate_limited",
++    "//pw_preprocessor",
++    "//pw_protobuf",
++    "//pw_result",
++    "//pw_rpc:client_server",
++    "//pw_rpc:internal_packet_pwpb",
++    "//pw_rpc/raw:client_api",
++    "//pw_rpc/raw:server_api",
++    "//pw_span",
++    "//pw_status",
++    "//pw_stream",
++    "//pw_sync:no_lock",
++    ":config",
++    ":transfer_pwpb",
++    ":transfer_raw_rpc",
++    "//pw_varint",
++]
++cc_library(
++    name = "pw_transfer_cooperative",
++    srcs = _COOPERATIVE_SOURCES,
++    hdrs = glob(["public/pw_transfer/**/*.h"], exclude = ["public/pw_transfer/internal/config.h"]),
++    strip_include_prefix = "public",
++    defines = [
++        "PW_TRANSFER_COOPERATIVE=1",
++        "PW_TRANSFER_COOPERATIVE_QUEUE_CAPACITY=2",
++        "PW_TRANSFER_COOPERATIVE_CHUNK_BUFFER_SIZE=128",
++    ],
++    deps = _COOPERATIVE_DEPS,
++)

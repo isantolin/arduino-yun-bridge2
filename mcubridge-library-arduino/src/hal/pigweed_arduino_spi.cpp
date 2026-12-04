@@ -53,7 +53,7 @@ Status ArduinoInitiator::DoWriteRead(ConstByteSpan write_buffer,
                            ? static_cast<uint8_t>(write_buffer[i])
                            : 0x00U;
     const uint8_t rx = ::SPI.transfer(tx);
-    if (i < read_buffer.size()) read_buffer[i] = static_cast<std::byte>(rx);
+    if (i < read_buffer.size()) read_buffer[i] = static_cast<pw::ByteSpan::element_type>(rx);
   }
   ::SPI.endTransaction();
   return status;

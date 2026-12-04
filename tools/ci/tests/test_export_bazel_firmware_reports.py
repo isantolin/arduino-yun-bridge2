@@ -33,9 +33,7 @@ def patch_elf(monkeypatch: pytest.MonkeyPatch, sections: list[FakeSection]) -> N
     monkeypatch.setattr(reports, "ELFFile", cast(Any, elf_factory))
 
 
-def test_measures_flash_and_sram_from_linked_elf(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_measures_flash_and_sram_from_linked_elf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     elf_path = tmp_path / "firmware.elf"
     elf_path.write_bytes(b"ELF")
     patch_elf(
@@ -58,9 +56,7 @@ def test_measures_flash_and_sram_from_linked_elf(
     assert report["runtime_stack_peak_bytes"] is None
 
 
-def test_rejects_elf_without_required_avr_sections(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_rejects_elf_without_required_avr_sections(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     elf_path = tmp_path / "firmware.elf"
     elf_path.write_bytes(b"ELF")
     patch_elf(monkeypatch, [FakeSection(".text", 10)])
@@ -69,9 +65,7 @@ def test_rejects_elf_without_required_avr_sections(
         reports.measure_elf(elf_path)
 
 
-def test_rejects_flash_overflow(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_rejects_flash_overflow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     elf_path = tmp_path / "firmware.elf"
     elf_path.write_bytes(b"ELF")
     patch_elf(

@@ -18,7 +18,7 @@
 #endif
 
 #include <etl/algorithm.h>
-#include <etl/array.h>
+#include <array>
 #include <pw_assert/assert.h>
 #include <pw_span/span.h>
 #include <wolfssl/wolfcrypt/chacha20_poly1305.h>
@@ -50,8 +50,8 @@ static_assert(sizeof(size_t) <= sizeof(word32),
 #endif
 
 template <size_t N>
-static etl::array<uint8_t, N> copy_progmem(const etl::array<uint8_t, N>& src) {
-  etl::array<uint8_t, N> dst;
+static std::array<uint8_t, N> copy_progmem(const std::array<uint8_t, N>& src) {
+  std::array<uint8_t, N> dst;
 #if defined(__AVR__) || defined(ARDUINO_ARCH_AVR)
   memcpy_P(dst.data(), src.data(), N);
 #else
@@ -109,7 +109,7 @@ bool compute_hmac_sha256(pw::span<const uint8_t> key,
 #if defined(WOLF_CRYPTO_CB)
   // Crypto callbacks may retain the key pointer; keep the caller's buffer
   // unchanged until the provider has completed the final operation.
-  etl::array<uint8_t, RPC_SHA256_DIGEST_SIZE> full_digest = {};
+  std::array<uint8_t, RPC_SHA256_DIGEST_SIZE> full_digest = {};
   if (ok) ok = wc_HmacFinal(&hmac, full_digest.data()) == 0;
   wc_HmacFree(&hmac);
   if (ok) {
@@ -171,7 +171,7 @@ bool is_handshake_message_length(size_t length) {
 // Builds nonce_h || mcu_nonce; false unless both are exactly one nonce long.
 bool concat_handshake_nonces(pw::span<const uint8_t> host_nonce,
                              pw::span<const uint8_t> mcu_nonce,
-                             etl::array<uint8_t, kHandshakePairLength>& out) {
+                             std::array<uint8_t, kHandshakePairLength>& out) {
   const bool valid = (host_nonce.size() == RPC_HANDSHAKE_NONCE_LENGTH) &
                      (mcu_nonce.size() == RPC_HANDSHAKE_NONCE_LENGTH);
   if (!valid) return false;
@@ -194,7 +194,7 @@ bool derive_handshake_tag(pw::span<const uint8_t> secret,
   }
 
   secure_zero(out_tag);
-  etl::array<uint8_t, RPC_HANDSHAKE_HKDF_OUTPUT_LENGTH> auth_key = {};
+  std::array<uint8_t, RPC_HANDSHAKE_HKDF_OUTPUT_LENGTH> auth_key = {};
   const bool key_ok = derive_handshake_auth_key(secret, info, auth_key);
   // Always execute the HMAC path. A failed HKDF clears auth_key, and the
   // combined result remains false; this avoids a data-dependent early exit.
@@ -222,7 +222,7 @@ bool derive_session_keys(pw::span<const uint8_t> secret,
                          pw::span<const uint8_t> mcu_nonce,
                          pw::span<uint8_t> session_keys) {
   constexpr size_t kSessionKeyBytes = RPC_AEAD_KEY_SIZE * 2U;
-  etl::array<uint8_t, kHandshakePairLength> salt = {};
+  std::array<uint8_t, kHandshakePairLength> salt = {};
   if (secret.empty() || session_keys.size() != kSessionKeyBytes ||
       !concat_handshake_nonces(host_nonce, mcu_nonce, salt)) {
     secure_zero(session_keys);
@@ -303,7 +303,7 @@ bool aead_encrypt_chunked(pw::span<const uint8_t> key,
                                        static_cast<word32>(aad.size())) == 0;
   }
 
-  etl::array<uint8_t, kChunkSize> chunk = {};
+  std::array<uint8_t, kChunkSize> chunk = {};
   size_t offset = 0U;
   // Bounded pass count (SIL-2: no unbounded loops). A counted loop avoids
   // keeping a pass-count array alive on the already constrained AVR stack.
@@ -318,7 +318,7 @@ bool aead_encrypt_chunked(pw::span<const uint8_t> key,
     ok = encrypted && sink(pw::span<const uint8_t>(chunk.data(), count));
   }
 
-  etl::array<uint8_t, RPC_AEAD_TAG_SIZE> tag = {};
+  std::array<uint8_t, RPC_AEAD_TAG_SIZE> tag = {};
   if (ok) {
     ok = wc_ChaCha20Poly1305_Final(&aead, tag.data()) == 0 &&
          sink(pw::span<const uint8_t>(tag));
@@ -369,7 +369,7 @@ bool handshake_generate_response_tag(pw::span<const uint8_t> secret,
                                      pw::span<const uint8_t> host_nonce,
                                      pw::span<const uint8_t> mcu_nonce,
                                      pw::span<uint8_t> out_tag) {
-  etl::array<uint8_t, kHandshakePairLength> message = {};
+  std::array<uint8_t, kHandshakePairLength> message = {};
   if (!concat_handshake_nonces(host_nonce, mcu_nonce, message)) {
     secure_zero(out_tag);
     return false;
@@ -387,7 +387,7 @@ bool handshake_verify_tag(pw::span<const uint8_t> secret,
   if (invalid_dimensions) return false;
 
   const auto info = copy_progmem(RPC_HANDSHAKE_HKDF_INFO_AUTH);
-  etl::array<uint8_t, RPC_HANDSHAKE_HKDF_OUTPUT_LENGTH> auth_key = {};
+  std::array<uint8_t, RPC_HANDSHAKE_HKDF_OUTPUT_LENGTH> auth_key = {};
   const bool key_ok = derive_handshake_auth_key(secret, info, auth_key);
   const bool hmac_ok =
       verify_hmac_sha256(pw::span<uint8_t>(auth_key), nonce, received_tag);
@@ -398,61 +398,61 @@ bool handshake_verify_tag(pw::span<const uint8_t> secret,
 
 #if BRIDGE_ENABLE_POST_TESTS
 
-static constexpr etl::array<uint8_t, 3> kat_sha256_msg PROGMEM = {
+static constexpr std::array<uint8_t, 3> kat_sha256_msg PROGMEM = {
     {'a', 'b', 'c'}};
-static constexpr etl::array<uint8_t, 32> kat_sha256_expected PROGMEM = {
+static constexpr std::array<uint8_t, 32> kat_sha256_expected PROGMEM = {
     {0xBA, 0x78, 0x16, 0xBF, 0x8F, 0x01, 0xCF, 0xEA, 0x41, 0x41, 0x40,
      0xDE, 0x5D, 0xAE, 0x22, 0x23, 0xB0, 0x03, 0x61, 0xA3, 0x96, 0x17,
      0x7A, 0x9C, 0xB4, 0x10, 0xFF, 0x61, 0xF2, 0x00, 0x15, 0xAD}};
-static constexpr etl::array<uint8_t, 3> kat_hmac_key PROGMEM = {
+static constexpr std::array<uint8_t, 3> kat_hmac_key PROGMEM = {
     {'k', 'e', 'y'}};
-static constexpr etl::array<uint8_t, 56> kat_hmac_data PROGMEM = {
+static constexpr std::array<uint8_t, 56> kat_hmac_data PROGMEM = {
     {'J', 'o', 'v', 'e', 'n',  'c',  'i', 'l', 'l', 'o',  ' ',  'e', 'm', 'p',
      'o', 'n', 'z', 'o', 0xC3, 0xB1, 'a', 'd', 'o', ' ',  'd',  'e', ' ', 'w',
      'h', 'i', 's', 'k', 'y',  ',',  ' ', 'q', 'u', 0xC3, 0xA9, ' ', 'f', 'i',
      'g', 'u', 'r', 'i', 't',  'a',  's', ' ', 'e', 'x',  'h',  'i', 'b', 'e'}};
-static constexpr etl::array<uint8_t, 32> kat_hmac_expected PROGMEM = {
+static constexpr std::array<uint8_t, 32> kat_hmac_expected PROGMEM = {
     {0x53, 0x75, 0x96, 0x3F, 0x9E, 0x70, 0x9B, 0x58, 0x41, 0x50, 0x41,
      0xBA, 0xD2, 0xD4, 0x4D, 0xE2, 0x1F, 0x50, 0x80, 0x0E, 0x08, 0x41,
      0xB8, 0x7E, 0x0D, 0xAD, 0xFC, 0xDF, 0xE3, 0x62, 0xB2, 0x6C}};
-static constexpr etl::array<uint8_t, 10> kat_handshake_secret PROGMEM = {
+static constexpr std::array<uint8_t, 10> kat_handshake_secret PROGMEM = {
     {'s', 'h', 'a', 'r', 'e', 'd', '-', 'k', 'e', 'y'}};
-static constexpr etl::array<uint8_t, RPC_HANDSHAKE_NONCE_LENGTH>
+static constexpr std::array<uint8_t, RPC_HANDSHAKE_NONCE_LENGTH>
     kat_handshake_nonce PROGMEM = {{0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB,
                                     0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB,
                                     0xAB, 0xAB}};
-static constexpr etl::array<uint8_t, RPC_HANDSHAKE_TAG_LENGTH>
+static constexpr std::array<uint8_t, RPC_HANDSHAKE_TAG_LENGTH>
     kat_handshake_request_tag PROGMEM = {{0xF0, 0x7A, 0x5A, 0xA1, 0x34, 0x05,
                                           0x71, 0x5B, 0x8B, 0x54, 0xEF, 0xDE,
                                           0x57, 0xAC, 0x81, 0x30}};
-static constexpr etl::array<uint8_t, RPC_HANDSHAKE_TAG_LENGTH>
+static constexpr std::array<uint8_t, RPC_HANDSHAKE_TAG_LENGTH>
     kat_handshake_response_tag PROGMEM = {{0x31, 0x51, 0xD9, 0xCE, 0x73, 0x2D,
                                            0xEA, 0x90, 0x56, 0x03, 0x1A, 0x4C,
                                            0x4A, 0x33, 0xBE, 0x70}};
 // Handshake v2 (ADR-0005): MCU nonce used by the response-tag KAT, and the
 // expected MCU nonce derived from an all-zero counter block.
-static constexpr etl::array<uint8_t, RPC_HANDSHAKE_NONCE_LENGTH>
+static constexpr std::array<uint8_t, RPC_HANDSHAKE_NONCE_LENGTH>
     kat_handshake_mcu_nonce PROGMEM = {{0xCD, 0xCD, 0xCD, 0xCD, 0xCD, 0xCD,
                                         0xCD, 0xCD, 0xCD, 0xCD, 0xCD, 0xCD,
                                         0xCD, 0xCD, 0xCD, 0xCD}};
-static constexpr etl::array<uint8_t, RPC_HANDSHAKE_NONCE_LENGTH>
+static constexpr std::array<uint8_t, RPC_HANDSHAKE_NONCE_LENGTH>
     kat_mcu_nonce_from_zero_counter PROGMEM = {
         {0x3A, 0xBC, 0xD1, 0x2C, 0x55, 0xA6, 0x7D, 0x46, 0x85, 0x94, 0xB1, 0xAE,
          0x91, 0xCC, 0x5D, 0x44}};
-static constexpr etl::array<uint8_t, RPC_AEAD_KEY_SIZE> kat_aead_key PROGMEM = {
+static constexpr std::array<uint8_t, RPC_AEAD_KEY_SIZE> kat_aead_key PROGMEM = {
     {0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8A,
      0x8B, 0x8C, 0x8D, 0x8E, 0x8F, 0x90, 0x91, 0x92, 0x93, 0x94, 0x95,
      0x96, 0x97, 0x98, 0x99, 0x9A, 0x9B, 0x9C, 0x9D, 0x9E, 0x9F}};
-static constexpr etl::array<uint8_t, RPC_AEAD_NONCE_SIZE> kat_aead_nonce
+static constexpr std::array<uint8_t, RPC_AEAD_NONCE_SIZE> kat_aead_nonce
     PROGMEM = {{0x07, 0x00, 0x00, 0x00, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45,
                 0x46, 0x47}};
-static constexpr etl::array<uint8_t, 12> kat_aead_aad PROGMEM = {
+static constexpr std::array<uint8_t, 12> kat_aead_aad PROGMEM = {
     {0x50, 0x51, 0x52, 0x53, 0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7}};
-static constexpr etl::array<uint8_t, 4> kat_aead_plaintext PROGMEM = {
+static constexpr std::array<uint8_t, 4> kat_aead_plaintext PROGMEM = {
     {'t', 'e', 's', 't'}};
-static constexpr etl::array<uint8_t, 4> kat_aead_ciphertext PROGMEM = {
+static constexpr std::array<uint8_t, 4> kat_aead_ciphertext PROGMEM = {
     {0xEB, 0x1E, 0x9A, 0x29}};
-static constexpr etl::array<uint8_t, RPC_AEAD_TAG_SIZE> kat_aead_tag PROGMEM = {
+static constexpr std::array<uint8_t, RPC_AEAD_TAG_SIZE> kat_aead_tag PROGMEM = {
     {0x7D, 0xCA, 0x84, 0x79, 0x78, 0x7A, 0x5C, 0x19, 0x0F, 0x58, 0xEE, 0xDA,
      0xE6, 0xA0, 0x6B, 0xCF}};
 
@@ -463,7 +463,7 @@ static constexpr etl::array<uint8_t, RPC_AEAD_TAG_SIZE> kat_aead_tag PROGMEM = {
 [[gnu::noinline]] static bool run_sha256_kat() {
   const auto sha_msg = copy_progmem(kat_sha256_msg);
   const auto sha_expected = copy_progmem(kat_sha256_expected);
-  etl::array<uint8_t, RPC_SHA256_DIGEST_SIZE> digest = {};
+  std::array<uint8_t, RPC_SHA256_DIGEST_SIZE> digest = {};
   wc_Sha256 sha;
   wc_InitSha256(&sha);
   wc_Sha256Update(&sha, sha_msg.data(), static_cast<word32>(sha_msg.size()));
@@ -479,7 +479,7 @@ static constexpr etl::array<uint8_t, RPC_AEAD_TAG_SIZE> kat_aead_tag PROGMEM = {
   const auto hmac_key = copy_progmem(kat_hmac_key);
   const auto hmac_data = copy_progmem(kat_hmac_data);
   const auto hmac_expected = copy_progmem(kat_hmac_expected);
-  etl::array<uint8_t, RPC_SHA256_DIGEST_SIZE> hmac_result = {};
+  std::array<uint8_t, RPC_SHA256_DIGEST_SIZE> hmac_result = {};
   bool ok = compute_hmac_sha256(hmac_key, hmac_data, hmac_result);
   ok = combine_ok(ok, etl::equal(hmac_result.begin(), hmac_result.end(),
                                  hmac_expected.begin()));
@@ -494,8 +494,8 @@ static constexpr etl::array<uint8_t, RPC_AEAD_TAG_SIZE> kat_aead_tag PROGMEM = {
       copy_progmem(kat_handshake_request_tag);
   const auto handshake_response_expected =
       copy_progmem(kat_handshake_response_tag);
-  etl::array<uint8_t, RPC_HANDSHAKE_TAG_LENGTH> handshake_request = {};
-  etl::array<uint8_t, RPC_HANDSHAKE_TAG_LENGTH> handshake_response = {};
+  std::array<uint8_t, RPC_HANDSHAKE_TAG_LENGTH> handshake_request = {};
+  std::array<uint8_t, RPC_HANDSHAKE_TAG_LENGTH> handshake_response = {};
   bool ok = handshake_generate_tag(handshake_secret, handshake_nonce,
                                    handshake_request);
   ok = combine_ok(ok,
@@ -518,8 +518,8 @@ static constexpr etl::array<uint8_t, RPC_AEAD_TAG_SIZE> kat_aead_tag PROGMEM = {
 [[gnu::noinline]] static bool run_mcu_nonce_kat() {
   const auto secret = copy_progmem(kat_handshake_secret);
   const auto expected = copy_progmem(kat_mcu_nonce_from_zero_counter);
-  const etl::array<uint8_t, RPC_HANDSHAKE_NONCE_LENGTH> zero_counter = {};
-  etl::array<uint8_t, RPC_HANDSHAKE_NONCE_LENGTH> derived = {};
+  const std::array<uint8_t, RPC_HANDSHAKE_NONCE_LENGTH> zero_counter = {};
+  std::array<uint8_t, RPC_HANDSHAKE_NONCE_LENGTH> derived = {};
   bool ok = derive_mcu_nonce(secret, zero_counter, derived);
   ok = combine_ok(ok,
                   etl::equal(derived.begin(), derived.end(), expected.begin()));
@@ -534,9 +534,9 @@ static constexpr etl::array<uint8_t, RPC_AEAD_TAG_SIZE> kat_aead_tag PROGMEM = {
   const auto aead_plaintext = copy_progmem(kat_aead_plaintext);
   const auto aead_expected = copy_progmem(kat_aead_ciphertext);
   const auto aead_expected_tag = copy_progmem(kat_aead_tag);
-  etl::array<uint8_t, 4> ciphertext = {};
-  etl::array<uint8_t, RPC_AEAD_TAG_SIZE> tag = {};
-  etl::array<uint8_t, 4> decrypted = {};
+  std::array<uint8_t, 4> ciphertext = {};
+  std::array<uint8_t, RPC_AEAD_TAG_SIZE> tag = {};
+  std::array<uint8_t, 4> decrypted = {};
   bool ok = aead_encrypt(aead_key, aead_nonce, aead_aad, aead_plaintext,
                          ciphertext, tag);
   ok = combine_ok(ok, etl::equal(ciphertext.begin(), ciphertext.end(),
@@ -551,11 +551,11 @@ static constexpr etl::array<uint8_t, RPC_AEAD_TAG_SIZE> kat_aead_tag PROGMEM = {
 
   auto invalid_tag = aead_expected_tag;
   invalid_tag[0] ^= 0x01U;
-  etl::array<uint8_t, 4> rejected_plaintext = {0xAAU, 0xAAU, 0xAAU, 0xAAU};
+  std::array<uint8_t, 4> rejected_plaintext = {0xAAU, 0xAAU, 0xAAU, 0xAAU};
   ok = combine_ok(ok,
                   !aead_decrypt(aead_key, aead_nonce, aead_aad, aead_expected,
                                 invalid_tag, rejected_plaintext));
-  const etl::array<uint8_t, 4> zero_plaintext = {};
+  const std::array<uint8_t, 4> zero_plaintext = {};
   ok = combine_ok(
       ok, etl::equal(rejected_plaintext.begin(), rejected_plaintext.end(),
                      zero_plaintext.begin()));

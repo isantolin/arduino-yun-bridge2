@@ -40,6 +40,7 @@ INCLUDES=(
     "-I${SRC_DIR}/protocol"
     "-I${ARDUINO_LIBS}/Nanopb/src"
     "-I${METADATA_DIR}"
+    "-I${ROOT_DIR}/third_party/avr_pigweed_port/tools/bazel"
     "-I${STUB_DIR}"
     "-isystem${WOLFSSL_INC}"
     "-isystem${ARDUINO_LIBS}/wolfssl"

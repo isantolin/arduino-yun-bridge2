@@ -199,9 +199,23 @@ jobs:
           bazel build --verbose_failures --config=esp32s3_target
           --platforms=@avr_pigweed_port//:esp32s3
           @avr_pigweed_port//:esp32s3_bazel_cxx_toolchain_probe
-          @avr_pigweed_port//:esp32s3_nano_esp32_flash_image
           //mcubridge-library-arduino:bridge_lib
           //mcubridge-library-arduino:bridge_firmware_nano_esp32
+          //:bridge_nano_esp32_flash_image
+      - name: Export the linked Bridge flash image for QEMU
+        run: |
+          set -euo pipefail
+          output="$(bazel cquery --config=esp32s3_target --output=files //:bridge_nano_esp32_flash_image)"
+          test -n "$output" && test -s "$output"
+          mkdir -p build/esp32s3
+          install -m 0644 "$output" build/esp32s3/firmware_flash.bin
+      - name: Upload Bazel ESP32-S3 Bridge firmware
+        uses: actions/upload-artifact@v7
+        with:
+          name: bazel-esp32s3-bridge-firmware
+          path: build/esp32s3/firmware_flash.bin
+          if-no-files-found: error
+          retention-days: 1
 
   arduino-examples:
     name: Arduino Examples Compilation
@@ -699,21 +713,19 @@ jobs:
           if-no-files-found: ignore
 
   qemu-esp32-emulation:
-    name: QEMU Xtensa Emulation (Arduino Nano ESP32)
+    name: QEMU Xtensa Emulation (Bazel Bridge Firmware)
     runs-on: ubuntu-26.04
-    needs: [tox-checks, gateway-cpp]
+    needs: [tox-checks, gateway-cpp, bazel-esp32s3-toolchain]
     timeout-minutes: 15
     env:
       QEMU_METRICS_DIR: qemu-logs
       CONSOLIDATE_EMULATION_SUMMARY: "1"
       MCUBRIDGE_GATEWAY_BINARY: ${{ github.workspace }}/build/mcubridge-gateway/mcubridge-gateway-cpp
+      QEMU_FIRMWARE: ${{ github.workspace }}/build/esp32s3/firmware_flash.bin
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: ./.github/actions/setup-arduino-cache
-        with:
-          cache-scope: esp32
       - uses: ./.github/actions/setup-protoc
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
@@ -724,15 +736,8 @@ jobs:
         with:
           install-buf: "true"
           cache-suffix: qemu-esp32
-      - name: Setup Arduino CLI & Tools
-        run: |
-          bash tools/ci/apt_update_with_fallback.sh libgcrypt20 libpixman-1-0 libsdl2-2.0-0 libslirp0
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
-          echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
-      - name: Install Arduino ESP32 Core & Tools
-        run: |
-          arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
-          bash tools/ci/install_espressif_core.sh
+      - name: Install QEMU runtime dependencies
+        run: bash tools/ci/apt_update_with_fallback.sh libgcrypt20 libpixman-1-0 libsdl2-2.0-0 libslirp0
       - name: Cache Espressif QEMU
         id: cache-qemu-esp32
         uses: actions/cache@v6
@@ -755,6 +760,11 @@ jobs:
           if [ -d "/opt/qemu-esp32/bin" ]; then
             echo "/opt/qemu-esp32/bin" >> "$GITHUB_PATH"
           fi
+      - name: Download Bazel ESP32-S3 Bridge firmware
+        uses: actions/download-artifact@v8
+        with:
+          name: bazel-esp32s3-bridge-firmware
+          path: build/esp32s3
       - name: Download standalone Gateway binary
         uses: actions/download-artifact@v7
         with:

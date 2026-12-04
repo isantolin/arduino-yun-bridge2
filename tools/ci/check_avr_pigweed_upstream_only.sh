@@ -269,7 +269,7 @@ grep -Fq 'build:samd21 --platforms=//platforms:samd21' "${ROOT_DIR}/.bazelrc" ||
   echo "ERROR: SAMD21 Bazel config does not select its ARM platform." >&2
   exit 1
 }
-if grep -E '^build:samd21 .*(@pigweed//pw_(chrono|sys_io):backend|tools/bazel/samd21)' "${ROOT_DIR}/.bazelrc"; then
+if grep -E '^build:samd21 .*(@pigweed//pw_(chrono|sys_io):.*backend|tools/bazel/samd21|@avr_pigweed_port)' "${ROOT_DIR}/.bazelrc"; then
   echo "ERROR: SAMD21 Bazel config still selects a local hardware backend." >&2
   exit 1
 fi

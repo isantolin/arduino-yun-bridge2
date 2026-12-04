@@ -277,4 +277,16 @@ grep -Fq '"@pigweed//pw_toolchain/arm_clang:arm_clang_cc_toolchain_cortex-m0plus
   echo "ERROR: upstream Cortex-M0+ toolchain is not registered." >&2
   exit 1
 }
-echo "PASS: Bridge resolves one pinned Pigweed source; SAMD21 remains toolchain-only without local backends."
+grep -Fq 'build:samd21 --platforms=//platforms:samd21' "${ROOT_DIR}/.bazelrc" || {
+  echo "ERROR: SAMD21 Bazel config does not select its ARM platform." >&2
+  exit 1
+}
+if grep -E '^build:samd21 .*(@pigweed//pw_(chrono|sys_io):backend|tools/bazel/samd21)' "${ROOT_DIR}/.bazelrc"; then
+  echo "ERROR: SAMD21 Bazel config still selects a local hardware backend." >&2
+  exit 1
+fi
+grep -Fq '":samd21_mcu"' "${ROOT_DIR}/platforms/BUILD.bazel" || {
+  echo "ERROR: SAMD21 platform is not uniquely identified apart from generic Cortex-M0+." >&2
+  exit 1
+}
+echo "PASS: Bridge resolves one pinned Pigweed source; SAMD21 remains ARM-toolchain-only without local backends."

@@ -4,9 +4,9 @@
 #include "config/bridge_config.h"
 
 namespace {
-class AvrSPIBackend final : public SPIBackend {
+class AvrSPIBackend {
  public:
-  void begin() override { initiator_.Begin(); }
+  void begin() { initiator_.Begin(); }
   void end() override { initiator_.End(); }
 
   pw::Status setConfig(const rpc_pb_SpiConfig& config) override {
@@ -75,4 +75,13 @@ class AvrSPIBackend final : public SPIBackend {
 AvrSPIBackend backend;
 }  // namespace
 
-SPIBackend& GetSPIBackend() { return backend; }
+namespace bridge::spi::backend {
+void begin() { backend.begin(); }
+void end() { backend.end(); }
+pw::Status setConfig(const rpc_pb_SpiConfig& config) {
+  return backend.setConfig(config);
+}
+pw::Status transfer(pw::span<uint8_t> buffer) {
+  return backend.transfer(buffer);
+}
+}  // namespace bridge::spi::backend

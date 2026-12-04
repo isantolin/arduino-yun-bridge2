@@ -60,8 +60,14 @@ cc_library(
         "src/services/Process.cpp",
         "src/services/SPIService.cpp",
     ] + select({
-        ":samd21_target": ["src/services/backends/spi_backend_samd.cpp"],
-        "//conditions:default": ["src/services/backends/spi_backend_avr.cpp"],
+        ":samd21_target": [
+            "src/services/backends/spi_backend_samd.cpp",
+            "src/hal/backends/gpio_adc_samd.cpp",
+        ],
+        "//conditions:default": [
+            "src/services/backends/spi_backend_avr.cpp",
+            "src/hal/backends/gpio_adc_avr.cpp",
+        ],
     }) + select({
         ":samd21_target": [],
         "//conditions:default": [

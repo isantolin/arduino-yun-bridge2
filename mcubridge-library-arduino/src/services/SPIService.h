@@ -9,7 +9,9 @@
 #undef min
 #undef max
 #include <pw_span/span.h>
+#if !defined(ARDUINO_ARCH_SAMD)
 #include <pw_spi_avr/initiator.h>
+#endif
 
 #include "protocol/mcu_wire.pb.h"
 
@@ -25,7 +27,14 @@ class SPIServiceClass : public bridge::BridgeObserver {
   void onLost() override { end(); }
 
  private:
+#if defined(ARDUINO_ARCH_SAMD)
+  uint32_t _frequency = 0;
+  uint8_t _data_mode = SPI_MODE0;
+  uint8_t _bit_order = MSBFIRST;
+  bool _initialized = false;
+#else
   pw::spi::ArduinoInitiator _initiator;
+#endif
 };
 
 using SPIServiceType = SPIServiceClass;

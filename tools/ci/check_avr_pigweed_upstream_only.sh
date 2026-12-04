@@ -73,12 +73,12 @@ PORT_CLOCK_CONFIG="${PORT_ROOT}/pw_chrono_mcu/public_overrides/pw_chrono_backend
   exit 1
 }
 [[ ! -e "${PORT_ROOT}/pw_chrono_avr/public_overrides/pw_chrono_backend/system_clock_config.h" &&
-   ! -e "${ROOT_DIR}/tools/pw_chrono_arduino/public_overrides/pw_chrono_backend/system_clock_config.h" ]] || {
+   ! -e "${ROOT_DIR}/tools/pw_chrono_arduino" ]] || {
   echo "ERROR: duplicate AVR/Bridge SystemClock configuration remains outside pw_chrono_mcu." >&2
   exit 1
 }
-grep -Fq '@avr_pigweed_port//pw_chrono_mcu:system_clock_config_headers' "${ROOT_DIR}/tools/pw_chrono_arduino/BUILD.bazel" || {
-  echo "ERROR: Bridge host clock does not consume the port-owned SystemClock configuration." >&2
+grep -Fq '@avr_pigweed_port//pw_chrono_mcu:pw_chrono_mcu_system_clock_arduino' "${ROOT_DIR}/BUILD.bazel" || {
+  echo "ERROR: Bridge does not consume the port-owned Arduino SystemClock backend." >&2
   exit 1
 }
 grep -Fq 'pw_chrono_mcu/public_overrides"' "${TOOLCHAIN_SCRIPT}" || {

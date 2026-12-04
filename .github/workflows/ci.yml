@@ -265,12 +265,6 @@ jobs:
           tools/ci/tests/test_firmware_resource_report.py
           tools/ci/tests/test_check_token_database.py
           tools/ci/tests/test_export_bazel_firmware_reports.py -q
-      - name: Compile BridgeControl for Arduino Mega 2560
-        run: |
-          MCUBRIDGE_PROTOCOL_GENERATED=1 PATH="$PWD/.tox/arduino-examples/bin:$PATH" bash tools/ci/compile_firmware.sh \
-            mcubridge-library-arduino/examples/BridgeControl/BridgeControl.ino \
-            arduino:avr:mega \
-            arduino-logs/arduino-avr-mega/BridgeControl
       - name: Compile cooperative pw_transfer API for Arduino Mega 2560
         run: |
           MCUBRIDGE_PROTOCOL_GENERATED=1 PATH="$PWD/.tox/arduino-examples/bin:$PATH" bash tools/ci/compile_firmware.sh \

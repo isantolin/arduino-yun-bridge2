@@ -136,8 +136,6 @@ struct StackWatermark {
 /**
  * @brief Measure runtime stack high-water usage and total stack budget.
  *
- * On SAMD21, measures the unpainted suffix of the 0xA5 pattern painted between
- * `__bss_end__` and the stack pointer at `initStackCanary()`.
  * On ESP32-S3, queries FreeRTOS `uxTaskGetStackHighWaterMark(nullptr)` against
  * `getArduinoLoopTaskStackSize()`.
  * Returns `{0, 0}` on targets that rely on external cycle-accurate SP tracking.

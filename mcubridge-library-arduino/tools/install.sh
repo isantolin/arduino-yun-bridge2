@@ -205,10 +205,6 @@ if ! mv -f "$WOLFSSL_SETTINGS_TMP" "$WOLFSSL_LIB/src/user_settings.h"; then
     exit 1
 fi
 
-# FlashStorage (SAMD21 NVM row storage for the ADR-0005 link boot epoch).
-FLASHSTORAGE_URL="https://downloads.arduino.cc/libraries/github.com/cmaglie/FlashStorage-${FLASHSTORAGE_VERSION}.zip"
-install_dependency "FlashStorage" "$FLASHSTORAGE_URL" "src/FlashStorage.h" "$LIB_DIR" "$FLASHSTORAGE_SHA256"
-
 # Pigweed AVR Arduino libraries are exported by the port's Bazel target.
 if [ ! -f "${ROOT_DIR}/third_party/avr_pigweed_port/MODULE.bazel" ]; then
     echo "[ERROR] AVR Pigweed port submodule is missing." >&2

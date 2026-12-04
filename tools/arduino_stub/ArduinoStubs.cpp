@@ -5,11 +5,11 @@
 #include "BridgeFaultInjection.h"  // IWYU pragma: keep
 #include "SPI.h"
 
-ArduinoStubPinState g_arduino_stub_pin_states[NUM_DIGITAL_PINS]{};
+ArduinoStubPinState g_arduino_stub_pin_states[NUM_DIGITAL_PINS + NUM_ANALOG_INPUTS]{};
 
 void resetArduinoStubPinStates() {
   etl::fill(g_arduino_stub_pin_states,
-            g_arduino_stub_pin_states + NUM_DIGITAL_PINS,
+            g_arduino_stub_pin_states + NUM_DIGITAL_PINS + NUM_ANALOG_INPUTS,
             ArduinoStubPinState{});
 }
 

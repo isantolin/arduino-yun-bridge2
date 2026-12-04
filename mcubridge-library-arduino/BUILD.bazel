@@ -52,12 +52,6 @@ cc_library(
 # (TestAccessor via bridge_core) and native emulators share one compilation graph.
 cc_library(
     name = "bridge_lib",
-    # SAMD21 has no complete upstream Pigweed hardware integration yet.
-    # Keep the ARM toolchain available without claiming Bridge firmware support.
-    target_compatible_with = select({
-        ":samd21_target": ["@platforms//:incompatible"],
-        "//conditions:default": [],
-    }),
     srcs = [
         "src/Bridge.cpp",
         "src/fsm/bridge_fsm.cpp",
@@ -72,6 +66,11 @@ cc_library(
         "src/services/Process.cpp",
         "src/services/SPIService.cpp",
     ] + select({
+        ":samd21_target": [
+            "//tools/bazel/samd21:diagnostics.cpp",
+            "//tools/bazel/samd21:platform_transfer.cpp",
+            "src/hal/backends/samd/pin_count.cpp",
+        ],
         ":host_target": [
             "//tools/bazel/host:diagnostics.cpp",
             "//tools/bazel/host:platform_transfer.cpp",
@@ -94,7 +93,10 @@ cc_library(
         allow_empty = True,
     ),
     copts = HOST_COPTS,
-    defines = HOST_DEFINES,
+    defines = HOST_DEFINES + select({
+        ":samd21_target": ["ARDUINO_ARCH_SAMD=1"],
+        "//conditions:default": [],
+    }),
     includes = [
         "src",
         "src/config",
@@ -104,7 +106,6 @@ cc_library(
         "@etl",
         "@nanopb//:nanopb",
         "@wolfssl",
-        "//tools/arduino_stub",
         "@pigweed//pw_assert:assert",
         "@pigweed//pw_analog:analog_input",
         "@pigweed//pw_digital_io",
@@ -131,11 +132,17 @@ cc_library(
         "@pigweed//pw_stream",
         "@pigweed//pw_string:util",
         "@pigweed//pw_tokenizer",
-        "@avr_pigweed_port//pw_assert_avr:pw_assert_avr",
-        "@avr_pigweed_port//pw_log_avr:pw_log_avr",
         "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer",
-        "@pigweed//pw_transfer:pw_transfer_avr",
-    ],
+    ] + select({
+        ":samd21_target": [
+            "//tools/arduino_stub:arduino_stub_samd",
+            "@pigweed//pw_transfer:pw_transfer_cooperative",
+        ],
+        "//conditions:default": [
+            "//tools/arduino_stub:arduino_stub",
+            "@pigweed//pw_transfer:pw_transfer_avr",
+        ],
+    }),
 )
 
 # Test-only headers are kept out of the production bridge_lib target.

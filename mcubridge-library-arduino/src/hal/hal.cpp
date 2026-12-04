@@ -2,7 +2,7 @@
 #include "hal.h"
 
 #include <etl/algorithm.h>
-#include <etl/array.h>
+#include <array>
 #include <pw_bytes/endian.h>
 
 #include "hal_internal.h"
@@ -161,7 +161,7 @@ StackWatermark getStackWatermark() {
 }
 
 static bool run_sram_march_test() {
-  etl::array<uint8_t, 32> march_probe{};
+  std::array<uint8_t, 32> march_probe{};
 #if defined(ARDUINO_ARCH_AVR)
   static const uint8_t patterns[] PROGMEM = {0x55, 0xAA, 0x00, 0xFF};
 #else
@@ -287,7 +287,7 @@ bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
     epoch_loaded = true;
   }
   static_assert(rpc::RPC_HANDSHAKE_NONCE_LENGTH == sizeof(uint64_t) * 2U);
-  etl::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> counter_block = {};
+  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> counter_block = {};
   pw::bytes::CopyInOrder(pw::endian::big, epoch, counter_block.data());
   pw::bytes::CopyInOrder(pw::endian::big, handshakes,
                          counter_block.data() + sizeof(uint64_t));

@@ -3,7 +3,6 @@ diff --git a/pw_transfer/BUILD.bazel b/pw_transfer/BUILD.bazel
 +++ b/pw_transfer/BUILD.bazel
 @@ -107,2 +107,16 @@
  # End AVR-specific Transfer targets.
- hosts_lin_mac = {
 +_COOPERATIVE_SOURCES = _AVR_COOPERATIVE_SOURCES
 +_COOPERATIVE_DEPS = _AVR_COOPERATIVE_DEPS
 +cc_library(
@@ -18,3 +17,4 @@ diff --git a/pw_transfer/BUILD.bazel b/pw_transfer/BUILD.bazel
 +    ],
 +    deps = _COOPERATIVE_DEPS,
 +)
+ hosts_lin_mac = {

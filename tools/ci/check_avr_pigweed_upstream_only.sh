@@ -85,7 +85,7 @@ grep -Fq 'pw_chrono_mcu/public_overrides"' "${TOOLCHAIN_SCRIPT}" || {
   echo "ERROR: Arduino toolchain does not include the canonical MCU clock configuration." >&2
   exit 1
 }
-if grep -E 'pw_chrono_avr/public_overrides|tools/pw_chrono_arduino/public_overrides' "${TOOLCHAIN_SCRIPT}"; then
+if grep -E 'pw_chrono_avr/public|tools/pw_chrono_arduino' "${TOOLCHAIN_SCRIPT}"; then
   echo "ERROR: Arduino toolchain still references a duplicate SystemClock configuration." >&2
   exit 1
 fi

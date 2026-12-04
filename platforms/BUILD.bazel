@@ -10,8 +10,8 @@ constraint_value(
 )
 
 # SAMD21 is identified separately from the generic Cortex-M0+ CPU constraint.
-# This platform exposes Pigweed's upstream ARM toolchain only; it is not a
-# supported Bridge firmware target until upstream supplies its hardware APIs.
+# The platform selects the ARM toolchain and the cooperative bare-metal RPC
+# configuration used by the Bridge Bazel compile target.
 platform(
     name = "samd21",
     constraint_values = [

@@ -314,7 +314,17 @@ jobs:
           submodules: recursive
       - uses: bazel-contrib/setup-bazel@0.15.0
       - name: Compile upstream Pigweed portable APIs for ARMv6-M
-        run: bazel build --config=samd21 //tools/bazel:samd21_pigweed_portable_probe
+        run: |
+          set -euo pipefail
+          bazel build --config=samd21 //tools/bazel:samd21_pigweed_portable_probe
+          bazel cquery --config=samd21 \
+            'deps(//tools/bazel:samd21_pigweed_portable_probe)' \
+            --output=label > "$RUNNER_TEMP/samd21-dependency-graph.txt"
+          if grep -q 'avr_pigweed_port' "$RUNNER_TEMP/samd21-dependency-graph.txt"; then
+            echo "::error::SAMD21 portable graph must not depend on avr_pigweed_port"
+            grep 'avr_pigweed_port' "$RUNNER_TEMP/samd21-dependency-graph.txt"
+            exit 1
+          fi
 
   unified-tests:
     name: Unified Host Tests & Coverage

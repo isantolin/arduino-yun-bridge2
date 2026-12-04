@@ -14,9 +14,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#if defined(ARDUINO_ARCH_AVR)
-#include <avr/wdt.h>
-#endif
 
 #ifdef min
 #undef min
@@ -31,17 +28,12 @@
 #undef round
 #endif
 
-#if defined(ARDUINO_ARCH_AVR) || defined(__AVR__)
-#include <PigweedAVR.h>
-#include <pw_containers/intrusive_forward_list.h>
-#include <pw_containers/vector.h>
-#include <pw_string/util.h>
-#else
 #include <pw_bytes/span.h>
 #include <pw_containers/intrusive_forward_list.h>
 #include <pw_containers/vector.h>
 #include <pw_hdlc/decoder.h>
 #include <pw_hdlc/encoder.h>
+#include <pw_hdlc/rpc_channel.h>
 #include <pw_log/log.h>
 #include <pw_metric/global.h>
 #include <pw_metric/metric.h>
@@ -54,11 +46,8 @@
 #include <pw_function/function.h>
 #include <pw_chrono/system_clock.h>
 #include <pw_chrono/system_timer.h>
-#if defined(ARDUINO_ARCH_SAMD)
-#include "hal/cooperative_system_timer.h"
-#else
-#include <pw_chrono_cooperative/system_timer.h>
-#endif
+#include <pw_tokenizer/hash.h>
+#include <pw_tokenizer/tokenize.h>
 #include <pw_tokenizer/hash.h>
 #include <pw_tokenizer/tokenize.h>
 #endif

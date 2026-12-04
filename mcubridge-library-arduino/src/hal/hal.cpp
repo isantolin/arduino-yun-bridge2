@@ -50,8 +50,6 @@ constexpr uint8_t CURRENT_ARCH =
 
 }  // namespace
 
-uint8_t digitalPinCount();
-
 bool isValidDigitalPin(uint32_t pin) {
   if (pin >= digitalPinCount()) return false;
 #if defined(ARDUINO_ARCH_ESP32)

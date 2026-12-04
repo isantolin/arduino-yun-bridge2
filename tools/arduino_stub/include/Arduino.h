@@ -10,7 +10,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(ARDUINO_ARCH_SAMD)
+#include "ArduinoCoreMetadataSAMD.h"
+#else
 #include "ArduinoCoreMetadata.h"
+#endif
 
 // Bring standard C fixed-width types into global namespace for Arduino
 // compatibility

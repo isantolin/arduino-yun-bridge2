@@ -13,7 +13,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include <etl/array.h>
+#include <array>
 
 #ifndef RPC_PROGMEM
 #if defined(__AVR__) || defined(ARDUINO_ARCH_AVR)
@@ -34,23 +34,23 @@ inline constexpr {{ const.type }} {{ const.name }} = {{ const.value | cpp_digits
 {% endfor %}
 
 {% if handshake.hkdf_salt -%}
-inline constexpr etl::array<uint8_t, {{ handshake.hkdf_salt_len }}U> RPC_HANDSHAKE_HKDF_SALT RPC_PROGMEM = { {{ handshake.hkdf_salt_bytes }} };
+inline constexpr std::array<uint8_t, {{ handshake.hkdf_salt_len }}U> RPC_HANDSHAKE_HKDF_SALT RPC_PROGMEM = { {{ handshake.hkdf_salt_bytes }} };
 {%- endif %}
 
 {% if handshake.hkdf_info_auth -%}
-inline constexpr etl::array<uint8_t, {{ handshake.hkdf_info_auth_len }}U> RPC_HANDSHAKE_HKDF_INFO_AUTH RPC_PROGMEM = { {{ handshake.hkdf_info_auth_bytes }} };
+inline constexpr std::array<uint8_t, {{ handshake.hkdf_info_auth_len }}U> RPC_HANDSHAKE_HKDF_INFO_AUTH RPC_PROGMEM = { {{ handshake.hkdf_info_auth_bytes }} };
 {%- endif %}
 
 {% if handshake.hkdf_info_response -%}
-inline constexpr etl::array<uint8_t, {{ handshake.hkdf_info_response_len }}U> RPC_HANDSHAKE_HKDF_INFO_RESPONSE RPC_PROGMEM = { {{ handshake.hkdf_info_response_bytes }} };
+inline constexpr std::array<uint8_t, {{ handshake.hkdf_info_response_len }}U> RPC_HANDSHAKE_HKDF_INFO_RESPONSE RPC_PROGMEM = { {{ handshake.hkdf_info_response_bytes }} };
 {%- endif %}
 
 {% if handshake.hkdf_info_mcu_nonce -%}
-inline constexpr etl::array<uint8_t, {{ handshake.hkdf_info_mcu_nonce_len }}U> RPC_HANDSHAKE_HKDF_INFO_MCU_NONCE RPC_PROGMEM = { {{ handshake.hkdf_info_mcu_nonce_bytes }} };
+inline constexpr std::array<uint8_t, {{ handshake.hkdf_info_mcu_nonce_len }}U> RPC_HANDSHAKE_HKDF_INFO_MCU_NONCE RPC_PROGMEM = { {{ handshake.hkdf_info_mcu_nonce_bytes }} };
 {%- endif %}
 
 {% if handshake.hkdf_info_session -%}
-inline constexpr etl::array<uint8_t, {{ handshake.hkdf_info_session_len }}U> RPC_HANDSHAKE_HKDF_INFO_SESSION RPC_PROGMEM = { {{ handshake.hkdf_info_session_bytes }} };
+inline constexpr std::array<uint8_t, {{ handshake.hkdf_info_session_len }}U> RPC_HANDSHAKE_HKDF_INFO_SESSION RPC_PROGMEM = { {{ handshake.hkdf_info_session_bytes }} };
 {%- endif %}
 
 {% for arch, val in architectures.items() -%}

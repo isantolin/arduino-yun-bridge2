@@ -254,7 +254,7 @@ p.write_text(s, encoding="utf-8")
     PW_INC="${PW_HOST_INC}"
 }
 
-PW_ARCHIVE_COMMON_CXX_FLAGS="-fno-exceptions -fno-rtti -ffunction-sections -fdata-sections -DETL_NO_STL -DPB_BUFFER_ONLY=1 -DPB_NO_ERRMSG=1 -DPW_RPC_USE_GLOBAL_MUTEX=0 ${PW_COOPERATIVE_DEFS} -Os"
+PW_ARCHIVE_COMMON_CXX_FLAGS="-fno-exceptions -fno-rtti -ffunction-sections -fdata-sections -DPB_BUFFER_ONLY=1 -DPB_NO_ERRMSG=1 -DPW_RPC_USE_GLOBAL_MUTEX=0 ${PW_COOPERATIVE_DEFS} -Os"
 
 find_esp32_toolchain() {
     XTENSA_GCC="$(find "${HOME}/.arduino15/packages/esp32/tools/esp-x32" "${HOME}/.arduino15/packages/esp32" -type f -name xtensa-esp32s3-elf-gcc 2>/dev/null | head -n 1 || true)"

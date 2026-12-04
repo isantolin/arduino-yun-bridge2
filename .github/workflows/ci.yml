@@ -185,7 +185,6 @@ jobs:
             echo "Arduino core installation failed (attempt $attempt/5); retrying in ${delay}s"
             sleep "$delay"
           done
-          arduino-cli lib install "Embedded Template Library ETL"
           arduino-cli lib install WiFiNINA
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8

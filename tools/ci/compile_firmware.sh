@@ -62,7 +62,7 @@ cleanup() {
 trap cleanup EXIT
 
 if [ "$EMULATOR" = "simavr" ]; then
-    COMMON_FLAGS="-flto -fstack-usage -Wno-lto-type-mismatch ${PW_COMMON_MCU_FLAGS} -D__cpp_lib_endian=201907L -DETL_FORCE_STD_INITIALIZER_LIST"
+    COMMON_FLAGS="-flto -fstack-usage -Wno-lto-type-mismatch ${PW_COMMON_MCU_FLAGS} -D__cpp_lib_endian=201907L"
     avr_toolchain_props "$USER_LIB_DIR"
     BUILD_FLAGS=(
         "--fqbn" "$FQBN"
@@ -70,7 +70,7 @@ if [ "$EMULATOR" = "simavr" ]; then
         "--libraries" "$USER_LIB_DIR"
         "--warnings" "default"
         "${AVR_PROPS[@]}"
-        "--build-property" "compiler.cpp.extra_flags=-std=gnu++17 -fno-exceptions -fstack-usage $COMMON_FLAGS -DETL_NO_STL $AVR_STDCPP_INC -I$USER_LIB_DIR/Embedded_Template_Library/include"
+        "--build-property" "compiler.cpp.extra_flags=-std=gnu++17 -fno-exceptions -fstack-usage $COMMON_FLAGS $AVR_STDCPP_INC"
         "--build-property" "compiler.c.extra_flags=-std=gnu11 -fstack-usage $COMMON_FLAGS $AVR_STDCPP_INC -I$USER_LIB_DIR/Embedded_Template_Library/include"
         "--build-property" "compiler.c.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,-T,${PW_TOKENIZER_DEFAULT_LD} -Wl,-Map=${OUTPUT_DIR}/firmware.map,--cref,--trace-symbol=Serial1 -save-temps=obj"
         "--build-property" "compiler.cpp.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,-T,${PW_TOKENIZER_DEFAULT_LD} -Wl,-Map=${OUTPUT_DIR}/firmware.map,--cref,--trace-symbol=Serial1 -save-temps=obj"
@@ -96,7 +96,7 @@ elif [ "$EMULATOR" = "qemu" ]; then
         "--library" "$LIB_DIR"
         "--libraries" "$USER_LIB_DIR"
         "--warnings" "default"
-        "--build-property" "compiler.cpp.extra_flags=-std=gnu++17 -fno-exceptions -DETL_NO_STL $COMMON_FLAGS $PW_ESP32_INC"
+        "--build-property" "compiler.cpp.extra_flags=-std=gnu++17 -fno-exceptions $COMMON_FLAGS $PW_ESP32_INC"
         "--build-property" "compiler.c.extra_flags=-std=gnu11 $COMMON_FLAGS $PW_ESP32_INC"
         "--build-property" "build.psram_type=qspi"
         "--build-property" "build.cdc_on_boot=0"

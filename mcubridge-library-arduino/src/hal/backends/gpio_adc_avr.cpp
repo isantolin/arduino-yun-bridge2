@@ -8,6 +8,7 @@
 
 namespace bridge::hal {
 
+uint8_t digitalPinCount() { return NUM_DIGITAL_PINS; }
 bool isValidDigitalPin(uint32_t pin) { return pin < NUM_DIGITAL_PINS; }
 bool isValidDigitalOutputPin(uint32_t pin) { return isValidDigitalPin(pin); }
 

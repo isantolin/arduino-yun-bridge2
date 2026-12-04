@@ -1,3 +1,4 @@
+#include <string_view>
 #include "hal.h"
 
 #include <etl/algorithm.h>
@@ -297,7 +298,7 @@ bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
 
 __attribute__((weak)) bool hasSD() { return false; }
 
-__attribute__((weak)) pw::Status removeFile(etl::string_view) {
+__attribute__((weak)) pw::Status removeFile(std::string_view) {
   return pw::Status::Unimplemented();
 }
 

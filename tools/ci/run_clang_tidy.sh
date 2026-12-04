@@ -58,7 +58,9 @@ COMPILE_FLAGS=(
 )
 
 echo "[clang-tidy] Auditing C++ sources with clang-tidy..."
-SOURCES=($(find "${SRC_DIR}" -name "*.cpp" ! -name "pb_*.c" ! -name "*.pb.c") "${PW_PERIPHERAL_STAGED_SRCS[@]}")
+# AVR-only translation units are validated by the AVR Bazel firmware build;
+# host clang-tidy lacks the AVR compiler headers and target predefines.
+SOURCES=($(find "${SRC_DIR}" -name "*.cpp" ! -name "pb_*.c" ! -name "*.pb.c" ! -name "platform_transfer_avr.cpp" ! -name "EepromTransfer.cpp") "${PW_PERIPHERAL_STAGED_SRCS[@]}")
 
 for src in "${SOURCES[@]}"; do
     echo "[clang-tidy] Checking $(basename "$src")..."

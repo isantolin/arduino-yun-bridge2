@@ -293,7 +293,7 @@ for upstream_exception_flag in \
   '--@pigweed//pw_cpu_exception:entry_backend_impl=@pigweed//pw_cpu_exception_cortex_m:cpu_exception_impl' \
   '--@pigweed//pw_cpu_exception:handler_backend=@pigweed//pw_cpu_exception:basic_handler' \
   '--@pigweed//pw_cpu_exception:support_backend=@pigweed//pw_cpu_exception_cortex_m:support'; do
-  grep -Fq "${upstream_exception_flag}" "${ROOT_DIR}/platforms/BUILD.bazel" || {
+  grep -Fq -- "${upstream_exception_flag}" "${ROOT_DIR}/platforms/BUILD.bazel" || {
     echo "ERROR: SAMD21 platform does not select upstream Cortex-M exception facade ${upstream_exception_flag}." >&2
     exit 1
   }

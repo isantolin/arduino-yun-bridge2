@@ -135,6 +135,7 @@ cc_library(
             "src/hal/backends/pin_count_arduino.cpp",
         ],
         ":esp32s3_target": [
+            "//tools/bazel/host/platform_transfer.cpp",
             "src/hal/backends/pin_count_arduino.cpp",
         ],
         "//conditions:default": [],

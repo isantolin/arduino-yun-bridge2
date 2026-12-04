@@ -131,7 +131,10 @@ cc_library(
     srcs = ["tests/bridge_test_global.cpp"],
     copts = HOST_COPTS,
     defines = HOST_DEFINES,
-    deps = [":bridge_lib"],
+    deps = [
+        ":bridge_lib",
+        ":bridge_test_support",
+    ],
     alwayslink = True,
 )
 

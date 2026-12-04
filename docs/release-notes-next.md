@@ -30,9 +30,8 @@ The MCU now contributes its own 16-byte nonce to `LinkSync` (`mcu_nonce`), and b
 
 Side effects:
 - On AVR the last 16 bytes of the EEPROM hold the boot epoch, so the `pw_transfer` EEPROM resource shrinks from 4096 to 4080 bytes.
-- SAMD21 builds need the `FlashStorage` 1.0.0 library (installed by `install.sh` and the Library Manager `depends`).
 
-**Migration:** flash the new firmware and upgrade the daemon in the same maintenance window. After re-flashing a SAMD21 sketch or an ISP chip erase of an AVR, rotate `serial_shared_secret`, because the boot epoch restarts.
+**Migration:** flash the new firmware and upgrade the daemon in the same maintenance window. After an ISP chip erase of an AVR, rotate `serial_shared_secret`, because the boot epoch restarts.
 
 ### 4. Cloud authorization is deny-by-default (ADR-0007)
 
@@ -53,7 +52,7 @@ CI no longer forces `SERIAL_RX/TX_BUFFER_SIZE=256` for AVR. Sketches built by us
 
 ### 7. Transitional unary `FileSystemService.Write` retired (ADR-0008)
 
-`rpc.pb.FileSystemService/Write`, `message FileWrite`, `FileSystem.write()`, `FileSystem._onWrite()`, and the unused MCU SD-card HAL hooks (`bridge::hal::writeFile`, `bridge::hal::readFileChunk`) have been removed. MCU → Linux file writes now run exclusively over `pw_transfer` via `FileSystem.upload(path, data)` across AVR Mega 2560, SAMD21 MKR WiFi 1010, and ESP32-S3 Nano ESP32. `Bridge.transferClient()`, `FileSystemService.Remove`, `cloud_allow_file_write`, and MPU-local UBUS `mcubridge.file_write` are preserved.
+`rpc.pb.FileSystemService/Write`, `message FileWrite`, `FileSystem.write()`, `FileSystem._onWrite()`, and the unused MCU SD-card HAL hooks (`bridge::hal::writeFile`, `bridge::hal::readFileChunk`) have been removed. MCU → Linux file writes now run exclusively over `pw_transfer` via `FileSystem.upload(path, data)` across AVR Mega 2560 and ESP32-S3 Nano ESP32; SAMD21 is currently toolchain-only. `Bridge.transferClient()`, `FileSystemService.Remove`, `cloud_allow_file_write`, and MPU-local UBUS `mcubridge.file_write` are preserved.
 
 **Migration:** update Arduino sketches from `FileSystem.write(path, data)` to `FileSystem.upload(path, data)` (keeping the buffer alive until `FileSystem.uploadPending()` is false) and deploy firmware and daemon together.
 
@@ -68,15 +67,15 @@ CI no longer forces `SERIAL_RX/TX_BUFFER_SIZE=256` for AVR. Sketches built by us
   - malformed quoting no longer leaks a process slot;
   - process handles are the real PID instead of `pid & 0xFFFF`.
 - **Mailbox (PR #89).** Cloud messages are delivered to the MCU once. They were pushed *and* queued, and then read again by the sketch's polling. The examples poll only every 5 s as a fallback.
-- **Serial flow control (PR #90).** XOFF/XON thresholds now follow each core's RX buffer: AVR 48/16 B, SAMD/ESP32 192/64 B. This removes needless XOFF/XON bursts on 256-byte-buffer boards.
+- **Serial flow control (PR #90).** XOFF/XON thresholds now follow each core's RX buffer: AVR 48/16 B, ESP32 192/64 B. This removes needless XOFF/XON bursts on 256-byte-buffer boards.
 
 ## Features
 
 - **Cloud access to the AVR EEPROM (ADR-0007).** `EepromService.Read/Write` copies the EEPROM image (up to 4,080 bytes) between the gateway and the MCU. The client library adds `read_mcu_eeprom()` and `write_mcu_eeprom()`. It requires the `cloud_allow_eeprom_read` / `cloud_allow_eeprom_write` permissions and a gateway ACL rule; writes are not transactional.
-- **MCU → Linux uploads over `pw_transfer` (AVR, SAMD21, ESP32-S3; ADR-0007 / ADR-0008).** `FileSystem.upload(path, data)` sends files of any size up to `file_write_max_bytes` to the MPU storage, replacing the retired 64-byte `FileSystem.write()` RPC. Check `FileSystem.uploadPending()` / `lastUploadStatus()`.
+- **MCU → Linux uploads over `pw_transfer` (AVR and ESP32-S3; ADR-0007 / ADR-0008).** `FileSystem.upload(path, data)` sends files of any size up to `file_write_max_bytes` to the MPU storage, replacing the retired 64-byte `FileSystem.write()` RPC. Check `FileSystem.uploadPending()` / `lastUploadStatus()`.
 - **Standalone Gateway production packaging (Phase 4).** `mcubridge-gateway-cpp` adds `GNUInstallDirs` CMake install targets, a `--help` CLI flag, a hardened multi-stage OCI `Dockerfile` (+ scoped `Dockerfile.dockerignore`), a sandboxed Linux `systemd` unit (`deploy/mcubridge-gateway.service` + `mcubridge-gateway.env.example`), automated CI install/packaging verification, and consolidated cooperative `pw_transfer`/`pw_log` staging across CI build scripts (`tools/ci/arduino_toolchains.sh`).
-- **Tokenized `pw_log` across 32-bit targets (PR #104).** SAMD21, ESP32-S3, and host builds share the tokenized `pw_log` / `pw_tokenizer` pipeline with AVR, decoded end-to-end by `SerialTransport`.
-- **32-bit `FileSystem.upload()` parity & runtime stack watermarks (PR #103).** Cooperative `pw_transfer` uploads and runtime stack watermark telemetry operate across AVR (`simavr`), SAMD21 (`Renode`), and ESP32-S3 (`QEMU`).
+- **Tokenized `pw_log` across 32-bit targets (PR #104).** ESP32-S3 and host builds share the tokenized `pw_log` / `pw_tokenizer` pipeline with AVR, decoded end-to-end by `SerialTransport`.
+- **32-bit `FileSystem.upload()` parity & runtime stack watermarks (PR #103).** Cooperative `pw_transfer` uploads and runtime stack watermark telemetry operate across AVR (`simavr`) and ESP32-S3 (`QEMU`).
 - `pw_transfer` is the only MCU file-transfer architecture and is always active; no feature toggle or alternate transfer build exists.
 - simavr diagnostics (`avr_pigweed_port` #17/#18):
   - the runner reports the PC, SP and stack low-water mark on a crash;
@@ -90,5 +89,5 @@ CI no longer forces `SERIAL_RX/TX_BUFFER_SIZE=256` for AVR. Sketches built by us
 ## Known limitations
 
 - `LinkReset` is still accepted in plaintext, so an attacker on the transport can force resynchronisation (denial of service). Replaying a recorded session is no longer possible (ADR-0005).
-- Re-flashing a SAMD21 sketch or an ISP chip erase of an AVR resets the boot epoch behind the MCU nonce; rotate `serial_shared_secret` afterwards.
+- An ISP chip erase of an AVR resets the boot epoch behind the MCU nonce; rotate `serial_shared_secret` afterwards.
 - Any authenticated gateway client can address any device. With `topic_authorization` unset, all operations are allowed.

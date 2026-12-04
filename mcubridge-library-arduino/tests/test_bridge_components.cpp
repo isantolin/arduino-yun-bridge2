@@ -2,7 +2,9 @@
 #define ETL_FORCE_STD_INITIALIZER_LIST
 #endif
 
+#include <memory>
 #include <string_view>
+#include <utility>
 #include <SPI.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -763,6 +765,8 @@ void r22_run_handler_1(int32_t pid) {
 }
 
 int32_t s_r22_run_pid_2 = 0;
+int s_r22_move_only_run_result = 0;
+int s_r22_move_only_poll_result = 0;
 size_t s_r22_run_calls_2 = 0U;
 void r22_run_handler_2(int32_t pid) {
   s_r22_run_pid_2 = pid;
@@ -901,6 +905,16 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   Process.runAsync("no_cb", {}, ProcessType::ProcessRunHandler{});
   invoke_rpc_server_error(ba, kProcSvc, kRunMeth, pw::Status::Internal());
 
+  // A non-copyable closure must survive storage and be moved out on SERVER_ERROR.
+  s_r22_move_only_run_result = 0;
+  auto move_only_run = [state = std::make_unique<int>(55)](int32_t pid) mutable {
+    s_r22_move_only_run_result = *state + pid;
+  };
+  Process.runAsync("move_only", {},
+                   ProcessType::ProcessRunHandler(std::move(move_only_run)));
+  invoke_rpc_server_error(ba, kProcSvc, kRunMeth, pw::Status::Unavailable());
+  EXPECT_EQ(54, s_r22_move_only_run_result);
+
   // 4. Overlapping poll must NOT clobber active poll; original still completes.
   s_r22_poll_calls_1 = 0U;
   s_r22_poll_calls_2 = 0U;
@@ -954,6 +968,20 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   EXPECT_EQ(1U, s_r22_poll_calls_1);
   EXPECT_EQ(static_cast<int>(pw::Status::Internal().code()),
             static_cast<int>(s_r22_poll_status_1.code()));
+
+  s_r22_move_only_poll_result = 0;
+  auto move_only_poll =
+      [state = std::make_unique<int>(90)](
+          pw::Status status, uint16_t, pw::span<const uint8_t>,
+          pw::span<const uint8_t>) mutable {
+        s_r22_move_only_poll_result =
+            *state + static_cast<int>(status.code());
+      };
+  Process.poll(88,
+               ProcessType::ProcessPollHandler(std::move(move_only_poll)));
+  invoke_rpc_server_error(ba, kProcSvc, kPollMeth, pw::Status::Internal());
+  EXPECT_EQ(90 + static_cast<int>(pw::Status::Internal().code()),
+            s_r22_move_only_poll_result);
 
   // Cover poll on_error and !isRpcTxReady with invalid handler.
   Process.poll(77, ProcessType::ProcessPollHandler{});

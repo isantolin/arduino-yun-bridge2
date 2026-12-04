@@ -21,7 +21,7 @@ build --@pigweed//pw_assert:backend_impl=@pigweed//pw_assert_basic:impl
 build:arduino_host --@pigweed//pw_log:backend=@avr_pigweed_port//pw_log_avr:pw_log_avr
 build:arduino_host --@pigweed//pw_log:backend_impl=@avr_pigweed_port//pw_log_avr:pw_log_avr_impl
 build:arduino_host --@pigweed//pw_chrono:system_clock_backend=//tools/pw_chrono_arduino:host_system_clock
-build:arduino_host --@pigweed//pw_chrono:system_timer_backend=@avr_pigweed_port//pw_chrono_avr:pw_chrono_avr_system_timer
+build:arduino_host --@pigweed//pw_chrono:system_timer_backend=@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer
 
 # AVR firmware is implemented by the external AVR port. Keep the root
 # configuration explicit so `bazel build --config=avr @avr_pigweed_port//...`
@@ -38,7 +38,7 @@ build:avr --@pigweed//pw_assert:check_backend_impl=@avr_pigweed_port//pw_assert_
 build:avr --@pigweed//pw_log:backend=@avr_pigweed_port//pw_log_avr:pw_log_avr
 build:avr --@pigweed//pw_log:backend_impl=@avr_pigweed_port//pw_log_avr:pw_log_avr_impl
 build:avr --@pigweed//pw_chrono:system_clock_backend=@avr_pigweed_port//pw_chrono_avr:pw_chrono_avr_system_clock
-build:avr --@pigweed//pw_chrono:system_timer_backend=@avr_pigweed_port//pw_chrono_avr:pw_chrono_avr_system_timer
+build:avr --@pigweed//pw_chrono:system_timer_backend=@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer
 
 coverage --combined_report=lcov
 coverage --instrumentation_filter="^//mcubridge-gateway-cpp[/:],^//mcubridge-library-arduino[/:]"

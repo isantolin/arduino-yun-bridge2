@@ -117,8 +117,6 @@ cc_library(
         "@pigweed//pw_chrono:system_clock",
         "@pigweed//pw_chrono:system_timer",
         "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_timer_headers",
-        "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr_sources",
-        "@avr_pigweed_port//pw_spi_avr:pw_spi_avr_sources",
         "@pigweed//pw_containers:inline_queue",
         "@pigweed//pw_containers:intrusive_forward_list",
         "@pigweed//pw_containers:vector",

@@ -2,6 +2,7 @@
 #define ETL_FORCE_STD_INITIALIZER_LIST
 #endif
 
+#include <string_view>
 #include <SPI.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -284,7 +285,7 @@ TEST(BridgeComponents, ComponentExtendedOperations) {
   FileSystem.remove("test.txt");
 
   // Process
-  Process.runAsync("ls", pw::span<const etl::string_view>(),
+  Process.runAsync("ls", pw::span<const std::string_view>(),
                    etl::delegate<void(int32_t)>::create<dummy_process_run>());
   Process.kill(1);
   Process.poll(1, etl::delegate<void(
@@ -354,22 +355,22 @@ TEST(BridgeComponents, ProcessEdges) {
   // 5. Oversized arg failure
   etl::array<char, rpc::MAX_PAYLOAD_SIZE + 1> long_arg_storage = {};
   long_arg_storage.fill('a');
-  const etl::string_view oversized_arg(long_arg_storage.data(),
+  const std::string_view oversized_arg(long_arg_storage.data(),
                                        rpc::MAX_PAYLOAD_SIZE);
-  etl::array<etl::string_view, 2> overflow_args = {oversized_arg,
-                                                   etl::string_view("y")};
+  etl::array<std::string_view, 2> overflow_args = {oversized_arg,
+                                                   std::string_view("y")};
   Process.runAsync(
-      "x", pw::span<const etl::string_view>(overflow_args.data(), 2),
+      "x", pw::span<const std::string_view>(overflow_args.data(), 2),
       etl::delegate<void(int32_t)>::create<&capture_async_handler>());
   EXPECT_EQ(-1, s_captured_pid);
 
   // 6. Prepend-space capacity failure
   etl::array<char, rpc::MAX_PAYLOAD_SIZE> near_full_cmd = {};
   near_full_cmd.fill('c');
-  etl::array<etl::string_view, 1> single_arg = {etl::string_view("z")};
+  etl::array<std::string_view, 1> single_arg = {std::string_view("z")};
   Process.runAsync(
-      etl::string_view(near_full_cmd.data(), rpc::MAX_PAYLOAD_SIZE - 1U),
-      pw::span<const etl::string_view>(single_arg.data(), 1),
+      std::string_view(near_full_cmd.data(), rpc::MAX_PAYLOAD_SIZE - 1U),
+      pw::span<const std::string_view>(single_arg.data(), 1),
       etl::delegate<void(int32_t)>::create<&capture_async_handler>());
   EXPECT_EQ(-1, s_captured_pid);
 
@@ -415,9 +416,9 @@ TEST(BridgeComponents, ProcessEdges) {
 
   // 12. Non-empty args that fit into command_buffer (covers line 40 false
   // branch)
-  etl::string_view valid_args[1] = {etl::string_view("-la")};
+  std::string_view valid_args[1] = {std::string_view("-la")};
   Process.runAsync(
-      "ls", pw::span<const etl::string_view>(valid_args, 1),
+      "ls", pw::span<const std::string_view>(valid_args, 1),
       etl::delegate<void(int32_t)>::create<&capture_async_handler>());
 
   // 13. Send failure with valid and invalid handler (covers line 64)
@@ -439,7 +440,7 @@ TEST(BridgeComponents, ProcessEdges) {
   large_cmd_buf.fill('x');
   large_cmd_buf[59] = '\0';
   Process.runAsync(
-      etl::string_view(large_cmd_buf.data(), 59), {},
+      std::string_view(large_cmd_buf.data(), 59), {},
       etl::delegate<void(int32_t)>::create<&capture_async_handler>());
   ba.setSessionKeysReady(true);
   Process.kill(1);
@@ -497,9 +498,9 @@ TEST(BridgeComponents, ConsoleEdges) {
   Console.onLost();
 }
 
-static void dummy_ds_edge_handler(etl::string_view, pw::span<const uint8_t>) {}
+static void dummy_ds_edge_handler(std::string_view, pw::span<const uint8_t>) {}
 static bool s_ds_edge_called = false;
-static void dummy_ds_valid_handler(etl::string_view, pw::span<const uint8_t>) {
+static void dummy_ds_valid_handler(std::string_view, pw::span<const uint8_t>) {
   s_ds_edge_called = true;
 }
 
@@ -510,7 +511,7 @@ TEST(BridgeComponents, DatastoreEdges) {
   ba.setSynchronized();
 
   // Empty key/val
-  DataStore.set(etl::string_view(), pw::span<const uint8_t>());
+  DataStore.set(std::string_view(), pw::span<const uint8_t>());
   rpc_pb_DatastoreGetResponse ds_resp =
       rpc_pb_DatastoreGetResponse_init_default;
   DataStore._onResponse(ds_resp);
@@ -561,8 +562,8 @@ TEST(BridgeComponents, FilesystemEdges) {
   auto& ba = TestAccessor::create(Bridge);
 
   EXPECT_FALSE(
-      FileSystem.upload(etl::string_view(), pw::span<const uint8_t>()));
-  FileSystem.remove(etl::string_view());
+      FileSystem.upload(std::string_view(), pw::span<const uint8_t>()));
+  FileSystem.remove(std::string_view());
 
   ba.setTxEnabled(false);
   const uint8_t payload[] = {0x01U, 0x02U};
@@ -788,13 +789,13 @@ void r22_poll_handler_2(pw::Status status, uint16_t, pw::span<const uint8_t>,
 
 size_t s_r22_ds_calls_1 = 0U;
 uint8_t s_r22_ds_first_byte_1 = 0U;
-void r22_ds_handler_1(etl::string_view, pw::span<const uint8_t> val) {
+void r22_ds_handler_1(std::string_view, pw::span<const uint8_t> val) {
   ++s_r22_ds_calls_1;
   s_r22_ds_first_byte_1 = val.empty() ? 0U : val[0];
 }
 
 size_t s_r22_ds_calls_2 = 0U;
-void r22_ds_handler_2(etl::string_view, pw::span<const uint8_t>) {
+void r22_ds_handler_2(std::string_view, pw::span<const uint8_t>) {
   ++s_r22_ds_calls_2;
 }
 

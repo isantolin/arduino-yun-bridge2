@@ -232,6 +232,10 @@ for shared_file in \
   "${ROOT_DIR}/mcubridge-library-arduino/src/Bridge.cpp" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/hal/hal.h" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/hal/arduino_stream.h" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/pigweed_arduino_io.h" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/pigweed_arduino_io.cpp" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/pigweed_arduino_spi.h" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/pigweed_arduino_spi.cpp" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/services/SPIService.h" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/services/SPIService.cpp"; do
   if grep -E 'ARDUINO_ARCH|ARDUINO_AVR|__AVR__|PigweedAVR|avr_port::' "${shared_file}"; then
@@ -240,10 +244,9 @@ for shared_file in \
   fi
 done
 for samd_backend in \
-  "${ROOT_DIR}/tools/bazel/samd21/gpio_adc.cpp" \
   "${ROOT_DIR}/tools/bazel/samd21/diagnostics.cpp" \
-  "${ROOT_DIR}/tools/bazel/samd21/spi_backend.cpp" \
   "${ROOT_DIR}/tools/bazel/samd21/platform_transfer.cpp" \
+  "${ROOT_DIR}/tools/bazel/samd21/pin_count.cpp" \
   "${ROOT_DIR}/tools/bazel/samd21/system_clock_arduino.cpp" \
   "${ROOT_DIR}/tools/bazel/samd21/system_timer.cpp"; do
   [[ -f "${samd_backend}" ]] || {

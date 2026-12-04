@@ -225,4 +225,36 @@ if grep -R -n -E '@avr_pigweed_port_transfer|pw_transfer\.bzl|prepare_bridge_pig
   echo "ERROR: legacy Pigweed checkout or generated transfer repository remains." >&2
   exit 1
 fi
+# Bridge-facing APIs and services are architecture-neutral. Platform selection
+# belongs to Bazel; MCU-specific implementations live in backend source files.
+for shared_file in \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/Bridge.h" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/Bridge.cpp" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/hal.h" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/arduino_stream.h" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/services/SPIService.h" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/services/SPIService.cpp"; do
+  if grep -E 'ARDUINO_ARCH|ARDUINO_AVR|__AVR__|PigweedAVR|avr_port::' "${shared_file}"; then
+    echo "ERROR: architecture-specific implementation leaked into shared Bridge code: ${shared_file}" >&2
+    exit 1
+  fi
+done
+for samd_backend in \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/backends/gpio_adc_samd.cpp" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/backends/diagnostics_samd.cpp" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/services/backends/spi_backend_samd.cpp" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/services/backends/platform_transfer_samd.cpp"; do
+  [[ -f "${samd_backend}" ]] || {
+    echo "ERROR: SAMD-specific backend is missing: ${samd_backend}" >&2
+    exit 1
+  }
+done
+grep -Fq '":samd21_target": [' "${BRIDGE_BUILD}" || {
+  echo "ERROR: Bazel does not select SAMD backend sources explicitly." >&2
+  exit 1
+}
+grep -Fq '":samd21_target": []' "${BRIDGE_BUILD}" || {
+  echo "ERROR: Bazel does not exclude AVR-only source and dependency targets for SAMD." >&2
+  exit 1
+}
 echo "PASS: Bridge resolves one pinned Pigweed source using patches owned by the AVR port."

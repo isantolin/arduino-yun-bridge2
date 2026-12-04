@@ -45,20 +45,18 @@ constexpr uint8_t CURRENT_ARCH =
 }  // namespace
 
 bool isValidDigitalPin(uint32_t pin) {
-  if (pin >= digitalPinCount()) return false;
 #if defined(ARDUINO_ARCH_ESP32)
-  return digitalPinIsValid(static_cast<uint8_t>(pin));
+  return pin < digitalPinCount() && digitalPinIsValid(static_cast<uint8_t>(pin));
 #else
-  return true;
+  return pin < digitalPinCount();
 #endif
 }
 
 bool isValidDigitalOutputPin(uint32_t pin) {
-  if (!isValidDigitalPin(pin)) return false;
 #if defined(ARDUINO_ARCH_ESP32)
-  return digitalPinCanOutput(static_cast<uint8_t>(pin));
+  return isValidDigitalPin(pin) && digitalPinCanOutput(static_cast<uint8_t>(pin));
 #else
-  return true;
+  return isValidDigitalPin(pin);
 #endif
 }
 

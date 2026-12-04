@@ -515,11 +515,12 @@ TEST(BridgeComponents, DatastoreEdges) {
   DataStore._onResponse(ds_resp);
 
   // Pending gets full
-  auto dummy_handler =
-      DataStoreClass::GetHandler::create<&dummy_ds_edge_handler>();
   etl::array<int, 10> get_steps{};
   etl::for_each(get_steps.begin(), get_steps.end(),
-                [&](int) { DataStore.get("k", DataStoreClass::GetHandler(&dummy_ds_edge_handler)); });
+                [&](int) {
+                  DataStore.get(
+                      "k", DataStoreClass::GetHandler(&dummy_ds_edge_handler));
+                });
 
   // Valid handler with response
   DataStore.onLost();
@@ -537,7 +538,8 @@ TEST(BridgeComponents, DatastoreEdges) {
   // Invalid handler with synchronized bridge so handler gets pushed
   DataStore.onLost();
   DataStoreClass::GetHandler invalid_handler;
-  DataStore.get("k2", static_cast<decltype(invalid_handler)&&>(invalid_handler));
+  DataStore.get("k2",
+                static_cast<decltype(invalid_handler)&&>(invalid_handler));
   DataStore._onResponse(ds_resp);
 
   // Empty queue response

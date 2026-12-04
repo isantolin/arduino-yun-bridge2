@@ -18,8 +18,9 @@
 #include <utility>
 #include <vector>
 
-#include <openssl/ssl.h>
-#include <openssl/x509v3.h>
+#include <wolfssl/ssl.h>
+#include <wolfssl/wolfcrypt/asn.h>
+#include <wolfssl/openssl/x509v3.h>
 
 #include "pw_bytes/span.h"
 #include "pw_result/result.h"
@@ -125,29 +126,40 @@ inline bool IsValidPrincipalId(std::string_view id) {
   return true;
 }
 
-inline pw::Result<PeerIdentity> PeerIdentityFromCertificate(SSL* ssl) {
-  if (SSL_get_verify_result(ssl) != X509_V_OK) {
+inline pw::Result<PeerIdentity> PeerIdentityFromCertificate(WOLFSSL* ssl) {
+  if (wolfSSL_get_verify_result(ssl) != WOLFSSL_X509_V_OK) {
     return pw::Status::Unauthenticated();
   }
-  X509* certificate = SSL_get1_peer_certificate(ssl);
+  WOLFSSL_X509* certificate = wolfSSL_get_peer_certificate(ssl);
   if (certificate == nullptr) {
     return pw::Status::Unauthenticated();
   }
-  auto* names = static_cast<GENERAL_NAMES*>(
-      X509_get_ext_d2i(certificate, NID_subject_alt_name, nullptr, nullptr));
+  const unsigned int extension_flags =
+      wolfSSL_X509_get_extension_flags(certificate);
+  const unsigned int extended_key_usage =
+      wolfSSL_X509_get_extended_key_usage(certificate);
+  if ((extension_flags & WOLFSSL_EXFLAG_XKUSAGE) != 0U &&
+      (extended_key_usage &
+       (WOLFSSL_XKU_SSL_CLIENT | WOLFSSL_XKU_ANYEKU)) == 0U) {
+    wolfSSL_X509_free(certificate);
+    return pw::Status::Unauthenticated();
+  }
+  auto* names = static_cast<WOLFSSL_GENERAL_NAMES*>(
+      wolfSSL_X509_get_ext_d2i(certificate, WC_NID_subject_alt_name, nullptr,
+                               nullptr));
   std::optional<PeerIdentity> identity;
   size_t uri_san_count = 0;
   if (names != nullptr) {
-    for (int i = 0; i < sk_GENERAL_NAME_num(names); ++i) {
-      const GENERAL_NAME* name = sk_GENERAL_NAME_value(names, i);
-      if (name == nullptr || name->type != GEN_URI) continue;
+    for (int i = 0; i < wolfSSL_sk_GENERAL_NAME_num(names); ++i) {
+      const WOLFSSL_GENERAL_NAME* name = wolfSSL_sk_GENERAL_NAME_value(names, i);
+      if (name == nullptr || name->type != WOLFSSL_GEN_URI) continue;
       if (++uri_san_count != 1U) {
         identity.reset();
         break;
       }
-      const ASN1_IA5STRING* uri = name->d.uniformResourceIdentifier;
-      const unsigned char* raw = ASN1_STRING_get0_data(uri);
-      const int raw_size = ASN1_STRING_length(uri);
+      const WOLFSSL_ASN1_STRING* uri = name->d.uniformResourceIdentifier;
+      const unsigned char* raw = wolfSSL_ASN1_STRING_get0_data(uri);
+      const int raw_size = wolfSSL_ASN1_STRING_length(uri);
       if (raw == nullptr || raw_size <= 0) continue;
       const std::string_view value(reinterpret_cast<const char*>(raw),
                                    static_cast<size_t>(raw_size));
@@ -176,8 +188,8 @@ inline pw::Result<PeerIdentity> PeerIdentityFromCertificate(SSL* ssl) {
       identity = PeerIdentity{role, std::string(principal_id)};
     }
   }
-  GENERAL_NAMES_free(names);
-  X509_free(certificate);
+  wolfSSL_GENERAL_NAMES_free(names);
+  wolfSSL_X509_free(certificate);
   if (uri_san_count != 1U || !identity.has_value()) {
     return pw::Status::InvalidArgument();
   }

@@ -1,0 +1,9 @@
+package(default_visibility = ["//visibility:public"])
+
+# Arduino SAMD21 boards use the ARMv6-M Cortex-M0+ ISA.
+platform(
+    name = "samd21",
+    constraint_values = [
+        "@pigweed//pw_build/constraints/arm:cortex-m0plus",
+    ],
+)

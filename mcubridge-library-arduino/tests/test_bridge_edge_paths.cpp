@@ -830,6 +830,7 @@ TEST_F(BridgeEdgePathsFixture, AllTimersExpireAndEnterFault) {
   ba.startTimersForCoverage();
   ba.advanceTimerClock(300000U);
 
+  // The startup handshake deadline must move the FSM into its fault state.
   EXPECT_TRUE(ba.isFault());
 }
 

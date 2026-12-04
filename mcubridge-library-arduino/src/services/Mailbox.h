@@ -1,9 +1,6 @@
 #ifndef SERVICES_MAILBOX_H
 #define SERVICES_MAILBOX_H
 
-#ifndef ETL_FORCE_STD_INITIALIZER_LIST
-#define ETL_FORCE_STD_INITIALIZER_LIST
-#endif
 
 #include <pw_function/function.h>
 #include <pw_containers/inline_queue.h>

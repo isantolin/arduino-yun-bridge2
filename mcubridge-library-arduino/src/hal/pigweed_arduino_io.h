@@ -1,5 +1,8 @@
 #pragma once
 
+#include <Arduino.h>
+#undef min
+#undef max
 #include <stdint.h>
 
 #include <pw_analog/analog_input.h>

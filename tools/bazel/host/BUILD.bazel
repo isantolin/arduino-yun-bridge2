@@ -1,2 +1,2 @@
 package(default_visibility = ["//visibility:public"])
-exports_files(["platform_transfer.cpp"])
+exports_files(["diagnostics.cpp", "platform_transfer.cpp"])

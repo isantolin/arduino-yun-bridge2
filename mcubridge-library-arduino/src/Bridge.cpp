@@ -1011,15 +1011,14 @@ bool BridgeClass::awaitSynchronization(uint32_t timeout_ms,
                                        uint32_t poll_delay_ms) {
   const uint32_t start_ms = bridge::hal::nowMillis();
   const uint32_t step_ms = std::max<uint32_t>(poll_delay_ms, 1U);
-  while (!isSynchronized() &&
-         bridge::hal::nowMillis() - start_ms < timeout_ms) {
+  do {
     process();
     if (isSynchronized() ||
         bridge::hal::nowMillis() - start_ms >= timeout_ms) {
       break;
     }
     ::delay(step_ms);
-  }
+  } while (true);
   if (isSynchronized()) return true;
   enterSafeState();
   return false;

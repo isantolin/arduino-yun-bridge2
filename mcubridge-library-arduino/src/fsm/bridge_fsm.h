@@ -35,6 +35,7 @@ class BridgeFsm {
 
   bool is_started() const { return started_; }
   bool isSynchronized() const;
+  StateId state() const { return state_; }
 
  private:
   StateId state_ = StateId::STARTUP;

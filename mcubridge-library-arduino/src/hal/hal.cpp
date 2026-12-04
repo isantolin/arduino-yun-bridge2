@@ -14,9 +14,6 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #endif
-#if defined(ARDUINO_ARCH_SAMD)
-#include <FlashStorage.h>
-#endif
 
 #include "ArchTraits.h"
 #include "config/bridge_config.h"
@@ -29,12 +26,6 @@ extern char* __brkval;
 extern char __heap_start;
 }
 #endif
-#if defined(ARDUINO_ARCH_SAMD)
-extern "C" {
-extern uint32_t __bss_end__;
-extern uint32_t __StackTop;
-}
-#endif
 
 namespace bridge::hal {
 
@@ -44,7 +35,7 @@ using Traits = CurrentArchTraits;
 constexpr uint8_t CURRENT_ARCH =
     (Traits::id == ArchId::ARCH_AVR)     ? rpc::RPC_ARCH_AVR
     : (Traits::id == ArchId::ARCH_ESP32) ? rpc::RPC_ARCH_ESP32
-    : (Traits::id == ArchId::ARCH_SAMD || Traits::id == ArchId::ARCH_HOST)
+    : (Traits::id == ArchId::ARCH_HOST)
         ? rpc::RPC_ARCH_SAMD
         : 0;
 
@@ -125,13 +116,6 @@ uint32_t getFreeMemory() {
         (__brkval == 0 ? reinterpret_cast<uintptr_t>(&__heap_start)
                        : reinterpret_cast<uintptr_t>(__brkval)));
 #endif
-  } else if constexpr (Traits::id == ArchId::ARCH_SAMD) {
-#if defined(ARDUINO_ARCH_SAMD)
-    volatile uint8_t sp_probe = 0;
-    const uintptr_t sp_addr = reinterpret_cast<uintptr_t>(&sp_probe);
-    const uintptr_t bss_end = reinterpret_cast<uintptr_t>(&__bss_end__);
-    return (sp_addr > bss_end) ? static_cast<uint32_t>(sp_addr - bss_end) : 0U;
-#endif
   } else if constexpr (Traits::id == ArchId::ARCH_ESP32) {
 #if defined(ARDUINO_ARCH_ESP32)
     return static_cast<uint32_t>(ESP.getFreeHeap());
@@ -141,36 +125,10 @@ uint32_t getFreeMemory() {
 }
 
 static volatile uint32_t s_stack_canary = STACK_CANARY_VALUE;
-#if defined(ARDUINO_ARCH_SAMD)
-namespace {
-constexpr uint8_t kSamdStackPaintByte = 0xA5U;
-constexpr uintptr_t kSamdStackPaintSafetyBytes = 64U;
-bool s_samd_stack_painted = false;
-
-__attribute__((noinline)) void paintSamdFreeStack() {
-  volatile uint8_t sp_probe = 0;
-  const uintptr_t sp_addr = reinterpret_cast<uintptr_t>(&sp_probe);
-  const uintptr_t paint_start = reinterpret_cast<uintptr_t>(&__bss_end__);
-  if (sp_addr <= paint_start + kSamdStackPaintSafetyBytes) {
-    return;
-  }
-  const uintptr_t paint_end = sp_addr - kSamdStackPaintSafetyBytes;
-  uint8_t* ptr = reinterpret_cast<uint8_t*>(paint_start);
-  uint8_t* const end = reinterpret_cast<uint8_t*>(paint_end);
-  etl::fill(ptr, end, kSamdStackPaintByte);
-  s_samd_stack_painted = true;
-}
-}  // namespace
-#endif
-
 void initStackCanary() {
 #if defined(ARDUINO_ARCH_AVR)
   char* heap_ptr = (__brkval == 0 ? &__heap_start : __brkval);
   *reinterpret_cast<volatile uint32_t*>(heap_ptr) = STACK_CANARY_VALUE;
-#elif defined(ARDUINO_ARCH_SAMD)
-  if (!s_samd_stack_painted) {
-    paintSamdFreeStack();
-  }
 #endif
   s_stack_canary = STACK_CANARY_VALUE;
 }
@@ -187,21 +145,7 @@ bool checkStackOverflow() {
 }
 
 StackWatermark getStackWatermark() {
-#if defined(ARDUINO_ARCH_SAMD)
-  const uintptr_t bss_end = reinterpret_cast<uintptr_t>(&__bss_end__);
-  const uintptr_t stack_top = reinterpret_cast<uintptr_t>(&__StackTop);
-  if (!s_samd_stack_painted || stack_top <= bss_end) {
-    return {0U, 0U};
-  }
-  const uint32_t budget = static_cast<uint32_t>(stack_top - bss_end);
-  const uint8_t* const start = reinterpret_cast<const uint8_t*>(bss_end);
-  const uint8_t* const top = reinterpret_cast<const uint8_t*>(stack_top);
-  const uint8_t* const it = etl::find_if(
-      start, top, [](uint8_t b) { return b != kSamdStackPaintByte; });
-  const uint32_t untouched = static_cast<uint32_t>(it - start);
-  const uint32_t used = (budget >= untouched) ? (budget - untouched) : budget;
-  return {used, budget};
-#elif defined(ARDUINO_ARCH_ESP32)
+#if defined(ARDUINO_ARCH_ESP32)
   const uint32_t budget = static_cast<uint32_t>(getArduinoLoopTaskStackSize());
   const uint32_t min_free =
       static_cast<uint32_t>(uxTaskGetStackHighWaterMark(nullptr));
@@ -250,8 +194,7 @@ bool run_power_on_self_tests_impl() {
 }
 }  // namespace internal
 
-#if !defined(ARDUINO_ARCH_AVR) && !defined(ARDUINO_ARCH_SAMD) && \
-    !defined(ARDUINO_ARCH_ESP32)
+#if !defined(ARDUINO_ARCH_AVR) && !defined(ARDUINO_ARCH_ESP32)
 #define BRIDGE_HOST_WEAK __attribute__((weak))
 #else
 #define BRIDGE_HOST_WEAK
@@ -289,7 +232,7 @@ void init() {
   }
 }
 
-#if defined(ARDUINO_ARCH_AVR) || defined(ARDUINO_ARCH_SAMD)
+#if defined(ARDUINO_ARCH_AVR)
 namespace {
 // Boot epoch kept as two persisted copies (ADR-0005). The newest value is the
 // larger one; the increment overwrites the older copy, so a write torn by a
@@ -321,22 +264,6 @@ uint64_t linkBootEpoch() {
   EEPROM.get(kSlotB, slot_b);
   const LinkEpochUpdate update = next_link_epoch(slot_a, slot_b);
   EEPROM.put(update.write_slot_a ? kSlotA : kSlotB, update.next);
-  return update.next;
-}
-#elif defined(ARDUINO_ARCH_SAMD)
-// One NVM row per copy, so erasing one row never touches the other copy.
-// Re-flashing the sketch resets both rows (see ADR-0005 limitations).
-FlashStorage(link_epoch_slot_a, uint64_t);
-FlashStorage(link_epoch_slot_b, uint64_t);
-
-uint64_t linkBootEpoch() {
-  const LinkEpochUpdate update =
-      next_link_epoch(link_epoch_slot_a.read(), link_epoch_slot_b.read());
-  if (update.write_slot_a) {
-    link_epoch_slot_a.write(update.next);
-  } else {
-    link_epoch_slot_b.write(update.next);
-  }
   return update.next;
 }
 #else
@@ -406,7 +333,7 @@ void fillCapabilities(rpc_pb_Capabilities& caps) {
 #define BRIDGE_BOARD_NAME "LEONARDO"
 #elif defined(ARDUINO_AVR_UNO)
 #define BRIDGE_BOARD_NAME "UNO"
-#elif defined(ARDUINO_ARCH_SAMD)
+#elif defined(BRIDGE_HOST_BOARD_METADATA_SAMD)
 #define BRIDGE_BOARD_NAME "SAMD21"
 #elif defined(ARDUINO_ARCH_ESP32)
 #define BRIDGE_BOARD_NAME "ESP32"

@@ -19,7 +19,7 @@ if [ ! -d "$ARDUINO_LIBS/Embedded_Template_Library" ] || \
    [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_transfer/transfer_thread.h" ] || \
    [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_log_avr/log_avr.h" ] || \
    [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_log_backend/log_backend.h" ] || \
-   [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_chrono_avr/system_timer.h" ] || \
+   [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_chrono_cooperative/system_timer.h" ] || \
    [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_chrono_backend/system_timer_native.h" ] || \
    [ ! -f "$SRC_DIR/pb_common.h" ] || \
    [ ! -f "$SRC_DIR/pb_decode.h" ] || \

@@ -10,14 +10,9 @@
 
 #include "hal/hal.h"
 #include "security/security.h"
-#if defined(ARDUINO_ARCH_AVR)
-#include "pw_assert_avr/assert_avr.h"
-#endif
 #include "services/Console.h"
 #include "services/DataStore.h"
-#if defined(ARDUINO_ARCH_AVR) || defined(__AVR__)
-#include "services/EepromTransfer.h"
-#endif
+#include "services/PlatformTransfer.h"
 #include "services/FileSystem.h"
 #include "services/Mailbox.h"
 #include "services/Process.h"
@@ -42,14 +37,12 @@ pw::chrono::SystemClock::duration MillisecondsToSystemClockDuration(
   return Duration(static_cast<Duration::rep>(ticks));
 }
 
-#if defined(ARDUINO_ARCH_AVR)
 void BridgePanicHook(int) {
   // Assertions are fatal. Put all application outputs into their configured
   // safe state before the backend halts; never write raw bytes to the HDLC
   // UART.
   bridge::hal::forceSafeState();
 }
-#endif
 
 bool isLinkSyncRequest(const pw::rpc::PacketMeta& meta) {
   return meta.destination_is_server() &&
@@ -490,9 +483,7 @@ BridgeClass::BridgeClass(Stream& stream)
       _handshake_timer([this](pw::chrono::SystemClock::time_point) {
         _onHandshakeTimeout();
       }) {
-#if defined(ARDUINO_ARCH_AVR)
-  pw_assert_avr_SetPanicHook(BridgePanicHook);
-#endif
+bridge::hal::installPanicHook(BridgePanicHook);
 }
 
 BridgeClass::BridgeClass(HardwareSerial& serial)
@@ -526,13 +517,11 @@ void BridgeClass::_unregisterRpcServices() {
 BridgeClass::~BridgeClass() {
   // Detach external stream references first so teardown never performs I/O on
   // a stream whose lifetime has already ended.
-  pw_log_avr_SetLogSink(nullptr);
+  bridge::hal::setLogSink(nullptr);
   _stream = nullptr;
   _hardware_serial = nullptr;
   _arduino_stream.setStream(static_cast<Stream*>(nullptr));
-#if defined(ARDUINO_ARCH_AVR) || defined(__AVR__)
-  bridge::services::unregisterEepromTransferHandler(_transfer_service);
-#endif
+bridge::services::unregisterPlatformTransferHandler(_transfer_service);
 #if BRIDGE_ENABLE_FILESYSTEM
   FileSystemClass::unregisterUploadHandler(_transfer_service);
 #endif
@@ -636,14 +625,12 @@ void BridgeClass::begin(uint32_t baudrate, const char* secret) {
     return;
   }
 
-#if defined(ARDUINO_ARCH_AVR) || defined(__AVR__)
-  if (!bridge::services::registerEepromTransferHandler(_transfer_service,
-                                                       _transfer_thread)) {
+if (!bridge::services::registerPlatformTransferHandler(
+          _transfer_service, _transfer_thread)) {
     emitStatus(pw::Status::Unavailable());
     enterSafeState();
     return;
   }
-#endif
 #if BRIDGE_ENABLE_FILESYSTEM
   if (!FileSystemClass::registerUploadHandler(_transfer_service,
                                               _transfer_thread)) {

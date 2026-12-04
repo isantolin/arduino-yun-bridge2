@@ -142,8 +142,29 @@ jobs:
         with:
           submodules: recursive
       - uses: bazel-contrib/setup-bazel@0.15.0
+      - name: Download runtime dependency lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-dependencies
+          path: requirements
+      - uses: ./.github/actions/setup-python-tox
+        with:
+          install-buf: "false"
+          cache-suffix: bazel-avr-firmware
       - name: Build production Bridge firmware with Bazel
         run: bazel build --config=avr //mcubridge-library-arduino:bridge_firmware_mega2560
+      - name: Export ELF resource, tokenizer, and stack reports
+        run: >-
+          python tools/ci/export_bazel_firmware_reports.py
+          --skip-build
+          --output-dir arduino-logs/bazel/arduino-avr-mega/BridgeControl
+      - name: Upload Bazel AVR firmware reports
+        uses: actions/upload-artifact@v7
+        with:
+          name: bazel-avr-firmware-reports
+          path: arduino-logs/bazel
+          if-no-files-found: error
+          retention-days: 1
 
   bazel-esp32s3-toolchain:
     name: Bazel ESP32-S3 SDK Firmware Build
@@ -181,7 +202,7 @@ jobs:
   arduino-examples:
     name: Arduino Examples Compilation
     runs-on: ubuntu-26.04
-    needs: [tox-checks]
+    needs: [tox-checks, bazel-avr-firmware]
     # ~13 min with a warm Arduino cache; a cold cache (key hashes ci.yml and
     # install.sh) adds about 2 min of core installation.
     timeout-minutes: 25
@@ -228,6 +249,11 @@ jobs:
         with:
           install-buf: "true"
           cache-suffix: arduino-examples
+      - name: Download Bazel AVR firmware reports
+        uses: actions/download-artifact@v8
+        with:
+          name: bazel-avr-firmware-reports
+          path: arduino-logs/bazel
       - name: Compile Examples
         run: |
           mkdir -p arduino-build
@@ -236,7 +262,8 @@ jobs:
         run: >-
           .tox/arduino-examples/bin/pytest -n 0
           tools/ci/tests/test_firmware_resource_report.py
-          tools/ci/tests/test_check_token_database.py -q
+          tools/ci/tests/test_check_token_database.py
+          tools/ci/tests/test_export_bazel_firmware_reports.py -q
       - name: Compile BridgeControl for Arduino Mega 2560
         run: |
           MCUBRIDGE_PROTOCOL_GENERATED=1 PATH="$PWD/.tox/arduino-examples/bin:$PATH" bash tools/ci/compile_firmware.sh \

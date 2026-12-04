@@ -41,7 +41,7 @@ coverage --instrumentation_filter="^//mcubridge-gateway-cpp[/:],^//mcubridge-lib
 
 # SAMD21 uses Pigweed upstream ARM Cortex-M0+.
 build:samd21 --platforms=//platforms:samd21
-build:samd21 --cxxopt=-std=gnu++17
+build:samd21 --cxxopt=-std=gnu++20
 build:samd21 --@pigweed//pw_chrono:system_clock_backend=//tools/bazel/samd21:system_clock_arduino
 build:samd21 --@pigweed//pw_chrono:system_timer_backend=//tools/bazel/samd21:cooperative_system_timer
 build:samd21 --@pigweed//pw_sys_io:backend=@pigweed//pw_sys_io_arduino:pw_sys_io_arduino

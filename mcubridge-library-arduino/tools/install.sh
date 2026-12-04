@@ -165,8 +165,6 @@ install_dependency() {
 
 # --- [AUTO-GENERATED C++ DEPENDENCIES BEGIN] ---
 ETL_VERSION="20.49.0"
-NANOPB_VERSION="0.4.9.1"
-NANOPB_CORE_FILES=("pb.h" "pb_common.h" "pb_common.c" "pb_decode.h" "pb_decode.c" "pb_encode.h" "pb_encode.c")
 WOLFSSL_VERSION="5.8.4"
 WOLFSSL_SHA256="a3199eb282afdff6ed7ee438a175842a8c425a4264022019153e430def20ef96"
 FLASHSTORAGE_VERSION="1.0.0"
@@ -244,45 +242,8 @@ bash "${ROOT_DIR}/tools/ci/check_avr_pigweed_upstream_only.sh"
 )
 
 
-# --- Nanopb Core C Files ---
-# Since these are ignored by .gitignore, we download them dynamically if missing.
-install_nanopb_core() {
-    local target_dir="${LIB_ROOT}/src"
-    local version="nanopb-${NANOPB_VERSION}"
-    local base_url="https://raw.githubusercontent.com/nanopb/nanopb/${version}"
-    local files=("${NANOPB_CORE_FILES[@]}")
-
-    mkdir -p "$target_dir"
-    for f in "${files[@]}"; do
-        local dest="$target_dir/$f"
-        if [ ! -f "$dest" ]; then
-            echo "[INFO] Downloading Nanopb core file: $f..."
-            if ! download_zip "$f" "$base_url/$f" "$dest"; then
-                echo "[ERROR] Failed to download $f from $base_url/$f" >&2
-                return 1
-            fi
-        fi
-    done
-}
-
-install_nanopb_core
-
-# AVR uses 32-bit double while protobuf wire-format doubles remain fixed64.
-# Nanopb's opt-in conversion preserves the wire schema and converts at the
-# MCU boundary only. Keep this conditional in the vendored header so Arduino
-# IDE builds receive the same compatibility as CI builds.
-NANOPB_HEADER="${LIB_ROOT}/src/pb.h"
-AVR_DOUBLE_CONFIG='#if defined(__AVR__) && !defined(PB_CONVERT_DOUBLE_FLOAT)
-#define PB_CONVERT_DOUBLE_FLOAT 1
-#endif'
-if ! grep -qF "$AVR_DOUBLE_CONFIG" "$NANOPB_HEADER"; then
-    tmp_header=$(mktemp "${NANOPB_HEADER}.XXXXXX")
-    {
-        printf '%s\n\n' "$AVR_DOUBLE_CONFIG"
-        cat "$NANOPB_HEADER"
-    } > "$tmp_header"
-    mv "$tmp_header" "$NANOPB_HEADER"
-fi
+# Nanopb runtime is installed once from the AVR port's Bazel export above.
+# The McuBridge sources consume that library; no second local C runtime is staged.
 
 if [ ! -d "${LIB_ROOT}/src" ]; then
     echo "[ERROR] Source directory not found: ${LIB_ROOT}/src" >&2

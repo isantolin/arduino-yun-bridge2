@@ -2,6 +2,7 @@
 #define ETL_FORCE_STD_INITIALIZER_LIST
 #endif
 
+#include <string_view>
 #include "services/Process.h"
 
 #include <etl/algorithm.h>
@@ -18,8 +19,8 @@ constexpr int32_t kProcessInvalidPid = -1;
 
 }  // namespace
 
-void ProcessClass::runAsync(etl::string_view cmd,
-                            pw::span<const etl::string_view> args,
+void ProcessClass::runAsync(std::string_view cmd,
+                            pw::span<const std::string_view> args,
                             typename ProcessClass::ProcessRunHandler handler) {
   if (Process._run_call.active()) {
     Bridge.emitStatus(pw::Status::ResourceExhausted());
@@ -50,7 +51,7 @@ void ProcessClass::runAsync(etl::string_view cmd,
   rpc_pb_ProcessRunAsync p = rpc_pb_ProcessRunAsync_init_default;
   bridge::pb::copy_string(
       p.command, sizeof(p.command),
-      etl::string_view(command_buffer.data(), command_buffer.size()));
+      std::string_view(command_buffer.data(), command_buffer.size()));
 
   if (!Bridge.isRpcTxReady()) {
     Bridge.emitStatus(pw::Status::Unavailable());

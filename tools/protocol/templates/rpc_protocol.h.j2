@@ -12,13 +12,12 @@
 #include <stdint.h>
 #include <array>
 
-#ifndef RPC_PROGMEM
-#if defined(__AVR__) || defined(ARDUINO_ARCH_AVR)
-#include <avr/pgmspace.h>
-#define RPC_PROGMEM PROGMEM
-#else
-#define RPC_PROGMEM
+#include <Arduino.h>
+#ifndef PROGMEM
+#define PROGMEM
 #endif
+#ifndef RPC_PROGMEM
+#define RPC_PROGMEM PROGMEM
 #endif
 
 namespace rpc {

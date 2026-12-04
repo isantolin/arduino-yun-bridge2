@@ -105,7 +105,7 @@ install_dependency() {
            grep -qxF "$url" "$target_base/$name/$INSTALL_MARKER" && \
            { [ -f "$target_base/$name/$check_file" ] || \
              [ -f "$target_base/$name/src/$check_file" ] || \
-             [ -f "$target_base/$name/etl/$check_file" ]; }; then
+             [ -f "$target_base/$name/src/$check_file" ]; }; then
             echo "[INFO] $name already installed."
             exit 0
         fi
@@ -164,7 +164,6 @@ install_dependency() {
 }
 
 # --- [AUTO-GENERATED C++ DEPENDENCIES BEGIN] ---
-ETL_VERSION="20.49.0"
 WOLFSSL_VERSION="5.8.4"
 WOLFSSL_SHA256="a3199eb282afdff6ed7ee438a175842a8c425a4264022019153e430def20ef96"
 FLASHSTORAGE_VERSION="1.0.0"
@@ -173,18 +172,7 @@ FLASHSTORAGE_SHA256="2f5a349e1c5dc4ec7f7e22268c0f998af3f471b98ed873abd6e671ac679
 
 # 1. Official Dependencies (Library Manager)
 # Install and patch dependencies in LIB_DIR directly.
-rm -rf "$LIB_DIR/Embedded_Template_Library_ETL"
-install_dependency "Embedded_Template_Library" "https://codeload.github.com/ETLCPP/etl/zip/refs/tags/${ETL_VERSION}" "include/etl/algorithm.h" "$LIB_DIR"
-if [ -d "$LIB_DIR/Embedded_Template_Library" ]; then
-    mkdir -p "$LIB_DIR/Embedded_Template_Library/src"
-    cp -ru "$LIB_DIR/Embedded_Template_Library/include/"* "$LIB_DIR/Embedded_Template_Library/src/" 2>/dev/null || true
-    cp -ru "$LIB_DIR/Embedded_Template_Library/include/"* "$LIB_DIR/Embedded_Template_Library/" 2>/dev/null || true
-    if [ -f "$LIB_DIR/Embedded_Template_Library/arduino/Embedded_Template_Library.h" ]; then
-        cp "$LIB_DIR/Embedded_Template_Library/arduino/Embedded_Template_Library.h" "$LIB_DIR/Embedded_Template_Library/src/Embedded_Template_Library.h"
-        cp "$LIB_DIR/Embedded_Template_Library/arduino/Embedded_Template_Library.h" "$LIB_DIR/Embedded_Template_Library/Embedded_Template_Library.h"
     fi
-    if ! grep -q "includes=" "$LIB_DIR/Embedded_Template_Library/library.properties" 2>/dev/null; then
-        echo "includes=Embedded_Template_Library.h,etl/algorithm.h" >> "$LIB_DIR/Embedded_Template_Library/library.properties"
     fi
 fi
 

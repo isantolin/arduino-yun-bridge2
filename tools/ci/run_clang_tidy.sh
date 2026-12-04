@@ -13,7 +13,6 @@ python3 "${ROOT_DIR}/tools/arduino_core_metadata.py" \
     --write-header "${METADATA_DIR}/ArduinoCoreMetadata.h"
 
 # Ensure Arduino libraries are present
-if [ ! -d "$ARDUINO_LIBS/Embedded_Template_Library" ] || \
    [ ! -f "$ARDUINO_LIBS/wolfssl/src/user_settings.h" ] || \
    [ ! -d "$ARDUINO_LIBS/PigweedAVR/src/pw_transfer" ] || \
    [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_transfer/transfer_thread.h" ] || \
@@ -31,7 +30,6 @@ fi
 # shellcheck source=tools/ci/arduino_toolchains.sh
 source "${ROOT_DIR}/tools/ci/arduino_toolchains.sh"
 
-ETL_INC="$ARDUINO_LIBS/Embedded_Template_Library/src"
 WOLFSSL_INC="$ARDUINO_LIBS/wolfssl/src"
 stage_cooperative_pw_transfer "$METADATA_DIR/pw_transfer" "$ARDUINO_LIBS"
 
@@ -42,7 +40,6 @@ INCLUDES=(
     "-I${ARDUINO_LIBS}/Nanopb/src"
     "-I${METADATA_DIR}"
     "-I${STUB_DIR}"
-    "-isystem${ETL_INC}"
     "-isystem${WOLFSSL_INC}"
     "-isystem${ARDUINO_LIBS}/wolfssl"
     "${PW_HOST_INC_FLAGS[@]}"
@@ -52,8 +49,6 @@ COMPILE_FLAGS=(
     "-std=c++17"
     "-DPROGMEM="
     "-DPB_PROTO_HEADER_VERSION=40"
-    "-DETL_NO_STL"
-    "-DETL_FORCE_STD_INITIALIZER_LIST"
     "-DWOLFSSL_USER_SETTINGS"
     "-DPW_RPC_USE_GLOBAL_MUTEX=0"
     "${PW_COOPERATIVE_DEFINES[@]}"

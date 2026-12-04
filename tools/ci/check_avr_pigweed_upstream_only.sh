@@ -203,6 +203,9 @@ if grep -n -E 'ETL_NO_STL|ETL_FORCE_STD_INITIALIZER_LIST|Embedded_Template_Libra
     "${ROOT_DIR}/mcubridge-library-arduino/library.properties" \
     "${ROOT_DIR}/tools/ci/compile_firmware.sh" \
     "${ROOT_DIR}/tools/ci/arduino_toolchains.sh" \
+    "${ROOT_DIR}/tools/ci/run_clang_tidy.sh" \
+    "${ROOT_DIR}/mcubridge-library-arduino/tools/install.sh" \
+    "${ROOT_DIR}/tools/protocol/templates/rpc_protocol.h.j2" \
     "${ROOT_DIR}/tools/arduino_stub/BUILD.bazel"; then
   echo "ERROR: ETL remains in production dependency or build metadata." >&2
   exit 1

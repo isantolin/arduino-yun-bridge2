@@ -93,8 +93,17 @@ cc_library(
         ],
         allow_empty = True,
     ),
-    copts = HOST_COPTS,
-    defines = HOST_DEFINES,
+    # Host diagnostics and feature defaults must never leak into MCU
+    # configurations. Firmware compilation gets its board configuration from
+    # the selected Bazel platform/toolchain.
+    copts = select({
+        ":host_target": HOST_COPTS,
+        "//conditions:default": [],
+    }),
+    defines = select({
+        ":host_target": HOST_DEFINES,
+        "//conditions:default": [],
+    }),
     includes = [
         "src",
         "src/config",

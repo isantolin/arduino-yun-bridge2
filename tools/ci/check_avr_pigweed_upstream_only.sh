@@ -251,52 +251,51 @@ for shared_file in \
     exit 1
   fi
 done
-# SAMD21 is a real Bazel compile target, not a toolchain-only placeholder.
-grep -Fq 'name = "samd21_target"' "${BRIDGE_BUILD}" || {
-  echo "ERROR: Bridge SAMD21 Bazel configuration is missing." >&2
+# SAMD21 remains an ARM toolchain platform only; no Bridge firmware backend
+# or Arduino SAMD build is claimed until Pigweed upstream provides the APIs.
+grep -Fq 'target_compatible_with = select({' "${BRIDGE_BUILD}" || {
+  echo "ERROR: SAMD21 Bridge firmware target is not explicitly marked unsupported." >&2
   exit 1
 }
-if grep -Fq 'target_compatible_with = select' "${BRIDGE_BUILD}"; then
-  echo "ERROR: Bridge firmware must not mark SAMD21 incompatible." >&2
+grep -Fq '":samd21_target": ["@platforms//:incompatible"]' "${BRIDGE_BUILD}" || {
+  echo "ERROR: SAMD21 Bridge firmware must remain incompatible until upstream support exists." >&2
+  exit 1
+}
+if grep -E 'tools/bazel/samd21|pw_transfer_cooperative|arduino_stub_samd|ARDUINO_ARCH_SAMD=1' "${BRIDGE_BUILD}"; then
+  echo "ERROR: local SAMD backend or Arduino architecture define remains in the Bridge Bazel graph." >&2
   exit 1
 fi
-for samd_file in \
-  "${ROOT_DIR}/tools/bazel/samd21/BUILD.bazel" \
-  "${ROOT_DIR}/tools/bazel/samd21/diagnostics.cpp" \
-  "${ROOT_DIR}/tools/bazel/samd21/platform_transfer.cpp" \
-  "${ROOT_DIR}/tools/bazel/samd21/pigweed_cooperative_transfer_target.patch" \
-  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/backends/samd/pin_count.cpp" \
-  "${ROOT_DIR}/tools/arduino_stub/ArduinoStubsSAMD.cpp" \
-  "${ROOT_DIR}/tools/arduino_stub/include/FlashStorage.h"; do
-  [[ -f "${samd_file}" ]] || {
-    echo "ERROR: Required SAMD21 backend file is missing: ${samd_file}" >&2
-    exit 1
-  }
-done
-grep -Fq '"@pigweed//pw_transfer:pw_transfer_cooperative"' "${BRIDGE_BUILD}" || {
-  echo "ERROR: SAMD21 must use the generic cooperative Pigweed Transfer target." >&2
+[[ ! -d "${ROOT_DIR}/tools/bazel/samd21" ]] || {
+  echo "ERROR: local SAMD backend package must not exist." >&2
   exit 1
 }
-grep -Fq '"//tools/arduino_stub:arduino_stub_samd"' "${BRIDGE_BUILD}" || {
-  echo "ERROR: SAMD21 must use its own Arduino compile stub." >&2
+grep -Fq '"@pigweed//pw_toolchain/arm_clang:arm_clang_cc_toolchain_cortex-m0plus"' "${MODULE}" || {
+  echo "ERROR: upstream Cortex-M0+ toolchain is not registered." >&2
   exit 1
 }
-grep -Fq 'build:samd21 --@pigweed//pw_sys_io:backend=@pigweed//pw_sys_io_arduino:pw_sys_io_arduino' "${ROOT_DIR}/.bazelrc" || {
-  echo "ERROR: SAMD21 must select Pigweed's Arduino sys_io backend." >&2
+grep -Fq 'build:samd21 --platforms=//platforms:samd21' "${ROOT_DIR}/.bazelrc" || {
+  echo "ERROR: SAMD21 Bazel config does not select its ARM platform." >&2
   exit 1
 }
-grep -Fq 'build:samd21 --@pigweed//pw_chrono:system_timer_backend=@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer' "${ROOT_DIR}/.bazelrc" || {
-  echo "ERROR: SAMD21 must use the shared MCU cooperative timer backend." >&2
-  exit 1
-}
-if awk '
-  /deps = \[/ && !found_deps { found_deps = 1 }
-  found_deps && /":samd21_target": \[/ { in_samd = 1; next }
-  in_samd && /\/\/conditions:default/ { exit }
-  in_samd { print }
-' "${BRIDGE_BUILD}" | grep -Eq '@avr_pigweed_port//pw_(assert_avr|log_avr|transfer_avr|spi_avr|digital_io_avr|analog_avr)'; then
-  echo "ERROR: SAMD21 dependency selection includes an AVR-specific backend." >&2
+if grep -E '^build:samd21 .*(@pigweed//pw_(chrono|sys_io):backend|tools/bazel/samd21)' "${ROOT_DIR}/.bazelrc"; then
+  echo "ERROR: SAMD21 Bazel config still selects a local hardware backend." >&2
   exit 1
 fi
-
-echo "PASS: Bridge uses shared Pigweed Arduino facades and a real SAMD21 Bazel compile target."
+grep -Fq '":samd21_mcu"' "${ROOT_DIR}/platforms/BUILD.bazel" || {
+  echo "ERROR: SAMD21 platform is not uniquely identified apart from generic Cortex-M0+." >&2
+  exit 1
+}
+if grep -Fq '"ARDUINO_ARCH_SAMD=1"' "${ROOT_DIR}/tools/arduino_stub/BUILD.bazel"; then
+  echo "ERROR: host emulation must not impersonate the SAMD architecture." >&2
+  exit 1
+fi
+[[ ! -e "${ROOT_DIR}/tools/arduino_stub/include/FlashStorage.h" ]] || {
+  echo "ERROR: obsolete SAMD FlashStorage stub remains." >&2
+  exit 1
+}
+if grep -n -E 'arduino:samd|samd_toolchain_props|build_pigweed_archive_samd|PW_SAMD' \
+  "${TOOLCHAIN_SCRIPT}" "${ROOT_DIR}/tools/ci/compile_firmware.sh" "${ROOT_DIR}/tools/ci/ci_arduino.sh" "${ROOT_DIR}/.github/workflows/ci.yml"; then
+  echo "ERROR: active Arduino SAMD firmware build path remains." >&2
+  exit 1
+fi
+echo "PASS: Bridge resolves one pinned Pigweed source; SAMD21 remains ARM-toolchain-only without local backends."

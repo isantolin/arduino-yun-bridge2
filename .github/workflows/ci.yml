@@ -160,7 +160,7 @@ jobs:
           # Arduino package mirrors intermittently return HTTP 5xx for large toolchains.
           # Retry the idempotent core installation; do not skip a missing platform.
           for attempt in 1 2 3 4 5; do
-            if arduino-cli core install arduino:avr arduino:samd && bash tools/ci/install_espressif_core.sh; then
+            if arduino-cli core install arduino:avr && bash tools/ci/install_espressif_core.sh; then
               break
             fi
             if [ "$attempt" -eq 5 ]; then
@@ -172,7 +172,7 @@ jobs:
             sleep "$delay"
           done
           arduino-cli lib install "Embedded Template Library ETL"
-          arduino-cli lib install WiFiNINA "FlashStorage@1.0.0"
+          arduino-cli lib install WiFiNINA
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -326,10 +326,6 @@ jobs:
           submodules: recursive
       - uses: ./.github/actions/setup-ccache
       - uses: bazel-contrib/setup-bazel@0.15.0
-      - name: Validate Pigweed upstream SAMD21 Cortex-M0+ toolchain
-        run: bazel build --config=samd21 //tools/bazel:samd21_toolchain_probe
-      - name: Compile shared Bridge library for SAMD21 with Bazel
-        run: bazel build --config=samd21 //mcubridge-library-arduino:bridge_lib
       - uses: ./.github/actions/setup-protoc
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
@@ -550,8 +546,10 @@ jobs:
             build/simavr/**/*.ltrans*.s
           if-no-files-found: ignore
 
+  # Paused until Pigweed upstream provides the required SAMD21 hardware APIs.
   renode-emulation:
-    name: Renode ARM Emulation (Arduino MKR WiFi 1010)
+    if: ${{ false }}
+    name: Renode SAMD21 Emulation (paused: upstream backend unavailable)
     runs-on: ubuntu-26.04
     needs: [tox-checks, gateway-cpp]
     timeout-minutes: 15
@@ -584,8 +582,8 @@ jobs:
       - name: Install Arduino SAMD Core & Libraries
         run: |
           arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
-          arduino-cli core install arduino:samd
-          arduino-cli lib install WiFiNINA "Embedded Template Library ETL" "FlashStorage@1.0.0"
+
+          arduino-cli lib install WiFiNINA "Embedded Template Library ETL"
       - name: Install Renode
         uses: ./.github/actions/setup-renode
       - name: Download standalone Gateway binary
@@ -701,8 +699,10 @@ jobs:
             build/qemu/**/tokens.csv
           if-no-files-found: ignore
 
+  # The three-node mesh currently requires the unavailable SAMD21 firmware.
   fleet-mesh-emulation:
-    name: Master Fleet Mesh Emulation (simavr + Renode + QEMU)
+    if: ${{ false }}
+    name: Master Fleet Mesh Emulation (paused: SAMD21 upstream support unavailable)
     runs-on: ubuntu-26.04
     needs: [tox-checks, gateway-cpp]
     timeout-minutes: 25
@@ -730,16 +730,16 @@ jobs:
           cache-suffix: fleet-mesh
       - name: Setup System Packages & Tools
         run: |
-          bash tools/ci/apt_update_with_fallback.sh libgcrypt20 libpixman-1-0 libsdl2-2.0-0 libslirp0 gcc-avr avr-libc gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
+          bash tools/ci/apt_update_with_fallback.sh libgcrypt20 libpixman-1-0 libsdl2-2.0-0 libslirp0 gcc-avr avr-libc
           BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
           echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
       - name: Install Arduino Cores & Libraries
         run: |
           arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
           arduino-cli core install arduino:avr
-          arduino-cli core install arduino:samd
+
           bash tools/ci/install_espressif_core.sh
-          arduino-cli lib install WiFiNINA "Embedded Template Library ETL" "FlashStorage@1.0.0"
+          arduino-cli lib install WiFiNINA "Embedded Template Library ETL"
           python -m pip install pyserial esptool
       - name: Install Renode
         uses: ./.github/actions/setup-renode

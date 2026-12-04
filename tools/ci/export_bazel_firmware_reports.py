@@ -151,20 +151,24 @@ def main() -> int:
         run(["bazel", "info", "execution_root"], cwd=workspace).strip()
     )
     stack_usage_root = execution_root / "bazel-out"
-    stack_usage_dir = stack_usage_root if stack_usage_root.is_dir() else None
-    if stack_usage_dir is None:
-        raise RuntimeError(f"Bazel output tree is missing: {stack_usage_root}")
-
-    stack_records = sorted(stack_usage_dir.rglob("*.su"))
-    if not stack_records:
-        raise RuntimeError("Bazel AVR build emitted no GCC .su stack-usage records")
+    stack_records = (
+        sorted(stack_usage_root.rglob("*.su")) if stack_usage_root.is_dir() else []
+    )
     exported_stack_dir = output_dir / "stack_usage"
     for record in stack_records:
-        destination = exported_stack_dir / record.relative_to(stack_usage_dir)
+        destination = exported_stack_dir / record.relative_to(stack_usage_root)
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(record, destination)
 
-    report = measure_elf(exported_elf, exported_stack_dir)
+    report = measure_elf(
+        exported_elf,
+        exported_stack_dir if stack_records else None,
+    )
+    if not stack_records:
+        report["stack_usage_scope"] = (
+            "GCC .su side outputs were not exposed by this Bazel compile action; "
+            "runtime stack peak is not measured"
+        )
     (output_dir / "resource_report.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",

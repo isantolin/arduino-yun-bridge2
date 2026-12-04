@@ -71,6 +71,8 @@ jobs:
         with:
           submodules: recursive
       - uses: bazel-contrib/setup-bazel@0.15.0
+      - name: Initialize pinned Bazel before Tox protocol generation
+        run: bazel --version
       - uses: ./.github/actions/setup-arduino-cache
         if: matrix.env == 'cppcheck' || matrix.env == 'lint'
         with:

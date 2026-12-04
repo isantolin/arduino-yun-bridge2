@@ -102,6 +102,21 @@ cc_library(
     deps = ["@@//mcubridge-library-arduino:wolfssl_user_settings"],
     visibility = ["//visibility:public"],
 )
+
+# Linux Gateway TLS uses the full wolfSSL stack; keep it separate from the
+# MCU's WOLFCRYPT_ONLY build settings and compile the pinned upstream sources.
+cc_library(
+    name = "wolfssl_tls",
+    srcs = glob(["src/*.c", "src/wolfcrypt/src/*.c"]),
+    hdrs = glob(["src/**/*.h"]),
+    includes = ["src"],
+    defines = [
+        "WOLFSSL_TLS13",
+        "OPENSSL_EXTRA",
+        "WOLFSSL_ALT_NAMES",
+    ],
+    visibility = ["//visibility:public"],
+)
 """,
     patch_cmds = ["rm -f src/user_settings.h"],
     sha256 = "a3199eb282afdff6ed7ee438a175842a8c425a4264022019153e430def20ef96",

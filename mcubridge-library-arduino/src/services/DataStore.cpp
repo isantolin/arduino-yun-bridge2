@@ -2,6 +2,7 @@
 #define ETL_FORCE_STD_INITIALIZER_LIST
 #endif
 
+#include <string_view>
 #include "services/DataStore.h"
 
 #include <pw_span/span.h>
@@ -10,7 +11,7 @@
 
 #if BRIDGE_ENABLE_DATASTORE
 
-void DataStoreClass::set(etl::string_view key, pw::span<const uint8_t> value) {
+void DataStoreClass::set(std::string_view key, pw::span<const uint8_t> value) {
   if (!Bridge.isRpcTxReady()) {
     Bridge.emitStatus(pw::Status::Unavailable());
     return;
@@ -22,7 +23,7 @@ void DataStoreClass::set(etl::string_view key, pw::span<const uint8_t> value) {
   (void)Bridge.dataStoreClient().Put(p);
 }
 
-void DataStoreClass::get(etl::string_view key,
+void DataStoreClass::get(std::string_view key,
                          typename DataStoreClass::GetHandler handler) {
   if (_get_call.active() || !Bridge.isRpcTxReady()) {
     Bridge.emitStatus(_get_call.active() ? pw::Status::ResourceExhausted()
@@ -51,7 +52,7 @@ void DataStoreClass::_onResponse(const rpc_pb_DatastoreGetResponse& msg,
   if (_pending_get_handler.is_valid()) {
     GetHandler handler = _pending_get_handler;
     _pending_get_handler = {};
-    handler(etl::string_view(),
+    handler(std::string_view(),
             pw::span<const uint8_t>(msg.value.bytes, msg.value.size));
   }
 }

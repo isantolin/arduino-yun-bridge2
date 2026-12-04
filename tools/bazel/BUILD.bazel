@@ -5,6 +5,8 @@ cc_library(
     srcs = ["samd21_toolchain_probe.cc"],
     target_compatible_with = ["//platforms:samd21_mcu"],
     deps = [
+        "@pigweed//pw_cpu_exception_cortex_m:cpu_state",
+        "@pigweed//pw_cpu_exception_cortex_m:util",
         "@pigweed//pw_containers:vector",
         "@pigweed//pw_function",
         "@pigweed//pw_hdlc",

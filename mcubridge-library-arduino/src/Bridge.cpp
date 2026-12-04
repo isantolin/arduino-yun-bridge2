@@ -1,5 +1,6 @@
 #define PW_LOG_MODULE_NAME "BRG"
 
+#include <utility>
 #include <array>
 #include <string_view>
 #include "Bridge.h"
@@ -736,7 +737,7 @@ void BridgeClass::_serialTask() {
     if (!read_result.ok())
       return false;  // no data: DoRead never returns 0 bytes OK
     const pw::ConstByteSpan rx_span = read_result.value();
-    etl::for_each(rx_span.begin(), rx_span.end(),
+    std::for_each(rx_span.begin(), rx_span.end(),
                   [this](const pw::ByteSpan::element_type b) {
                     auto result = _hdlc_decoder.Process(b);
                     if (result.ok()) {
@@ -1012,7 +1013,7 @@ bool BridgeClass::awaitSynchronization(uint32_t timeout_ms,
   const uint32_t step_ms = std::max<uint32_t>(poll_delay_ms, 1U);
   uint8_t cursor = 0U;
   uint8_t sentinel = 0U;
-  (void)etl::find_if(etl::fixed_iterator<uint8_t*>(&cursor),
+  (void)std::find_if(etl::fixed_iterator<uint8_t*>(&cursor),
                      etl::fixed_iterator<uint8_t*>(&sentinel),
                      [this, start_ms, timeout_ms, step_ms](uint8_t) {
                        process();
@@ -1036,7 +1037,7 @@ void BridgeClass::enterSafeState() {
   _clearLinkSession();
   bridge::hal::forceSafeState();
   resetPinRuntimeModesToSafeState();
-  etl::for_each(_safety_pins.begin(), _safety_pins.end(),
+  std::for_each(_safety_pins.begin(), _safety_pins.end(),
                 [](const SafetyPinEntry& entry) {
                   bridge::hal::applySafetyPin(entry.pin, entry.state);
                   setPinRuntimeModeForSafety(entry.pin, entry.state);
@@ -1049,7 +1050,7 @@ void BridgeClass::enterSafeState() {
 
 void BridgeClass::registerSafetyPin(uint8_t pin, SafetyPinState state) {
   auto it =
-      etl::find_if(_safety_pins.begin(), _safety_pins.end(),
+      std::find_if(_safety_pins.begin(), _safety_pins.end(),
                    [pin](const SafetyPinEntry& e) { return e.pin == pin; });
   if (it != _safety_pins.end()) {
     it->state = state;
@@ -1164,7 +1165,7 @@ pw::Status BridgeClass::_handleAnalogWrite(const rpc_pb_AnalogWrite& m) {
   if (!isValidDigitalOutputPin(m.pin)) return pw::Status::InvalidArgument();
   const uint8_t pin = static_cast<uint8_t>(m.pin);
   const uint8_t duty =
-      static_cast<uint8_t>(etl::clamp<uint32_t>(m.value, 0UL, 255UL));
+      static_cast<uint8_t>(std::clamp<uint32_t>(m.value, 0UL, 255UL));
   // Pigweed pw_analog models ADC inputs only; Arduino PWM remains the
   // platform-owned output peripheral until an upstream PWM API exists.
   ::analogWrite(pin, static_cast<int>(duty));
@@ -1187,7 +1188,7 @@ void BridgeClass::_handlePinSubscribe(
     return;
   }
 
-  auto it = etl::find_if(
+  auto it = std::find_if(
       _pin_subscriptions.begin(), _pin_subscriptions.end(),
       [pin = m.pin](const PinSubscription& sub) { return sub.pin == pin; });
   if (!m.enabled) {
@@ -1221,9 +1222,9 @@ void BridgeClass::_handlePinSubscribe(
     it->last_report_ms = 0;
   }
 
-  _pin_stream_writer = etl::move(writer);
+  _pin_stream_writer = std::move(writer);
   const bool any_active =
-      etl::any_of(_pin_subscriptions.begin(), _pin_subscriptions.end(),
+      std::any_of(_pin_subscriptions.begin(), _pin_subscriptions.end(),
                   [](const PinSubscription& sub) { return sub.active; });
   if (!any_active) {
     (void)_pin_stream_writer.Finish(pw::OkStatus());
@@ -1311,7 +1312,7 @@ void BridgeClass::_handleLinkReset() {
 void BridgeClass::_subscriptionTask() {
   if (!isSynchronized()) return;
   const uint32_t now = bridge::hal::nowMillis();
-  etl::for_each(
+  std::for_each(
       _pin_subscriptions.begin(), _pin_subscriptions.end(),
       [this, now](PinSubscription& sub) {
         if (!sub.active) return;

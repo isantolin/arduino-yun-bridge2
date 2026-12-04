@@ -21,19 +21,3 @@ cc_library(
 )
 
 
-cc_library(
-    name = "arduino_stub_samd",
-    srcs = [
-        "ArduinoStubsSAMD.cpp",
-        "BridgeFaultInjection.cpp",
-    ],
-    hdrs = glob(["include/**/*.h", "include/**/*.hpp"], allow_empty = True),
-    defines = [
-        "ARDUINO=100",
-        "ARDUINO_ARCH_SAMD=1",
-        "ARDUINO_STUB_CUSTOM_MILLIS=1",
-    ],
-    includes = ["include"],
-    deps = ["@etl"],
-    visibility = ["//visibility:public"],
-)

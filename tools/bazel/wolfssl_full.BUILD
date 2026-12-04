@@ -30,11 +30,18 @@ cc_library(
             "src/*.c",
             "wolfcrypt/src/*.c",
         ],
+        # The Gateway uses stream TLS, not DTLS or the packet sniffer. These
+        # translation units are either unrelated or included by ssl.c itself.
         # Single-precision architecture implementations are selected by
-        # wolfSSL's configure system and some include generated/adjacent C
-        # sources directly. This generic Linux build uses the portable TFM
-        # implementations instead.
-        exclude = ["wolfcrypt/src/sp_*.c"],
+        # wolfSSL's configure system; use portable TFM on Linux.
+        exclude = [
+            "src/bio.c",
+            "src/conf.c",
+            "src/dtls.c",
+            "src/dtls13.c",
+            "src/sniffer*.c",
+            "wolfcrypt/src/sp_*.c",
+        ],
     ),
     hdrs = glob(["wolfssl/**/*.h"]),
     includes = ["."],
@@ -45,6 +52,8 @@ cc_library(
         "HAVE_TLS_EXTENSIONS",
         "HAVE_SUPPORTED_CURVES",
         "HAVE_ECC",
+        "ECC_TIMING_RESISTANT",
+        "WC_RSA_BLINDING",
         "HAVE_AESGCM",
         "HAVE_HKDF",
         "WOLFSSL_HKDF",

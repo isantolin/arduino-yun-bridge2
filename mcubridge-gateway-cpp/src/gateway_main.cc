@@ -1253,8 +1253,6 @@ struct SessionTask {
                sizeof(handshake_timeout));
     setsockopt(client_fd, SOL_SOCKET, SO_SNDTIMEO, &handshake_timeout,
                sizeof(handshake_timeout));
-    wolfSSL_set_mode(ssl, WOLFSSL_MODE_ENABLE_PARTIAL_WRITE |
-                          WOLFSSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
     if (wolfSSL_accept(ssl) != 1) {
       metrics_ref.client_rejections_total.Increment();
       PW_LOG_WARN("event=client_rejected reason=tls_handshake_failed");

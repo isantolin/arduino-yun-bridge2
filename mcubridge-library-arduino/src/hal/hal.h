@@ -52,14 +52,6 @@ inline uint32_t nowMillis() {
 void forceSafeState();
 
 /**
- * @brief Portable memory fence to prevent compiler reordering in critical
- * paths.
- */
-inline __attribute__((always_inline)) void memory_fence() {
-  asm volatile("" ::: "memory");
-}
-
-/**
  * @brief Kick/reset the hardware watchdog timer.
  */
 void watchdog_kick();
@@ -180,23 +172,5 @@ uint64_t linkBootEpoch();
 [[noreturn]] void enterBootloader();
 
 }  // namespace bridge::hal
-
-// [SIL-2] Atomic Block Abstraction
-#if defined(ARDUINO_ARCH_AVR)
-#include <util/atomic.h>
-#define BRIDGE_ATOMIC_BLOCK ATOMIC_BLOCK(ATOMIC_RESTORESTATE)
-#else
-struct BridgeAtomicGuard {
-  BridgeAtomicGuard() {
-    noInterrupts();
-    asm volatile("" ::: "memory");
-  }
-  ~BridgeAtomicGuard() {
-    asm volatile("" ::: "memory");
-    interrupts();
-  }
-};
-#define BRIDGE_ATOMIC_BLOCK if (BridgeAtomicGuard _guard{}; true)
-#endif
 
 #endif  // BRIDGE_HAL_H

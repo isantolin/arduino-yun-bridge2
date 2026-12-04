@@ -37,6 +37,10 @@ grep -Fq '"@pigweed//pw_transfer:pw_transfer_avr"' "${BRIDGE_BUILD}" || {
   echo "ERROR: Bridge does not consume canonical upstream pw_transfer target." >&2
   exit 1
 }
+if grep -R -n -E 'BRIDGE_ATOMIC_BLOCK|memory_fence' "${ROOT_DIR}/mcubridge-library-arduino/src"; then
+  echo "ERROR: unused Bridge-local atomic or memory-fence wrapper remains." >&2
+  exit 1
+fi
 if grep -Eq 'pigweed_extension\.bzl|use_extension\([^)]*pigweed|pigweed_patches|tools/bazel/pigweed_patches' "${MODULE}" "${PORT_MODULE}"; then
   echo "ERROR: obsolete generated Pigweed repository or Bridge patch mirror remains." >&2
   exit 1

@@ -483,7 +483,7 @@ void fillCapabilities(rpc_pb_Capabilities& caps) {
   }
 
   Traits::reset();
-  bridge::hal::memory_fence();
+  asm volatile("" ::: "memory");
   __builtin_trap();
 }
 

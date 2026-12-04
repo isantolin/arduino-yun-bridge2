@@ -25,6 +25,18 @@ grep -Fq '"//third_party/avr_pigweed_port/patches:0001-avr-pw-transfer-and-proto
 grep -Fq '"//third_party/avr_pigweed_port/patches:0002-avr-bzlmod-repository-mapping.patch"' "${MODULE}"
 grep -Fq '"//third_party/avr_pigweed_port/patches:0003b-avr-pw-transfer-bazel-targets.patch"' "${MODULE}"
 grep -Fq '"//third_party/avr_pigweed_port/patches:0003c-cooperative-transfer-registration.patch"' "${MODULE}"
+if grep -Fq 'register_toolchains("//:esp32s3_cc_toolchain_registration")' "${PORT_MODULE}"; then
+  echo "ERROR: Xtensa toolchain must not be globally registered for AVR-only consumers." >&2
+  exit 1
+fi
+[[ -f "${PORT_ROOT}/tools/bazel/esp32s3_toolchain/BUILD.bazel" ]] || {
+  echo "ERROR: ESP32-S3 toolchain is not isolated in its own Bazel package." >&2
+  exit 1
+}
+grep -Fq 'build:esp32s3_target --extra_toolchains=//tools/bazel/esp32s3_toolchain:esp32s3_cc_toolchain_registration' "${PORT_ROOT}/.bazelrc" || {
+  echo "ERROR: ESP32-S3 toolchain is not selected only by its target config." >&2
+  exit 1
+}
 grep -Fq '"@avr_pigweed_port//pw_stream_avr:pw_stream_avr"' "${BRIDGE_BUILD}" || {
   echo "ERROR: Bridge does not consume the AVR port-owned Arduino Stream adapter." >&2
   exit 1

@@ -260,7 +260,7 @@ jobs:
   # Validate the upstream ARMv6-M compiler independently of Bridge firmware.
   # This deliberately does not build or link any SAMD hardware backend.
   samd21-toolchain:
-    name: SAMD21 ARMv6-M Toolchain Probe
+    name: SAMD21 Pigweed Portable API Compile
     runs-on: ubuntu-26.04
     needs: [tox-checks]
     timeout-minutes: 10
@@ -269,8 +269,8 @@ jobs:
         with:
           submodules: recursive
       - uses: bazel-contrib/setup-bazel@0.15.0
-      - name: Compile the ARMv6-M toolchain probe
-        run: bazel build --config=samd21 //tools/bazel:samd21_toolchain_probe
+      - name: Compile upstream Pigweed portable APIs for ARMv6-M
+        run: bazel build --config=samd21 //tools/bazel:samd21_pigweed_portable_probe
 
   unified-tests:
     name: Unified Host Tests & Coverage

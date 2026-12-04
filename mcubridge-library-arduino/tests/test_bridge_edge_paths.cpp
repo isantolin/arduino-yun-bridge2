@@ -5,6 +5,7 @@
 #ifndef BRIDGE_ENABLE_TEST_INTERFACE
 #define BRIDGE_ENABLE_TEST_INTERFACE
 #endif
+#include <string_view>
 #include <Arduino.h>
 #include <etl/exception.h>
 #include <string.h>
@@ -43,7 +44,7 @@ class BridgeEdgePathsFixture : public testing::Test {
 
 namespace {
 
-void on_datastore_get(etl::string_view, pw::span<const uint8_t>) {}
+void on_datastore_get(std::string_view, pw::span<const uint8_t>) {}
 void on_process_run(int32_t) {}
 void on_process_poll(pw::Status, uint16_t, pw::span<const uint8_t>,
                      pw::span<const uint8_t>) {}
@@ -167,7 +168,7 @@ TEST_F(BridgeEdgePathsFixture, DispatchValidPayloadHandlersUniqueSeq) {
                   rpc_pb_DatastoreGetResponse_fields, ds_resp);
 
   // 15. ProcessRunAsync response
-  Process.runAsync("ls", pw::span<const etl::string_view>(),
+  Process.runAsync("ls", pw::span<const std::string_view>(),
                    ProcessType::ProcessRunHandler::create<on_process_run>());
   rpc_pb_ProcessRunAsyncResponse pr_resp =
       rpc_pb_ProcessRunAsyncResponse_init_default;
@@ -226,7 +227,7 @@ TEST_F(BridgeEdgePathsFixture, DispatchMalformedPayloadPaths) {
   // Malformed responses
   DataStore.get("edge_key",
                 DataStoreType::GetHandler::create<on_datastore_get>());
-  Process.runAsync("ls", pw::span<const etl::string_view>(),
+  Process.runAsync("ls", pw::span<const std::string_view>(),
                    ProcessType::ProcessRunHandler::create<on_process_run>());
   Process.poll(123, ProcessType::ProcessPollHandler::create<on_process_poll>());
   pw::rpc::internal::Packet bad_pkt(
@@ -498,7 +499,7 @@ TEST_F(BridgeEdgePathsFixture, ServiceCapacityAndSendFailEdges) {
   Bridge.enterSafeState();
   DataStore.get(
       "key",
-      etl::delegate<void(etl::string_view,
+      etl::delegate<void(std::string_view,
                          pw::span<const uint8_t>)>::create<on_datastore_get>());
   Process.poll(123, ProcessType::ProcessPollHandler::create<on_process_poll>());
   EXPECT_FALSE(Bridge.isSynchronized());

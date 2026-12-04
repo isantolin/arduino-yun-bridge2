@@ -10,6 +10,7 @@
 #include <etl/utility.h>
 #include <pw_assert/assert.h>
 #include <pw_bytes/endian.h>
+#include <pw_chrono_cooperative/system_timer.h>
 
 #include "hal/hal.h"
 #include "hal/pigweed_arduino_io.h"
@@ -715,7 +716,7 @@ pw::ByteSpan BridgeClass::_mutableHdlcFrameData(
   PW_ASSERT(frame_offset <= _hdlc_rx_storage.size());
   const size_t offset = static_cast<size_t>(frame_offset);
   PW_ASSERT(frame_data.size() <= _hdlc_rx_storage.size() - offset);
-  return pw::ByteSpan(_hdlc_rx_storage.data() + offset, frame_data.size());
+  return {_hdlc_rx_storage.data() + offset, frame_data.size()};
 }
 
 void BridgeClass::_serialTask() {

@@ -626,7 +626,7 @@ void BridgeClass::begin(uint32_t baudrate, const char* secret) {
   bridge::hal::init();
   resetPinRuntimeModesToSafeState();
   if (!_fsm.is_started()) _fsm.start();
-  _fsm.receive(bridge::fsm::EvReset());
+  _fsm.receive(bridge::fsm::Event::kReset);
 
   if (secret_too_long) {
     emitStatus(pw::Status::InvalidArgument());
@@ -1044,7 +1044,7 @@ void BridgeClass::enterSafeState() {
                 });
   _setFlag(FLAG_TX_ENABLED, false);
   _setFlag(FLAG_SERIAL_XOFF, false);
-  _fsm.receive(bridge::fsm::EvReset());
+  _fsm.receive(bridge::fsm::Event::kReset);
   _notifyObservers(bridge::SystemEvent::SAFE_STATE_ENTERED);
 }
 
@@ -1088,7 +1088,7 @@ void BridgeClass::_sendFlowControl(bool xoff) {
 
 void BridgeClass::_onHandshakeTimeout() {
   if (_fsm.isSynchronized()) return;
-  _fsm.receive(bridge::fsm::EvTimeout());
+  _fsm.receive(bridge::fsm::Event::kTimeout);
   _setFlag(FLAG_TX_ENABLED, false);
 }
 
@@ -1096,21 +1096,21 @@ void BridgeClass::_onBaudrateChange() {
   if (_pending_baudrate > 0) {
     if (_hardware_serial) _hardware_serial->begin(_pending_baudrate);
     _pending_baudrate = 0;
-    _fsm.receive(bridge::fsm::EvBaudrateApplied());
+    _fsm.receive(bridge::fsm::Event::kBaudrateApplied);
   }
 }
 
 void BridgeClass::_handleSetBaudrate(const rpc_pb_SetBaudratePacket& msg) {
   if (msg.baudrate == 0 || msg.baudrate == _pending_baudrate) return;
   _pending_baudrate = msg.baudrate;
-  _fsm.receive(bridge::fsm::EvBaudrateChange());
+  _fsm.receive(bridge::fsm::Event::kBaudrateChange);
   _baudrate_timer.InvokeAfter(MillisecondsToSystemClockDuration(
       bridge::config::BAUDRATE_CHANGE_DELAY_MS));
 }
 
 void BridgeClass::_handleEnterBootloader(const rpc_pb_EnterBootloader& msg) {
   if (msg.magic == rpc::RPC_BOOTLOADER_MAGIC) {
-    _fsm.receive(bridge::fsm::EvEnterBootloader());
+    _fsm.receive(bridge::fsm::Event::kEnterBootloader);
     _bootloader_timer.InvokeAfter(MillisecondsToSystemClockDuration(
         bridge::config::BOOTLOADER_DELAY_MS));
   }
@@ -1242,7 +1242,7 @@ void BridgeClass::_handleLinkSync(const rpc_pb_LinkSync& request,
           : request.tag.size == rpc::RPC_HANDSHAKE_TAG_LENGTH;
   if (!nonce_valid || !tag_shape_valid) {
     _clearLinkSession();
-    _fsm.receive(bridge::fsm::EvHandshakeFailed());
+    _fsm.receive(bridge::fsm::Event::kHandshakeFailed);
     emitStatus(pw::Status::InvalidArgument());
     return;
   }
@@ -1255,7 +1255,7 @@ void BridgeClass::_handleLinkSync(const rpc_pb_LinkSync& request,
             pw::span<const uint8_t>(request.nonce.bytes, request.nonce.size),
             pw::span<const uint8_t>(request.tag.bytes, request.tag.size))) {
       _clearLinkSession();
-      _fsm.receive(bridge::fsm::EvHandshakeFailed());
+      _fsm.receive(bridge::fsm::Event::kHandshakeFailed);
       emitStatus(pw::Status::Unauthenticated());
       return;
     }
@@ -1282,7 +1282,7 @@ void BridgeClass::_handleLinkSync(const rpc_pb_LinkSync& request,
                                pw::span<uint8_t>(_session_aead_keys));
     if (!session_keys_ok) {
       _clearLinkSession();
-      _fsm.receive(bridge::fsm::EvHandshakeFailed());
+      _fsm.receive(bridge::fsm::Event::kHandshakeFailed);
       emitStatus(pw::Status::Internal());
       return;
     }
@@ -1294,8 +1294,8 @@ void BridgeClass::_handleLinkSync(const rpc_pb_LinkSync& request,
   } else {
     _clearLinkSession();
   }
-  _fsm.receive(bridge::fsm::EvHandshakeStart());
-  _fsm.receive(bridge::fsm::EvHandshakeComplete());
+  _fsm.receive(bridge::fsm::Event::kHandshakeStart);
+  _fsm.receive(bridge::fsm::Event::kHandshakeComplete);
   _setFlag(FLAG_TX_ENABLED, true);
   _handshake_timer.Cancel();
 }
@@ -1303,7 +1303,7 @@ void BridgeClass::_handleLinkSync(const rpc_pb_LinkSync& request,
 void BridgeClass::_handleLinkReset() {
   _clearLinkSession();
   _setFlag(FLAG_TX_ENABLED, true);
-  _fsm.receive(bridge::fsm::EvReset());
+  _fsm.receive(bridge::fsm::Event::kReset);
   _notifyObservers(bridge::SystemEvent::UNSYNCHRONIZED);
   _handshake_timer.InvokeAfter(
       MillisecondsToSystemClockDuration(_response_timeout_ms));

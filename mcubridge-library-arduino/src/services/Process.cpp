@@ -115,7 +115,8 @@ void ProcessClass::_onRunAsyncResponse(
     return;
   }
   if (_pending_run_handler != nullptr) {
-    ProcessRunHandler handler = static_cast<decltype(_pending_run_handler)&&>(_pending_run_handler);
+    ProcessRunHandler handler =
+        static_cast<decltype(_pending_run_handler)&&>(_pending_run_handler);
     _pending_run_handler = {};
     handler(static_cast<int32_t>(msg.pid));
   }
@@ -137,7 +138,8 @@ void ProcessClass::_onPollResponse(const rpc_pb_ProcessPollResponse& msg,
     return;
   }
   if (_pending_poll_handler != nullptr) {
-    ProcessPollHandler handler = static_cast<decltype(_pending_poll_handler)&&>(_pending_poll_handler);
+    ProcessPollHandler handler =
+        static_cast<decltype(_pending_poll_handler)&&>(_pending_poll_handler);
     _pending_poll_handler = {};
     handler(
         pw::Status(static_cast<pw::Status::Code>(msg.status)), msg.exit_code,

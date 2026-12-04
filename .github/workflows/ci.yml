@@ -77,8 +77,6 @@ jobs:
           cache-scope: avr
       - uses: ./.github/actions/setup-protoc
         if: matrix.env == 'lint' || matrix.env == 'typecheck' || matrix.env == 'codebase-auditor'
-      - uses: bazel-contrib/setup-bazel@0.15.0
-        if: matrix.env == 'lint' || matrix.env == 'typecheck' || matrix.env == 'codebase-auditor'
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:

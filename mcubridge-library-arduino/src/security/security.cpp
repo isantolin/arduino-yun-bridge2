@@ -172,8 +172,10 @@ bool is_handshake_message_length(size_t length) {
 bool concat_handshake_nonces(pw::span<const uint8_t> host_nonce,
                              pw::span<const uint8_t> mcu_nonce,
                              std::array<uint8_t, kHandshakePairLength>& out) {
-  const bool valid = (host_nonce.size() == RPC_HANDSHAKE_NONCE_LENGTH) &
-                     (mcu_nonce.size() == RPC_HANDSHAKE_NONCE_LENGTH);
+  const bool valid =
+      (static_cast<unsigned>(host_nonce.size() == RPC_HANDSHAKE_NONCE_LENGTH) &
+       static_cast<unsigned>(mcu_nonce.size() == RPC_HANDSHAKE_NONCE_LENGTH)) !=
+      0U;
   if (!valid) return false;
   std::copy(host_nonce.begin(), host_nonce.end(), out.begin());
   std::copy(mcu_nonce.begin(), mcu_nonce.end(),
@@ -186,8 +188,10 @@ bool derive_handshake_tag(pw::span<const uint8_t> secret,
                           pw::span<const uint8_t> info,
                           pw::span<uint8_t> out_tag) {
   const bool invalid_message = !is_handshake_message_length(nonce.size());
-  const bool invalid_dimensions = secret.empty() | invalid_message |
-                                  (out_tag.size() < RPC_HANDSHAKE_TAG_LENGTH);
+  const bool invalid_dimensions =
+      (static_cast<unsigned>(secret.empty()) |
+       static_cast<unsigned>(invalid_message) |
+       static_cast<unsigned>(out_tag.size() < RPC_HANDSHAKE_TAG_LENGTH)) != 0U;
   if (invalid_dimensions) {
     secure_zero(out_tag);
     return false;
@@ -252,10 +256,11 @@ bool aead_encrypt(pw::span<const uint8_t> key, pw::span<const uint8_t> nonce,
                   pw::span<const uint8_t> aad,
                   pw::span<const uint8_t> plaintext,
                   pw::span<uint8_t> ciphertext, pw::span<uint8_t> tag) {
-  const bool invalid_dimensions = (key.size() != RPC_AEAD_KEY_SIZE) |
-                                  (nonce.size() != RPC_AEAD_NONCE_SIZE) |
-                                  (ciphertext.size() < plaintext.size()) |
-                                  (tag.size() != RPC_AEAD_TAG_SIZE);
+  const bool invalid_dimensions =
+      (static_cast<unsigned>(key.size() != RPC_AEAD_KEY_SIZE) |
+       static_cast<unsigned>(nonce.size() != RPC_AEAD_NONCE_SIZE) |
+       static_cast<unsigned>(ciphertext.size() < plaintext.size()) |
+       static_cast<unsigned>(tag.size() != RPC_AEAD_TAG_SIZE)) != 0U;
   if (invalid_dimensions) {
     secure_zero(ciphertext);
     secure_zero(tag);
@@ -333,10 +338,11 @@ bool aead_decrypt(pw::span<const uint8_t> key, pw::span<const uint8_t> nonce,
                   pw::span<const uint8_t> aad,
                   pw::span<const uint8_t> ciphertext,
                   pw::span<const uint8_t> tag, pw::span<uint8_t> plaintext) {
-  const bool invalid_dimensions = (key.size() != RPC_AEAD_KEY_SIZE) |
-                                  (nonce.size() != RPC_AEAD_NONCE_SIZE) |
-                                  (ciphertext.size() > plaintext.size()) |
-                                  (tag.size() != RPC_AEAD_TAG_SIZE);
+  const bool invalid_dimensions =
+      (static_cast<unsigned>(key.size() != RPC_AEAD_KEY_SIZE) |
+       static_cast<unsigned>(nonce.size() != RPC_AEAD_NONCE_SIZE) |
+       static_cast<unsigned>(ciphertext.size() > plaintext.size()) |
+       static_cast<unsigned>(tag.size() != RPC_AEAD_TAG_SIZE)) != 0U;
   if (invalid_dimensions) {
     secure_zero(plaintext);
     return false;
@@ -382,8 +388,10 @@ bool handshake_verify_tag(pw::span<const uint8_t> secret,
                           pw::span<const uint8_t> nonce,
                           pw::span<const uint8_t> received_tag) {
   const bool invalid_dimensions =
-      secret.empty() | (nonce.size() != RPC_HANDSHAKE_NONCE_LENGTH) |
-      (received_tag.size() != RPC_HANDSHAKE_TAG_LENGTH);
+      (static_cast<unsigned>(secret.empty()) |
+       static_cast<unsigned>(nonce.size() != RPC_HANDSHAKE_NONCE_LENGTH) |
+       static_cast<unsigned>(received_tag.size() != RPC_HANDSHAKE_TAG_LENGTH)) !=
+      0U;
   if (invalid_dimensions) return false;
 
   const auto info = copy_progmem(RPC_HANDSHAKE_HKDF_INFO_AUTH);

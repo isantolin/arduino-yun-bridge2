@@ -470,7 +470,7 @@ static constexpr std::array<uint8_t, RPC_AEAD_TAG_SIZE> kat_aead_tag PROGMEM = {
   wc_Sha256Final(&sha, digest.data());
   wc_Sha256Free(&sha);
   const bool ok =
-      etl::equal(digest.begin(), digest.end(), sha_expected.begin());
+      std::equal(digest.begin(), digest.end(), sha_expected.begin());
   secure_zero(pw::span<uint8_t>(digest));
   return ok;
 }
@@ -481,7 +481,7 @@ static constexpr std::array<uint8_t, RPC_AEAD_TAG_SIZE> kat_aead_tag PROGMEM = {
   const auto hmac_expected = copy_progmem(kat_hmac_expected);
   std::array<uint8_t, RPC_SHA256_DIGEST_SIZE> hmac_result = {};
   bool ok = compute_hmac_sha256(hmac_key, hmac_data, hmac_result);
-  ok = combine_ok(ok, etl::equal(hmac_result.begin(), hmac_result.end(),
+  ok = combine_ok(ok, std::equal(hmac_result.begin(), hmac_result.end(),
                                  hmac_expected.begin()));
   secure_zero(pw::span<uint8_t>(hmac_result));
   return ok;
@@ -499,7 +499,7 @@ static constexpr std::array<uint8_t, RPC_AEAD_TAG_SIZE> kat_aead_tag PROGMEM = {
   bool ok = handshake_generate_tag(handshake_secret, handshake_nonce,
                                    handshake_request);
   ok = combine_ok(ok,
-                  etl::equal(handshake_request.begin(), handshake_request.end(),
+                  std::equal(handshake_request.begin(), handshake_request.end(),
                              handshake_request_expected.begin()));
   ok = combine_ok(ok, handshake_verify_tag(handshake_secret, handshake_nonce,
                                            handshake_request_expected));
@@ -508,7 +508,7 @@ static constexpr std::array<uint8_t, RPC_AEAD_TAG_SIZE> kat_aead_tag PROGMEM = {
                           handshake_secret, handshake_nonce,
                           handshake_mcu_nonce, handshake_response));
   ok = combine_ok(
-      ok, etl::equal(handshake_response.begin(), handshake_response.end(),
+      ok, std::equal(handshake_response.begin(), handshake_response.end(),
                      handshake_response_expected.begin()));
   secure_zero(pw::span<uint8_t>(handshake_request));
   secure_zero(pw::span<uint8_t>(handshake_response));
@@ -522,7 +522,7 @@ static constexpr std::array<uint8_t, RPC_AEAD_TAG_SIZE> kat_aead_tag PROGMEM = {
   std::array<uint8_t, RPC_HANDSHAKE_NONCE_LENGTH> derived = {};
   bool ok = derive_mcu_nonce(secret, zero_counter, derived);
   ok = combine_ok(ok,
-                  etl::equal(derived.begin(), derived.end(), expected.begin()));
+                  std::equal(derived.begin(), derived.end(), expected.begin()));
   secure_zero(pw::span<uint8_t>(derived));
   return ok;
 }
@@ -539,14 +539,14 @@ static constexpr std::array<uint8_t, RPC_AEAD_TAG_SIZE> kat_aead_tag PROGMEM = {
   std::array<uint8_t, 4> decrypted = {};
   bool ok = aead_encrypt(aead_key, aead_nonce, aead_aad, aead_plaintext,
                          ciphertext, tag);
-  ok = combine_ok(ok, etl::equal(ciphertext.begin(), ciphertext.end(),
+  ok = combine_ok(ok, std::equal(ciphertext.begin(), ciphertext.end(),
                                  aead_expected.begin()));
   ok = combine_ok(
-      ok, etl::equal(tag.begin(), tag.end(), aead_expected_tag.begin()));
+      ok, std::equal(tag.begin(), tag.end(), aead_expected_tag.begin()));
   ok =
       combine_ok(ok, aead_decrypt(aead_key, aead_nonce, aead_aad, aead_expected,
                                   aead_expected_tag, decrypted));
-  ok = combine_ok(ok, etl::equal(decrypted.begin(), decrypted.end(),
+  ok = combine_ok(ok, std::equal(decrypted.begin(), decrypted.end(),
                                  aead_plaintext.begin()));
 
   auto invalid_tag = aead_expected_tag;
@@ -557,7 +557,7 @@ static constexpr std::array<uint8_t, RPC_AEAD_TAG_SIZE> kat_aead_tag PROGMEM = {
                                 invalid_tag, rejected_plaintext));
   const std::array<uint8_t, 4> zero_plaintext = {};
   ok = combine_ok(
-      ok, etl::equal(rejected_plaintext.begin(), rejected_plaintext.end(),
+      ok, std::equal(rejected_plaintext.begin(), rejected_plaintext.end(),
                      zero_plaintext.begin()));
 
   secure_zero(pw::span<uint8_t>(ciphertext));

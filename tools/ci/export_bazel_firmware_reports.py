@@ -133,7 +133,9 @@ def main() -> int:
 
     workspace = Path.cwd().resolve()
     output_dir = (
-        args.output_dir if args.output_dir.is_absolute() else workspace / args.output_dir
+        args.output_dir
+        if args.output_dir.is_absolute()
+        else workspace / args.output_dir
     )
     output_dir.mkdir(parents=True, exist_ok=True)
 

@@ -86,30 +86,13 @@ def test_wolfssl_archive_pin_is_synced_to_installer() -> None:
     assert not sync_runtime_deps.update_cpp_install_script(manifest.cpp, dry_run=True)
 
 
-def test_flashstorage_archive_pin_is_synced_to_installer_and_ci() -> None:
-    manifest = sync_runtime_deps.load_manifest()
-    flash = next(dep for dep in manifest.cpp if dep["name"] == "FlashStorage")
-    installer = sync_runtime_deps.ARDUINO_INSTALL_SCRIPT_PATH.read_text(encoding="utf-8")
-    workflow = (sync_runtime_deps.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-
-    assert flash["sha256"] == "2f5a349e1c5dc4ec7f7e22268c0f998af3f471b98ed873abd6e671ac67940e39"
-    assert flash["check_latest"] is True
-    assert f'FLASHSTORAGE_VERSION="{flash["version"]}"' in installer
-    assert f'FLASHSTORAGE_SHA256="{flash["sha256"]}"' in installer
-    assert "FlashStorage-${FLASHSTORAGE_VERSION}.zip" in installer
-    assert f'"FlashStorage@{flash["version"]}"' in workflow
-    assert not sync_runtime_deps.update_cpp_install_script(manifest.cpp, dry_run=True)
-
-
 def test_check_latest_versions_detects_enabled_cpp_dependency_updates(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     manifest = sync_runtime_deps.load_manifest()
     wolfssl = next(dep for dep in manifest.cpp if dep["name"] == "wolfssl")
-    flashstorage = next(dep for dep in manifest.cpp if dep["name"] == "FlashStorage")
     latest_versions = {
         "wolfSSL/Arduino-wolfSSL": "5.8.5",
-        "cmaglie/FlashStorage": "1.0.1",
     }
     requested_urls: list[str] = []
 
@@ -125,15 +108,13 @@ def test_check_latest_versions_detects_enabled_cpp_dependency_updates(
 
     monkeypatch.setattr(sync_runtime_deps, "fetch_url_with_retry", fake_fetch_url)
 
-    outdated = sync_runtime_deps.check_latest_versions([], [wolfssl, flashstorage])
+    outdated = sync_runtime_deps.check_latest_versions([], [wolfssl])
 
     assert requested_urls == [
         "https://api.github.com/repos/wolfSSL/Arduino-wolfSSL/releases/latest",
-        "https://api.github.com/repos/cmaglie/FlashStorage/releases/latest",
     ]
     assert outdated == [
         ("wolfssl", "5.8.4", "5.8.5"),
-        ("FlashStorage", "1.0.0", "1.0.1"),
     ]
 
 

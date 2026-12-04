@@ -282,13 +282,6 @@ jobs:
             fi
             python -m json.tool "$report" >/dev/null
           done
-          if [ ! -s arduino-logs/arduino-avr-mega/BridgeControl/tokens.csv ]; then
-            echo "::error::Missing or empty Pigweed pw_tokenizer database: arduino-logs/arduino-avr-mega/BridgeControl/tokens.csv"
-            exit 1
-          fi
-          python3 tools/ci/check_token_database.py \
-            --bundled mcubridge/mcubridge/tokens.csv \
-            --firmware arduino-logs/arduino-avr-mega/BridgeControl/tokens.csv
           if [ ! -s arduino-logs/bazel/arduino-avr-mega/BridgeControl/tokens.csv ]; then
             echo "::error::Missing Bazel ELF Pigweed tokenizer database"
             exit 1

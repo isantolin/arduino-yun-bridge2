@@ -119,6 +119,7 @@ cc_library(
         "HAVE_ECC",
         "HAVE_AESGCM",
         "HAVE_HKDF",
+        "WOLFSSL_HKDF",
         "WOLFSSL_SHA512",
     ],
     visibility = ["//visibility:public"],

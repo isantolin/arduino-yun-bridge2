@@ -37,8 +37,8 @@ TEST(FsmMutualAuth, MutualAuthFailureToStartup) {
   BiStream stream;
   reset_bridge_core(Bridge, stream);
   auto& ba = TestAccessor::create(Bridge);
-  ba.trigger(bridge::fsm::EvHandshakeStart());
-  ba.trigger(bridge::fsm::EvHandshakeFailed());
+  ba.trigger(bridge::fsm::Event::kHandshakeStart);
+  ba.trigger(bridge::fsm::Event::kHandshakeFailed);
   // Observed behavior: Handshake failure resets to Startup
   EXPECT_TRUE(ba.getStartupStabilizing());
 }
@@ -48,7 +48,7 @@ TEST(FsmMutualAuth, FsmTimeoutToFault) {
   reset_bridge_core(Bridge, stream);
   auto& ba = TestAccessor::create(Bridge);
   ba.setSynchronized();
-  ba.trigger(bridge::fsm::EvTimeout());
+  ba.trigger(bridge::fsm::Event::kTimeout);
   // Observed behavior: Timeout from synchronized goes to Fault
   EXPECT_TRUE(ba.isFault());
 }
@@ -57,10 +57,10 @@ TEST(FsmMutualAuth, FsmHandshakeTimeoutToFault) {
   BiStream stream;
   reset_bridge_core(Bridge, stream);
   auto& ba = TestAccessor::create(Bridge);
-  ba.trigger(bridge::fsm::EvHandshakeStart());
+  ba.trigger(bridge::fsm::Event::kHandshakeStart);
   EXPECT_EQ(static_cast<int>(bridge::fsm::StateId::HANDSHAKE),
             static_cast<int>(ba.get_state_id()));
-  ba.trigger(bridge::fsm::EvTimeout());
+  ba.trigger(bridge::fsm::Event::kTimeout);
   // Fail-safe requirement: EvTimeout during handshake must transition to FAULT
   EXPECT_TRUE(ba.isFault());
 }
@@ -71,13 +71,13 @@ TEST(FsmMutualAuth, FsmBaudrateChangeRoundTrip) {
   auto& ba = TestAccessor::create(Bridge);
   ba.setSynchronized();
 
-  ba.trigger(bridge::fsm::EvBaudrateChange());
+  ba.trigger(bridge::fsm::Event::kBaudrateChange);
   EXPECT_EQ(static_cast<int>(bridge::fsm::StateId::CHANGING_BAUDRATE),
             static_cast<int>(ba.get_state_id()));
   // The link remains logically synchronized while the baudrate is changing.
   EXPECT_TRUE(ba.isSynchronized());
 
-  ba.trigger(bridge::fsm::EvBaudrateApplied());
+  ba.trigger(bridge::fsm::Event::kBaudrateApplied);
   EXPECT_EQ(static_cast<int>(bridge::fsm::StateId::SYNCHRONIZED),
             static_cast<int>(ba.get_state_id()));
   EXPECT_TRUE(ba.isSynchronized());
@@ -89,12 +89,12 @@ TEST(FsmMutualAuth, FsmBootloaderEntryAndReset) {
   auto& ba = TestAccessor::create(Bridge);
   ba.setSynchronized();
 
-  ba.trigger(bridge::fsm::EvEnterBootloader());
+  ba.trigger(bridge::fsm::Event::kEnterBootloader);
   EXPECT_EQ(static_cast<int>(bridge::fsm::StateId::ENTERING_BOOTLOADER),
             static_cast<int>(ba.get_state_id()));
   EXPECT_TRUE(!ba.isSynchronized());
 
-  ba.trigger(bridge::fsm::EvReset());
+  ba.trigger(bridge::fsm::Event::kReset);
   EXPECT_TRUE(ba.isUnsynchronized());
 }
 
@@ -103,10 +103,10 @@ TEST(FsmMutualAuth, FsmResetRecoversFault) {
   reset_bridge_core(Bridge, stream);
   auto& ba = TestAccessor::create(Bridge);
   ba.setSynchronized();
-  ba.trigger(bridge::fsm::EvTimeout());
+  ba.trigger(bridge::fsm::Event::kTimeout);
   EXPECT_TRUE(ba.isFault());
 
-  ba.trigger(bridge::fsm::EvReset());
+  ba.trigger(bridge::fsm::Event::kReset);
   EXPECT_TRUE(ba.isUnsynchronized());
   EXPECT_TRUE(!ba.isFault());
 }
@@ -117,16 +117,16 @@ TEST(FsmMutualAuth, FsmTimeoutFromStartupAndUnsynchronized) {
   auto& ba = TestAccessor::create(Bridge);
 
   // A failed handshake returns to STARTUP; timeout there must fail safe.
-  ba.trigger(bridge::fsm::EvHandshakeStart());
-  ba.trigger(bridge::fsm::EvHandshakeFailed());
+  ba.trigger(bridge::fsm::Event::kHandshakeStart);
+  ba.trigger(bridge::fsm::Event::kHandshakeFailed);
   EXPECT_TRUE(ba.getStartupStabilizing());
-  ba.trigger(bridge::fsm::EvTimeout());
+  ba.trigger(bridge::fsm::Event::kTimeout);
   EXPECT_TRUE(ba.isFault());
 
   // Reset returns to UNSYNCHRONIZED, where timeout also fails safe.
-  ba.trigger(bridge::fsm::EvReset());
+  ba.trigger(bridge::fsm::Event::kReset);
   EXPECT_TRUE(ba.isUnsynchronized());
-  ba.trigger(bridge::fsm::EvTimeout());
+  ba.trigger(bridge::fsm::Event::kTimeout);
   EXPECT_TRUE(ba.isFault());
 }
 
@@ -136,18 +136,18 @@ TEST(FsmMutualAuth, FsmTimeoutFromBaudrateChangeAndBootloader) {
   auto& ba = TestAccessor::create(Bridge);
   ba.setSynchronized();
 
-  ba.trigger(bridge::fsm::EvBaudrateChange());
+  ba.trigger(bridge::fsm::Event::kBaudrateChange);
   EXPECT_EQ(static_cast<int>(bridge::fsm::StateId::CHANGING_BAUDRATE),
             static_cast<int>(ba.get_state_id()));
-  ba.trigger(bridge::fsm::EvTimeout());
+  ba.trigger(bridge::fsm::Event::kTimeout);
   EXPECT_TRUE(ba.isFault());
 
-  ba.trigger(bridge::fsm::EvReset());
+  ba.trigger(bridge::fsm::Event::kReset);
   ba.setSynchronized();
-  ba.trigger(bridge::fsm::EvEnterBootloader());
+  ba.trigger(bridge::fsm::Event::kEnterBootloader);
   EXPECT_EQ(static_cast<int>(bridge::fsm::StateId::ENTERING_BOOTLOADER),
             static_cast<int>(ba.get_state_id()));
-  ba.trigger(bridge::fsm::EvTimeout());
+  ba.trigger(bridge::fsm::Event::kTimeout);
   EXPECT_TRUE(ba.isFault());
 }
 
@@ -157,13 +157,13 @@ TEST(FsmMutualAuth, FsmHandshakeFailedFromSynchronizedStates) {
   auto& ba = TestAccessor::create(Bridge);
   ba.setSynchronized();
 
-  ba.trigger(bridge::fsm::EvHandshakeFailed());
+  ba.trigger(bridge::fsm::Event::kHandshakeFailed);
   EXPECT_TRUE(ba.getStartupStabilizing());
 
-  ba.trigger(bridge::fsm::EvReset());
+  ba.trigger(bridge::fsm::Event::kReset);
   ba.setSynchronized();
-  ba.trigger(bridge::fsm::EvBaudrateChange());
-  ba.trigger(bridge::fsm::EvHandshakeFailed());
+  ba.trigger(bridge::fsm::Event::kBaudrateChange);
+  ba.trigger(bridge::fsm::Event::kHandshakeFailed);
   EXPECT_TRUE(ba.getStartupStabilizing());
 }
 

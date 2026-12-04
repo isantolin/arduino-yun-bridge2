@@ -129,32 +129,22 @@ void _forceSinglePin() {
   if (!digitalPinIsValid(pin)) return;
 #endif
   if constexpr (I == PIN_SPI_SS) {
-    pw::digital_io::ArduinoDigitalOut output(pin,
-                                             pw::digital_io::State::kActive);
-    (void)output.Enable();
+    (void)configureDigitalOutput(pin, true);
   } else if constexpr (I == PIN_SPI_SCK || I == PIN_SPI_MOSI) {
-    pw::digital_io::ArduinoDigitalOut output(pin,
-                                             pw::digital_io::State::kInactive);
-    (void)output.Enable();
+    (void)configureDigitalOutput(pin, false);
   } else if constexpr (I == PIN_SPI_MISO) {
-    pw::digital_io::ArduinoDigitalIn input(pin);
-    (void)input.Enable();
+    (void)configureDigitalInput(pin, false);
   } else if constexpr (I == PIN_WIRE_SDA || I == PIN_WIRE_SCL) {
-    pw::digital_io::ArduinoDigitalIn input(pin, true);
-    (void)input.Enable();
+    (void)configureDigitalInput(pin, true);
   } else if constexpr (I < 2) {
-    // Preserve the supervisor UART's RX/TX pins.
     return;
   } else if constexpr (bridge::config::SAFE_START_PINS_ENABLED) {
 #if defined(ARDUINO_ARCH_ESP32)
     if (!digitalPinCanOutput(pin)) return;
 #endif
-    pw::digital_io::ArduinoDigitalOut output(pin,
-                                             pw::digital_io::State::kInactive);
-    (void)output.Enable();
+    (void)configureDigitalOutput(pin, false);
   } else {
-    pw::digital_io::ArduinoDigitalIn input(pin, true);
-    (void)input.Enable();
+    (void)configureDigitalInput(pin, true);
   }
 }
 
@@ -453,15 +443,10 @@ void applySafetyPin(uint8_t pin, SafetyPinState state) {
 #if defined(ARDUINO_ARCH_ESP32)
     if (!digitalPinCanOutput(pin)) return;
 #endif
-    pw::digital_io::ArduinoDigitalOut output(
-        pin, state == SafetyPinState::SAFE_PIN_HIGH
-                 ? pw::digital_io::State::kActive
-                 : pw::digital_io::State::kInactive);
-    (void)output.Enable();
+    (void)configureDigitalOutput(pin, state == SafetyPinState::SAFE_PIN_HIGH);
   } else {
-    pw::digital_io::ArduinoDigitalIn input(
+    (void)configureDigitalInput(
         pin, state == SafetyPinState::SAFE_PIN_INPUT_PULLUP);
-    (void)input.Enable();
   }
 }
 

@@ -290,9 +290,9 @@ bool aead_encrypt_chunked(pw::span<const uint8_t> key,
   constexpr size_t kMaxChunks =
       (kAeadChunkedMaxPlaintext + kChunkSize - 1U) / kChunkSize;
   const bool invalid_dimensions =
-      (key.size() != RPC_AEAD_KEY_SIZE) |
-      (nonce.size() != RPC_AEAD_NONCE_SIZE) |
-      (plaintext.size() > kAeadChunkedMaxPlaintext) | (!sink.is_valid());
+      (key.size() != RPC_AEAD_KEY_SIZE) ||
+      (nonce.size() != RPC_AEAD_NONCE_SIZE) ||
+      (plaintext.size() > kAeadChunkedMaxPlaintext) || (sink == nullptr);
   if (invalid_dimensions) return false;
 
   ChaChaPoly_Aead aead{};

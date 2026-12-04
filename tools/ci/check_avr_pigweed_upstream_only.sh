@@ -66,6 +66,28 @@ done
 # concrete AVR clock implementation. This allows the same timer backend to
 # pair with the deterministic host clock in Bridge tests.
 PORT_CHRONO_BUILD="${PORT_ROOT}/pw_chrono_mcu/BUILD.bazel"
+PORT_CLOCK_CONFIG="${PORT_ROOT}/pw_chrono_mcu/public_overrides/pw_chrono_backend/system_clock_config.h"
+[[ -f "${PORT_CLOCK_CONFIG}" ]] || {
+  echo "ERROR: shared MCU SystemClock configuration is missing from the AVR port." >&2
+  exit 1
+}
+[[ ! -e "${PORT_ROOT}/pw_chrono_avr/public_overrides/pw_chrono_backend/system_clock_config.h" &&
+   ! -e "${ROOT_DIR}/tools/pw_chrono_arduino/public_overrides/pw_chrono_backend/system_clock_config.h" ]] || {
+  echo "ERROR: duplicate AVR/Bridge SystemClock configuration remains outside pw_chrono_mcu." >&2
+  exit 1
+}
+grep -Fq '@avr_pigweed_port//pw_chrono_mcu:system_clock_config_headers' "${ROOT_DIR}/tools/pw_chrono_arduino/BUILD.bazel" || {
+  echo "ERROR: Bridge host clock does not consume the port-owned SystemClock configuration." >&2
+  exit 1
+}
+grep -Fq 'pw_chrono_mcu/public_overrides"' "${TOOLCHAIN_SCRIPT}" || {
+  echo "ERROR: Arduino toolchain does not include the canonical MCU clock configuration." >&2
+  exit 1
+}
+if grep -E 'pw_chrono_avr/public_overrides|tools/pw_chrono_arduino/public_overrides' "${TOOLCHAIN_SCRIPT}"; then
+  echo "ERROR: Arduino toolchain still references a duplicate SystemClock configuration." >&2
+  exit 1
+fi
 if grep -A8 -F 'name = "pw_chrono_cooperative_system_timer"' "${PORT_CHRONO_BUILD}" | grep -Fq '//pw_chrono_avr:pw_chrono_avr_system_clock'; then
   echo "ERROR: cooperative timer is coupled to a concrete AVR clock backend." >&2
   exit 1

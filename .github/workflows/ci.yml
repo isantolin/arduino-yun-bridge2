@@ -176,6 +176,7 @@ jobs:
           --platforms=@avr_pigweed_port//:esp32s3
           @avr_pigweed_port//:esp32s3_bazel_cxx_toolchain_probe
           @avr_pigweed_port//:esp32s3_nano_esp32_flash_image
+          //mcubridge-library-arduino:bridge_lib
 
   arduino-examples:
     name: Arduino Examples Compilation

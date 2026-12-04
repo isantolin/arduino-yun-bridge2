@@ -19,6 +19,11 @@ config_setting(
     constraint_values = ["@platforms//os:linux"],
 )
 
+config_setting(
+    name = "esp32s3_target",
+    constraint_values = ["@avr_pigweed_port//platforms:esp32s3"],
+)
+
 HOST_COPTS = [
     "-Wall",
     "-Wextra",
@@ -40,6 +45,17 @@ AVR_FIRMWARE_COPTS = [
 AVR_FIRMWARE_LINKOPTS = [
     "-Wl,--gc-sections",
     "-flto",
+]
+
+ESP32_FIRMWARE_COPTS = [
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-Wno-unused-parameter",
+    "-ffunction-sections",
+    "-fdata-sections",
+    "-fno-exceptions",
+    "-fno-rtti",
 ]
 
 TEST_COPTS = HOST_COPTS + [
@@ -79,6 +95,7 @@ cc_library(
         ":samd21_target": ["@platforms//:incompatible"],
         ":host_target": [],
         ":avr_target": [],
+        ":esp32s3_target": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     srcs = [
@@ -101,6 +118,10 @@ cc_library(
             "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr_sources",
             "@avr_pigweed_port//pw_spi_avr:pw_spi_avr_sources",
         ],
+        ":esp32s3_target": [
+            "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr_sources",
+            "@avr_pigweed_port//pw_spi_avr:pw_spi_avr_sources",
+        ],
         "//conditions:default": [],
     }) + select({
         ":host_target": [
@@ -111,6 +132,9 @@ cc_library(
         ":avr_target": [
             "src/hal/backends/diagnostics_avr.cpp",
             "src/services/backends/platform_transfer_avr.cpp",
+            "src/hal/backends/pin_count_avr.cpp",
+        ],
+        ":esp32s3_target": [
             "src/hal/backends/pin_count_avr.cpp",
         ],
         "//conditions:default": [],
@@ -131,6 +155,7 @@ cc_library(
     copts = select({
         ":host_target": HOST_COPTS,
         ":avr_target": AVR_FIRMWARE_COPTS,
+        ":esp32s3_target": ESP32_FIRMWARE_COPTS,
         "//conditions:default": [],
     }),
     defines = select({
@@ -189,6 +214,17 @@ cc_library(
             "@arduino_avr_core//:core",
             "@arduino_avr_core//:spi",
             "@arduino_avr_core//:eeprom",
+            "@pigweed//pw_transfer:pw_transfer_avr",
+        ],
+        ":esp32s3_target": [
+            "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr",
+            "@avr_pigweed_port//pw_analog_avr:pw_analog_avr",
+            "@avr_pigweed_port//pw_spi_avr:pw_spi_avr",
+            "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_timer_headers",
+            "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer_esp32s3",
+            "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_esp32s3_system_clock",
+            "@avr_pigweed_port//:esp32s3_arduino_core",
+            "@avr_pigweed_port//:esp32s3_sdk_headers",
             "@pigweed//pw_transfer:pw_transfer_avr",
         ],
         "//conditions:default": [],

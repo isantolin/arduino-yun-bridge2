@@ -66,7 +66,7 @@ git_repository(
 # Full upstream wolfSSL source is required for Linux TLS 1.3. The Arduino
 # distribution below remains the MCU's wolfCrypt-only provider.
 git_repository(
-    name = "wolfssl_full",
+    name = "wolfssl",
     remote = "https://github.com/wolfSSL/wolfssl.git",
     commit = "3c5eead44904df64e6a5a1f4ebdce377d35a849a",
     build_file = "//tools/bazel:wolfssl_full.BUILD",
@@ -89,28 +89,6 @@ use_repo(
 register_toolchains("@avr//cc/toolchain:all")
 
 
-http_archive(
-    name = "wolfssl",
-    build_file_content = """
-load("@rules_cc//cc:defs.bzl", "cc_library")
-cc_library(
-    name = "wolfssl",
-    srcs = [
-        "src/wolfcrypt/src/sha256.c",
-        "src/wolfcrypt/src/hmac.c",
-        "src/wolfcrypt/src/kdf.c",
-        "src/wolfcrypt/src/chacha.c",
-        "src/wolfcrypt/src/poly1305.c",
-        "src/wolfcrypt/src/chacha20_poly1305.c",
-        "src/wolfcrypt/src/hash.c",
-        "src/wolfcrypt/src/misc.c",
-    ],
-    hdrs = glob(["src/**/*.h"], exclude = ["src/user_settings.h"]),
-    includes = ["src"],
-    defines = ["WOLFSSL_USER_SETTINGS"],
-    deps = ["@@//mcubridge-library-arduino:wolfssl_user_settings"],
-    visibility = ["//visibility:public"],
-)
 
 """,
     patch_cmds = ["rm -f src/user_settings.h"],

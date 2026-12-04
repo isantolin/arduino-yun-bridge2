@@ -44,6 +44,7 @@ cc_library(
             "src/pk.c",
             "src/pk_ec.c",
             "src/pk_rsa.c",
+            "wolfcrypt/src/evp.c",
             "wolfcrypt/src/sp_*.c",
         ],
     ),
@@ -57,6 +58,7 @@ cc_library(
         "src/pk.c",
         "src/pk_ec.c",
         "src/pk_rsa.c",
+        "wolfcrypt/src/evp.c",
     ]),
     includes = ["."],
     defines = [

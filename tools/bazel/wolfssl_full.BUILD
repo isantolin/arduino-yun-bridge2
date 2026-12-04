@@ -1,7 +1,28 @@
 load("@rules_cc//cc:defs.bzl", "cc_library")
 
-# Full upstream wolfSSL source tree. The MCU keeps its separate Arduino
-# wolfCrypt-only target; this target supplies TLS 1.3 and X.509 to Linux.
+# MCU wolfCrypt target: only the primitives used by Bridge, with the
+# repository-owned no-malloc user settings.
+cc_library(
+    name = "wolfssl",
+    srcs = [
+        "wolfcrypt/src/sha256.c",
+        "wolfcrypt/src/hmac.c",
+        "wolfcrypt/src/kdf.c",
+        "wolfcrypt/src/chacha.c",
+        "wolfcrypt/src/poly1305.c",
+        "wolfcrypt/src/chacha20_poly1305.c",
+        "wolfcrypt/src/hash.c",
+        "wolfcrypt/src/misc.c",
+    ],
+    hdrs = glob(["wolfssl/**/*.h"]),
+    includes = ["."],
+    defines = ["WOLFSSL_USER_SETTINGS"],
+    deps = ["@@//mcubridge-library-arduino:wolfssl_user_settings"],
+    visibility = ["//visibility:public"],
+)
+
+# Linux Gateway uses the same upstream release with a separate full TLS 1.3
+# configuration. The MCU's WOLFCRYPT_ONLY settings are not reused here.
 cc_library(
     name = "wolfssl_tls",
     srcs = glob([

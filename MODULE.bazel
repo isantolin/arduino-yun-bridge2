@@ -8,6 +8,7 @@ bazel_dep(name = "toolchains_avr", version = "0.1.2", repo_name = "avr")
 bazel_dep(name = "avr_libstdcpp", version = "0.1.0")
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "protobuf", version = "36.2", repo_name = "com_google_protobuf")
+bazel_dep(name = "nanopb", version = "0.4.9")
 bazel_dep(name = "rules_cc", version = "0.2.29")
 bazel_dep(name = "rules_oci", version = "2.2.0")
 bazel_dep(name = "rules_pkg", version = "1.0.1")
@@ -34,6 +35,14 @@ git_override(
 local_path_override(
     module_name = "avr_pigweed_port",
     path = "third_party/avr_pigweed_port",
+)
+
+# Use the same upstream Nanopb source revision as the AVR port. This replaces
+# the former Bridge-local 0.4.9.1 archive with the single Bzlmod runtime.
+git_override(
+    module_name = "nanopb",
+    remote = "https://github.com/nanopb/nanopb.git",
+    commit = "93550bb52a6216a7396d0a168a42b3a88223d811",
 )
 
 # One canonical Bzlmod module supplies AVR libstdc++ to the Bridge, port,
@@ -76,23 +85,6 @@ cc_library(
     integrity = "sha256-s+elVEeV7I9KGyq0b26I/beL5aB3OPAIzhHdN+0UtuQ=",
     strip_prefix = "etl-20.49.0",
     urls = ["https://github.com/ETLCPP/etl/archive/refs/tags/20.49.0.tar.gz"],
-)
-
-http_archive(
-    name = "nanopb_c",
-    build_file_content = """
-load("@rules_cc//cc:defs.bzl", "cc_library")
-cc_library(
-    name = "nanopb_c",
-    srcs = ["pb_common.c", "pb_decode.c", "pb_encode.c"],
-    hdrs = ["pb.h", "pb_common.h", "pb_decode.h", "pb_encode.h"],
-    includes = ["."],
-    visibility = ["//visibility:public"],
-)
-""",
-    integrity = "sha256-DT0JDGI31QJt4pJhBaW/ylBfbq6v8B1bAQSGGy0eIgk=",
-    strip_prefix = "nanopb-nanopb-0.4.9.1",
-    urls = ["https://github.com/nanopb/nanopb/archive/refs/tags/nanopb-0.4.9.1.tar.gz"],
 )
 
 http_archive(

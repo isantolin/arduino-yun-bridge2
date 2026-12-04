@@ -107,6 +107,21 @@ grep -Fq 'build:esp32s3_target --extra_toolchains=//tools/bazel/esp32s3_toolchai
   echo "ERROR: ESP32-S3 toolchain is not selected only by its target config." >&2
   exit 1
 }
+# Keep host-only test headers and their helpers out of the production library.
+BRIDGE_LIB_BLOCK="$(sed -n '/name = "bridge_lib"/,/^)/p' "${BRIDGE_BUILD}")"
+if grep -Fq '"tests/*.h"' <<<"${BRIDGE_LIB_BLOCK}"; then
+  echo "ERROR: production bridge_lib still exports host test headers." >&2
+  exit 1
+fi
+grep -Fq 'name = "bridge_test_support"' "${BRIDGE_BUILD}" || {
+  echo "ERROR: host test headers are not isolated in bridge_test_support." >&2
+  exit 1
+}
+if grep -E 'pw_(checksum|polyfill|preprocessor|protobuf|varint)|pw_sync:' <<<"${BRIDGE_LIB_BLOCK}"; then
+  echo "ERROR: test-only or transitively supplied Pigweed dependencies remain direct bridge_lib deps." >&2
+  exit 1
+fi
+
 grep -Fq '"@avr_pigweed_port//pw_stream_avr:pw_stream_avr"' "${BRIDGE_BUILD}" || {
   echo "ERROR: Bridge does not consume the AVR port-owned Arduino Stream adapter." >&2
   exit 1

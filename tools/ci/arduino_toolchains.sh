@@ -202,6 +202,7 @@ stage_cooperative_pw_transfer() {
         pw_log_backend/log_backend.h \
         pw_spi/initiator.h \
         pw_spi/chip_selector.h \
+        pw_stream_avr/arduino_stream.h \
         pw_spi_avr/initiator.h \
         pw_digital_io/digital_io.h \
         pw_digital_io_avr/digital_io.h \
@@ -223,7 +224,7 @@ stage_cooperative_pw_transfer() {
     cp -a "${export_src}/pw_transfer" "${PW_TRANSFER_STAGED_INC_DIR}/"
     cp -a "${export_src}/pw_log_avr" "${PW_TRANSFER_STAGED_INC_DIR}/"
     cp -a "${export_src}/pw_log_backend" "${PW_TRANSFER_STAGED_INC_DIR}/"
-    for module in pw_spi pw_spi_avr pw_digital_io pw_digital_io_avr pw_analog pw_analog_avr; do
+    for module in pw_spi pw_spi_avr pw_stream_avr pw_digital_io pw_digital_io_avr pw_analog pw_analog_avr; do
         cp -a "${export_src}/${module}" "${PW_TRANSFER_STAGED_INC_DIR}/"
     done
     find "${export_src}" -maxdepth 1 -type f \

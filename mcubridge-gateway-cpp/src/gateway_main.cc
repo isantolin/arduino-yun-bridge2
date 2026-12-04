@@ -2,7 +2,6 @@
 #include <getopt.h>
 #include <netdb.h>
 #include <wolfssl/ssl.h>
-#include <openssl/x509v3.h>
 #include <poll.h>
 #include <signal.h>
 #include <sys/socket.h>

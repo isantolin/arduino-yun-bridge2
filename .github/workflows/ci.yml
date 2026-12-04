@@ -155,7 +155,7 @@ jobs:
         run: bazel build --config=avr //mcubridge-library-arduino:bridge_firmware_mega2560
       - name: Export ELF resource, tokenizer, and stack reports
         run: >-
-          python tools/ci/export_bazel_firmware_reports.py
+          tox -e bazel-firmware-reports --
           --skip-build
           --output-dir arduino-logs/bazel/arduino-avr-mega/BridgeControl
       - name: Upload Bazel AVR firmware reports

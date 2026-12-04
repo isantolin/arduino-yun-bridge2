@@ -23,8 +23,6 @@ PW_ROOT="$(cd "$(dirname "${PW_PACKET_PATH}")/../.." && pwd)"
     echo "ERROR: resolved Pigweed source tree is incomplete: ${PW_ROOT}" >&2
     return 1
 }
-PW_CHRONO_MCU_DIR="${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_mcu"
-
 PW_COOPERATIVE_DEFINES=(
     -DPW_TRANSFER_COOPERATIVE=1
     -DPW_TRANSFER_COOPERATIVE_QUEUE_CAPACITY=2

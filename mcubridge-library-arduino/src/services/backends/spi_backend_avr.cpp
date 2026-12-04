@@ -7,9 +7,9 @@ namespace {
 class AvrSPIBackend {
  public:
   void begin() { initiator_.Begin(); }
-  void end() override { initiator_.End(); }
+  void end() { initiator_.End(); }
 
-  pw::Status setConfig(const rpc_pb_SpiConfig& config) override {
+  pw::Status setConfig(const rpc_pb_SpiConfig& config) {
     pw::spi::ClockPolarity polarity;
     pw::spi::ClockPhase phase;
     switch (config.data_mode) {
@@ -56,7 +56,7 @@ class AvrSPIBackend {
     });
   }
 
-  pw::Status transfer(pw::span<uint8_t> buffer) override {
+  pw::Status transfer(pw::span<uint8_t> buffer) {
     if (!initiator_.IsInitialized()) {
       return pw::Status::FailedPrecondition();
     }

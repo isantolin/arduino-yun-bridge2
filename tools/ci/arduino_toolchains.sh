@@ -54,6 +54,8 @@ PW_COOPERATIVE_DEFS="${PW_COOPERATIVE_DEFINES[*]}"
 
 PW_CHRONO_ARDUINO_INC_FLAGS=(
     -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_avr/public_overrides"
+    -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_mcu/public_overrides_timer"
+    -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_mcu/public"
     -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_avr/public"
     -I"${PW_CHRONO_ARDUINO_DIR}/public_overrides"
     -I"${PW_ROOT}/pw_chrono/public"
@@ -68,6 +70,8 @@ PW_CHRONO_ARDUINO_SRCS=(
 PW_CHRONO_STL_INC_FLAGS=(
     -I"${PW_ROOT}/pw_chrono_stl/clock_public_overrides"
     -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_avr/public_overrides"
+    -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_mcu/public_overrides_timer"
+    -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_mcu/public"
     -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_avr/public"
     -I"${PW_ROOT}/pw_chrono_stl/public"
     -I"${PW_ROOT}/pw_chrono/public"
@@ -173,7 +177,7 @@ PW_PIGWEED_SRCS=(
     "$PW_ROOT/pw_metric/metric_service_pwpb.cc"
     "$PW_ROOT/pw_stream/memory_stream.cc"
     "$PW_ROOT/pw_digital_io/digital_io.cc"
-    "$TOOLCHAIN_REPO_ROOT/third_party/avr_pigweed_port/pw_chrono_avr/src/system_timer.cpp"
+    "$TOOLCHAIN_REPO_ROOT/third_party/avr_pigweed_port/pw_chrono_mcu/src/system_timer.cpp"
 )
 
 # Stages cooperative pw_transfer plus the selected Pigweed hardware backends

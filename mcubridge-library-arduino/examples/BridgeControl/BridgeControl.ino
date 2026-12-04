@@ -10,7 +10,6 @@
  */
 
 #include <Bridge.h>
-#include <etl/string_view.h>
 #include <pw_span/span.h>
 #include <services/Console.h>
 #include <services/FileSystem.h>

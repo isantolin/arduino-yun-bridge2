@@ -16,17 +16,15 @@
  * - Reactive GPIO, PWM, and Pin Subscriptions (Bridge GPIO core)
  * - Hardware Watchdog Keepalive monitoring
  *
- * Safety / Architecture: Zero-Heap, No STL, ETL Algorithms (Rule 8), SIL-2.
+ * Safety / Architecture: Zero-heap, fixed-capacity Pigweed strings, SIL-2.
  */
 
 #include <string_view>
 #include <Arduino.h>
 #include <Bridge.h>
-#include <etl/algorithm.h>
-#include <etl/string.h>
-#include <etl/string_view.h>
 #include <hal/hal.h>
 #include <pw_span/span.h>
+#include <pw_string/string.h>
 #include <services/Console.h>
 #include <services/DataStore.h>
 #include <services/FileSystem.h>
@@ -55,8 +53,11 @@ static void onMailboxMessage(pw::span<const uint8_t> payload) {
   Console.println();
 
   if (msg.starts_with("TARGET:")) {
-    etl::string<64> reply = "RESP:";
-    std::string_view rest = msg.substr(7);
+    pw::InlineString<64> reply;
+    constexpr std::string_view kPrefix = "RESP:";
+    const std::string_view rest = msg.substr(7);
+    if (rest.size() > reply.max_size() - kPrefix.size()) return;
+    reply.append(kPrefix.data(), kPrefix.size());
     reply.append(rest.data(), rest.size());
     Mailbox.push(pw::span<const uint8_t>(
         reinterpret_cast<const uint8_t*>(reply.data()), reply.size()));

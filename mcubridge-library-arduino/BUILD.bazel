@@ -97,7 +97,10 @@ cc_library(
         allow_empty = True,
     ),
     copts = HOST_COPTS,
-    defines = HOST_DEFINES,
+    defines = HOST_DEFINES + select({
+        ":samd21_target": ["ARDUINO_ARCH_SAMD=1"],
+        "//conditions:default": [],
+    }),
     includes = [
         "src",
         "src/config",

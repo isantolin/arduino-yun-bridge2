@@ -145,6 +145,32 @@ jobs:
       - name: Build production Bridge firmware with Bazel
         run: bazel build --config=avr //mcubridge-library-arduino:bridge_firmware_mega2560
 
+  bazel-esp32s3-toolchain:
+    name: Bazel ESP32-S3 Xtensa Toolchain Probe
+    runs-on: ubuntu-26.04
+    needs: [tox-checks]
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Provision pinned Xtensa ESP32-S3 toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/xtensa-esp-elf-16.2.0_20261109.tar.xz"
+          url="https://github.com/espressif/crosstool-NG/releases/download/esp-16.2.0_20261109/xtensa-esp-elf-16.2.0_20261109-x86_64-linux-gnu.tar.xz"
+          expected_sha256="085098d02d56c7b2c8942ccb3c934b610adb57aa5b687e3fc1fc4e26b8f2fe40"
+          curl --fail --location --retry 3 --output "$archive" "$url"
+          echo "$expected_sha256  $archive" | sha256sum --check
+          mkdir -p .toolchains/xtensa-esp-elf
+          tar -xJf "$archive" --strip-components=1 -C .toolchains/xtensa-esp-elf
+          test -x .toolchains/xtensa-esp-elf/bin/xtensa-esp-elf-g++
+          test -s .toolchains/xtensa-esp-elf/lib/xtensa_esp32s3.so
+      - uses: bazel-contrib/setup-bazel@0.15.0
+      - name: Resolve and compile with the canonical port-owned toolchain
+        run: bazel build --config=esp32s3_target @avr_pigweed_port//:esp32s3_bazel_cxx_toolchain_probe
+
   arduino-examples:
     name: Arduino Examples Compilation
     runs-on: ubuntu-26.04

@@ -52,3 +52,8 @@ coverage --instrumentation_filter="^//mcubridge-gateway-cpp[/:],^//mcubridge-lib
 # APIs; do not select Arduino sys_io or local chrono/timer backends.
 build:samd21 --platforms=//platforms:samd21
 build:samd21 --cxxopt=-std=gnu++20
+
+# Select the canonical ESP32-S3 target and toolchain exported by avr_pigweed_port.
+build:esp32s3_target --platforms=@avr_pigweed_port//:esp32s3
+build:esp32s3_target --extra_toolchains=@avr_pigweed_port//tools/bazel/esp32s3_toolchain:esp32s3_cc_toolchain_registration
+build:esp32s3_target --cxxopt=-std=gnu++20

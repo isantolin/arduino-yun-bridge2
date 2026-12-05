@@ -7,8 +7,6 @@
 #include <avr/pgmspace.h>
 #include <avr/wdt.h>
 
-#include <algorithm>
-#include <array>
 #include <stdint.h>
 
 #include <pw_bytes/endian.h>
@@ -33,7 +31,8 @@ struct LinkEpochUpdate {
 LinkEpochUpdate next_link_epoch(uint64_t slot_a, uint64_t slot_b) {
   if (slot_a == UINT64_MAX) slot_a = 0U;
   if (slot_b == UINT64_MAX) slot_b = 0U;
-  return {std::max(slot_a, slot_b) + 1U, slot_a <= slot_b};
+  const uint64_t newest = (slot_a > slot_b) ? slot_a : slot_b;
+  return {newest + 1U, slot_a <= slot_b};
 }
 
 }  // namespace
@@ -68,14 +67,13 @@ bool checkStackBoundary() {
 StackWatermark getStackWatermark() { return {0U, 0U}; }
 
 bool runSramMarchTest() {
-  std::array<uint8_t, 32> march_probe{};
+  uint8_t march_probe[32] = {};
   static const uint8_t patterns[] PROGMEM = {0x55, 0xAA, 0x00, 0xFF};
   for (size_t i = 0; i < sizeof(patterns) / sizeof(patterns[0]); ++i) {
     const uint8_t pattern = pgm_read_byte(&patterns[i]);
-    std::fill(march_probe.begin(), march_probe.end(), pattern);
-    if (!std::all_of(march_probe.begin(), march_probe.end(),
-                     [pattern](uint8_t value) { return value == pattern; })) {
-      return false;
+    for (uint8_t& value : march_probe) value = pattern;
+    for (uint8_t value : march_probe) {
+      if (value != pattern) return false;
     }
   }
   return true;
@@ -132,8 +130,9 @@ void fillBoardName(rpc_pb_Capabilities& caps) {
 #define BRIDGE_BOARD_NAME "GENERIC"
 #endif
   static const char board_name[] PROGMEM = BRIDGE_BOARD_NAME;
-  const size_t length =
-      std::min(sizeof(board_name) - 1U, sizeof(caps.board_name) - 1U);
+  const size_t board_name_size = sizeof(board_name) - 1U;
+  const size_t caps_size = sizeof(caps.board_name) - 1U;
+  const size_t length = board_name_size < caps_size ? board_name_size : caps_size;
   for (size_t i = 0; i < length; ++i) {
     caps.board_name[i] = static_cast<char>(pgm_read_byte(&board_name[i]));
   }

@@ -702,15 +702,15 @@ pw::ByteSpan BridgeClass::_mutableHdlcFrameData(
   // so frame.data() points into this instance's mutable receive storage.
   const pw::ConstByteSpan frame_data = frame.data();
   const uintptr_t storage_begin =
-      reinterpret_cast<uintptr_t>(_hdlc_rx_storage);
+      reinterpret_cast<uintptr_t>(_hdlc_rx_storage.data());
   const uintptr_t frame_begin =
       reinterpret_cast<uintptr_t>(frame_data.data());
   PW_ASSERT(frame_begin >= storage_begin);
   const uintptr_t frame_offset = frame_begin - storage_begin;
-  PW_ASSERT(frame_offset <= sizeof(_hdlc_rx_storage));
+  PW_ASSERT(frame_offset <= _hdlc_rx_storage.size());
   const size_t offset = static_cast<size_t>(frame_offset);
-  PW_ASSERT(frame_data.size() <= sizeof(_hdlc_rx_storage) - offset);
-  return {_hdlc_rx_storage + offset, frame_data.size()};
+  PW_ASSERT(frame_data.size() <= _hdlc_rx_storage.size() - offset);
+  return {_hdlc_rx_storage.data() + offset, frame_data.size()};
 }
 
 void BridgeClass::_serialTask() {
@@ -909,7 +909,7 @@ bool BridgeClass::_writeEncryptedHdlcFrame(uint64_t address,
                                                 rpc::RPC_AEAD_COUNTER_SIZE));
   ok = ok && rpc::security::aead_encrypt_chunked(
                  pw::span<const uint8_t>(
-                     _session_aead_keys + rpc::RPC_AEAD_KEY_SIZE,
+                     _session_aead_keys.data() + rpc::RPC_AEAD_KEY_SIZE,
                      rpc::RPC_AEAD_KEY_SIZE),
                  pw::span<const uint8_t>(nonce, sizeof(nonce)), pw::span<const uint8_t>(aad, sizeof(aad)),
                  data, rpc::security::AeadOutputSink(write_chunk));
@@ -977,7 +977,7 @@ void BridgeClass::_clearLinkSession() {
   FileSystemClass::_resetUpload();
 #endif
   _pin_stream_writer = {};
-  rpc::security::secure_zero(pw::span<uint8_t>(_session_aead_keys, sizeof(_session_aead_keys)));
+  rpc::security::secure_zero(pw::span<uint8_t>(_session_aead_keys.data(), _session_aead_keys.size()));
   _tx_aead_counter = 0;
   _rx_aead_counter = 0;
   _session_keys_ready = false;
@@ -1284,7 +1284,7 @@ void BridgeClass::_handleLinkSync(const rpc_pb_LinkSync& request,
         response_tag_ok && rpc::security::derive_session_keys(
                                pw::span<const uint8_t>(_shared_secret),
                                host_nonce, pw::span<const uint8_t>(mcu_nonce),
-                               pw::span<uint8_t>(_session_aead_keys, sizeof(_session_aead_keys)));
+                               pw::span<uint8_t>(_session_aead_keys.data(), _session_aead_keys.size()));
     if (!session_keys_ok) {
       _clearLinkSession();
       _fsm.receive(bridge::fsm::Event::kHandshakeFailed);

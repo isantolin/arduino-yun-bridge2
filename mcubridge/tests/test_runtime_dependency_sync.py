@@ -46,7 +46,19 @@ def test_cli_exposes_dry_run_option() -> None:
     assert "--check-latest" in result.stdout
 
 
-def test_nanopb_c_runtime_is_owned_by_avr_port_bzlmod() -> None:
+def test_etl_is_absent_from_runtime_build_and_ci_dependencies() -> None:
+    manifest = sync_runtime_deps.load_manifest()
+    workflow = (sync_runtime_deps.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    installer_sync = sync_runtime_deps.ROOT / "tools/audit/sync_runtime_deps.py"
+    checker = sync_runtime_deps.ROOT / "tools/ci/check_avr_pigweed_upstream_only.sh"
+
+    assert not any("etl" in dep["name"].lower() for dep in manifest.cpp)
+    assert "ETL_VERSION" not in installer_sync.read_text(encoding="utf-8")
+    assert "Embedded Template Library ETL" not in workflow
+    assert "ETL" in checker.read_text(encoding="utf-8")
+
+
+def test_nanopb_c_runtime_is_owned_by_avr_port_bzlmod() -> None
     manifest = sync_runtime_deps.load_manifest()
     nanopb_generator = next(dep for dep in manifest.runtime if dep["name"] == "nanopb")
     protobuf = next(dep for dep in manifest.runtime if dep["name"] == "protobuf")

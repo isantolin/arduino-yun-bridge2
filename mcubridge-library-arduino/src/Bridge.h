@@ -50,7 +50,6 @@
 
 
 // clang-format off
-#include <algorithm>
 #include <array>
 #include <string_view>
 // clang-format on
@@ -107,15 +106,17 @@ inline void copy_string(char* dst, size_t dst_cap, std::string_view src) {
 
 template <typename PbBytesField>
 inline void copy_bytes(PbBytesField& dst, pw::span<const uint8_t> src) {
-  const size_t len = std::min(src.size(), sizeof(dst.bytes));
-  std::copy_n(src.data(), len, dst.bytes);
+  const size_t capacity = sizeof(dst.bytes);
+  const size_t len = src.size() < capacity ? src.size() : capacity;
+  for (size_t i = 0; i < len; ++i) dst.bytes[i] = src[i];
   dst.size = static_cast<pb_size_t>(len);
 }
 
 template <typename PbBytesField>
 inline void copy_bytes(PbBytesField& dst, const uint8_t* src, size_t size) {
-  const size_t len = std::min(size, sizeof(dst.bytes));
-  std::copy_n(src, len, dst.bytes);
+  const size_t capacity = sizeof(dst.bytes);
+  const size_t len = size < capacity ? size : capacity;
+  for (size_t i = 0; i < len; ++i) dst.bytes[i] = src[i];
   dst.size = static_cast<pb_size_t>(len);
 }
 }  // namespace pb

@@ -52,7 +52,16 @@ bool isValidDigitalOutputPin(uint32_t pin) { return isValidDigitalPin(pin); }
 
 void watchdogKick() { pw::platform::avr::WatchdogKick(); }
 
-uint32_t getFreeMemory() { return pw::platform::avr::GetFreeMemory(); }
+uint32_t getFreeMemory() {
+  // Bridge reserves the first four free SRAM bytes for its stack-boundary
+  // canary. Report usable space, not the raw heap-to-stack gap.
+  constexpr uint32_t kCanaryReservationBytes =
+      static_cast<uint32_t>(sizeof(STACK_CANARY_VALUE));
+  const uint32_t available = pw::platform::avr::GetFreeMemory();
+  return available > kCanaryReservationBytes
+             ? available - kCanaryReservationBytes
+             : 0U;
+}
 
 void initStackCanary() {
   pw::platform::avr::InitStackCanary(STACK_CANARY_VALUE);

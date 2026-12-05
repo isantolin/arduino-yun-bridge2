@@ -105,9 +105,10 @@ def main() -> int:
         for entry in entries:
             arguments = entry.get("arguments")
             if isinstance(arguments, list):
+                argument_list = cast(list[str], arguments)
                 entry["arguments"] = [
                     argument
-                    for argument in arguments
+                    for argument in argument_list
                     if argument != "-fno-canonical-system-headers"
                 ]
             elif isinstance(entry.get("command"), str):

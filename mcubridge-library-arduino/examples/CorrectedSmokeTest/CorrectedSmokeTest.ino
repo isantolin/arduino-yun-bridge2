@@ -2,6 +2,8 @@
  * CorrectedSmokeTest.ino - Full-stack E2E Verification
  */
 #include <Bridge.h>
+
+#include <algorithm>
 #include <pw_span/span.h>
 #include <services/Console.h>
 
@@ -40,8 +42,7 @@ void loop() {
   const int available = Console.available();
   const size_t available_bytes =
       available > 0 ? static_cast<size_t>(available) : 0U;
-  const size_t avail =
-      available_bytes < 32U ? available_bytes : 32U;
+  const size_t avail = std::min(available_bytes, size_t{32U});
   for (size_t i = 0; i < avail; ++i) {
     const int value = Console.read();
     if (value >= 0) {

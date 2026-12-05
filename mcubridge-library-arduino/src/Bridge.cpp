@@ -529,7 +529,7 @@ bridge::services::unregisterPlatformTransferHandler(_transfer_service);
 #if BRIDGE_ENABLE_FILESYSTEM
   FileSystemClass::unregisterUploadHandler(_transfer_service);
 #endif
-  _pin_stream_writer = {};
+  _pin_stream_writer.reset();
   _clearObservers();
   _unregisterRpcServices();
 }
@@ -956,12 +956,12 @@ bool BridgeClass::_decryptHdlcFrame(uint64_t address,
   const bool decrypted = rpc::security::aead_decrypt(
       pw::span<const uint8_t>(_session_aead_keys.data(),
                               rpc::RPC_AEAD_KEY_SIZE),
-      pw::span<const uint8_t>(nonce, sizeof(nonce)), pw::span<const uint8_t>(aad, sizeof(aad)),
+      pw::span<const uint8_t>(nonce.data(), nonce.size()),\n      pw::span<const uint8_t>(aad.data(), aad.size()),
       pw::span<const uint8_t>(ciphertext, ciphertext_size),
       pw::span<const uint8_t>(tag, rpc::RPC_AEAD_TAG_SIZE),
       pw::span<uint8_t>(ciphertext, ciphertext_size));
-  rpc::security::secure_zero(pw::span<uint8_t>(nonce, sizeof(nonce)));
-  rpc::security::secure_zero(pw::span<uint8_t>(aad, sizeof(aad)));
+  rpc::security::secure_zero(pw::span<uint8_t>(nonce.data(), nonce.size()));
+  rpc::security::secure_zero(pw::span<uint8_t>(aad.data(), aad.size()));
   if (!decrypted) {
     return false;
   }
@@ -1214,12 +1214,12 @@ void BridgeClass::_handlePinSubscribe(
     it->last_report_ms = 0;
   }
 
-  _pin_stream_writer = static_cast<decltype(writer)&&>(writer);
+  _pin_stream_writer.emplace(static_cast<decltype(writer)&&>(writer));
   const bool any_active = std::any_of(
       _pin_subscriptions.begin(), _pin_subscriptions.end(),
       [](const PinSubscription& sub) { return sub.active; });
   if (!any_active) {
-    (void)_pin_stream_writer.Finish(pw::OkStatus());
+    (void)_pin_stream_writer->Finish(pw::OkStatus());
   }
 }
 
@@ -1337,14 +1337,14 @@ void BridgeClass::_subscriptionTask() {
 
 bool BridgeClass::sendPinEvent(uint8_t pin, uint16_t value) {
   if (!_stream || !_hasFlag(FLAG_TX_ENABLED) || !isSynchronized() ||
-      !_pin_stream_writer.active()) {
+      (!_pin_stream_writer || !_pin_stream_writer->active())) {
     return false;
   }
   rpc_pb_PinUpdateEvent evt = rpc_pb_PinUpdateEvent_init_default;
   evt.pin = pin;
   evt.value = value;
   evt.timestamp_micros = bridge::hal::nowMicros();
-  return _pin_stream_writer.Write(evt).ok();
+  return _pin_stream_writer->Write(evt).ok();
 }
 
 void BridgeClass::_fillVersion(rpc_pb_VersionResponse& resp) {

@@ -8,8 +8,6 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
-#include <algorithm>
-#include <array>
 
 #include "config/bridge_config.h"
 #include "protocol/rpc_protocol.h"
@@ -46,13 +44,12 @@ StackWatermark getStackWatermark() {
 }
 
 bool runSramMarchTest() {
-  std::array<uint8_t, 32> march_probe{};
+  uint8_t march_probe[32] = {};
   static constexpr uint8_t patterns[] = {0x55, 0xAA, 0x00, 0xFF};
   for (uint8_t pattern : patterns) {
-    std::fill(march_probe.begin(), march_probe.end(), pattern);
-    if (!std::all_of(march_probe.begin(), march_probe.end(),
-                     [pattern](uint8_t value) { return value == pattern; })) {
-      return false;
+    for (uint8_t& value : march_probe) value = pattern;
+    for (uint8_t value : march_probe) {
+      if (value != pattern) return false;
     }
   }
   return true;
@@ -82,9 +79,10 @@ bool fillLinkNonce(pw::span<const uint8_t>, pw::span<uint8_t> out) {
 
 void fillBoardName(rpc_pb_Capabilities& caps) {
   constexpr char board_name[] = "ESP32";
-  const size_t length =
-      std::min(sizeof(board_name) - 1U, sizeof(caps.board_name) - 1U);
-  std::copy_n(board_name, length, caps.board_name);
+  const size_t board_name_size = sizeof(board_name) - 1U;
+  const size_t caps_size = sizeof(caps.board_name) - 1U;
+  const size_t length = board_name_size < caps_size ? board_name_size : caps_size;
+  for (size_t i = 0; i < length; ++i) caps.board_name[i] = board_name[i];
   caps.board_name[length] = '\0';
 }
 

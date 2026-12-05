@@ -501,7 +501,7 @@ def test_constants_completeness() -> None:
 def test_retired_eeprom_transfer_contract_is_absent() -> None:
     """ADR-0009: EEPROM application storage is not a protocol or authorization surface."""
     service_names = {service.name for service in protocol.PW_SERVICES}
-    assert "EepromService" not in service_names
+    assert not any(name.rsplit(".", 1)[-1] == "EepromService" for name in service_names)
     assert not hasattr(cloud_gateway_pb2, "EepromSyncRequest")
     authorization_fields = config_schema_pb2.TopicAuthorization.DESCRIPTOR.fields_by_name
     assert "eeprom_read" not in authorization_fields

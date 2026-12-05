@@ -85,7 +85,6 @@ def main() -> int:
             f"{DATABASE_ROOT}"
         )
 
-    workers = str(max(1, min(8, (os.cpu_count() or 2) // 2)))
     analyzed = 0
     for database in databases:
         sources = _database_sources(database)
@@ -100,8 +99,6 @@ def main() -> int:
                 clang_tidy,
                 "-p",
                 str(database.parent),
-                "-j",
-                workers,
                 "--quiet",
                 *(str(path) for path in sources),
             ],

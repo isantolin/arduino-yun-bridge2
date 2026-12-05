@@ -1085,10 +1085,13 @@ class GatewayControlService final
         {"rpc.pb.EepromService/Write", kEepromStagingName, true},
         {"rpc.pb.EepromService/Read", kEepromStagingName, false},
     }};
-    const StagedOperation* staged = nullptr;
-    for (const auto& candidate : kStagedOperations) {
-      if (candidate.operation == op) staged = &candidate;
-    }
+    const auto staged_it = std::find_if(
+        kStagedOperations.begin(), kStagedOperations.end(),
+        [op](const StagedOperation& candidate) {
+          return candidate.operation == op;
+        });
+    const StagedOperation* staged =
+        staged_it == kStagedOperations.end() ? nullptr : &*staged_it;
 
     GatewaySession& target = *session;
     const auto dispatch_and_log = [&]() -> pw::Status {

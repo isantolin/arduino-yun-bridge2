@@ -4,6 +4,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -115,15 +116,15 @@ struct PeerIdentity {
 
 inline bool IsValidPrincipalId(std::string_view id) {
   if (id.empty() || id.size() > 128U) return false;
-  for (size_t i = 0; i < id.size(); ++i) {
-    const unsigned char ch = static_cast<unsigned char>(id[i]);
-    const bool alpha_numeric = (ch >= 'a' && ch <= 'z') ||
-                               (ch >= 'A' && ch <= 'Z') ||
-                               (ch >= '0' && ch <= '9');
-    if (i == 0U && !alpha_numeric) return false;
-    if (!alpha_numeric && ch != '-' && ch != '_') return false;
-  }
-  return true;
+  const auto is_alpha_numeric = [](unsigned char ch) {
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+           (ch >= '0' && ch <= '9');
+  };
+  if (!is_alpha_numeric(static_cast<unsigned char>(id.front()))) return false;
+  return std::all_of(id.begin() + 1, id.end(), [&](char value) {
+    const auto ch = static_cast<unsigned char>(value);
+    return is_alpha_numeric(ch) || ch == '-' || ch == '_';
+  });
 }
 
 inline pw::Result<PeerIdentity> PeerIdentityFromCertificate(WOLFSSL* ssl) {
@@ -245,14 +246,11 @@ class GatewayAcl {
 
   bool Allows(std::string_view client, std::string_view device,
               std::string_view operation) const {
-    for (const Rule& rule : rules_) {
-      if (rule.client == client &&
-          (rule.device == "*" || rule.device == device) &&
-          (rule.operation == "*" || rule.operation == operation)) {
-        return true;
-      }
-    }
-    return false;
+    return std::any_of(rules_.begin(), rules_.end(), [&](const Rule& rule) {
+      return rule.client == client &&
+             (rule.device == "*" || rule.device == device) &&
+             (rule.operation == "*" || rule.operation == operation);
+    });
   }
 
   size_t size() const { return rules_.size(); }
@@ -298,14 +296,12 @@ class TelemetrySnapshotStore {
     const std::string key(device_id);
     auto it = snapshots_.find(key);
     if (it == snapshots_.end() && snapshots_.size() >= kMaxTelemetryDevices) {
-      auto oldest = snapshots_.begin();
-      for (auto candidate = snapshots_.begin(); candidate != snapshots_.end();
-           ++candidate) {
-        if (candidate->second.last_access < oldest->second.last_access) {
-          oldest = candidate;
-        }
-      }
-      snapshots_.erase(oldest);
+      const auto oldest = std::min_element(
+          snapshots_.begin(), snapshots_.end(),
+          [](const auto& lhs, const auto& rhs) {
+            return lhs.second.last_access < rhs.second.last_access;
+          });
+      if (oldest != snapshots_.end()) snapshots_.erase(oldest);
       it = snapshots_.end();
     }
     if (it == snapshots_.end()) {
@@ -362,13 +358,9 @@ class TelemetrySnapshotStore {
   };
 
   void PruneExpiredLocked(TimePoint now) PW_EXCLUSIVE_LOCKS_REQUIRED(mutex_) {
-    for (auto it = snapshots_.begin(); it != snapshots_.end();) {
-      if (now - it->second.received_at >= kTelemetrySnapshotTtl) {
-        it = snapshots_.erase(it);
-      } else {
-        ++it;
-      }
-    }
+    std::erase_if(snapshots_, [now](const auto& entry) {
+      return now - entry.second.received_at >= kTelemetrySnapshotTtl;
+    });
   }
 
   pw::sync::Mutex mutex_;

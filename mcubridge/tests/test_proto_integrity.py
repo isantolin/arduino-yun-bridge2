@@ -516,7 +516,8 @@ def test_proto_dispatch_handlers_ssot() -> None:
     import operator
     from mcubridge.services.runtime import BridgeService
 
-    # ADR-0007 defines cloud authorization and FileSystemService upload; ADR-0008 retires FileSystemService/Write; ADR-0009 removes EepromService.
+    # ADR-0007 defines cloud authorization and FileSystemService upload.
+    # ADR-0008 retires FileSystemService/Write; ADR-0009 removes EepromService.
     assert len(BridgeService.LOCAL_RPC_HANDLERS) == 20
     assert "rpc.pb.FileSystemService/Write" not in BridgeService.LOCAL_RPC_HANDLERS
     for name, handler_path in BridgeService.LOCAL_RPC_HANDLERS.items():

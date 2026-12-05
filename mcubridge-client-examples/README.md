@@ -112,7 +112,7 @@ Si se omite `--device-id` y no se ha definido `MCUBRIDGE_DEVICE_ID`, el script f
 | `bootloader_test.py` | Reinicio controlado del MCU hacia el bootloader de programación. | `EnterBootloader` |
 | `console_test.py` | Escritura hacia la consola del MCU (`rpc.pb.ConsoleService/Write`). La salida MCU → Linux se publica como telemetría (`evt/rpc.pb.ConsoleService/Write`). | `ConsoleWrite` |
 | `datastore_test.py` | Lectura, escritura y verificación de pares clave-valor en RAM. | `DatastorePut`, `DatastoreGet` |
-| `fileio_test.py` | Transferencia de archivos del MPU mediante `pw_transfer` staging y `FileTransferService`, y borrado con `FileRemove`. El recurso EEPROM del MCU se transfiere mediante `pw_transfer` (recurso `0x4D454741`). | `transfer_write`, `transfer_read`, `push_bytes_to_device`, `fetch_bytes_from_device`, `FileRemove` |
+| `fileio_test.py` | Transferencia de archivos del MPU mediante `pw_transfer` staging y `FileTransferService`, y borrado con `FileRemove`. No existe almacenamiento EEPROM de aplicación expuesto como recurso de transferencia. | `transfer_write`, `transfer_read`, `push_bytes_to_device`, `fetch_bytes_from_device`, `FileRemove` |
 | `led13_test.py` | Alternancia periódica de encendido y apagado del LED Pin 13. | `DigitalWrite` |
 | `mailbox_read_test.py` | Lectura no destructiva y consumo FIFO de la cola de mensajes. | `MailboxRead` |
 | `pin_subscribe_test.py` | Alta y baja de una suscripción de pin en el MCU (`rpc.pb.GpioService/SubscribePins`). | `PinSubscribe` |

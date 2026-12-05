@@ -676,12 +676,12 @@ async def test_runtime_handle_file_unhandled_action_and_failed_writes(
     svc = mock_bridge_service
 
     mock_serial.transfer_write = AsyncMock()
-    await mock_serial.transfer_write(0x4D454741, b"data")
-    mock_serial.transfer_write.assert_awaited_once_with(0x4D454741, b"data")
+    await mock_serial.transfer_write(0x1001, b"data")
+    mock_serial.transfer_write.assert_awaited_once_with(0x1001, b"data")
 
     mock_serial.transfer_write = AsyncMock(side_effect=RuntimeError("transfer failed"))
     with pytest.raises(RuntimeError):
-        await mock_serial.transfer_write(0x4D454741, b"data")
+        await mock_serial.transfer_write(0x1001, b"data")
 
     res_write = await svc.file_write("valid.txt", b"data")
     assert res_write.status == "ok"

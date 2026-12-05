@@ -76,7 +76,7 @@ Los estados separan implementación, integración en Bridge y validación en har
 
 | Prioridad | Área | Estado | Pendiente concreto |
 |---|---|---|---|
-| P0 | Integración AVR port → Bridge | PR #170 mergeado; el submódulo `third_party/avr_pigweed_port` apunta a `e6195ae565776e5122b4f2000954bf002d0ac297` (AVR PR #36). | Revisar CI post-merge del Bridge y mantener sincronizados los pins del Port; la validación física sigue pendiente. |
+| P0 | Integración AVR port → Bridge | AVR Port #55 y #56 mergeados en `main`; #56 quedó integrado mediante `8b7f429f5ec958ab93019eef5703fa364180217f`. En Bridge PR #177, el gitlink `third_party/avr_pigweed_port` y `MODULE.bazel` ya apuntan al mismo commit integrado. | Completar CI del HEAD de #177 y validación física Mega 2560; mantener sincronización del pin y gitlink en futuras actualizaciones. |
 | P0 | `pw_rpc` MCU → Linux | Parcial; el cliente Python upstream está integrado, pero el daemon aún despacha requests MCU mediante `_process_rpc_packet()`, `mcu_registry`, `LOCAL_RPC_HANDLERS` y `BridgeService.handle_mcu_frame()`. | Implementar servidor upstream `pw::rpc::Server` en el proceso del daemon (biblioteca nativa C++ integrada, sin sidecar), conectar responders con asyncio y migrar handlers unary/streaming. Mantener Python como propietario de UART/HDLC/AEAD. Validar empaquetado MIPS/OpenWrt y contrato end-to-end. |
 | P1 | `pw_chrono` | Implementado en Bridge y AVR port: `SystemClock` y tres `SystemTimer` cooperativos; PR #35 CI verde. | Validar en Mega físico rollover de `millis()`, rearmado/cancelación, orden de callbacks, límites de latencia y ausencia de ejecución desde ISR. Revisar por separado hooks de avance de reloj de test para que no introduzcan controles de fault/test en producción. |
 | P1 | `pw_digital_io` | Implementado con interfaces upstream y backend AVR; PR #35 CI verde. | Validar eléctricamente en Mega 2560 entrada, salida, pull-up, latch inicial y modo observation-only sin alterar configuración. Repetir matriz en SAMD21 y ESP32-S3 cuando haya hardware disponible. |
@@ -327,14 +327,14 @@ La lista técnica detallada y los criterios por etapa son autoritativos en `avr_
 
 ## Actualización consolidada de arquitectura y Bazel — 5 de diciembre de 2026 (Bridge PR #177)
 
-Esta sección agrega los pendientes verificados contra el HEAD de PR #177 (`9bb7702a2f2e29810ae705f7f2bbb5ddc716fe60`). Prevalece sobre estados anteriores de este documento cuando describan como actual una arquitectura o un build system que el PR ya modificó. La existencia de targets o fuentes no equivale a build enlazado ni a validación funcional.
+Esta sección agrega los pendientes verificados contra el HEAD actual de Bridge PR #177. Prevalece sobre estados anteriores de este documento cuando describan como actual una arquitectura o un build system que el PR ya modificó. La existencia de targets o fuentes no equivale a build enlazado ni a validación funcional.
 
 ### 1. Gateway: OpenSSL → wolfSSL
 
-- **Estado en `main`:** el Gateway C++ todavía enlaza OpenSSL (`-lssl`/`-lcrypto`); la migración no se debe declarar completada.
-- **Estado en PR #177:** el target Bazel incorpora las fuentes TLS de wolfSSL 5.9.4 y elimina los linkopts de OpenSSL. El código del Gateway y sus pruebas de integración ya contienen las rutas TLS/mTLS que deben validarse.
-- **Bloqueo comprobado:** el job de compilación del Gateway falla en la configuración de RSA SP (`RSA SP option invalid`: debe habilitarse coherentemente `WOLFSSL_HAVE_SP_RSA` o deshabilitarse `WOLFSSL_SP_MATH`). Por tanto, no hay evidencia de build/link verde ni de funcionamiento TLS.
-- **Pendiente:** corregir la configuración de compilación sin desactivar capacidades criptográficas requeridas; compilar y enlazar el Gateway; ejecutar pruebas de TLS 1.3, mTLS, validación X.509, extracción/validación SPIFFE URI-SAN, rechazo de certificados/identidades inválidos y ACL. Comprobar que el binario final no enlaza OpenSSL y que el paquete/runtime contiene únicamente las bibliotecas necesarias. No declarar migración terminada hasta que todo el gate pase.
+- **Estado en `main`:** pendiente de integrar Bridge PR #177.
+- **Estado en PR #177:** el target Bazel incorpora wolfSSL 5.9.4 y elimina los linkopts de OpenSSL; las pruebas de TLS/mTLS, X.509, SPIFFE URI-SAN y ACL están presentes.
+- **Validación del HEAD sincronizado:** la ejecución CI `47546366496` está en curso; el job Gateway ya alcanzó los tests nativos Pigweed. No declarar build/link, TLS ni empaquetado completados hasta que finalicen los pasos Gateway Bazel, TLS, packaging y OCI.
+- **Pendiente:** corregir cualquier fallo concreto del job; comprobar que el binario final no enlaza OpenSSL y que el paquete/runtime contiene únicamente las bibliotecas necesarias. Ejecutar y verificar TLS 1.3, mTLS, validación X.509, SPIFFE URI-SAN, identidades inválidas y ACL.
 
 ### 2. Eliminar selección de arquitectura del código común
 
@@ -356,8 +356,8 @@ Esta sección agrega los pendientes verificados contra el HEAD de PR #177 (`9bb7
 
 ### 5. Documentación y evidencia de validación
 
-- **Estado:** pendiente de sincronización. Este plan conserva secciones históricas que mencionan CMake/Ninja, Arduino CLI, OpenSSL y estados de PR anteriores; deben leerse junto con esta actualización hasta que se normalicen.
-- **Pendiente:** actualizar ADR-0002/ADR-0003, el plan de migración, README y documentación de build para reflejar una única arquitectura: Pigweed upstream como implementación canónica, AVR port como propietario de adaptaciones AVR y Bazel como build de firmware. Eliminar afirmaciones de soporte/validación que no estén respaldadas por CI o hardware.
+- **Estado:** esta sección y el manual de seguridad se están sincronizando con la integración #55/#56 y la política de STL consolidada. Permanecen secciones históricas que explican migraciones previas; no deben interpretarse como estado actual cuando contradigan las tablas de estado y esta actualización.
+- **Pendiente:** actualizar ADR-0002/ADR-0003, README y documentación de build para reflejar una única arquitectura: Pigweed upstream como implementación canónica, AVR port como propietario de adaptaciones AVR y Bazel como build de firmware. Eliminar afirmaciones de soporte/validación que no estén respaldadas por CI o hardware.
 - **Evidencia mínima por plataforma:** build y link completos del firmware AVR Mega 2560 y ESP32-S3; build completo SAMD21 solo si se mantiene como plataforma soportada; Gateway wolfSSL enlazado y pruebas TLS/mTLS; artefactos SimAVR/QEMU derivados de Bazel; pruebas de contrato/telemetría y, por separado, validación física de UART/HDLC, periféricos, timers y power-cycle EEPROM. CI/emulación no sustituye evidencia eléctrica o de hardware real.
 
 ### 6. ETL → Pigweed: retirada de dependencias y controles residuales

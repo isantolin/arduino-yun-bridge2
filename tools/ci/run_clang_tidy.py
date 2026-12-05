@@ -80,7 +80,10 @@ def main() -> int:
         )
     databases = sorted(DATABASE_ROOT.rglob("compile_commands.json"))
     if not databases:
-        raise RuntimeError(f"No Pigweed Bazel compilation databases found under {DATABASE_ROOT}")
+        raise RuntimeError(
+            "No Pigweed Bazel compilation databases found under "
+            f"{DATABASE_ROOT}"
+        )
 
     workers = str(max(1, min(8, (os.cpu_count() or 2) // 2)))
     analyzed = 0
@@ -108,8 +111,13 @@ def main() -> int:
         analyzed += len(sources)
 
     if analyzed == 0:
-        raise RuntimeError("Compilation databases contained no project C++ sources to analyze")
-    print(f"[clang-tidy] Analyzed {analyzed} source/configuration pairs", flush=True)
+        raise RuntimeError(
+            "Compilation databases contained no project C++ sources to analyze"
+        )
+    print(
+        f"[clang-tidy] Analyzed {analyzed} source/configuration pairs",
+        flush=True,
+    )
     return 0
 
 

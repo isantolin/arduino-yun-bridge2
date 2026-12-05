@@ -528,7 +528,9 @@ BridgeClass::~BridgeClass() {
   _stream = nullptr;
   _hardware_serial = nullptr;
   _arduino_stream.setStream(static_cast<Stream*>(nullptr));
-bridge::services::unregisterPlatformTransferHandler(_transfer_service);
+#if defined(ARDUINO_ARCH_AVR) || defined(__AVR__)
+  bridge::services::unregisterEepromTransferHandler(_transfer_service);
+#endif
 #if BRIDGE_ENABLE_FILESYSTEM
   FileSystemClass::unregisterUploadHandler(_transfer_service);
 #endif

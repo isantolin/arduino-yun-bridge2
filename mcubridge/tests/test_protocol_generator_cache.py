@@ -109,12 +109,15 @@ def test_bazel_protocol_outputs_are_staged_for_arduino_cli(
             return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
         if command[1] == "info":
             return subprocess.CompletedProcess(command, 0, stdout=str(tmp_path), stderr="")
-        if command[1] == "cquery":
-            label = command[-1]
+        if command[1] == "aquery":
             return subprocess.CompletedProcess(
                 command,
                 0,
-                stdout="\n".join(str(path) for path in generated_paths[label]),
+                stdout="\n".join(
+                    str(path)
+                    for paths in generated_paths.values()
+                    for path in paths
+                ),
                 stderr="",
             )
         raise AssertionError(f"Unexpected Bazel command: {command}")

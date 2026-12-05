@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <string.h>
 #include <utility>
 
@@ -30,12 +31,7 @@ namespace {
 pw::chrono::SystemClock::duration MillisecondsToSystemClockDuration(
     uint32_t milliseconds) {
   using Duration = pw::chrono::SystemClock::duration;
-  constexpr uint64_t kNumerator = Duration::period::den;
-  constexpr uint64_t kDenominator = 1000ULL * Duration::period::num;
-  const uint64_t ticks =
-      (static_cast<uint64_t>(milliseconds) * kNumerator + kDenominator - 1U) /
-      kDenominator;
-  return Duration(static_cast<Duration::rep>(ticks));
+  return std::chrono::ceil<Duration>(std::chrono::milliseconds(milliseconds));
 }
 
 void BridgePanicHook(int) {
@@ -106,20 +102,19 @@ void OnPwTransferServerEnd(uint32_t session_id, pw::Status status) {
     g_metric_pw_transfer_server_failures.Increment();
     return;
   }
-  using Duration = pw::chrono::SystemClock::duration;
   const auto elapsed = pw::chrono::SystemClock::now() -
                        g_active_transfer_started_at;
-  if (elapsed.count() > 0) {
-    constexpr uint64_t kNumerator = 1000ULL * Duration::period::num;
-    constexpr uint64_t kDenominator = Duration::period::den;
-    const uint64_t elapsed_ms =
-        static_cast<uint64_t>(elapsed.count()) * kNumerator / kDenominator;
+  const auto elapsed_ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
+  if (elapsed_ms > 0) {
+    const uint64_t elapsed_ms_u64 = static_cast<uint64_t>(elapsed_ms);
     const uint64_t remaining_ms =
         static_cast<uint64_t>(UINT32_MAX - g_pw_transfer_server_duration_ms);
     g_pw_transfer_server_duration_ms =
-        elapsed_ms >= remaining_ms
+        elapsed_ms_u64 >= remaining_ms
             ? UINT32_MAX
-            : g_pw_transfer_server_duration_ms + static_cast<uint32_t>(elapsed_ms);
+            : g_pw_transfer_server_duration_ms +
+                  static_cast<uint32_t>(elapsed_ms_u64);
     g_metric_pw_transfer_server_duration_ms.Set(g_pw_transfer_server_duration_ms);
   }
   if (status.ok()) {

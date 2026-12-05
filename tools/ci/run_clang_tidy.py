@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Run clang-tidy against project C++ sources in Pigweed Bazel compile databases."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+DATABASE_ROOT = ROOT / ".compile_commands"
+CPP_SUFFIXES = {".cc", ".cpp", ".cxx", ".c++"}
+PROJECT_ROOTS = (
+    ROOT / "mcubridge-library-arduino" / "src",
+    ROOT / "mcubridge-gateway-cpp" / "src",
+    ROOT / "third_party" / "avr_pigweed_port",
+)
+
+
+def _source_path(entry: dict[str, Any]) -> Path | None:
+    raw_path = entry.get("file")
+    if not isinstance(raw_path, str) or not raw_path:
+        return None
+    source = Path(raw_path)
+    if not source.is_absolute():
+        directory = entry.get("directory")
+        if not isinstance(directory, str) or not directory:
+            return None
+        source = Path(directory) / source
+    try:
+        return source.resolve(strict=True)
+    except OSError:
+        return None
+
+
+def _is_project_cpp_source(source: Path) -> bool:
+    if source.suffix not in CPP_SUFFIXES or not source.is_file():
+        return False
+    if ".pb." in source.name or source.name.startswith("pb_"):
+        return False
+    try:
+        source.relative_to(ROOT)
+    except ValueError:
+        # Bazel may expose the AVR port through its external-repository path.
+        return "avr_pigweed_port" in source.parts
+    return any(source.is_relative_to(root) for root in PROJECT_ROOTS)
+
+
+def _database_sources(database: Path) -> list[Path]:
+    try:
+        entries = json.loads(database.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"Unable to read compilation database {database}: {exc}") from exc
+    if not isinstance(entries, list):
+        raise RuntimeError(f"Invalid compilation database format: {database}")
+    sources = {
+        source
+        for entry in entries
+        if isinstance(entry, dict)
+        if (source := _source_path(entry)) is not None and _is_project_cpp_source(source)
+    }
+    return sorted(sources)
+
+
+def main() -> int:
+    clang_tidy = shutil.which("clang-tidy")
+    if clang_tidy is None:
+        raise RuntimeError("clang-tidy is not installed or not available on PATH")
+    databases = sorted(DATABASE_ROOT.rglob("compile_commands.json"))
+    if not databases:
+        raise RuntimeError(f"No Pigweed Bazel compilation databases found under {DATABASE_ROOT}")
+
+    workers = str(max(1, min(8, (os.cpu_count() or 2) // 2)))
+    analyzed = 0
+    for database in databases:
+        sources = _database_sources(database)
+        if not sources:
+            continue
+        print(f"[clang-tidy] {database.parent.name}: {len(sources)} project sources", flush=True)
+        subprocess.run(
+            [clang_tidy, "-p", str(database.parent), "-j", workers, "--quiet", *(str(path) for path in sources)],
+            cwd=ROOT,
+            check=True,
+        )
+        analyzed += len(sources)
+
+    if analyzed == 0:
+        raise RuntimeError("Compilation databases contained no project C++ sources to analyze")
+    print(f"[clang-tidy] Analyzed {analyzed} source/configuration pairs", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+        print(f"[clang-tidy] ERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc

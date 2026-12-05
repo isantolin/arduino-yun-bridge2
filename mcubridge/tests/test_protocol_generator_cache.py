@@ -107,6 +107,8 @@ def test_bazel_protocol_outputs_are_staged_for_arduino_cli(
     def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         if command[1] in {"build", "mod"}:
             return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+        if command[1] == "info":
+            return subprocess.CompletedProcess(command, 0, stdout=str(tmp_path), stderr="")
         if command[1] == "cquery":
             label = command[-1]
             return subprocess.CompletedProcess(

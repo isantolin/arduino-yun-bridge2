@@ -1,8 +1,10 @@
 # Protocol Definitions
 
 The protocol source of truth is the modular proto3 schema under
-`tools/protocol/`. Generated C/C++ bindings are Bazel outputs and must not be
-edited or checked into this directory.
+`tools/protocol/`. Bazel firmware targets consume generated C/C++ bindings
+directly from the Bazel output tree. The Arduino CLI compatibility workflow may
+stage temporary copies in this directory; those copies are generated, ignored
+by Git, and must never be edited or committed.
 
 ## Sources
 
@@ -33,5 +35,5 @@ bazel build \
 ```
 
 Firmware and Gateway targets should depend on these generated targets directly.
-Do not copy generated files into the source tree or regenerate them through
-separate `protoc`/Nanopb shell commands.
+Only the Arduino CLI compatibility path stages transient copies here; never
+commit them or regenerate them through separate `protoc`/Nanopb shell commands.

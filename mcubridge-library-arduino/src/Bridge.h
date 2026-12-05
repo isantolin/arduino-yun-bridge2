@@ -32,7 +32,6 @@
 #include <pw_containers/vector.h>
 #include <pw_hdlc/decoder.h>
 #include <pw_hdlc/encoder.h>
-#include <pw_hdlc/rpc_channel.h>
 #include <pw_log/log.h>
 #include <pw_metric/global.h>
 #include <pw_metric/metric.h>

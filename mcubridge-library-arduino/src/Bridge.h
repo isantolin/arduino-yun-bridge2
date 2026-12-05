@@ -309,7 +309,8 @@ class BridgeClass {
   pw::chrono::SystemTimer _baudrate_timer;
   pw::chrono::SystemTimer _bootloader_timer;
   pw::chrono::SystemTimer _handshake_timer;
-  std::optional<pw::rpc::NanopbServerWriter<rpc_pb_PinUpdateEvent>>\n      _pin_stream_writer;
+  std::optional<pw::rpc::NanopbServerWriter<rpc_pb_PinUpdateEvent>>
+      _pin_stream_writer;
   bool _rpc_services_registered{false};
   bool _rpc_plaintext_response{false};
 

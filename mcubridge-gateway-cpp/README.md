@@ -35,8 +35,7 @@ upstream pw_rpc::Server with bounded handlers:
   `<staging-dir>/devices/<id>/`), path confinement (no path traversal or
   directory separators), quotas (1 MiB), and atomic temporary file commits on
   `FinalizeWrite`.
-- Resource 0x4D454741: staging for the AVR EEPROM image (`eeprom.bin`, at most
-  4,080 bytes, the size of the MCU resource; ADR-0007).
+- No MCU EEPROM resource is registered. Resource 0x4D454741 is retired and returns the normal upstream unknown-resource status.
 No arbitrary host paths are exposed.
 
 ## Build and Install

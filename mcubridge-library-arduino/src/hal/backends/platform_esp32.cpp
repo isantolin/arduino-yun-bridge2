@@ -54,14 +54,28 @@ StackWatermark getStackWatermark() {
   return {used, budget};
 }
 
-bool runSramMarchTest() {
-  std::array<uint8_t, 32> march_probe{};
-  constexpr std::array<uint8_t, 4> patterns{{0x55, 0xAA, 0x00, 0xFF}};
+bool runSramScratchProbe() {
+  // Bounded stack scratch probe with volatile SRAM accesses. This does not
+  // sweep the heap or overwrite application-owned memory.
+  volatile uint8_t scratch[32];
+  constexpr uint8_t patterns[] = {0x00, 0xFF, 0x55, 0xAA};
   for (uint8_t pattern : patterns) {
-    std::fill(march_probe.begin(), march_probe.end(), pattern);
-    if (!std::all_of(march_probe.begin(), march_probe.end(),
-                     [pattern](uint8_t value) { return value == pattern; })) {
-      return false;
+    for (size_t i = 0; i < sizeof(scratch); ++i) {
+      scratch[i] = static_cast<uint8_t>(pattern ^ static_cast<uint8_t>(i));
+    }
+    for (size_t i = 0; i < sizeof(scratch); ++i) {
+      const uint8_t expected =
+          static_cast<uint8_t>(pattern ^ static_cast<uint8_t>(i));
+      if (scratch[i] != expected) return false;
+    }
+    const uint8_t inverse = static_cast<uint8_t>(~pattern);
+    for (size_t i = 0; i < sizeof(scratch); ++i) {
+      scratch[i] = static_cast<uint8_t>(inverse ^ static_cast<uint8_t>(i));
+    }
+    for (size_t i = 0; i < sizeof(scratch); ++i) {
+      const uint8_t expected =
+          static_cast<uint8_t>(inverse ^ static_cast<uint8_t>(i));
+      if (scratch[i] != expected) return false;
     }
   }
   return true;

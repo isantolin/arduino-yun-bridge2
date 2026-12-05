@@ -1,5 +1,6 @@
 load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
 load("@nanopb//extra/bazel:nanopb_cc_proto_library.bzl", "cc_nanopb_proto_library")
+load("@rules_python//python:proto.bzl", "py_proto_library")
 load("@pigweed//pw_protobuf_compiler:pw_proto_filegroup.bzl", "pw_proto_filegroup")
 load("@pigweed//pw_protobuf_compiler:pwpb_proto_library.bzl", "pwpb_proto_library")
 load("@pigweed//pw_protobuf_compiler:pwpb_rpc_proto_library.bzl", "pwpb_rpc_proto_library")
@@ -70,4 +71,28 @@ cc_nanopb_proto_library(
     protos = [":mcu_wire_proto"],
     nanopb_options_files = ["mcu_wire.options"],
     deps = [":config_schema_nanopb"],
+)
+
+
+// Python protobuf modules are generated as Bazel outputs from the same
+// proto_library graph. Consumers should depend on these targets rather than
+// importing files emitted by buf into the source tree.
+py_proto_library(
+    name = "config_schema_py_proto",
+    deps = [":config_schema_proto"],
+)
+
+py_proto_library(
+    name = "mcu_wire_py_proto",
+    deps = [":mcu_wire_proto"],
+)
+
+py_proto_library(
+    name = "cloud_gateway_py_proto",
+    deps = [":cloud_gateway_proto"],
+)
+
+py_proto_library(
+    name = "gateway_control_py_proto",
+    deps = [":gateway_control_proto"],
 )

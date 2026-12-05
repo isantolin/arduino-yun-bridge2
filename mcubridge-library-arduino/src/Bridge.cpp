@@ -563,7 +563,8 @@ void BridgeClass::_initializeRuntime() {
   _handshake_timer.Cancel();
   _pending_baudrate = 0U;
 
-  for (PinRuntimeMode& mode : g_pin_runtime_modes) mode = PinRuntimeMode::kInput;
+  std::fill(g_pin_runtime_modes.begin(), g_pin_runtime_modes.end(),
+            PinRuntimeMode::kInput);
   _initObservers();
   _state_flags = 0U;
   _clearLinkSession();
@@ -1222,13 +1223,9 @@ void BridgeClass::_handlePinSubscribe(
   }
 
   _pin_stream_writer = static_cast<decltype(writer)&&>(writer);
-  bool any_active = false;
-  for (const PinSubscription& sub : _pin_subscriptions) {
-    if (sub.active) {
-      any_active = true;
-      break;
-    }
-  }
+  const bool any_active = std::any_of(
+      _pin_subscriptions.begin(), _pin_subscriptions.end(),
+      [](const PinSubscription& sub) { return sub.active; });
   if (!any_active) {
     (void)_pin_stream_writer.Finish(pw::OkStatus());
   }

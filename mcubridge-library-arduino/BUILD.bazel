@@ -129,13 +129,11 @@ cc_library(
         ":host_target": [
             "//tools/bazel/host:diagnostics.cpp",
             "src/hal/backends/platform_host.cpp",
-            "//tools/bazel/host:platform_transfer.cpp",
             "src/hal/backends/pin_count_arduino.cpp",
         ],
         ":avr_target": [
             "src/hal/backends/diagnostics_avr.cpp",
             "src/hal/backends/platform_avr.cpp",
-            "src/services/backends/platform_transfer_avr.cpp",
             "src/services/EepromTransfer.cpp",
             "src/hal/backends/pin_count_arduino.cpp",
         ],

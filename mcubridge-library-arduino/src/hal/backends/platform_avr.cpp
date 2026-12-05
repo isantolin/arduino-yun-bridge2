@@ -9,6 +9,9 @@
 
 #include <stdint.h>
 
+#include <algorithm>
+#include <array>
+
 #include <pw_bytes/endian.h>
 
 #include "config/bridge_config.h"
@@ -32,8 +35,7 @@ struct LinkEpochUpdate {
 LinkEpochUpdate next_link_epoch(uint64_t slot_a, uint64_t slot_b) {
   if (slot_a == UINT64_MAX) slot_a = 0U;
   if (slot_b == UINT64_MAX) slot_b = 0U;
-  const uint64_t newest = (slot_a > slot_b) ? slot_a : slot_b;
-  return {newest + 1U, slot_a <= slot_b};
+  return {std::max(slot_a, slot_b) + 1U, slot_a <= slot_b};
 }
 
 }  // namespace
@@ -68,13 +70,16 @@ bool checkStackBoundary() {
 StackWatermark getStackWatermark() { return {0U, 0U}; }
 
 bool runSramMarchTest() {
-  uint8_t march_probe[32] = {};
-  static const uint8_t patterns[] PROGMEM = {0x55, 0xAA, 0x00, 0xFF};
-  for (size_t i = 0; i < sizeof(patterns) / sizeof(patterns[0]); ++i) {
+  std::array<uint8_t, 32> march_probe{};
+  static const std::array<uint8_t, 4> patterns PROGMEM{{
+      0x55, 0xAA, 0x00, 0xFF,
+  }};
+  for (size_t i = 0; i < patterns.size(); ++i) {
     const uint8_t pattern = pgm_read_byte(&patterns[i]);
-    for (uint8_t& value : march_probe) value = pattern;
-    for (uint8_t value : march_probe) {
-      if (value != pattern) return false;
+    std::fill(march_probe.begin(), march_probe.end(), pattern);
+    if (!std::all_of(march_probe.begin(), march_probe.end(),
+                     [pattern](uint8_t value) { return value == pattern; })) {
+      return false;
     }
   }
   return true;
@@ -110,13 +115,13 @@ bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
     epoch_loaded = true;
   }
   static_assert(rpc::RPC_HANDSHAKE_NONCE_LENGTH == sizeof(uint64_t) * 2U);
-  uint8_t counter_block[rpc::RPC_HANDSHAKE_NONCE_LENGTH] = {};
+  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> counter_block{};
   pw::bytes::CopyInOrder(pw::endian::big, epoch, counter_block.data());
   pw::bytes::CopyInOrder(pw::endian::big, handshakes,
                          counter_block.data() + sizeof(uint64_t));
   ++handshakes;
   return rpc::security::derive_mcu_nonce(
-      secret, pw::span<const uint8_t>(counter_block, sizeof(counter_block)), out);
+      secret, pw::span<const uint8_t>(counter_block.data(), counter_block.size()), out);
 }
 
 void fillBoardName(rpc_pb_Capabilities& caps) {
@@ -134,7 +139,7 @@ void fillBoardName(rpc_pb_Capabilities& caps) {
   static const char board_name[] PROGMEM = BRIDGE_BOARD_NAME;
   const size_t board_name_size = sizeof(board_name) - 1U;
   const size_t caps_size = sizeof(caps.board_name) - 1U;
-  const size_t length = board_name_size < caps_size ? board_name_size : caps_size;
+  const size_t length = std::min(board_name_size, caps_size);
   for (size_t i = 0; i < length; ++i) {
     caps.board_name[i] = static_cast<char>(pgm_read_byte(&board_name[i]));
   }

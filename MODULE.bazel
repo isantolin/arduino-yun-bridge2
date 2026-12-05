@@ -86,7 +86,7 @@ use_repo(
     "avr_gcc_darwin_arm64",
     "avr_gcc_host_tools",
 )
-register_toolchains("@avr//cc/toolchain:all")
+register_toolchains("@avr_cc_toolchains//:all")
 
 
 

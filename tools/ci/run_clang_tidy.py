@@ -72,9 +72,12 @@ def _database_sources(database: Path) -> list[Path]:
 
 
 def main() -> int:
-    clang_tidy = shutil.which("clang-tidy")
+    requested_clang_tidy = os.environ.get("CLANG_TIDY", "clang-tidy-21")
+    clang_tidy = shutil.which(requested_clang_tidy) or shutil.which("clang-tidy")
     if clang_tidy is None:
-        raise RuntimeError("clang-tidy is not installed or not available on PATH")
+        raise RuntimeError(
+            f"{requested_clang_tidy} (or clang-tidy) is not installed or not available on PATH"
+        )
     databases = sorted(DATABASE_ROOT.rglob("compile_commands.json"))
     if not databases:
         raise RuntimeError(f"No Pigweed Bazel compilation databases found under {DATABASE_ROOT}")

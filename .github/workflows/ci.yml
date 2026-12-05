@@ -75,15 +75,12 @@ jobs:
           bazelisk-version: 1.31.0
       - name: Initialize pinned Bazel before Tox protocol generation
         run: bazel --version
-      - name: Resolve Pigweed source before Tox protocol generation
-        if: matrix.env == 'typecheck' || matrix.env == 'codebase-auditor'
-        run: bazel query --output=location @pigweed//pw_rpc:internal/packet.proto
       - uses: ./.github/actions/setup-arduino-cache
         if: matrix.env == 'cppcheck' || matrix.env == 'lint'
         with:
           cache-scope: avr
       - uses: ./.github/actions/setup-protoc
-        if: matrix.env == 'lint' || matrix.env == 'typecheck' || matrix.env == 'codebase-auditor'
+        if: matrix.env == 'lint'
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -91,7 +88,7 @@ jobs:
           path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
-          install-buf: ${{ (matrix.env == 'lint' || matrix.env == 'typecheck' || matrix.env == 'codebase-auditor') && 'true' || 'false' }}
+          install-buf: ${{ matrix.env == 'lint' && 'true' || 'false' }}
           cache-suffix: ${{ matrix.env }}
       - name: Install Static Analysis Tools
         if: matrix.env == 'cppcheck' || matrix.env == 'lint'
@@ -470,7 +467,6 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
-      - uses: ./.github/actions/setup-protoc
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -478,7 +474,7 @@ jobs:
           path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
-          install-buf: "true"
+          install-buf: "false"
           cache-suffix: emulation-build
       - uses: ./.github/actions/setup-arduino-cache
         with:
@@ -926,7 +922,6 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
-      - uses: ./.github/actions/setup-protoc
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -934,7 +929,7 @@ jobs:
           path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
-          install-buf: "true"
+          install-buf: "false"
           cache-suffix: gateway
       - name: Install Gateway build dependencies
         run: bash tools/ci/apt_update_with_fallback.sh build-essential

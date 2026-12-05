@@ -84,7 +84,9 @@ bool runSramScratchProbe() {
   volatile uint8_t march_probe[32];
   static const uint8_t patterns[] PROGMEM = {0x00, 0xFF, 0x55, 0xAA};
 
-  for (size_t pattern_index = 0; pattern_index < sizeof(patterns); ++pattern_index) {
+  for (size_t pattern_index = 0;
+       pattern_index < sizeof(patterns);
+       ++pattern_index) {
     const uint8_t pattern = pgm_read_byte(&patterns[pattern_index]);
     for (size_t i = 0; i < sizeof(march_probe); ++i) {
       march_probe[i] = static_cast<uint8_t>(pattern ^ static_cast<uint8_t>(i));

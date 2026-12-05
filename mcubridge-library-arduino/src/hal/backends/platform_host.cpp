@@ -7,6 +7,7 @@
 
 #include "protocol/rpc_protocol.h"
 #include "security/security.h"
+#include "hal/hal_internal.h"
 
 namespace bridge::hal::platform {
 
@@ -46,12 +47,13 @@ bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
   if (out.size() != rpc::RPC_HANDSHAKE_NONCE_LENGTH) return false;
   static uint64_t handshakes = 0U;
   static_assert(rpc::RPC_HANDSHAKE_NONCE_LENGTH == sizeof(uint64_t) * 2U);
-  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> counter_block{};
+  uint8_t counter_block[rpc::RPC_HANDSHAKE_NONCE_LENGTH] = {};
   pw::bytes::CopyInOrder(pw::endian::big, uint64_t{0U}, counter_block.data());
   pw::bytes::CopyInOrder(pw::endian::big, handshakes,
                          counter_block.data() + sizeof(uint64_t));
   ++handshakes;
-  return rpc::security::derive_mcu_nonce(secret, counter_block, out);
+  return rpc::security::derive_mcu_nonce(
+      secret, pw::span<const uint8_t>(counter_block, sizeof(counter_block)), out);
 }
 
 void fillBoardName(rpc_pb_Capabilities& caps) {
@@ -69,8 +71,14 @@ void fillBoardName(rpc_pb_Capabilities& caps) {
 
 bool hasHardwareSerial1() { return false; }
 
-[[noreturn]] void enterBootloader() { std::exit(0); }
+[[noreturn]] void enterBootloader() { exit(0); }
 
 }  // namespace bridge::hal::platform
+
+namespace bridge::hal {
+__attribute__((weak)) bool run_power_on_self_tests() {
+  return internal::run_power_on_self_tests_impl();
+}
+}  // namespace bridge::hal
 
 #endif  // !ARDUINO_ARCH_AVR && !ARDUINO_ARCH_ESP32

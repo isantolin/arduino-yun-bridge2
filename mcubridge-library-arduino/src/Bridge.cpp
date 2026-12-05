@@ -927,11 +927,57 @@ void BridgeClass::_handleReceivedHdlcFrame(const pw::hdlc::Frame& frame) {
 }
 
 bool BridgeClass::_writeHdlcFrame(uint64_t address,
-                                  pw::span<const uint8_t> data) {
+                                  pw::span<const uint8_t> data,
+                                  bool plaintext) {
   if (!_stream) return false;
   const bool ok =
-      pw::hdlc::WriteUIFrame(address, pw::as_bytes(data), _arduino_stream).ok();
+      (plaintext || _shared_secret.empty())
+          ? pw::hdlc::WriteUIFrame(address, pw::as_bytes(data), _arduino_stream)
+                .ok()
+          : _writeEncryptedHdlcFrame(address, data);
   if (ok) g_metric_tx_frames.Increment();
+  return ok;
+}
+
+bool BridgeClass::_writeEncryptedHdlcFrame(
+    uint64_t address, pw::span<const uint8_t> data) {
+  constexpr size_t kAeadOverhead =
+      rpc::RPC_AEAD_COUNTER_SIZE + rpc::RPC_AEAD_TAG_SIZE;
+  if (!_session_keys_ready || address > UINT8_MAX ||
+      data.size() > bridge::config::RX_BUFFER_SIZE - kAeadOverhead ||
+      _tx_aead_counter == UINT64_MAX) {
+    return false;
+  }
+
+  static_assert(rpc::RPC_AEAD_NONCE_SIZE == 4U + rpc::RPC_AEAD_COUNTER_SIZE);
+  static_assert(rpc::RPC_AEAD_COUNTER_SIZE == sizeof(uint64_t));
+  std::array<uint8_t, rpc::RPC_AEAD_NONCE_SIZE> nonce{};
+  std::array<uint8_t, 1U + rpc::RPC_AEAD_COUNTER_SIZE> aad{};
+  const uint64_t counter = ++_tx_aead_counter;
+  aad[0] = static_cast<uint8_t>(address);
+  pw::bytes::CopyInOrder(pw::endian::big, counter, nonce.data() + 4U);
+  std::copy_n(nonce.data() + 4U, rpc::RPC_AEAD_COUNTER_SIZE,
+              aad.data() + 1U);
+
+  // AEAD emits bounded chunks into Pigweed's upstream HDLC encoder. This
+  // preserves the authenticated wire envelope without a frame-sized stack copy.
+  pw::hdlc::Encoder encoder(_arduino_stream);
+  const auto write_chunk = [&encoder](pw::span<const uint8_t> chunk) {
+    return encoder.WriteData(pw::as_bytes(chunk)).ok();
+  };
+  bool ok = encoder.StartUnnumberedFrame(address).ok() &&
+            write_chunk(pw::span<const uint8_t>(
+                aad.data() + 1U, rpc::RPC_AEAD_COUNTER_SIZE));
+  ok = ok && rpc::security::aead_encrypt_chunked(
+                 pw::span<const uint8_t>(
+                     _session_aead_keys.data() + rpc::RPC_AEAD_KEY_SIZE,
+                     rpc::RPC_AEAD_KEY_SIZE),
+                 pw::span<const uint8_t>(nonce),
+                 pw::span<const uint8_t>(aad), data,
+                 rpc::security::AeadOutputSink(write_chunk));
+  ok = ok && encoder.FinishFrame().ok();
+  rpc::security::secure_zero(pw::span<uint8_t>(nonce));
+  rpc::security::secure_zero(pw::span<uint8_t>(aad));
   return ok;
 }
 

@@ -77,7 +77,7 @@ bool checkStackBoundary() {
 
 StackWatermark getStackWatermark() { return {0U, 0U}; }
 
-bool runSramMarchTest() {
+bool runSramScratchProbe() {
   // Bounded stack scratch probe: volatile accesses force real SRAM writes and
   // reads. Address-varying and complementary patterns catch more than a
   // constant fill, without sweeping or corrupting heap/application state.

@@ -1,4 +1,5 @@
 load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
+load("@nanopb//extra/bazel:nanopb_cc_proto_library.bzl", "cc_nanopb_proto_library")
 load("@pigweed//pw_protobuf_compiler:pw_proto_filegroup.bzl", "pw_proto_filegroup")
 load("@pigweed//pw_protobuf_compiler:pwpb_proto_library.bzl", "pwpb_proto_library")
 load("@pigweed//pw_protobuf_compiler:pwpb_rpc_proto_library.bzl", "pwpb_rpc_proto_library")
@@ -52,4 +53,21 @@ pwpb_proto_library(
 raw_rpc_proto_library(
     name = "mcu_wire_raw_rpc",
     deps = [":mcu_wire_proto"],
+)
+
+
+// Canonical zero-heap MCU bindings. Nanopb's upstream Bazel rule owns
+// protoc invocation, plugin execution, option-file inputs, and generated
+// C/header outputs. No checked-in or pre-generated source glob is permitted.
+cc_nanopb_proto_library(
+    name = "config_schema_nanopb",
+    protos = [":config_schema_proto"],
+    nanopb_options_files = ["config_schema.options"],
+)
+
+cc_nanopb_proto_library(
+    name = "mcu_wire_nanopb",
+    protos = [":mcu_wire_proto"],
+    nanopb_options_files = ["mcu_wire.options"],
+    deps = [":config_schema_nanopb"],
 )

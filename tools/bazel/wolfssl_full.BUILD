@@ -32,8 +32,8 @@ cc_library(
         ],
         # The Gateway uses stream TLS, not DTLS or the packet sniffer. These
         # translation units are either unrelated or included by ssl.c itself.
-        # Single-precision architecture implementations are selected by
-        # wolfSSL's configure system; use portable TFM on Linux.
+        # Keep architecture-specific single-precision implementations out of
+        # the Linux build; the generic RSA implementation remains available.
         exclude = [
             "src/bio.c",
             "src/conf.c",
@@ -77,7 +77,6 @@ cc_library(
         "HAVE_FFDHE_2048",
         "HAVE_SYS_TIME_H",
         "WC_RSA_PSS",
-        "WOLFSSL_SP_MATH",
         "NO_DSA",
         "NO_INLINE",
         "OPENSSL_EXTRA",

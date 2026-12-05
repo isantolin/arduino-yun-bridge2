@@ -70,7 +70,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: bazel-contrib/setup-bazel@0.15.0
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-version: 1.31.0
       - name: Initialize pinned Bazel before Tox protocol generation
         run: bazel --version
       - name: Resolve Pigweed source before Tox protocol generation
@@ -87,6 +89,10 @@ jobs:
         with:
           name: runtime-dependencies
           path: requirements
+      - name: Resolve and verify the pinned Bzlmod graph
+        run: |
+          bazel mod deps --lockfile_mode=update
+          bazel mod deps --lockfile_mode=error
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: ${{ (matrix.env == 'lint' || matrix.env == 'typecheck' || matrix.env == 'codebase-auditor') && 'true' || 'false' }}
@@ -146,7 +152,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: bazel-contrib/setup-bazel@0.15.0
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-version: 1.31.0
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -162,6 +170,13 @@ jobs:
           //mcubridge-library-arduino:bridge_firmware_mega2560
           //mcubridge-library-arduino:pw_transfer_compile_probe
           @avr_pigweed_port//:avr_stdlib_probe_mega2560
+      - name: Archive resolved per-run Bzlmod lockfile
+        uses: actions/upload-artifact@v7
+        with:
+          name: bazel-module-lockfile-resolved
+          path: MODULE.bazel.lock
+          if-no-files-found: error
+          retention-days: 90
       - name: Export ELF resource, tokenizer, and stack reports
         run: >-
           tox -e bazel-firmware-reports --
@@ -199,7 +214,9 @@ jobs:
           test -s .toolchains/xtensa-esp-elf/lib/xtensa_esp32s3.so
           test -s .toolchains/xtensa-esp-elf/xtensa-esp-elf/include/c++/16.2.0/array
           test -s .toolchains/xtensa-esp-elf/lib/gcc/xtensa-esp-elf/16.2.0/include/stdarg.h
-      - uses: bazel-contrib/setup-bazel@0.15.0
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-version: 1.31.0
       - name: Compile and link Bridge firmware with the canonical port-owned toolchain
         run: >-
           bazel build --verbose_failures --config=esp32s3_target
@@ -236,7 +253,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: bazel-contrib/setup-bazel@0.15.0
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-version: 1.31.0
       - uses: ./.github/actions/setup-arduino-cache
         with:
           cache-scope: all
@@ -351,7 +370,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: bazel-contrib/setup-bazel@0.15.0
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-version: 1.31.0
       - name: Compile upstream Pigweed portable APIs for ARMv6-M
         run: |
           set -euo pipefail
@@ -374,7 +395,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: bazel-contrib/setup-bazel@0.15.0
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-version: 1.31.0
       - uses: ./.github/actions/setup-ccache
       - uses: ./.github/actions/setup-arduino-cache
         with:
@@ -434,7 +457,9 @@ jobs:
         with:
           submodules: recursive
       - uses: ./.github/actions/setup-ccache
-      - uses: bazel-contrib/setup-bazel@0.15.0
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-version: 1.31.0
       - uses: ./.github/actions/setup-protoc
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
@@ -601,7 +626,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: bazel-contrib/setup-bazel@0.15.0
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-version: 1.31.0
       - uses: ./.github/actions/setup-ccache
       - uses: ./.github/actions/setup-protoc
       - name: Download runtime dependency lockfile
@@ -812,7 +839,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: bazel-contrib/setup-bazel@0.15.0
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-version: 1.31.0
       - uses: ./.github/actions/setup-ccache
       - uses: ./.github/actions/setup-arduino-cache
         with:
@@ -884,7 +913,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: bazel-contrib/setup-bazel@0.15.0
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-version: 1.31.0
       - uses: ./.github/actions/setup-protoc
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8

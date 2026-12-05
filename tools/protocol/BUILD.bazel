@@ -1,5 +1,5 @@
 load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
-load("@nanopb//extra/bazel:nanopb_cc_proto_library.bzl", "cc_nanopb_proto_library")
+load("@pigweed//pw_protobuf_compiler:pw_proto_library.bzl", "nanopb_proto_library", "nanopb_rpc_proto_library")
 load("@rules_python//python:proto.bzl", "py_proto_library")
 load("@pigweed//pw_protobuf_compiler:pw_proto_filegroup.bzl", "pw_proto_filegroup")
 load("@pigweed//pw_protobuf_compiler:pwpb_proto_library.bzl", "pwpb_proto_library")
@@ -57,26 +57,28 @@ raw_rpc_proto_library(
 )
 
 
-# Canonical zero-heap MCU bindings. Nanopb's upstream Bazel rule owns
-# protoc invocation, plugin execution, option-file inputs, and generated
-// C/header outputs. No checked-in or pre-generated source glob is permitted.
-cc_nanopb_proto_library(
+# Canonical zero-heap MCU bindings and Nanopb pw_rpc service stubs.
+# Pigweed owns protoc, the Nanopb plugin, options propagation, and generated
+# source/header targets. The generated artifacts live only in Bazel outputs.
+nanopb_proto_library(
     name = "config_schema_nanopb",
-    protos = [":config_schema_proto"],
-    nanopb_options_files = ["config_schema.options"],
+    deps = [":config_schema_proto"],
 )
 
-cc_nanopb_proto_library(
+nanopb_proto_library(
     name = "mcu_wire_nanopb",
-    protos = [":mcu_wire_proto"],
-    nanopb_options_files = ["mcu_wire.options"],
-    deps = [":config_schema_nanopb"],
+    deps = [":mcu_wire_proto"],
 )
 
+nanopb_rpc_proto_library(
+    name = "mcu_wire_nanopb_rpc",
+    nanopb_proto_library_deps = [":mcu_wire_nanopb"],
+    deps = [":mcu_wire_proto"],
+)
 
-// Python protobuf modules are generated as Bazel outputs from the same
-// proto_library graph. Consumers should depend on these targets rather than
-// importing files emitted by buf into the source tree.
+# Python protobuf modules are generated as Bazel outputs from the same
+# proto_library graph. Consumers should depend on these targets rather than
+# importing files emitted by buf into the source tree.
 py_proto_library(
     name = "config_schema_py_proto",
     deps = [":config_schema_proto"],

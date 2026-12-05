@@ -20,7 +20,6 @@
 
 #include <wolfssl/ssl.h>
 #include <wolfssl/wolfcrypt/asn.h>
-#include <wolfssl/openssl/x509v3.h>
 
 #include "pw_bytes/span.h"
 #include "pw_result/result.h"

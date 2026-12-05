@@ -660,6 +660,13 @@ def _generation_input_paths(args: Any, proto_path: Path, repo_root: Path) -> lis
 
 
 def check_incremental_build(args: Any, version: str, *, repo_root: Path = REPO_ROOT) -> tuple[bool, Path, str]:
+    lockfile = repo_root / "MODULE.bazel.lock"
+    if not lockfile.is_file():
+        subprocess.run(
+            ["bazel", "mod", "deps", "--lockfile_mode=update"],
+            check=True,
+            cwd=repo_root,
+        )
     proto_path = _resolve_proto_path(args.spec)
     input_paths = _generation_input_paths(args, proto_path, repo_root)
     repo_resolved = repo_root.resolve()

@@ -65,17 +65,18 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
     subprocess.run(["bazel", "build", "--config=avr", *labels], check=True, cwd=repo_root)
     subprocess.run(["bazel", "mod", "deps", "--lockfile_mode=error"], check=True, cwd=repo_root)
     output_roots: list[Path] = []
-    for key in ("bazel-bin", "bazel-genfiles"):
-        result = subprocess.run(
-            ["bazel", "info", "--config=avr", key],
-            check=True,
-            capture_output=True,
-            text=True,
-            cwd=repo_root,
-        )
-        output_root = Path(result.stdout.strip())
-        if output_root.is_dir() and output_root not in output_roots:
-            output_roots.append(output_root)
+    for config_args in (("--config=avr",), ()):
+        for key in ("bazel-bin", "bazel-genfiles"):
+            result = subprocess.run(
+                ["bazel", "info", *config_args, key],
+                check=True,
+                capture_output=True,
+                text=True,
+                cwd=repo_root,
+            )
+            output_root = Path(result.stdout.strip())
+            if output_root.is_dir() and output_root not in output_roots:
+                output_roots.append(output_root)
 
     generated_names = {
         "config_schema.pb.h",

@@ -29,13 +29,13 @@ An empty secret runs the MCU link unauthenticated and unencrypted. The daemon no
 The MCU now contributes its own 16-byte nonce to `LinkSync` (`mcu_nonce`), and both the response tag and the session keys depend on it (ADR-0005). A v1 firmware and a v2 daemon, or the reverse, fail closed with `sync_auth_mismatch`; they never fall back to a weaker link.
 
 Side effects:
-- On AVR the last 16 bytes of the EEPROM hold the boot epoch, so the `pw_transfer` EEPROM resource shrinks from 4096 to 4080 bytes.
+- On AVR the last 16 bytes of EEPROM hold the private boot epoch for handshake nonce freshness (ADR-0005). The application EEPROM area is no longer exposed through `pw_transfer` (ADR-0009).
 
 **Migration:** flash the new firmware and upgrade the daemon in the same maintenance window. After an ISP chip erase of an AVR, rotate `serial_shared_secret`, because the boot epoch restarts.
 
 ### 4. Cloud authorization is deny-by-default (ADR-0007)
 
-- **Daemon:** before, when no `cloud_allow_*` flag was set, every cloud operation was allowed. Now nothing is allowed until it is granted, and LuCI shows every permission off by default. New permissions `cloud_allow_eeprom_read` and `cloud_allow_eeprom_write`.
+- **Daemon:** before, when no `cloud_allow_*` flag was set, every cloud operation was allowed. Now nothing is allowed until it is granted, and LuCI shows every supported permission off by default. EEPROM permissions are not part of the supported authorization schema.
 - **Gateway:** `GatewayControl.Dispatch` requires an ACL file (`--acl`) that lists, for each client, the devices and operations it may use. Without it every dispatch is denied.
 
 **Migration:** enable in LuCI (or `uci set mcubridge.general.cloud_allow_<name>=1`) only the permissions your clients use, and start the gateway with `--acl` (format in `mcubridge-gateway-cpp/README.md`).
@@ -71,7 +71,7 @@ CI no longer forces `SERIAL_RX/TX_BUFFER_SIZE=256` for AVR. Sketches built by us
 
 ## Features
 
-- **Cloud access to the AVR EEPROM (ADR-0007).** `EepromService.Read/Write` copies the EEPROM image (up to 4,080 bytes) between the gateway and the MCU. The client library adds `read_mcu_eeprom()` and `write_mcu_eeprom()`. It requires the `cloud_allow_eeprom_read` / `cloud_allow_eeprom_write` permissions and a gateway ACL rule; writes are not transactional.
+- **AVR EEPROM transfer retired (ADR-0009).** The application EEPROM resource `0x4D454741`, Gateway `eeprom.bin` staging, `EepromService`, client SDK methods, and LuCI permissions are removed. The EEPROM boot epoch remains private to the security implementation. Existing clients must stop calling `EepromService` and must upgrade firmware, daemon, and Gateway together.
 - **MCU → Linux uploads over `pw_transfer` (AVR and ESP32-S3; ADR-0007 / ADR-0008).** `FileSystem.upload(path, data)` sends files of any size up to `file_write_max_bytes` to the MPU storage, replacing the retired 64-byte `FileSystem.write()` RPC. Check `FileSystem.uploadPending()` / `lastUploadStatus()`.
 - **Standalone Gateway production packaging (Phase 4).** `mcubridge-gateway-cpp` is built and packaged with Bazel targets `gateway_dist_tar` and `mcubridge-gateway-image`, includes a `--help` CLI flag, a hardened multi-stage OCI `Dockerfile` (+ scoped `Dockerfile.dockerignore`), a sandboxed Linux `systemd` unit (`deploy/mcubridge-gateway.service` + `mcubridge-gateway.env.example`), and automated CI install/packaging verification.
 - **Tokenized `pw_log` across 32-bit targets (PR #104).** ESP32-S3 and host builds share the tokenized `pw_log` / `pw_tokenizer` pipeline with AVR, decoded end-to-end by `SerialTransport`.

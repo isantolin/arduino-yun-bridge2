@@ -277,12 +277,27 @@ for shared_file in \
   "${ROOT_DIR}/mcubridge-library-arduino/src/Bridge.h" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/Bridge.cpp" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/hal/hal.h" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/hal.cpp" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/services/SPIService.h" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/services/SPIService.cpp"; do
   if grep -E 'ARDUINO_ARCH|ARDUINO_AVR|__AVR__|PigweedAVR' "${shared_file}"; then
     echo "ERROR: architecture-specific implementation leaked into shared Bridge code: ${shared_file}" >&2
     exit 1
   fi
+done
+# Platform-specific HAL primitives are selected by Bazel; common HAL code is architecture-neutral.
+[[ ! -e "${ROOT_DIR}/mcubridge-library-arduino/src/hal/ArchTraits.h" ]] || {
+  echo "ERROR: macro-driven ArchTraits header remains in the common HAL." >&2
+  exit 1
+}
+for platform_source in \
+  "src/hal/backends/platform_host.cpp" \
+  "src/hal/backends/platform_avr.cpp" \
+  "src/hal/backends/platform_esp32.cpp"; do
+  grep -Fq "\\"${platform_source}\\"" "${BRIDGE_BUILD}" || {
+    echo "ERROR: Bazel does not select the HAL platform source ${platform_source}." >&2
+    exit 1
+  }
 done
 # SAMD21 remains an ARM toolchain platform only; no Bridge firmware backend
 # or Arduino SAMD build is claimed until Pigweed upstream provides the APIs.

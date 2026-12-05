@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <array>
 
+#include <pw_bytes/endian.h>
+
 #include "protocol/rpc_protocol.h"
 #include "security/security.h"
 

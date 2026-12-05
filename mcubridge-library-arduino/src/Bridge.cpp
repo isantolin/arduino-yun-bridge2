@@ -20,7 +20,9 @@
 #include "security/security.h"
 #include "services/Console.h"
 #include "services/DataStore.h"
-#include "services/PlatformTransfer.h"
+#if defined(ARDUINO_ARCH_AVR) || defined(__AVR__)
+#include "services/EepromTransfer.h"
+#endif
 #include "services/FileSystem.h"
 #include "services/Mailbox.h"
 #include "services/Process.h"
@@ -694,12 +696,14 @@ void BridgeClass::begin(uint32_t baudrate, const char* secret) {
     return;
   }
 
-if (!bridge::services::registerPlatformTransferHandler(
+#if defined(ARDUINO_ARCH_AVR) || defined(__AVR__)
+  if (!bridge::services::registerEepromTransferHandler(
           _transfer_service, _transfer_thread)) {
     emitStatus(pw::Status::Unavailable());
     enterSafeState();
     return;
   }
+#endif
 #if BRIDGE_ENABLE_FILESYSTEM
   if (!FileSystemClass::registerUploadHandler(_transfer_service,
                                               _transfer_thread)) {

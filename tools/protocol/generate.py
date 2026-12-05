@@ -86,6 +86,44 @@ def run_buf_generate(proto_dir: Path) -> None:
         sys.exit(1)
 
 
+def run_bazel_nanopb_generate(repo_root: Path, proto_dir: Path) -> None:
+    """Generate MCU Nanopb bindings through the canonical Bazel/Pigweed graph."""
+    labels = (
+        "//tools/protocol:config_schema_nanopb",
+        "//tools/protocol:mcu_wire_nanopb_rpc",
+    )
+    for label in labels:
+        try:
+            subprocess.run(["bazel", "build", label], check=True, cwd=repo_root)
+            query = subprocess.run(
+                ["bazel", "cquery", "--output=files", label],
+                check=True,
+                capture_output=True,
+                text=True,
+                cwd=repo_root,
+            )
+        except subprocess.CalledProcessError as error:
+            raise RuntimeError(f"Bazel Nanopb generation failed for {label}") from error
+
+        generated = []
+        for entry in query.stdout.splitlines():
+            candidate = Path(entry.strip())
+            if not entry.strip():
+                continue
+            if not candidate.is_absolute():
+                candidate = repo_root / candidate
+            if candidate.is_file() and candidate.name.endswith((".pb.h", ".pb.c")):
+                generated.append(candidate)
+
+        if not generated:
+            raise FileNotFoundError(f"Bazel target {label} produced no Nanopb C bindings")
+
+        for source in generated:
+            destination = proto_dir / source.name
+            if source.resolve() != destination.resolve():
+                shutil.copy2(source, destination)
+
+
 def _resolve_pigweed_root(repo_root: Path) -> Path:
     """Resolve the exact Pigweed source tree selected by the root Bzlmod graph."""
     query = subprocess.run(
@@ -771,6 +809,8 @@ def main(
 
     sys.stderr.write(f"Generating protocol bindings from {proto_path} via buf...\n")
     run_buf_generate(proto_path.parent)
+    if args.cpp:
+        run_bazel_nanopb_generate(REPO_ROOT, proto_path.parent)
     proto_spec = load_spec_from_proto(proto_path)
     context = build_protocol_context(proto_spec, version)
     py_targets = [args.py.parent if args.py else None, args.py_client.parent if args.py_client else None]

@@ -1328,18 +1328,29 @@ pw::Result<TlsContext> CreateTlsContext(const std::string& certificate,
     error << "wolfSSL_CTX_new failed";
     return pw::Status::Internal();
   }
-  if (wolfSSL_CTX_set_min_proto_version(context.get(), WOLFSSL_TLSV1_3) !=
-          WOLFSSL_SUCCESS ||
-      wolfSSL_CTX_use_certificate_chain_file(context.get(), certificate.c_str()) !=
-          WOLFSSL_SUCCESS ||
-      wolfSSL_CTX_use_PrivateKey_file(context.get(), private_key.c_str(),
-                                      WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS ||
-      wolfSSL_CTX_check_private_key(context.get()) != WOLFSSL_SUCCESS ||
-      wolfSSL_CTX_load_verify_locations(context.get(), client_ca.c_str(),
-                                        nullptr) != WOLFSSL_SUCCESS) {
+  const auto configuration_error = [&error](const char* stage) {
     error.clear();
-    error << "TLS certificate configuration failed";
+    error << "TLS certificate configuration failed: " << stage;
     return pw::Status::InvalidArgument();
+  };
+  if (wolfSSL_CTX_set_min_proto_version(context.get(), WOLFSSL_TLSV1_3) !=
+      WOLFSSL_SUCCESS) {
+    return configuration_error("minimum TLS 1.3");
+  }
+  if (wolfSSL_CTX_use_certificate_chain_file(context.get(), certificate.c_str()) !=
+      WOLFSSL_SUCCESS) {
+    return configuration_error("server certificate chain");
+  }
+  if (wolfSSL_CTX_use_PrivateKey_file(context.get(), private_key.c_str(),
+                                      WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS) {
+    return configuration_error("server private key");
+  }
+  if (wolfSSL_CTX_check_private_key(context.get()) != WOLFSSL_SUCCESS) {
+    return configuration_error("server certificate/private key mismatch");
+  }
+  if (wolfSSL_CTX_load_verify_locations(context.get(), client_ca.c_str(),
+                                        nullptr) != WOLFSSL_SUCCESS) {
+    return configuration_error("client CA bundle");
   }
   wolfSSL_CTX_set_verify_depth(context.get(), 4);
   wolfSSL_CTX_set_session_cache_mode(context.get(), WOLFSSL_SESS_CACHE_OFF);

@@ -956,7 +956,8 @@ bool BridgeClass::_decryptHdlcFrame(uint64_t address,
   const bool decrypted = rpc::security::aead_decrypt(
       pw::span<const uint8_t>(_session_aead_keys.data(),
                               rpc::RPC_AEAD_KEY_SIZE),
-      pw::span<const uint8_t>(nonce.data(), nonce.size()),\n      pw::span<const uint8_t>(aad.data(), aad.size()),
+      pw::span<const uint8_t>(nonce.data(), nonce.size()),
+      pw::span<const uint8_t>(aad.data(), aad.size()),
       pw::span<const uint8_t>(ciphertext, ciphertext_size),
       pw::span<const uint8_t>(tag, rpc::RPC_AEAD_TAG_SIZE),
       pw::span<uint8_t>(ciphertext, ciphertext_size));

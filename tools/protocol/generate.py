@@ -90,6 +90,7 @@ def run_bazel_nanopb_generate(repo_root: Path, proto_dir: Path) -> None:
     """Generate MCU Nanopb bindings through the canonical Bazel/Pigweed graph."""
     labels = (
         "//tools/protocol:config_schema_nanopb",
+        "//tools/protocol:mcu_wire_nanopb",
         "//tools/protocol:mcu_wire_nanopb_rpc",
     )
     for label in labels:

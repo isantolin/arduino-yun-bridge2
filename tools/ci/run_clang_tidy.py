@@ -54,7 +54,9 @@ def _database_sources(database: Path) -> list[Path]:
     try:
         entries = json.loads(database.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        raise RuntimeError(f"Unable to read compilation database {database}: {exc}") from exc
+        raise RuntimeError(
+            f"Unable to read compilation database {database}: {exc}"
+        ) from exc
     if not isinstance(entries, list):
         raise RuntimeError(f"Invalid compilation database format: {database}")
     sources = {
@@ -80,9 +82,20 @@ def main() -> int:
         sources = _database_sources(database)
         if not sources:
             continue
-        print(f"[clang-tidy] {database.parent.name}: {len(sources)} project sources", flush=True)
+        print(
+            f"[clang-tidy] {database.parent.name}: {len(sources)} project sources",
+            flush=True,
+        )
         subprocess.run(
-            [clang_tidy, "-p", str(database.parent), "-j", workers, "--quiet", *(str(path) for path in sources)],
+            [
+                clang_tidy,
+                "-p",
+                str(database.parent),
+                "-j",
+                workers,
+                "--quiet",
+                *(str(path) for path in sources),
+            ],
             cwd=ROOT,
             check=True,
         )

@@ -142,10 +142,7 @@ cc_library(
             "src/hal/backends/pin_count_arduino.cpp",
         ],
         "//conditions:default": [],
-    }) + glob(
-        ["src/protocol/*.pb.c"],
-        allow_empty = True,
-    ),
+    }),
     hdrs = glob(
         [
             "src/**/*.h",
@@ -172,6 +169,8 @@ cc_library(
         "src/protocol",
     ],
     deps = [
+        "//tools/protocol:config_schema_nanopb",
+        "//tools/protocol:mcu_wire_nanopb",
         "@nanopb//:nanopb",
         "@wolfssl",
         "@pigweed//pw_assert:assert",

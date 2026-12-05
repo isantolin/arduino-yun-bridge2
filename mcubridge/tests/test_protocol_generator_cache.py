@@ -24,6 +24,8 @@ def test_incremental_build_invalidates_changed_inputs_and_missing_outputs(
         "    print('external/pigweed+/pw_rpc/internal/packet.proto:1:1: source file')\\n"
         "elif sys.argv[1:3] == ['info', 'execution_root']:\\n"
         "    print(os.environ['FAKE_BAZEL_EXECUTION_ROOT'])\\n"
+        "elif sys.argv[1] == '--version':\\n"
+        "    print('bazel 9.3.3')\\n"
         "else:\\n"
         "    raise SystemExit(2)\\n",
         encoding="utf-8",

@@ -54,4 +54,4 @@ Arduino MCU Bridge 2 implements a Safety-Hardened Embedded Architecture designed
 
 ### 5. Determinism (C++)
 
-- **No STL / No Dynamic Memory:** The Arduino library uses the Embedded Template Library (ETL) with `etl::array` static allocation and `etl::fsm` to ensure deterministic behavior and prevent heap fragmentation.
+- **Deterministic MCU state and storage:** The firmware uses a typed `bridge::fsm::BridgeFsm` transition function and bounded, target-sized storage. Production paths prohibit dynamic allocation; this policy must be validated against the linked firmware and is not a certification claim.

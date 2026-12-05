@@ -89,10 +89,6 @@ jobs:
         with:
           name: runtime-dependencies
           path: requirements
-      - name: Resolve and verify the pinned Bzlmod graph
-        run: |
-          bazel mod deps --lockfile_mode=update
-          bazel mod deps --lockfile_mode=error
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: ${{ (matrix.env == 'lint' || matrix.env == 'typecheck' || matrix.env == 'codebase-auditor') && 'true' || 'false' }}
@@ -155,6 +151,10 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+      - name: Resolve and verify the pinned Bzlmod graph
+        run: |
+          bazel mod deps --lockfile_mode=update
+          bazel mod deps --lockfile_mode=error
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:

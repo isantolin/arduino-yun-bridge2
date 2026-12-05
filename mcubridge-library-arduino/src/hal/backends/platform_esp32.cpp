@@ -17,6 +17,14 @@
 
 namespace bridge::hal::platform {
 
+uint32_t nowMicros() { return static_cast<uint32_t>(::micros()); }
+
+void delayMilliseconds(uint32_t milliseconds) { ::delay(milliseconds); }
+
+void writePwm(uint8_t pin, uint8_t duty) {
+  ::analogWrite(pin, static_cast<int>(duty));
+}
+
 uint8_t rpcArch() { return rpc::RPC_ARCH_ESP32; }
 
 bool isValidDigitalPin(uint32_t pin) {

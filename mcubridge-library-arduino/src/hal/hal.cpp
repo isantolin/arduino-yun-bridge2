@@ -10,6 +10,16 @@
 
 namespace bridge::hal {
 
+uint32_t nowMicros() { return platform::nowMicros(); }
+
+void delayMilliseconds(uint32_t milliseconds) {
+  platform::delayMilliseconds(milliseconds);
+}
+
+void writePwm(uint8_t pin, uint8_t duty) {
+  platform::writePwm(pin, duty);
+}
+
 bool isValidDigitalPin(uint32_t pin) {
   return platform::isValidDigitalPin(pin);
 }

@@ -9,6 +9,9 @@
 namespace bridge::hal::platform {
 
 uint8_t rpcArch();
+uint32_t nowMicros();
+void delayMilliseconds(uint32_t milliseconds);
+void writePwm(uint8_t pin, uint8_t duty);
 bool isValidDigitalPin(uint32_t pin);
 bool isValidDigitalOutputPin(uint32_t pin);
 void watchdogKick();

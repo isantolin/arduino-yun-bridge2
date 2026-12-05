@@ -24,6 +24,12 @@ namespace bridge::hal {
 /**
  * @brief Monotonic millisecond timestamp sourced from pw::chrono::SystemClock.
  */
+// Microsecond counter for RPC timestamps and execution-time metrics.
+uint32_t nowMicros();
+void delayMilliseconds(uint32_t milliseconds);
+// PWM remains a HAL-owned peripheral until Pigweed exposes an upstream facade.
+void writePwm(uint8_t pin, uint8_t duty);
+
 inline uint32_t nowMillis() {
   const int64_t ticks =
       pw::chrono::SystemClock::now().time_since_epoch().count();

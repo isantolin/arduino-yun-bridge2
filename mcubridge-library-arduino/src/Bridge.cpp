@@ -321,7 +321,7 @@ class ClockSyncRpcService final
   pw::Status ClockSync(const rpc_pb_ClockSyncRequest& request,
                        rpc_pb_ClockSyncResponse& response) {
     response.host_time_us = request.host_time_us;
-    response.mcu_time_us = ::micros();
+    response.mcu_time_us = bridge::hal::nowMicros();
     return pw::OkStatus();
   }
 };
@@ -664,7 +664,7 @@ if (!bridge::services::registerPlatformTransferHandler(
 }
 
 void BridgeClass::process() {
-  const uint32_t start_us = ::micros();
+  const uint32_t start_us = bridge::hal::nowMicros();
   _watchdogTask();
   _serialTask();
   const pw::Status transfer_status = _transfer_thread.Poll(2);
@@ -679,7 +679,7 @@ void BridgeClass::process() {
 #if BRIDGE_ENABLE_MAILBOX
   Mailbox.process();
 #endif
-  const uint32_t elapsed_us = ::micros() - start_us;
+  const uint32_t elapsed_us = bridge::hal::nowMicros() - start_us;
   _wcet_max_micros = std::max(_wcet_max_micros, elapsed_us);
   g_metric_wcet_max_us.Set(_wcet_max_micros);
 }
@@ -1012,7 +1012,7 @@ bool BridgeClass::awaitSynchronization(uint32_t timeout_ms,
         bridge::hal::nowMillis() - start_ms >= timeout_ms) {
       break;
     }
-    ::delay(step_ms);
+    bridge::hal::delayMilliseconds(step_ms);
   } while (true);
   if (isSynchronized()) return true;
   enterSafeState();
@@ -1158,7 +1158,7 @@ pw::Status BridgeClass::_handleAnalogWrite(const rpc_pb_AnalogWrite& m) {
   const uint8_t duty = static_cast<uint8_t>(bounded_duty);
   // Pigweed pw_analog models ADC inputs only; Arduino PWM remains the
   // platform-owned output peripheral until an upstream PWM API exists.
-  ::analogWrite(pin, static_cast<int>(duty));
+  bridge::hal::writePwm(pin, duty);
   g_pin_runtime_modes[pin] =
       duty == 0U ? PinRuntimeMode::kPwmLow : PinRuntimeMode::kPwmHigh;
   return pw::OkStatus();
@@ -1343,7 +1343,7 @@ bool BridgeClass::sendPinEvent(uint8_t pin, uint16_t value) {
   rpc_pb_PinUpdateEvent evt = rpc_pb_PinUpdateEvent_init_default;
   evt.pin = pin;
   evt.value = value;
-  evt.timestamp_micros = ::micros();
+  evt.timestamp_micros = bridge::hal::nowMicros();
   return _pin_stream_writer.Write(evt).ok();
 }
 

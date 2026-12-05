@@ -40,6 +40,14 @@ LinkEpochUpdate next_link_epoch(uint64_t slot_a, uint64_t slot_b) {
 
 }  // namespace
 
+uint32_t nowMicros() { return static_cast<uint32_t>(::micros()); }
+
+void delayMilliseconds(uint32_t milliseconds) { ::delay(milliseconds); }
+
+void writePwm(uint8_t pin, uint8_t duty) {
+  ::analogWrite(pin, static_cast<int>(duty));
+}
+
 uint8_t rpcArch() { return rpc::RPC_ARCH_AVR; }
 
 bool isValidDigitalPin(uint32_t pin) { return pin < digitalPinCount(); }

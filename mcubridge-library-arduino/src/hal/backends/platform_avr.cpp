@@ -37,9 +37,13 @@ LinkEpochUpdate next_link_epoch(uint64_t slot_a, uint64_t slot_b) {
 
 uint32_t nowMicros() { return pw::platform::avr::NowMicros(); }
 
-void delayMilliseconds(uint32_t milliseconds) { pw::platform::avr::DelayMilliseconds(milliseconds); }
+void delayMilliseconds(uint32_t milliseconds) {
+  pw::platform::avr::DelayMilliseconds(milliseconds);
+}
 
-void writePwm(uint8_t pin, uint8_t duty) { pw::platform::avr::WritePwm(pin, duty); }
+void writePwm(uint8_t pin, uint8_t duty) {
+  pw::platform::avr::WritePwm(pin, duty);
+}
 
 uint8_t rpcArch() { return rpc::RPC_ARCH_AVR; }
 
@@ -51,15 +55,21 @@ void watchdogKick() { pw::platform::avr::WatchdogKick(); }
 
 uint32_t getFreeMemory() { return pw::platform::avr::GetFreeMemory(); }
 
-void initStackCanary() { pw::platform::avr::InitStackCanary(STACK_CANARY_VALUE); }
+void initStackCanary() {
+  pw::platform::avr::InitStackCanary(STACK_CANARY_VALUE);
+}
 
-bool checkStackBoundary() { return pw::platform::avr::CheckStackBoundary(STACK_CANARY_VALUE); }
+bool checkStackBoundary() {
+  return pw::platform::avr::CheckStackBoundary(STACK_CANARY_VALUE);
+}
 
 StackWatermark getStackWatermark() { return {0U, 0U}; }
 
 bool runSramScratchProbe() { return pw::platform::avr::RunSramScratchProbe(); }
 
-void initWatchdog() { pw::platform::avr::InitWatchdog(bridge::config::ENABLE_WATCHDOG); }
+void initWatchdog() {
+  pw::platform::avr::InitWatchdog(bridge::config::ENABLE_WATCHDOG);
+}
 
 uint64_t linkBootEpoch() {
   constexpr int slot_a_address = static_cast<int>(

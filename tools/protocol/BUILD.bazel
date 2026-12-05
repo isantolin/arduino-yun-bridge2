@@ -56,8 +56,8 @@ raw_rpc_proto_library(
 )
 
 
-// Canonical zero-heap MCU bindings. Nanopb's upstream Bazel rule owns
-// protoc invocation, plugin execution, option-file inputs, and generated
+# Canonical zero-heap MCU bindings. Nanopb's upstream Bazel rule owns
+# protoc invocation, plugin execution, option-file inputs, and generated
 // C/header outputs. No checked-in or pre-generated source glob is permitted.
 cc_nanopb_proto_library(
     name = "config_schema_nanopb",

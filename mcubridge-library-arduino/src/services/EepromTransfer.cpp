@@ -12,7 +12,7 @@
 namespace bridge::services {
 namespace {
 
-constexpr size_t kEepromWriteWindowBytes = 64U;
+constexpr size_t kEepromWriteWindowBytes = 1U;
 
 class EepromStream final : public pw::stream::SeekableReaderWriter {
  public:
@@ -28,10 +28,9 @@ class EepromStream final : public pw::stream::SeekableReaderWriter {
     const size_t remaining = position_ < capacity ? capacity - position_ : 0U;
     if (type == LimitType::kRead) return remaining;
 
-    // EEPROM.update() waits about 3.3 ms per changed byte on the AVR EEPROM
-    // controller. Bound each cooperative write to sixty-four bytes (about 211 ms)
-    // so the transfer poll remains responsive while avoiding thousands of
-    // one-byte pw_transfer round trips for a full EEPROM image.
+    // EEPROM.update() can wait about 3.3 ms for each changed byte. Keep each
+    // cooperative write to one byte so Bridge::process() returns to UART and
+    // watchdog work promptly instead of blocking for hundreds of milliseconds.
     return remaining < kEepromWriteWindowBytes ? remaining
                                                : kEepromWriteWindowBytes;
   }

@@ -11,6 +11,7 @@
 
 #include "config/bridge_config.h"
 #include "protocol/rpc_protocol.h"
+#include "hal/hal_internal.h"
 
 namespace bridge::hal::platform {
 
@@ -95,5 +96,11 @@ bool hasHardwareSerial1() { return false; }
 }
 
 }  // namespace bridge::hal::platform
+
+namespace bridge::hal {
+bool run_power_on_self_tests() {
+  return internal::run_power_on_self_tests_impl();
+}
+}  // namespace bridge::hal
 
 #endif  // ARDUINO_ARCH_ESP32

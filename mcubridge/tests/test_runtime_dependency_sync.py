@@ -55,7 +55,10 @@ def test_etl_is_absent_from_runtime_build_and_ci_dependencies() -> None:
     assert not any("etl" in dep["name"].lower() for dep in manifest.cpp)
     assert "ETL_VERSION" not in installer_sync.read_text(encoding="utf-8")
     assert "Embedded Template Library ETL" not in workflow
-    assert "ETL" in checker.read_text(encoding="utf-8")
+    checker_text = checker.read_text(encoding="utf-8")
+    assert "ETL" in checker_text
+    assert '"${PORT_ROOT}"' in checker_text
+    assert "Embedded_Template_Library" in checker_text
 
 
 def test_nanopb_c_runtime_is_owned_by_avr_port_bzlmod() -> None:

@@ -74,6 +74,7 @@ cc_library(
     defines = [
         "WOLFSSL_TLS13",
         "HAVE_FFDHE_2048",
+        "HAVE_SYS_TIME_H",
         "WC_RSA_PSS",
         "NO_INLINE",
         "OPENSSL_EXTRA",

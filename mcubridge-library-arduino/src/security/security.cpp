@@ -7,9 +7,9 @@
 
 #include <Arduino.h>
 
-// Arduino.h defines function-like min/max macros. Remove them before ETL
-// headers are parsed; undefining them after ETL has already been included is
-// too late and breaks numeric_limits<T>::min()/max() declarations.
+// Arduino.h defines function-like min/max macros. Remove them before standard
+// library headers are parsed; otherwise they corrupt declarations such as
+// numeric_limits<T>::min()/max() and std::min/std::max.
 #if defined(min)
 #undef min
 #endif

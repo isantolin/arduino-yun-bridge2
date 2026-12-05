@@ -109,7 +109,7 @@ def main() -> int:
         raise RuntimeError(f"{requested_clang_tidy} (or clang-tidy) not found on PATH")
     databases = sorted(DATABASE_ROOT.rglob("compile_commands.json"))
     if not databases:
-        raise RuntimeError("No Pigweed Bazel compilation databases found under " f"{DATABASE_ROOT}")
+        raise RuntimeError(f"No Pigweed Bazel compilation databases found under {DATABASE_ROOT}")
 
     analyzed = 0
     nanopb_include_dir = _nanopb_include_dir()

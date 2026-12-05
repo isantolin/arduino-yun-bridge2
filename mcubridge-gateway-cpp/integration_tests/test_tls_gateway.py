@@ -952,6 +952,7 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             client_peer.rpc_client.channel(1).rpcs.pw.transfer.Transfer,
             default_response_timeout_s=1.0,
             max_retries=2,
+            max_lifetime_retries=2,
         )
         transfer_errors: list[BaseException] = []
         client_closed = False

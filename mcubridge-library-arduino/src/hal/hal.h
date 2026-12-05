@@ -140,8 +140,8 @@ struct StackWatermark {
 StackWatermark getStackWatermark();
 
 /**
- * @brief Run Power-On Self-Tests (SRAM March Test, Memory
- * Sentinel & Crypto KATs).
+ * @brief Run Power-On Self-Tests (bounded SRAM scratch probe, stack checks,
+ * and optional cryptographic KATs).
  * @return true if all self-tests pass, false otherwise.
  */
 bool run_power_on_self_tests();

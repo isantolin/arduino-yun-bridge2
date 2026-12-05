@@ -64,6 +64,14 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
     )
     subprocess.run(["bazel", "build", "--config=avr", *labels], check=True, cwd=repo_root)
     subprocess.run(["bazel", "mod", "deps", "--lockfile_mode=error"], check=True, cwd=repo_root)
+    execution_root_result = subprocess.run(
+        ["bazel", "info", "execution_root"],
+        check=True,
+        capture_output=True,
+        text=True,
+        cwd=repo_root,
+    )
+    execution_root = Path(execution_root_result.stdout.strip())
 
     generated_files: list[Path] = []
     for label in labels:
@@ -81,11 +89,14 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
                 continue
             candidate = Path(value)
             if not candidate.is_absolute():
-                candidate = repo_root / candidate
+                candidate = execution_root / candidate
             if candidate.is_file():
                 outputs.append(candidate)
         if not outputs:
-            raise FileNotFoundError(f"Bazel target {label} produced no protocol artifacts")
+            raise FileNotFoundError(
+                f"Bazel target {label} produced no protocol artifacts; "
+                f"cquery output={query.stdout!r}; execution_root={execution_root}"
+            )
         generated_files.extend(outputs)
 
     for source in generated_files:

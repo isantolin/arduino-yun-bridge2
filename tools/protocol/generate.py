@@ -64,14 +64,18 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
     )
     subprocess.run(["bazel", "build", "--config=avr", *labels], check=True, cwd=repo_root)
     subprocess.run(["bazel", "mod", "deps", "--lockfile_mode=error"], check=True, cwd=repo_root)
-    execution_root_result = subprocess.run(
-        ["bazel", "info", "execution_root"],
-        check=True,
-        capture_output=True,
-        text=True,
-        cwd=repo_root,
-    )
-    execution_root = Path(execution_root_result.stdout.strip())
+    output_roots: list[Path] = []
+    for key in ("bazel-bin", "bazel-genfiles"):
+        result = subprocess.run(
+            ["bazel", "info", "--config=avr", key],
+            check=True,
+            capture_output=True,
+            text=True,
+            cwd=repo_root,
+        )
+        output_root = Path(result.stdout.strip())
+        if output_root.is_dir() and output_root not in output_roots:
+            output_roots.append(output_root)
 
     generated_names = {
         "config_schema.pb.h",
@@ -88,31 +92,16 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
         "gateway_control_pb2.py",
         "gateway_control_pb2.pyi",
     }
-    query_expression = " + ".join(f"deps({label})" for label in labels)
-    query = subprocess.run(
-        [
-            "bazel",
-            "aquery",
-            "--config=avr",
-            "--output=files",
-            query_expression,
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-        cwd=repo_root,
-    )
-    generated_files: list[Path] = []
-    for line in query.stdout.splitlines():
-        candidate = Path(line.strip())
-        if not candidate.is_absolute():
-            candidate = execution_root / candidate
-        if candidate.name in generated_names and candidate.is_file():
-            generated_files.append(candidate)
+    discovered: dict[str, Path] = {}
+    for output_root in output_roots:
+        for candidate in output_root.rglob("*"):
+            if candidate.name in generated_names and candidate.is_file():
+                discovered.setdefault(candidate.name, candidate)
+    generated_files = list(discovered.values())
     if not generated_files:
         raise FileNotFoundError(
-            "Bazel protocol action graph produced no generated artifacts; "
-            f"aquery output={query.stdout!r}; execution_root={execution_root}"
+            "Bazel output directories contain no generated protocol artifacts; "
+            f"roots={output_roots}; expected={sorted(generated_names)}"
         )
 
     for source in generated_files:

@@ -43,9 +43,36 @@ if [ ! -d "$USER_LIB_DIR/WiFiNINA" ]; then
     arduino-cli lib install WiFiNINA || { echo "Failed to install WiFiNINA"; exit 1; }
 fi
 
-# Install dependencies if not already generated/installed by CI workflow
-if [ ! -f "./mcubridge-library-arduino/src/protocol/rpc_protocol.h" ]; then
-    echo "Generating protocol bindings..."
+# Reuse protocol outputs only when the complete Bazel-generated artifact set
+# is present. A single surviving header must not mask a partial generation.
+PROTOCOL_REQUIRED_FILES=(
+    "./mcubridge-library-arduino/src/protocol/rpc_protocol.h"
+    "./mcubridge-library-arduino/src/protocol/rpc_hw_config.h"
+    "./mcubridge-library-arduino/src/protocol/config_schema.pb.h"
+    "./mcubridge-library-arduino/src/protocol/config_schema.pb.c"
+    "./mcubridge-library-arduino/src/protocol/mcu_wire.pb.h"
+    "./mcubridge-library-arduino/src/protocol/mcu_wire.pb.c"
+    "./mcubridge-library-arduino/src/protocol/mcu_wire.rpc.pb.h"
+    "./mcubridge/mcubridge/protocol/protocol.py"
+    "./mcubridge/mcubridge/protocol/config_schema_pb2.py"
+    "./mcubridge/mcubridge/protocol/config_schema_pb2.pyi"
+    "./mcubridge/mcubridge/protocol/mcu_wire_pb2.py"
+    "./mcubridge/mcubridge/protocol/mcu_wire_pb2.pyi"
+    "./mcubridge/mcubridge/protocol/cloud_gateway_pb2.py"
+    "./mcubridge/mcubridge/protocol/cloud_gateway_pb2.pyi"
+    "./mcubridge/mcubridge/protocol/gateway/gateway_control_pb2.py"
+    "./mcubridge/mcubridge/protocol/gateway/gateway_control_pb2.pyi"
+    "./mcubridge-client-examples/mcubridge_client/protocol.py"
+)
+PROTOCOL_GENERATION_REQUIRED=0
+for required_file in "${PROTOCOL_REQUIRED_FILES[@]}"; do
+    if [ ! -f "$required_file" ]; then
+        echo "[ci_arduino] Missing generated protocol artifact: $required_file"
+        PROTOCOL_GENERATION_REQUIRED=1
+    fi
+done
+if [ "$PROTOCOL_GENERATION_REQUIRED" -eq 1 ]; then
+    echo "Generating canonical Bazel protocol bindings..."
     generate_protocol_bindings
 fi
 

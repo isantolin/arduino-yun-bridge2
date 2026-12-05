@@ -306,6 +306,7 @@ cc_binary(
     deps = [
         ":bridge_lib",
         ":host_filesystem_mock",
+        "@nanopb//:nanopb",
         "@pigweed//pw_assert:backend_impl",
         "@pigweed//pw_log:backend_impl",
     ],
@@ -323,6 +324,7 @@ cc_binary(
         ":bridge_control_sketch",
         ":bridge_lib",
         ":host_filesystem_mock",
+        "@nanopb//:nanopb",
         "@pigweed//pw_assert:backend_impl",
         "@pigweed//pw_log:backend_impl",
     ],

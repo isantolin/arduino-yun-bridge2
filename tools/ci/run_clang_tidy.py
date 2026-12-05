@@ -76,7 +76,7 @@ def main() -> int:
     clang_tidy = shutil.which(requested_clang_tidy) or shutil.which("clang-tidy")
     if clang_tidy is None:
         raise RuntimeError(
-            f"{requested_clang_tidy} (or clang-tidy) is not installed or not available on PATH"
+            f"{requested_clang_tidy} (or clang-tidy) not found on PATH"
         )
     databases = sorted(DATABASE_ROOT.rglob("compile_commands.json"))
     if not databases:

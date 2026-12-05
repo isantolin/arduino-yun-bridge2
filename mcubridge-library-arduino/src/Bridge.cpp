@@ -1,6 +1,5 @@
 #define PW_LOG_MODULE_NAME "BRG"
 
-#include <array>
 #include <string_view>
 #include "Bridge.h"
 
@@ -142,7 +141,7 @@ enum class PinRuntimeMode : uint8_t {
   kPwmHigh,
 };
 
-std::array<PinRuntimeMode, NUM_DIGITAL_PINS + NUM_ANALOG_INPUTS> g_pin_runtime_modes{};
+PinRuntimeMode g_pin_runtime_modes[NUM_DIGITAL_PINS + NUM_ANALOG_INPUTS] = {};
 
 bool isValidDigitalPin(uint32_t pin) {
 return bridge::hal::isValidDigitalPin(pin);
@@ -458,16 +457,16 @@ void BridgeClass::_initObservers() {
 BridgeClass::BridgeClass(Stream& stream)
     : _stream(&stream),
       _arduino_stream(stream),
-      _hdlc_decoder(pw::ByteSpan(_hdlc_rx_storage.data(),
-                                 _hdlc_rx_storage.size())),
+      _hdlc_decoder(pw::ByteSpan(_hdlc_rx_storage,
+                                 sizeof(_hdlc_rx_storage))),
       _rpc_channel_output(*this),
       _rpc_channel(pw::rpc::Channel::Create<1>(&_rpc_channel_output)),
       _rpc_client(pw::span<pw::rpc::Channel>(&_rpc_channel, 1)),
       _rpc_server(pw::span<pw::rpc::Channel>(&_rpc_channel, 1)),
-      _transfer_thread(pw::ByteSpan(_transfer_chunk_storage.data(),
-                                    _transfer_chunk_storage.size()),
-                       pw::ByteSpan(_transfer_encode_storage.data(),
-                                    _transfer_encode_storage.size())),
+      _transfer_thread(pw::ByteSpan(_transfer_chunk_storage,
+                                    sizeof(_transfer_chunk_storage)),
+                       pw::ByteSpan(_transfer_encode_storage,
+                                    sizeof(_transfer_encode_storage))),
       _transfer_service(
           _transfer_thread, kTransferChunkBufferSize,
           [](uint32_t session_id, uint32_t resource_id) {
@@ -563,7 +562,7 @@ void BridgeClass::_initializeRuntime() {
   _handshake_timer.Cancel();
   _pending_baudrate = 0U;
 
-  g_pin_runtime_modes.fill(PinRuntimeMode::kInput);
+  for (PinRuntimeMode& mode : g_pin_runtime_modes) mode = PinRuntimeMode::kInput;
   _initObservers();
   _state_flags = 0U;
   _clearLinkSession();
@@ -723,10 +722,10 @@ void BridgeClass::_serialTask() {
   static_assert(bridge::config::RX_BUFFER_SIZE % kReadChunkSize == 0U);
   constexpr size_t kReadPasses =
       bridge::config::RX_BUFFER_SIZE / kReadChunkSize;
-  std::array<pw::ByteSpan::element_type, kReadChunkSize> chunk;
+  pw::ByteSpan::element_type chunk[kReadChunkSize] = {};
   for (size_t pass = 0; pass < kReadPasses; ++pass) {
     const auto read_result =
-        _arduino_stream.Read(pw::ByteSpan(chunk.data(), chunk.size()));
+        _arduino_stream.Read(pw::ByteSpan(chunk, sizeof(chunk)));
     if (!read_result.ok()) break;  // no data: DoRead never returns 0 bytes OK
     const pw::ConstByteSpan rx_span = read_result.value();
     for (const pw::ByteSpan::element_type byte : rx_span) {
@@ -887,11 +886,11 @@ bool BridgeClass::_writeEncryptedHdlcFrame(uint64_t address,
 
   static_assert(rpc::RPC_AEAD_NONCE_SIZE == 4U + rpc::RPC_AEAD_COUNTER_SIZE);
   static_assert(rpc::RPC_AEAD_COUNTER_SIZE == sizeof(uint64_t));
-  std::array<uint8_t, rpc::RPC_AEAD_NONCE_SIZE> nonce = {};
-  std::array<uint8_t, 1U + rpc::RPC_AEAD_COUNTER_SIZE> aad = {};
+  uint8_t nonce[rpc::RPC_AEAD_NONCE_SIZE] = {};
+  uint8_t aad[1U + rpc::RPC_AEAD_COUNTER_SIZE] = {};
   const uint64_t counter = ++_tx_aead_counter;
   aad[0] = static_cast<uint8_t>(address);
-  pw::bytes::CopyInOrder(pw::endian::big, counter, nonce.data() + 4U);
+  pw::bytes::CopyInOrder(pw::endian::big, counter, nonce + 4U);
   for (size_t i = 0; i < rpc::RPC_AEAD_COUNTER_SIZE; ++i) {
     aad[i + 1U] = nonce[i + 4U];
   }
@@ -905,17 +904,17 @@ bool BridgeClass::_writeEncryptedHdlcFrame(uint64_t address,
     return encoder.WriteData(pw::as_bytes(chunk)).ok();
   };
   bool ok = encoder.StartUnnumberedFrame(address).ok() &&
-            write_chunk(pw::span<const uint8_t>(aad.data() + 1U,
+            write_chunk(pw::span<const uint8_t>(aad + 1U,
                                                 rpc::RPC_AEAD_COUNTER_SIZE));
   ok = ok && rpc::security::aead_encrypt_chunked(
                  pw::span<const uint8_t>(
-                     _session_aead_keys.data() + rpc::RPC_AEAD_KEY_SIZE,
+                     _session_aead_keys + rpc::RPC_AEAD_KEY_SIZE,
                      rpc::RPC_AEAD_KEY_SIZE),
-                 pw::span<const uint8_t>(nonce), pw::span<const uint8_t>(aad),
+                 pw::span<const uint8_t>(nonce, sizeof(nonce)), pw::span<const uint8_t>(aad, sizeof(aad)),
                  data, rpc::security::AeadOutputSink(write_chunk));
   ok = ok && encoder.FinishFrame().ok();
-  rpc::security::secure_zero(pw::span<uint8_t>(nonce));
-  rpc::security::secure_zero(pw::span<uint8_t>(aad));
+  rpc::security::secure_zero(pw::span<uint8_t>(nonce, sizeof(nonce)));
+  rpc::security::secure_zero(pw::span<uint8_t>(aad, sizeof(aad)));
   return ok;
 }
 
@@ -977,7 +976,7 @@ void BridgeClass::_clearLinkSession() {
   FileSystemClass::_resetUpload();
 #endif
   _pin_stream_writer = {};
-  rpc::security::secure_zero(pw::span<uint8_t>(_session_aead_keys));
+  rpc::security::secure_zero(pw::span<uint8_t>(_session_aead_keys, sizeof(_session_aead_keys)));
   _tx_aead_counter = 0;
   _rx_aead_counter = 0;
   _session_keys_ready = false;

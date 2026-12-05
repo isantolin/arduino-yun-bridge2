@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -94,17 +95,46 @@ def main() -> int:
             f"[clang-tidy] {database.parent.name}: {len(sources)} project sources",
             flush=True,
         )
-        subprocess.run(
-            [
-                clang_tidy,
-                "-p",
-                str(database.parent),
-                "--quiet",
-                *(str(path) for path in sources),
-            ],
-            cwd=ROOT,
-            check=True,
-        )
+        # Bazel's host C++ toolchain is GCC. clang-tidy uses Clang's
+        # frontend with the recorded command line, but GCC emits this driver
+        # flag which Clang does not recognize. Sanitize only this frontend-
+        # incompatible option while preserving every include, define, and
+        # language/target flag from the generated Bazel compilation database.
+        original_database = database.read_text(encoding="utf-8")
+        entries = json.loads(original_database)
+        for entry in entries:
+            arguments = entry.get("arguments")
+            if isinstance(arguments, list):
+                entry["arguments"] = [
+                    argument
+                    for argument in arguments
+                    if argument != "-fno-canonical-system-headers"
+                ]
+            elif isinstance(entry.get("command"), str):
+                command = shlex.split(entry["command"])
+                command = [
+                    argument
+                    for argument in command
+                    if argument != "-fno-canonical-system-headers"
+                ]
+                entry["command"] = shlex.join(command)
+        try:
+            database.write_text(
+                json.dumps(entries, indent=2) + "\\n", encoding="utf-8"
+            )
+            subprocess.run(
+                [
+                    clang_tidy,
+                    "-p",
+                    str(database.parent),
+                    "--quiet",
+                    *(str(path) for path in sources),
+                ],
+                cwd=ROOT,
+                check=True,
+            )
+        finally:
+            database.write_text(original_database, encoding="utf-8")
         analyzed += len(sources)
 
     if analyzed == 0:

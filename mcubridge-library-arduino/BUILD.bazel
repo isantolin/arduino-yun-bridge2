@@ -140,7 +140,6 @@ cc_library(
         ":esp32s3_target": [
             "src/hal/backends/diagnostics_esp32.cpp",
             "src/hal/backends/platform_esp32.cpp",
-            "//tools/bazel/host:platform_transfer.cpp",
             "src/hal/backends/pin_count_arduino.cpp",
         ],
         "//conditions:default": [],

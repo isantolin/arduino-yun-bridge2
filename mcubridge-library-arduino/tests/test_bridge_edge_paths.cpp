@@ -1105,6 +1105,7 @@ TEST_F(BridgeEdgePathsFixture, EncryptedRawStreamsUseUpstreamHdlcEncoder) {
                      expected_tag.data(), expected_tag.size()));
   };
 
+  stream.clear();
   ba.setTxAeadCounter(0U);
   ASSERT_TRUE(Bridge.sendConsoleStream(
       pw::span<const uint8_t>(payload.data(), payload.size())));

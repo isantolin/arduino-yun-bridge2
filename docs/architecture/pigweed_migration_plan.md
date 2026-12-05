@@ -67,7 +67,7 @@ Por tanto, el alcance independiente del servidor está cerrado por auditoría. N
 - **`pw_digital_io`:** `hal.cpp` usa `ArduinoDigitalIn` y `ArduinoDigitalOut` para estados seguros y `Bridge.cpp` usa las clases upstream para configurar/observar pines. El modo de observación usa `ArduinoDigitalInOut(..., configure_pin=false)` para no alterar dirección, pull-up ni latch.
 - **`pw_assert`:** el firmware incluye la fachada upstream y el backend AVR; el hook fatal fuerza el estado seguro antes de detenerse y evita emitir texto crudo por UART/HDLC. El PR #35 incorporó el ajuste de backend para no enviar cadenas de diagnóstico en el target Arduino.
 - **`pw_log`:** `BridgeClass` enruta logs tokenizados por el backend AVR al canal HDLC LOG; el backend actualizado toma snapshots atómicos del sink/nivel y ejecuta el sink fuera de la sección crítica.
-- **Fijación del Port:** AVR PR #35 y PR #36 están mergeados; el HEAD AVR actual incluye la corrección de `INT_MIN` en `pw_assert` y la regresión de reemplazo reentrante del sink `pw_log`. El PR #170 de Bridge está mergeado; el gitlink de `third_party/avr_pigweed_port` quedó actualizado al commit que incorpora AVR PR #36 (`e6195ae565776e5122b4f2000954bf002d0ac297`).
+- **Fijación del Port (histórico, actualizado por la integración actual):** AVR PR #35 y #36 aportaron las correcciones de `pw_assert` y `pw_log`. Posteriormente, AVR PR #55 y #56 se integraron en `main`; el commit integrado actual es `8b7f429f5ec958ab93019eef5703fa364180217f`. Bridge PR #177 sincroniza su gitlink y pin Bzlmod con ese commit.
 - **Validación:** el backend AVR de `pw_chrono`, `pw_digital_io`, `pw_assert` y `pw_log` tiene CI host/AVR aprobada, incluidos los dos CRC variants de PR #35/#36. Aún no se declara validación eléctrica de GPIO ni validación física de timers, interrupciones, `INT_MIN` en el backend real y sink/reentrancia en Arduino Mega 2560.
 
 ## Lista vigente de pendientes Pigweed — 30 de noviembre de 2026
@@ -297,7 +297,7 @@ La lista técnica detallada y los criterios por etapa son autoritativos en `avr_
 
 ## Actualización de integración Pigweed — 30 de noviembre de 2026
 
-- **AVR Port → Bridge:** PR #170 está mergeado. El submódulo quedó fijado en `e6195ae565776e5122b4f2000954bf002d0ac297`, que incorpora las correcciones de AVR PR #36. No queda pendiente ese avance del gitlink.
+- **AVR Port → Bridge (histórico):** PR #170 integró el port anterior. La actualización actual de Bridge PR #177 incorpora además AVR PR #55/#56 y fija el gitlink junto con Bzlmod en el commit integrado `8b7f429f5ec958ab93019eef5703fa364180217f`.
 - **PR #171 — ETL delegates → Pigweed:** mergeado el 30 de noviembre de 2026 en `43dfc12108fb397eb33b90205e94adf1c3b857f5`. Su alcance fue únicamente sustituir cinco familias de callbacks `etl::delegate`; el inventario restante de aquella PR quedó supersedido por la retirada ETL de PR #177.
 - **Límite histórico de PR #171:** la migración de callbacks no completaba por sí sola ETL. PR #177 amplió el cambio a los usos restantes y retiró la dependencia del build/CI. La validación final depende de CI del HEAD actual; la retirada de ETL no equivale a una auditoría completa de todo uso de la biblioteca estándar C++.
 - **Inventario histórico ETL:** `etl::string_view`, `etl::array`, `etl::pair`, algoritmos, optional, index_sequence y `etl::fsm` eran los usos identificados al cerrar PR #171. PR #177 los retiró del código productivo; el check `check_avr_pigweed_upstream_only.sh` y el test del manifiesto/CI son los gates de regresión.
@@ -333,7 +333,7 @@ Esta sección agrega los pendientes verificados contra el HEAD actual de Bridge 
 
 - **Estado en `main`:** pendiente de integrar Bridge PR #177.
 - **Estado en PR #177:** el target Bazel incorpora wolfSSL 5.9.4 y elimina los linkopts de OpenSSL; las pruebas de TLS/mTLS, X.509, SPIFFE URI-SAN y ACL están presentes.
-- **Validación del HEAD sincronizado:** la ejecución CI `47546366496` está en curso; el job Gateway ya alcanzó los tests nativos Pigweed. No declarar build/link, TLS ni empaquetado completados hasta que finalicen los pasos Gateway Bazel, TLS, packaging y OCI.
+- **Validación del HEAD sincronizado:** cada nuevo commit del PR cancela las ejecuciones previas por la política latest-only. La ejecución vigente debe consultarse en los checks del HEAD actual; no reutilizar resultados de runs cancelados. No declarar build/link, TLS ni empaquetado completados hasta que finalicen los pasos Gateway Bazel, TLS, packaging y OCI.
 - **Pendiente:** corregir cualquier fallo concreto del job; comprobar que el binario final no enlaza OpenSSL y que el paquete/runtime contiene únicamente las bibliotecas necesarias. Ejecutar y verificar TLS 1.3, mTLS, validación X.509, SPIFFE URI-SAN, identidades inválidas y ACL.
 
 ### 2. Eliminar selección de arquitectura del código común

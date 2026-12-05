@@ -186,6 +186,7 @@ cc_library(
         "@pigweed//pw_containers:vector",
         "@pigweed//pw_function",
         "@pigweed//pw_hdlc",
+        "@pigweed//pw_hdlc:rpc_channel_output",
         "@pigweed//pw_log",
         "@pigweed//pw_metric:global",
         "@pigweed//pw_metric:metric",

@@ -209,7 +209,8 @@ if grep -n -E 'ETL|etl|Embedded_Template_Library|@etl' \
     "${ROOT_DIR}/tools/arduino_stub/BUILD.bazel" \
     "${ROOT_DIR}/requirements/runtime.toml" \
     "${ROOT_DIR}/tools/audit/sync_runtime_deps.py" \
-    "${ROOT_DIR}/.github/workflows/ci.yml"; then
+    "${ROOT_DIR}/.github/workflows/ci.yml" \
+    "${ROOT_DIR}/.vscode/c_cpp_properties.json"; then
   echo "ERROR: ETL remains in production dependency or build metadata." >&2
   exit 1
 fi

@@ -72,6 +72,38 @@ def _database_sources(database: Path) -> list[Path]:
     return sorted(sources)
 
 
+def _nanopb_include_dir() -> Path:
+    """Locate the pinned Nanopb headers in Bazel's external repository tree."""
+    result = subprocess.run(
+        ["bazel", "info", "execution_root"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    execution_root = Path(result.stdout.strip())
+    candidates = sorted((execution_root / "external").glob("*/pb.h"))
+    if len(candidates) != 1:
+        raise RuntimeError(
+            "Expected exactly one Bazel external Nanopb pb.h, "
+            f"found {len(candidates)} under {execution_root / 'external'}"
+        )
+    return candidates[0].parent
+
+
+def _add_nanopb_include(entry: dict[str, Any], include_dir: Path) -> None:
+    source = Path(str(entry.get("file", "")))
+    if not any(part in {"mcubridge-library-arduino", "avr_pigweed_port"} for part in source.parts):
+        return
+    arguments = entry.get("arguments")
+    if isinstance(arguments, list):
+        argument_list = cast(list[str], arguments)
+        entry["arguments"] = [*argument_list, "-I", str(include_dir)]
+    elif isinstance(entry.get("command"), str):
+        command = shlex.split(entry["command"])
+        entry["command"] = shlex.join([*command, "-I", str(include_dir)])
+
+
 def main() -> int:
     requested_clang_tidy = os.environ.get("CLANG_TIDY", "clang-tidy-21")
     clang_tidy = shutil.which(requested_clang_tidy) or shutil.which("clang-tidy")
@@ -87,6 +119,7 @@ def main() -> int:
         )
 
     analyzed = 0
+    nanopb_include_dir = _nanopb_include_dir()
     for database in databases:
         sources = _database_sources(database)
         if not sources:
@@ -103,6 +136,7 @@ def main() -> int:
         original_database = database.read_text(encoding="utf-8")
         entries = json.loads(original_database)
         for entry in entries:
+            _add_nanopb_include(entry, nanopb_include_dir)
             arguments = entry.get("arguments")
             if isinstance(arguments, list):
                 argument_list = cast(list[str], arguments)

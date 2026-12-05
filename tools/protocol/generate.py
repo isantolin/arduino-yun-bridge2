@@ -65,12 +65,12 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
         "//tools/protocol:cloud_gateway_py_proto",
         "//tools/protocol:gateway_control_py_proto",
     )
-    subprocess.run(["bazel", "build", *labels], check=True, cwd=repo_root)
+    subprocess.run(["bazel", "build", "--config=avr", *labels], check=True, cwd=repo_root)
 
     generated_files: list[Path] = []
     for label in labels:
         query = subprocess.run(
-            ["bazel", "cquery", "--output=files", label],
+            ["bazel", "cquery", "--config=avr", "--output=files", label],
             check=True,
             capture_output=True,
             text=True,
@@ -710,9 +710,13 @@ def _generation_input_paths(args: Any, proto_path: Path, repo_root: Path) -> lis
             pw_root / "pw_metric" / "pw_metric_proto" / "metric_service.pwpb_options",
         )
     )
-    version_path = repo_root / "VERSION"
-    if version_path.is_file():
-        input_paths.append(version_path)
+    for extra_input in (
+        repo_root / "MODULE.bazel.lock",
+        repo_root / ".bazelversion",
+        repo_root / "VERSION",
+    ):
+        if extra_input.is_file():
+            input_paths.append(extra_input)
 
     unique_paths = list(dict.fromkeys(path.resolve() for path in input_paths))
     missing = [path for path in unique_paths if not path.is_file()]

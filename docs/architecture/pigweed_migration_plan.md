@@ -382,9 +382,9 @@ No cerrar un punto por tener un target, una fuente o una prueba de compilación 
 
 **Objetivo: consolidar STL, no eliminarla.** La presencia de `std::array`, `std::string_view`, algoritmos estándar u otros componentes de la biblioteca estándar no constituye por sí misma una deuda. La migración debe eliminar implementaciones y dependencias duplicadas, mantener una política coherente entre plataformas y usar Pigweed cuando aporte una abstracción de sistema embebido superior o ya sea la API canónica del proyecto.
 
-**Estado observado en PR #177:**
+**Estado observado en PR #177:** Se reintrodujeron los algoritmos y contenedores STL en los HAL de plataforma (`std::array`, `std::fill`, `std::all_of`, `std::min`, `std::max`, `std::copy_n`) en lugar de mantener reemplazos manuales. El gate CI exige una sola dependencia directa AVR libstdc++ en `bridge_lib` y no prohíbe `std::`.
 - `Bridge.h` / `Bridge.cpp` usan tipos estándar como `std::array` y `std::string_view`, además de algoritmos de `<algorithm>`.
-- La integración AVR declara un único módulo `@avr_libstdcpp` procedente del AVR port; el firmware Mega lo incorpora explícitamente. Este es el punto de centralización que debe validarse, no reemplazarse por implementaciones propias.
+- La integración AVR declara un único módulo `@avr_libstdcpp` procedente del AVR port; `bridge_lib` lo consume como dependencia directa solo en el target AVR, y el firmware lo hereda transitivamente. El probe del AVR port verifica headers C++20 reales; el build del Bridge debe verificar su uso efectivo en HAL y aplicación.
 - Pigweed aporta contenedores y vistas como `pw::span`, `pw::Vector`, `pw::InlineQueue`, `pw::IntrusiveForwardList` y `pw::InlineFunction`. Deben conservarse donde ya son contratos Pigweed o donde sus límites/capacidades son relevantes.
 - La auditoría de dependencias y el grafo real de Bazel todavía deben demostrar que no se mezclan runtimes, headers o ABI incompatibles entre toolchains.
 

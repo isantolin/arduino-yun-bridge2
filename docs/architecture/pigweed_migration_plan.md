@@ -323,3 +323,61 @@ La lista técnica detallada y los criterios por etapa son autoritativos en `avr_
 - **Pendiente Bridge:** convertir el probe `pw_transfer_compile` a Bazel y retirar los pasos Arduino CLI equivalentes; reducir después el staging manual de Pigweed y el grafo manual de clang-tidy.
 - **Secuencia obligatoria:** demostrar equivalencia de cada consumidor → migrarlo a Bazel → retirar el camino antiguo → validar el grafo limpio y CI. No eliminar la compilación Arduino CLI de sketches independientes mientras siga siendo su único test de compatibilidad Arduino.
 - **Regla de eliminación:** no retirar el build Arduino CLI de ejemplos independientes ni el probe `pw_transfer_compile` hasta que Bazel cubra exactamente sus consumidores y salidas.
+
+
+## Actualización consolidada de arquitectura y Bazel — 5 de diciembre de 2026 (Bridge PR #177)
+
+Esta sección agrega los pendientes verificados contra el HEAD de PR #177 (`9bb7702a2f2e29810ae705f7f2bbb5ddc716fe60`). Prevalece sobre estados anteriores de este documento cuando describan como actual una arquitectura o un build system que el PR ya modificó. La existencia de targets o fuentes no equivale a build enlazado ni a validación funcional.
+
+### 1. Gateway: OpenSSL → wolfSSL
+
+- **Estado en `main`:** el Gateway C++ todavía enlaza OpenSSL (`-lssl`/`-lcrypto`); la migración no se debe declarar completada.
+- **Estado en PR #177:** el target Bazel incorpora las fuentes TLS de wolfSSL 5.9.4 y elimina los linkopts de OpenSSL. El código del Gateway y sus pruebas de integración ya contienen las rutas TLS/mTLS que deben validarse.
+- **Bloqueo comprobado:** el job de compilación del Gateway falla en la configuración de RSA SP (`RSA SP option invalid`: debe habilitarse coherentemente `WOLFSSL_HAVE_SP_RSA` o deshabilitarse `WOLFSSL_SP_MATH`). Por tanto, no hay evidencia de build/link verde ni de funcionamiento TLS.
+- **Pendiente:** corregir la configuración de compilación sin desactivar capacidades criptográficas requeridas; compilar y enlazar el Gateway; ejecutar pruebas de TLS 1.3, mTLS, validación X.509, extracción/validación SPIFFE URI-SAN, rechazo de certificados/identidades inválidos y ACL. Comprobar que el binario final no enlaza OpenSSL y que el paquete/runtime contiene únicamente las bibliotecas necesarias. No declarar migración terminada hasta que todo el gate pase.
+
+### 2. Eliminar selección de arquitectura del código común
+
+- **Estado:** parcial. PR #177 retiró algunas ramas SAMD del código común, pero `hal.cpp` y `ArchTraits.h` todavía contienen selección condicional AVR/ESP32 y decisiones ligadas a macros de arquitectura.
+- **Pendiente:** inventariar cada rama condicional y su consumidor; separar implementaciones específicas de hardware en sus archivos/targets propietarios y seleccionar fuentes, dependencias y opciones mediante plataformas y `select()` de Bazel. Mantener en código común únicamente contratos realmente portables.
+- **Restricción:** no borrar indiscriminadamente todos los `#if`; conservar condicionales de compilación que sean necesarios por límites reales del lenguaje, SDK o cabeceras, pero no usarlos como un segundo sistema de selección de backends. No crear HAL alternativos ni backends paralelos cuando Pigweed upstream o el AVR port ya proporcionen la implementación.
+
+### 3. SAMD21: distinguir compilación portable de firmware soportado
+
+- **Estado:** parcial. PR #177 tiene toolchain ARMv6-M y el target `//tools/bazel:samd21_pigweed_portable_probe`; el probe comprueba APIs Pigweed portables y que su grafo no dependa de `avr_pigweed_port`.
+- **Límite:** ese target no compila ni enlaza el firmware Bridge completo, no valida drivers periféricos ni prueba funcionamiento en una placa SAMD21. Los jobs de emulación Renode/Fleet Mesh que estén deshabilitados tampoco constituyen validación.
+- **Pendiente:** decidir explícitamente si SAMD21 sigue dentro de la matriz de soporte. Si se mantiene, crear el build Bazel del firmware completo con el toolchain/SDK correspondiente, enlazarlo, verificar GPIO/ADC/SPI/I²C/UART y servicios Pigweed realmente usados, habilitar pruebas automatizadas aplicables y ejecutar validación física. Si no se puede completar, documentar el alcance portable y no anunciar soporte completo de firmware.
+
+### 4. Toolchains, scripts y consumidores de build
+
+- **Estado:** parcial. PR #177 hace que los jobs Bazel generen los artefactos AVR y ESP32-S3 usados por SimAVR/QEMU y reportes, pero siguen existiendo consumidores de rutas Arduino CLI y scripts de toolchain.
+- **Pendiente:** construir un inventario productor → artefacto → consumidor para `compile_firmware.sh`, `arduino_toolchains.sh`, `ci_arduino.sh`, clang-tidy, probes, emuladores, ejemplos y reportes. Migrar cada consumidor a artefactos/acciones Bazel antes de retirar el script o la ruta antigua.
+- **Regla de retirada:** Bazel debe producir los ELF/binarios de firmware de producción y los reportes deben derivarse de esos mismos ELF. No eliminar Arduino CLI mientras siga siendo el único test de compatibilidad de sketches/ejemplos independientes; sí retirar builds duplicados de firmware productivo cuando Bazel cubra exactamente sus salidas y consumidores.
+
+### 5. Documentación y evidencia de validación
+
+- **Estado:** pendiente de sincronización. Este plan conserva secciones históricas que mencionan CMake/Ninja, Arduino CLI, OpenSSL y estados de PR anteriores; deben leerse junto con esta actualización hasta que se normalicen.
+- **Pendiente:** actualizar ADR-0002/ADR-0003, el plan de migración, README y documentación de build para reflejar una única arquitectura: Pigweed upstream como implementación canónica, AVR port como propietario de adaptaciones AVR y Bazel como build de firmware. Eliminar afirmaciones de soporte/validación que no estén respaldadas por CI o hardware.
+- **Evidencia mínima por plataforma:** build y link completos del firmware AVR Mega 2560 y ESP32-S3; build completo SAMD21 solo si se mantiene como plataforma soportada; Gateway wolfSSL enlazado y pruebas TLS/mTLS; artefactos SimAVR/QEMU derivados de Bazel; pruebas de contrato/telemetría y, por separado, validación física de UART/HDLC, periféricos, timers y power-cycle EEPROM. CI/emulación no sustituye evidencia eléctrica o de hardware real.
+
+### 6. ETL → Pigweed: residuos productivos y referencias de CI
+
+- **Estado:** la migración ETL no está completa. La sustitución de `etl::delegate` por `pw::InlineFunction` descrita en la sección de PR #171 cubre solo callbacks; no elimina el resto de ETL. Las referencias del código productivo, ejemplos, build y documentación deben auditarse por separado.
+- **Referencias de CI confirmadas en el HEAD de PR #177:**
+  - `.github/workflows/ci.yml` instala explícitamente `Embedded Template Library ETL` mediante Arduino CLI en tres pasos (líneas 402, 689 y 841 del archivo inspeccionado). Estas instalaciones siguen haciendo que ETL forme parte del entorno de CI aunque una parte del código ya haya migrado.
+  - `tools/audit/sync_runtime_deps.py` conserva el mapeo `Embedded_Template_Library` → `ETL_VERSION` (línea 259), por lo que el sincronizador de dependencias aún administra ETL.
+  - La presencia de estas referencias no demuestra por sí sola que todos los usos sean necesarios; tampoco autoriza a quitarlas antes de migrar sus consumidores.
+- **Pendiente de CI:** identificar qué jobs y targets siguen compilando código que incluye ETL; migrar esos consumidores a APIs Pigweed/C++ compatibles con cada arquitectura; después eliminar las instalaciones Arduino CLI de ETL de los tres pasos de workflow y retirar `ETL_VERSION`/su entrada de sincronización si ya no hay ningún consumidor legítimo. Actualizar cachés, manifests, tests y checks para que una dependencia ETL accidental falle explícitamente.
+- **Pendiente productivo:** buscar y clasificar todos los usos restantes (`etl::fsm`, arrays/containers, algoritmos, `string_view`, `pair`, `optional`, `index_sequence`, delegates/callbacks, debounce, errores y macros de configuración). Sustituir cada uso solo con API Pigweed o C++ que exista y sea compatible con el target; no introducir wrappers propios ni reemplazar una FSM funcional por una implementación manual sin equivalencia demostrada. Preservar datos `PROGMEM`, almacenamiento estático, límites de memoria y semántica de ownership.
+- **Criterio de cierre ETL:** ningún include, símbolo, macro, dependencia Bazel/Arduino, versión administrada, instalación de CI, script, documentación normativa ni ejemplo depende de ETL; búsqueda automatizada y builds de todos los targets soportados sin ETL; SRAM/Flash y comportamiento equivalentes o medidos. Hasta entonces, describirlo como migración parcial y mantener una lista de consumidores concreta.
+
+### Orden de ejecución y gates
+
+1. Corregir y validar el build/link wolfSSL del Gateway; ejecutar el conjunto TLS/mTLS/X.509/SPIFFE.
+2. Completar el inventario de condicionales y trasladar selección de plataforma a Bazel, sin duplicar backends.
+3. Resolver el alcance de SAMD21 y producir evidencia de firmware completo si continúa soportado.
+4. Migrar todos los consumidores de scripts/toolchains a Bazel y retirar únicamente caminos ya reemplazados.
+5. Auditar y eliminar ETL de producción, ejemplos, build y CI; quitar las instalaciones/versiones CI al final.
+6. Sincronizar ADRs y documentación con el estado realmente validado.
+
+No cerrar un punto por tener un target, una fuente o una prueba de compilación parcial. Cada gate requiere build/link del artefacto que corresponda y tests de comportamiento; la validación física se registra aparte.

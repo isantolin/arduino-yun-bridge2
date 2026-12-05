@@ -236,6 +236,8 @@ if grep -R -n -E 'etl::|#include[[:space:]]*[<"]etl/|Embedded_Template_Library|E
     "${ROOT_DIR}/mcubridge-library-arduino/src" \
     "${ROOT_DIR}/mcubridge-library-arduino/examples" \
     "${ROOT_DIR}/mcubridge-library-arduino/tests" \
+    "${ROOT_DIR}/mcubridge-gateway-cpp/src" \
+    "${ROOT_DIR}/mcubridge-gateway-cpp/tests" \
     "${ROOT_DIR}/tools/arduino_stub"; then
   echo "ERROR: ETL usage remains after the Pigweed migration." >&2
   exit 1

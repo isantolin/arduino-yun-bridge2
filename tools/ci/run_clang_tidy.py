@@ -93,7 +93,10 @@ def _nanopb_include_dir() -> Path:
 
 def _add_nanopb_include(entry: dict[str, Any], include_dir: Path) -> None:
     source = Path(str(entry.get("file", "")))
-    if not any(part in {"mcubridge-library-arduino", "avr_pigweed_port"} for part in source.parts):
+    if not any(
+        part in {"mcubridge-library-arduino", "avr_pigweed_port"}
+        for part in source.parts
+    ):
         return
     arguments = entry.get("arguments")
     if isinstance(arguments, list):

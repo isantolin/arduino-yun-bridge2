@@ -19,7 +19,7 @@ uint32_t getFreeMemory();
 void initStackCanary();
 bool checkStackBoundary();
 StackWatermark getStackWatermark();
-bool runSramMarchTest();
+bool runSramScratchProbe();
 void initWatchdog();
 uint64_t linkBootEpoch();
 bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out);

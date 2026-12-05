@@ -4,7 +4,7 @@ load("@pigweed//pw_protobuf_compiler:pw_proto_library.bzl", "nanopb_proto_librar
 load("@pigweed//pw_protobuf_compiler:pwpb_proto_library.bzl", "pwpb_proto_library")
 load("@pigweed//pw_protobuf_compiler:pwpb_rpc_proto_library.bzl", "pwpb_rpc_proto_library")
 load("@pigweed//pw_protobuf_compiler:raw_rpc_proto_library.bzl", "raw_rpc_proto_library")
-load("@rules_python//python:proto.bzl", "py_proto_library")
+load("@com_google_protobuf//bazel:py_proto_library.bzl", "py_proto_library")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -98,8 +98,8 @@ raw_rpc_proto_library(
     deps = [":mcu_wire_proto"],
 )
 
-# Python protobuf modules are generated as Bazel outputs from the same
-# proto_library graph instead of being hand-copied from a separate schema set.
+# Use Protobuf's upstream py_proto_library rule. It generates both *_pb2.py
+# and *_pb2.pyi from the same proto_library graph, without a Buf plugin path.
 py_proto_library(
     name = "config_schema_py_proto",
     deps = [":config_schema_proto"],

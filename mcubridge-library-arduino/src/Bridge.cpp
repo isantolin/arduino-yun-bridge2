@@ -568,24 +568,32 @@ pw::Status BridgeClass::RpcChannelOutput::Send(pw::ConstByteSpan packet) {
   std::copy_n(nonce.data() + 4U, rpc::RPC_AEAD_COUNTER_SIZE,
               aad.data() + 1U);
 
-  uint8_t* const envelope = bridge_._rpc_tx_storage.data();
-  std::copy_n(nonce.data() + 4U, rpc::RPC_AEAD_COUNTER_SIZE, envelope);
-  uint8_t* const ciphertext = envelope + rpc::RPC_AEAD_COUNTER_SIZE;
-  uint8_t* const tag = ciphertext + packet.size();
+  size_t envelope_offset = rpc::RPC_AEAD_COUNTER_SIZE;
+  std::copy_n(nonce.data() + 4U, rpc::RPC_AEAD_COUNTER_SIZE,
+              bridge_._rpc_tx_storage.data());
   const auto plaintext = pw::span<const uint8_t>(
       reinterpret_cast<const uint8_t*>(packet.data()), packet.size());
-  const bool encrypted = rpc::security::aead_encrypt(
+  const rpc::security::AeadOutputSink sink(
+      [this, &envelope_offset](pw::span<const uint8_t> chunk) {
+        if (chunk.size() >
+            bridge_._rpc_tx_storage.size() - envelope_offset) {
+          return false;
+        }
+        std::copy(chunk.begin(), chunk.end(),
+                  bridge_._rpc_tx_storage.begin() + envelope_offset);
+        envelope_offset += chunk.size();
+        return true;
+      });
+  const bool encrypted = rpc::security::aead_encrypt_chunked(
       pw::span<const uint8_t>(
           bridge_._session_aead_keys.data() + rpc::RPC_AEAD_KEY_SIZE,
           rpc::RPC_AEAD_KEY_SIZE),
       pw::span<const uint8_t>(nonce.data(), nonce.size()),
-      pw::span<const uint8_t>(aad.data(), aad.size()), plaintext,
-      pw::span<uint8_t>(ciphertext, packet.size()),
-      pw::span<uint8_t>(tag, rpc::RPC_AEAD_TAG_SIZE));
+      pw::span<const uint8_t>(aad.data(), aad.size()), plaintext, sink);
 
   pw::Status status = pw::Status::Unavailable();
-  if (encrypted) {
-    const size_t envelope_size = packet.size() + kAeadOverhead;
+  const size_t envelope_size = packet.size() + kAeadOverhead;
+  if (encrypted && envelope_offset == envelope_size) {
     const auto wire_packet = pw::as_bytes(pw::span<const uint8_t>(
         bridge_._rpc_tx_storage.data(), envelope_size));
     status = send_packet(wire_packet);

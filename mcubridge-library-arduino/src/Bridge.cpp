@@ -955,7 +955,7 @@ bool BridgeClass::_decryptHdlcFrame(uint64_t address,
   // wolfCrypt authenticates the ciphertext before overwriting it with
   // plaintext, avoiding a second RX_BUFFER_SIZE allocation on the AVR.
   const bool decrypted = rpc::security::aead_decrypt(
-      pw::span<const uint8_t>(_session_aead_keys,
+      pw::span<const uint8_t>(_session_aead_keys.data(),
                               rpc::RPC_AEAD_KEY_SIZE),
       pw::span<const uint8_t>(nonce, sizeof(nonce)), pw::span<const uint8_t>(aad, sizeof(aad)),
       pw::span<const uint8_t>(ciphertext, ciphertext_size),

@@ -58,6 +58,7 @@ def test_etl_is_absent_from_runtime_build_and_ci_dependencies() -> None:
     checker_text = checker.read_text(encoding="utf-8")
     assert "ETL" in checker_text
     assert '"${PORT_ROOT}"' in checker_text
+    assert '"${ROOT_DIR}/mcubridge-gateway-cpp/src"' in checker_text
     assert "Embedded_Template_Library" in checker_text
 
 

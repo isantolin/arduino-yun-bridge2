@@ -78,6 +78,7 @@ cc_library(
         "HAVE_SYS_TIME_H",
         "WC_RSA_PSS",
         "WOLFSSL_SP_MATH",
+        "NO_DSA",
         "NO_INLINE",
         "OPENSSL_EXTRA",
         "WOLFSSL_ALT_NAMES",

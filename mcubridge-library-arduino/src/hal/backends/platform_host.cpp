@@ -2,7 +2,7 @@
 
 #if !defined(ARDUINO_ARCH_AVR) && !defined(ARDUINO_ARCH_ESP32)
 
-#include <cstdlib>
+#include <stdlib.h>
 #include <pw_bytes/endian.h>
 
 #include "protocol/rpc_protocol.h"
@@ -71,7 +71,7 @@ void fillBoardName(rpc_pb_Capabilities& caps) {
 
 bool hasHardwareSerial1() { return false; }
 
-[[noreturn]] void enterBootloader() { exit(0); }
+[[noreturn]] void enterBootloader() { ::exit(0); }
 
 }  // namespace bridge::hal::platform
 

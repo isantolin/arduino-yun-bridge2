@@ -23,7 +23,4 @@ WarningsAsErrors: >
 HeaderFilterRegex: 'mcubridge-library-arduino/src/(Bridge|core/|services/|protocol/rpc_).*'
 FormatStyle: file
 CheckOptions:
-  performance-unnecessary-value-param.AllowedTypes: '^(pw::|std::)?(span|string_view|basic_string_view)
-...
-
-...
+  performance-unnecessary-value-param.AllowedTypes: '^(pw::|std::)?(span|string_view|basic_string_view)$'

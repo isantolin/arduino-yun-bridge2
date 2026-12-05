@@ -59,8 +59,9 @@ def _database_sources(database: Path) -> list[Path]:
         ) from exc
     if not isinstance(entries, list):
         raise RuntimeError(f"Invalid compilation database format: {database}")
+    raw_entries = cast(list[object], entries)
     sources: set[Path] = set()
-    for raw_entry in entries:
+    for raw_entry in raw_entries:
         if not isinstance(raw_entry, dict):
             continue
         entry = cast(dict[str, Any], raw_entry)

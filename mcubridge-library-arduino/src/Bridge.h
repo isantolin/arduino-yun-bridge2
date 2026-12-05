@@ -124,13 +124,13 @@ inline void copy_bytes(PbBytesField& dst, const uint8_t* src, size_t size) {
 
 class BridgeClass {
  public:
-  class RpcChannelOutput final : public pw::rpc::ChannelOutput {
+  class AeadRpcChannelOutput final : public pw::hdlc::RpcChannelOutput {
    public:
-    explicit RpcChannelOutput(BridgeClass& bridge)
-        : pw::rpc::ChannelOutput("mcu-serial"),
-          bridge_(bridge),
-          hdlc_output_(bridge._arduino_stream, rpc::RPC_HDLC_ADDRESS_RPC,
-                       "mcu-serial") {}
+    explicit AeadRpcChannelOutput(BridgeClass& bridge)
+        : pw::hdlc::RpcChannelOutput(bridge._arduino_stream,
+                                     rpc::RPC_HDLC_ADDRESS_RPC,
+                                     "mcu-serial"),
+          bridge_(bridge) {}
 
     size_t MaximumTransmissionUnit() override {
       return bridge::config::RX_BUFFER_SIZE - rpc::RPC_AEAD_COUNTER_SIZE -
@@ -140,7 +140,6 @@ class BridgeClass {
 
    private:
     BridgeClass& bridge_;
-    pw::hdlc::RpcChannelOutput hdlc_output_;
   };
 
   explicit BridgeClass(Stream& stream);
@@ -286,7 +285,7 @@ class BridgeClass {
   // RpcChannelOutput performs HDLC framing. Avoids a frame-sized AVR stack copy.
   std::array<uint8_t, bridge::config::RX_BUFFER_SIZE> _rpc_tx_storage{};
   pw::hdlc::Decoder _hdlc_decoder;
-  RpcChannelOutput _rpc_channel_output;
+  AeadRpcChannelOutput _aead_rpc_channel_output;
   pw::rpc::Channel _rpc_channel;
   pw::rpc::Client _rpc_client;
   pw::rpc::Server _rpc_server;

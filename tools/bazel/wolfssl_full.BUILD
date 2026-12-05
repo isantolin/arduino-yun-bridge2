@@ -40,6 +40,7 @@ cc_library(
             "src/dtls.c",
             "src/dtls13.c",
             "src/sniffer*.c",
+            "wolfcrypt/src/sp_*.c",
             "src/ssl_*.c",
             "src/pk.c",
             "src/pk_ec.c",
@@ -50,9 +51,8 @@ cc_library(
             "wolfcrypt/src/evp_pk.c",
             "wolfcrypt/src/asn_orig.c",
             "wolfcrypt/src/asn_tsp.c",
-            "wolfcrypt/src/sp_int.c",
         ],
-    ),
+    ) + ["wolfcrypt/src/sp_int.c"],
     hdrs = glob(["wolfssl/**/*.h"]),
     # These C files are textually included by ssl.c; stage them in the sandbox
     # without compiling them as independent translation units.

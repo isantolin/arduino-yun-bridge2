@@ -7,6 +7,8 @@
 
 #include "Bridge.h"
 
+#include <pw_hdlc/encoder.h>
+
 #include <pw_assert/assert.h>
 #include <pw_bytes/endian.h>
 #include <pw_chrono_cooperative/system_timer.h>
@@ -913,6 +915,15 @@ void BridgeClass::_handleReceivedHdlcFrame(const pw::hdlc::Frame& frame) {
   if (decrypted) {
     zeroReceivedPlaintext(plaintext);
   }
+}
+
+bool BridgeClass::_writeHdlcFrame(uint64_t address,
+                                  pw::span<const uint8_t> data) {
+  if (!_stream) return false;
+  const bool ok =
+      pw::hdlc::WriteUIFrame(address, pw::as_bytes(data), _arduino_stream).ok();
+  if (ok) g_metric_tx_frames.Increment();
+  return ok;
 }
 
 bool BridgeClass::_decryptHdlcFrame(uint64_t address,

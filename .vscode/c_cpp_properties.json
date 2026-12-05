@@ -7,12 +7,8 @@
                 "${workspaceFolder}/mcubridge-library-arduino/src/**",
                 "${workspaceFolder}/mcubridge-library-arduino/tests",
                 "${workspaceFolder}/tools/arduino_stub/include",
-                "${workspaceFolder}/.dummy_libs/Embedded_Template_Library/include",
-                "${workspaceFolder}/.dummy_libs/Embedded_Template_Library/arduino",
                 "${env:HOME}/Arduino/libraries/wolfssl/src",
-                "/home/ignaciosantolin/Arduino/libraries/Embedded_Template_Library/include",
-                "/home/ignaciosantolin/Arduino/libraries/Embedded_Template_Library/arduino",
-                "/home/ignaciosantolin/Arduino/libraries/PigweedAVR/src"
+                "${env:HOME}/Arduino/libraries/PigweedAVR/src"
             ],
             "defines": [
                 "ARDUINO=10800",
@@ -23,8 +19,6 @@
                 "BRIDGE_ENABLE_PROCESS=1",
                 "BRIDGE_ENABLE_POST_TESTS=1",
                 "BRIDGE_ENABLE_TEST_INTERFACE=1",
-                "ETL_NO_STL",
-                "ETL_FORCE_STD_INITIALIZER_LIST"
             ],
             "compilerPath": "/usr/bin/g++",
             "cStandard": "c17",

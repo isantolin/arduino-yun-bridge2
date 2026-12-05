@@ -21,7 +21,7 @@ Todos los clientes se comunican **exclusivamente con el Cloud Gateway** mediante
 ┌─────────────────────────────────────────────────────────────┐
 │       Pigweed Cloud Gateway (mcubridge-gateway-cpp)         │
 │  - GatewayControl (Health, Dispatch con target_device_id)   │
-│  - pw_transfer (Streaming de archivos y EEPROM acotado)     │
+│  - pw_transfer (Streaming de archivos)                     │
 │  - Identidad SPIFFE (spiffe://mcubridge/{client,device}/...) │
 │  - Multiplexación N:1 de dispositivos de borde              │
 └──────────────────┬──────────────────────────────────────────┘

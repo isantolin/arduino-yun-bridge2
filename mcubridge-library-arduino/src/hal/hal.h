@@ -5,6 +5,8 @@
 #ifndef BRIDGE_HAL_H
 #define BRIDGE_HAL_H
 
+#include <chrono>
+
 
 #include <Arduino.h>
 #undef min
@@ -31,17 +33,9 @@ void delayMilliseconds(uint32_t milliseconds);
 void writePwm(uint8_t pin, uint8_t duty);
 
 inline uint32_t nowMillis() {
-  const int64_t ticks =
-      pw::chrono::SystemClock::now().time_since_epoch().count();
-  constexpr int64_t kNum = pw::chrono::SystemClock::period::num;
-  constexpr int64_t kDen = pw::chrono::SystemClock::period::den;
-  if constexpr (kNum * 1000 == kDen) {
-    return static_cast<uint32_t>(ticks);
-  } else if constexpr (kDen >= kNum * 1000 && (kDen % (kNum * 1000)) == 0) {
-    return static_cast<uint32_t>(ticks / (kDen / (kNum * 1000)));
-  } else {
-    return static_cast<uint32_t>((ticks * kNum * 1000) / kDen);
-  }
+  const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+      pw::chrono::SystemClock::now().time_since_epoch());
+  return static_cast<uint32_t>(elapsed.count());
 }
 
 /**

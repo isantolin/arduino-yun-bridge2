@@ -484,9 +484,6 @@ class GatewayTransportSession : public SessionControl {
         file_transfer_handler_(kFileTransferResource, staging_dir_,
                                std::string(kFileStagingName),
                                kFileStagingMaxBytes),
-        eeprom_transfer_handler_(kEepromTransferResource, staging_dir_,
-                                 std::string(kEepromStagingName),
-                                 kEepromResourceBytes),
         decoder_(pw::ByteSpan(decoder_storage_)) {}
   GatewayTransportSession(const GatewayTransportSession&) = delete;
   GatewayTransportSession& operator=(const GatewayTransportSession&) = delete;
@@ -558,7 +555,7 @@ class GatewayTransportSession : public SessionControl {
     RegisterRpcServices();
     services_registered_.store(true);
     const bool handlers_registered = RegisterRequiredTransferHandlers(
-        3U,
+        2U,
         [this](size_t index) {
           switch (index) {
             case 0U:
@@ -567,9 +564,6 @@ class GatewayTransportSession : public SessionControl {
             case 1U:
               return RegisterTransferHandler(file_transfer_handler_,
                                               file_handler_registered_);
-            case 2U:
-              return RegisterTransferHandler(eeprom_transfer_handler_,
-                                              eeprom_handler_registered_);
             default:
               return false;
           }
@@ -632,10 +626,6 @@ class GatewayTransportSession : public SessionControl {
     if (file_handler_registered_.load()) {
       transfer_service_.UnregisterHandler(file_transfer_handler_);
       file_handler_registered_.store(false);
-    }
-    if (eeprom_handler_registered_.load()) {
-      transfer_service_.UnregisterHandler(eeprom_transfer_handler_);
-      eeprom_handler_registered_.store(false);
     }
   }
 
@@ -726,7 +716,6 @@ class GatewayTransportSession : public SessionControl {
   std::array<std::byte, 64 * 1024> transfer_buffer_{};
   BufferTransferHandler default_transfer_handler_;
   BoundedFileTransferHandler file_transfer_handler_;
-  BoundedFileTransferHandler eeprom_transfer_handler_;
   std::array<std::byte, kHdlcDecodeBytes> decoder_storage_{};
   pw::hdlc::Decoder decoder_;
   std::atomic<bool> stopping_{false};
@@ -735,7 +724,6 @@ class GatewayTransportSession : public SessionControl {
   bool transfer_active_ = false;
   std::atomic<bool> default_handler_registered_{false};
   std::atomic<bool> file_handler_registered_{false};
-  std::atomic<bool> eeprom_handler_registered_{false};
   std::atomic<bool> transfer_terminated_{false};
   std::atomic<bool> services_registered_{false};
   std::atomic<bool> services_unregistered_{false};
@@ -1078,12 +1066,9 @@ class GatewayControlService final
       std::string_view filename;
       bool to_device;
     };
-    static constexpr std::array<StagedOperation, 4> kStagedOperations{{
+    static constexpr std::array<StagedOperation, 2> kStagedOperations{{
         {"rpc.pb.FileTransferService/PushToLinux", kFileStagingName, true},
         {"rpc.pb.FileTransferService/FetchFromLinux", kFileStagingName, false},
-        // ADR-0007: the EEPROM image travels through eeprom.bin.
-        {"rpc.pb.EepromService/Write", kEepromStagingName, true},
-        {"rpc.pb.EepromService/Read", kEepromStagingName, false},
     }};
     const auto staged_it = std::find_if(
         kStagedOperations.begin(), kStagedOperations.end(),

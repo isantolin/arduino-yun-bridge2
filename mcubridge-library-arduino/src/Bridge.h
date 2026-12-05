@@ -24,7 +24,7 @@
 #endif
 
 #include <algorithm>
-#include <array>
+#include <array>\n#include <optional>
 
 #include <pw_bytes/span.h>
 #include <pw_containers/intrusive_forward_list.h>
@@ -308,7 +308,7 @@ class BridgeClass {
   pw::chrono::SystemTimer _baudrate_timer;
   pw::chrono::SystemTimer _bootloader_timer;
   pw::chrono::SystemTimer _handshake_timer;
-  pw::rpc::NanopbServerWriter<rpc_pb_PinUpdateEvent> _pin_stream_writer{};
+  std::optional<pw::rpc::NanopbServerWriter<rpc_pb_PinUpdateEvent>>\n      _pin_stream_writer;
   bool _rpc_services_registered{false};
   bool _rpc_plaintext_response{false};
 

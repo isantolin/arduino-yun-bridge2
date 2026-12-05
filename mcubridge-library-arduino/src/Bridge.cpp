@@ -1,6 +1,8 @@
 #define PW_LOG_MODULE_NAME "BRG"
 
+#include <algorithm>
 #include <string.h>
+
 #include "Bridge.h"
 
 #include <pw_assert/assert.h>
@@ -141,7 +143,8 @@ enum class PinRuntimeMode : uint8_t {
   kPwmHigh,
 };
 
-PinRuntimeMode g_pin_runtime_modes[NUM_DIGITAL_PINS + NUM_ANALOG_INPUTS] = {};
+std::array<PinRuntimeMode, NUM_DIGITAL_PINS + NUM_ANALOG_INPUTS>
+    g_pin_runtime_modes{};
 
 bool isValidDigitalPin(uint32_t pin) {
 return bridge::hal::isValidDigitalPin(pin);
@@ -342,12 +345,9 @@ class SpiRpcService final
 
   pw::Status Transfer(const rpc_pb_SpiTransfer& request,
                       rpc_pb_SpiTransferResponse& response) {
-    const size_t requested = static_cast<size_t>(request.data.size);
-    const size_t capacity = sizeof(response.data.bytes);
-    const size_t len = requested < capacity ? requested : capacity;
-    for (size_t i = 0; i < len; ++i) {
-      response.data.bytes[i] = request.data.bytes[i];
-    }
+    const size_t len = std::min(static_cast<size_t>(request.data.size),
+                                 sizeof(response.data.bytes));
+    std::copy_n(request.data.bytes, len, response.data.bytes);
     const pw::Status status =
         SPIService.transfer(pw::span<uint8_t>(response.data.bytes, len));
     if (!status.ok()) return status;
@@ -457,16 +457,16 @@ void BridgeClass::_initObservers() {
 BridgeClass::BridgeClass(Stream& stream)
     : _stream(&stream),
       _arduino_stream(stream),
-      _hdlc_decoder(pw::ByteSpan(_hdlc_rx_storage,
-                                 sizeof(_hdlc_rx_storage))),
+      _hdlc_decoder(pw::ByteSpan(_hdlc_rx_storage.data(),
+                                 _hdlc_rx_storage.size())),
       _rpc_channel_output(*this),
       _rpc_channel(pw::rpc::Channel::Create<1>(&_rpc_channel_output)),
       _rpc_client(pw::span<pw::rpc::Channel>(&_rpc_channel, 1)),
       _rpc_server(pw::span<pw::rpc::Channel>(&_rpc_channel, 1)),
-      _transfer_thread(pw::ByteSpan(_transfer_chunk_storage,
-                                    sizeof(_transfer_chunk_storage)),
-                       pw::ByteSpan(_transfer_encode_storage,
-                                    sizeof(_transfer_encode_storage))),
+      _transfer_thread(pw::ByteSpan(_transfer_chunk_storage.data(),
+                                    _transfer_chunk_storage.size()),
+                       pw::ByteSpan(_transfer_encode_storage.data(),
+                                    _transfer_encode_storage.size())),
       _transfer_service(
           _transfer_thread, kTransferChunkBufferSize,
           [](uint32_t session_id, uint32_t resource_id) {

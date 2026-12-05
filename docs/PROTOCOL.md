@@ -45,7 +45,7 @@ Este documento unifica y reemplaza documentación histórica y dispersa.
                       │  - Pigweed (pw_hdlc, pw_rpc, pw_log, pw_chrono)        │
                       │  - SIL-2 Zero-Heap, static Nanopb (pb_decode_noinit)   │
                       │  - Server-Stream Telemetry Push (Bridge.sendPinEvent)  │
-                      │  - Handshake HMAC-auth & Deterministic etl::fsm        │
+                      │  - Handshake HMAC-auth & typed BridgeFsm        │
                       └────────────────────────────────────────────────────────┘
 
 Notas:
@@ -76,7 +76,7 @@ El daemon consulta `pw.metric.proto.MetricService/Get` del MCU y agrega las mues
 - **Catálogo Centralizado de Servicios y Operaciones (`PW_SERVICES` + `OPERATIONS` SSOT)**: En Python, `protocol.py` expone `PW_SERVICES` (`pw_rpc.descriptors.Services`) desde los descriptores de aplicación, `pw_transfer` y `pw_metric.proto.MetricService`; las tablas `OPERATIONS` siguen limitadas a los contratos de aplicación. Los descriptores aportan `service_id`, `method_id`, `request_type`, `response_type` y `cardinality` sin duplicar el catálogo de métodos Pigweed.
 
 ### Determinismo C++17 y Zero-Cost Abstractions
-La librería C++ utiliza intensivamente `constexpr` e `if constexpr` (sin STL, `-DETL_NO_STL`) para:
+La librería C++ utiliza intensivamente `constexpr` e `if constexpr` (sin dependencia de ETL ni STL) para:
 - Evaluación en `constexpr` de identificadores de servicio y método `pw::tokenizer::Hash(...)`.
 - Resolución de capacidades de hardware en tiempo de compilación.
 - Eliminación de ramas de código inalcanzables según la arquitectura.
@@ -169,7 +169,7 @@ El enlace serial usa handshake v2 (ADR-0005): el host aporta `nonce_h`, el MCU r
 
 ## Máquinas de Estados (FSM)
 
-El ecosistema implementa máquinas de estados explícitas en C++ (`etl::fsm`) y Python (`python-statemachine`). Sus propiedades, transiciones no manejadas y recuperación deben verificarse con pruebas; su uso no garantiza ausencia de deadlocks ni certificación SIL-2.
+El firmware MCU implementa `bridge::fsm::BridgeFsm` como una función explícita de transición estado/evento; el daemon Python mantiene sus máquinas `python-statemachine`. Sus propiedades, transiciones no manejadas y recuperación deben verificarse con pruebas; su uso no garantiza ausencia de deadlocks ni certificación SIL-2.
 
 ### 1. Link Handshake FSM (`HandshakeMachine` — Python Daemon)
 
@@ -276,56 +276,27 @@ Las rutas locales se resuelven y validan con `pathlib.Path`; las operaciones de 
 
 ---
 
-### 7. ETL FSM (MCU Firmware) — Diseño de estados
+### 7. Bridge MCU FSM — máquina de estados explícita
 
-Máquina de estados estática en el MCU (C++) para la gestión del enlace RPC.
-Implementada con `etl::fsm` y `enum class StateId : uint8_t` para cero conversiones narrowing.
+El firmware implementa la máquina de estados en `mcubridge-library-arduino/src/fsm/bridge_fsm.cpp` mediante `bridge::fsm::BridgeFsm::receive(Event)`. La transición se resuelve con un `switch` explícito sobre el estado actual; no depende de ETL ni de una máquina de estados genérica.
 
 #### Estados
+
 | Estado | ID | Descripción |
 |--------|----|-------------|
-| `STARTUP` | 0 | Estado inicial al arrancar. Esperando primer reset. |
-| `UNSYNCHRONIZED` | 1 | Enlace no establecido. Esperando handshake. |
-| `HANDSHAKE` | 2 | Handshake en progreso (`LinkSync` enviado). |
-| `SYNCHRONIZED` | 3 | Enlace sincronizado y autenticado, listo para operar. |
-| `AWAITING_ACK` | 4 | Frame crítico enviado, esperando confirmación ACK. |
-| `FAULT` | 5 | Fallo crítico (timeout, auth fail). Llama `hal::forceSafeState()`. |
+| `STARTUP` | 0 | Estado inicial antes de iniciar el Bridge. |
+| `UNSYNCHRONIZED` | 1 | Enlace no establecido. |
+| `HANDSHAKE` | 2 | Handshake en curso. |
+| `SYNCHRONIZED` | 3 | Enlace autenticado y operativo. |
+| `FAULT` | 4 | Fallo; la transición ejecuta `hal::forceSafeState()`. |
+| `ENTERING_BOOTLOADER` | 5 | Entrada al bootloader; fuerza estado seguro. |
+| `CHANGING_BAUDRATE` | 6 | Cambio de velocidad durante enlace sincronizado. |
 
-#### Diagrama de Transiciones (MCU)
+#### Eventos
 
-```
-                    ┌─────────────────────┐
-                    │       STARTUP       │◄────────────────────┐
-                    │        (0)          │◄─ EvHandshakeFailed ┤
-                    └──────────┬──────────┘                     │
-                               │ EvReset                        │
-                               ▼                                │
-                    ┌─────────────────────┐                     │
-                    │   UNSYNCHRONIZED    │─── EvTimeout ──► FAULT
-                    │        (1)          │                     │
-                    └──────────┬──────────┘                     │
-                               │ EvHandshakeStart               │
-                               ▼                                │
-                    ┌─────────────────────┐                     │
-                    │     HANDSHAKE       │─── EvTimeout ──────►┤
-                    │        (2)          │                     │
-                    └──────────┬──────────┘                     │
-                               │ EvHandshakeComplete            │
-                               ▼                                │
-               ┌──────────────────────────┐                    │
-   EvAckRcvd ◄─┤      SYNCHRONIZED        │─── EvTimeout ─────►┤
-               │           (3)            │                    │
-               └──────────┬───────────────┘                    │
-                          │ EvSendCritical                      │
-                          ▼                                     │
-               ┌─────────────────────┐                         │
-               │    AWAITING_ACK     │─── EvTimeout ──────────►┘
-               │        (4)          │
-               └─────────────────────┘
+`kHandshakeStart`, `kHandshakeComplete`, `kHandshakeFailed`, `kTimeout`, `kReset`, `kEnterBootloader`, `kBaudrateChange` y `kBaudrateApplied`.
 
-[FAULT (5)] ──► EvReset ──► UNSYNCHRONIZED
-FaultState::on_enter_state() → hal::forceSafeState() [SIL-2]
-```
+Los eventos no contemplados para un estado dejan el estado sin cambios. `FAULT` y `ENTERING_BOOTLOADER` llaman a `bridge::hal::forceSafeState()` al entrar. Esta descripción refleja el código actual; la cobertura de cada par estado/evento y la validación de hardware deben demostrarse con tests separados.
 
 ---
 

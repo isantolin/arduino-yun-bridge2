@@ -31,7 +31,7 @@
 #include <pw_containers/intrusive_forward_list.h>
 #include <pw_containers/vector.h>
 #include <pw_hdlc/decoder.h>
-#include <pw_hdlc/encoder.h>
+#include <pw_hdlc/rpc_channel.h>
 #include <pw_log/log.h>
 #include <pw_metric/global.h>
 #include <pw_metric/metric.h>
@@ -127,7 +127,10 @@ class BridgeClass {
   class RpcChannelOutput final : public pw::rpc::ChannelOutput {
    public:
     explicit RpcChannelOutput(BridgeClass& bridge)
-        : pw::rpc::ChannelOutput("mcu-serial"), bridge_(bridge) {}
+        : pw::rpc::ChannelOutput("mcu-serial"),
+          bridge_(bridge),
+          hdlc_output_(bridge._arduino_stream, rpc::RPC_HDLC_ADDRESS_RPC,
+                       "mcu-serial") {}
 
     size_t MaximumTransmissionUnit() override {
       return bridge::config::RX_BUFFER_SIZE - rpc::RPC_AEAD_COUNTER_SIZE -
@@ -137,6 +140,7 @@ class BridgeClass {
 
    private:
     BridgeClass& bridge_;
+    pw::hdlc::RpcChannelOutput hdlc_output_;
   };
 
   explicit BridgeClass(Stream& stream);
@@ -263,9 +267,6 @@ class BridgeClass {
   void _notifyObservers(bridge::SystemEvent event);
   pw::ByteSpan _mutableHdlcFrameData(const pw::hdlc::Frame& frame);
   void _handleReceivedHdlcFrame(const pw::hdlc::Frame& frame);
-  bool _writeHdlcFrame(uint64_t address, pw::span<const uint8_t> data,
-                       bool plaintext = false);
-  bool _writeEncryptedHdlcFrame(uint64_t address, pw::span<const uint8_t> data);
   bool _decryptHdlcFrame(uint64_t address, pw::span<uint8_t> envelope,
                          pw::span<uint8_t>& plaintext);
   void _clearLinkSession();
@@ -280,6 +281,9 @@ class BridgeClass {
   // BridgeClass for in-place AEAD decryption and plaintext zeroization.
   std::array<pw::ByteSpan::element_type, bridge::config::RX_BUFFER_SIZE>
       _hdlc_rx_storage{};
+  // Persistent bounded envelope: encryption happens before Pigweed's upstream
+  // RpcChannelOutput performs HDLC framing. Avoids a frame-sized AVR stack copy.
+  std::array<uint8_t, bridge::config::RX_BUFFER_SIZE> _rpc_tx_storage{};
   pw::hdlc::Decoder _hdlc_decoder;
   RpcChannelOutput _rpc_channel_output;
   pw::rpc::Channel _rpc_channel;

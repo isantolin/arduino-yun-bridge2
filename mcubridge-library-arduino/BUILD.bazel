@@ -212,6 +212,9 @@ cc_library(
             "@pigweed//pw_transfer:pw_transfer_avr",
         ],
         ":avr_target": [
+            # The AVR port owns the sole pinned libstdc++ integration. Make it
+            # a direct dependency of the library that includes standard headers.
+            "@avr_libstdcpp//:avr_libstdcpp",
             "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr",
             "@avr_pigweed_port//pw_analog_avr:pw_analog_avr",
             "@avr_pigweed_port//pw_spi_avr:pw_spi_avr",
@@ -369,7 +372,6 @@ avr_cc_binary(
         "@arduino_avr_core//:core",
         "@arduino_avr_core//:spi",
         "@arduino_avr_core//:eeprom",
-        "@avr_libstdcpp//:avr_libstdcpp",
         "@avr_pigweed_port//:avr_tokenizer_linker_script",
         "@avr_pigweed_port//pw_chrono_avr:pw_chrono_avr_system_clock",
         "@avr_pigweed_port//pw_metric_avr:pw_metric_avr",

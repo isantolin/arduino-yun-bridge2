@@ -188,7 +188,7 @@ rules:
   - id: sil2-ban-cpp-imperative-loops
     languages: [cpp]
     severity: ERROR
-    message: "SIL-2 Rule 8 Violation: Imperative loops ('for'/'while') are strictly prohibited in firmware sources. Use STL-free etl:: algorithms."
+    message: "SIL-2 Rule 8 Violation: Imperative loops ('for'/'while') are strictly prohibited in firmware sources. Use the project's approved bounded-iteration implementation; do not add unbounded loops."
     patterns:
       - pattern-either:
           - pattern: for ($INIT; $COND; $POST) { ... }
@@ -288,7 +288,7 @@ rules:
   - id: sil2-ban-manual-stream-shift
     languages: [cpp]
     severity: ERROR
-    message: "SIL-2 Rule 27 Violation: Manual 32-bit byte shifting detected. Must use etl::byte_stream_reader / etl::byte_stream_writer."
+    message: "SIL-2 Rule 27 Violation: Manual 32-bit byte shifting detected. Use Pigweed byte-order helpers or explicit, reviewed endian conversions."
     patterns:
       - pattern-either:
           - pattern: $X << 24

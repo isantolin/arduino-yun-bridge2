@@ -24,7 +24,8 @@
 #endif
 
 #include <algorithm>
-#include <array>\n#include <optional>
+#include <array>
+#include <optional>
 
 #include <pw_bytes/span.h>
 #include <pw_containers/intrusive_forward_list.h>

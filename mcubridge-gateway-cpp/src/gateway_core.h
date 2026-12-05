@@ -44,11 +44,7 @@ constexpr std::string_view kClientIdentityPrefix = "spiffe://mcubridge/client/";
 // devices live in separate namespaces so identities cannot collide.
 constexpr uint32_t kDefaultTransferResource = 1U;
 constexpr uint32_t kFileTransferResource = 2U;
-constexpr uint32_t kEepromTransferResource = 0x4D454741U;
 constexpr size_t kFileStagingMaxBytes = 1024U * 1024U;
-// Must equal the MCU EEPROM resource size (EEPROM minus the 16-byte ADR-0005
-// boot-epoch reservation).
-constexpr size_t kEepromResourceBytes = 4080U;
 
 template <typename RegisterHandler, typename Rollback>
 bool RegisterRequiredTransferHandlers(size_t required_count,
@@ -64,7 +60,6 @@ bool RegisterRequiredTransferHandlers(size_t required_count,
 }
 
 constexpr std::string_view kFileStagingName = "staging.bin";
-constexpr std::string_view kEepromStagingName = "eeprom.bin";
 
 
 // Creates `dir` if needed and verifies it is a real directory owned by this

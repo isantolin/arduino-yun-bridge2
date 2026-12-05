@@ -8,6 +8,15 @@ PORT_MODULE="${PORT_ROOT}/MODULE.bazel"
 PORT_PATCHES="${PORT_ROOT}/patches"
 BRIDGE_BUILD="${ROOT_DIR}/mcubridge-library-arduino/BUILD.bazel"
 
+# The submodule supplies the port-owned patch files while Bzlmod resolves
+# the port's public targets. They must identify the exact same immutable tree.
+PORT_CHECKOUT_SHA="$(git -C "${PORT_ROOT}" rev-parse HEAD)"
+PORT_BZLMOD_SHA="$(sed -n '/module_name = "avr_pigweed_port"/,/^)/ s/.*commit = "\([0-9a-f]\{40\}\)".*/\1/p' "${MODULE}")"
+if [[ -z "${PORT_BZLMOD_SHA}" || "${PORT_CHECKOUT_SHA}" != "${PORT_BZLMOD_SHA}" ]]; then
+  echo "ERROR: AVR port gitlink (${PORT_CHECKOUT_SHA}) and Bzlmod pin (${PORT_BZLMOD_SHA:-missing}) differ." >&2
+  exit 1
+fi
+
 [[ -f "${PORT_MODULE}" && -f "${PORT_PATCHES}/0000-avr-libstdcpp-headers.patch" &&
    -f "${PORT_PATCHES}/0001-avr-pw-transfer-and-protobuf.patch" &&
    -f "${PORT_PATCHES}/0002-avr-bzlmod-repository-mapping.patch" &&

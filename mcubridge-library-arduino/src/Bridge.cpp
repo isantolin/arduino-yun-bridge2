@@ -1038,14 +1038,9 @@ void BridgeClass::enterSafeState() {
 }
 
 void BridgeClass::registerSafetyPin(uint8_t pin, SafetyPinState state) {
-  auto it = _safety_pins.end();
-  for (auto candidate = _safety_pins.begin(); candidate != _safety_pins.end();
-       ++candidate) {
-    if (candidate->pin == pin) {
-      it = candidate;
-      break;
-    }
-  }
+  const auto it = std::find_if(
+      _safety_pins.begin(), _safety_pins.end(),
+      [pin](const SafetyPinEntry& entry) { return entry.pin == pin; });
   if (it != _safety_pins.end()) {
     it->state = state;
   } else if (!_safety_pins.full()) {
@@ -1183,14 +1178,11 @@ void BridgeClass::_handlePinSubscribe(
     return;
   }
 
-  auto it = _pin_subscriptions.end();
-  for (auto candidate = _pin_subscriptions.begin();
-       candidate != _pin_subscriptions.end(); ++candidate) {
-    if (candidate->pin == m.pin) {
-      it = candidate;
-      break;
-    }
-  }
+  auto it = std::find_if(
+      _pin_subscriptions.begin(), _pin_subscriptions.end(),
+      [&m](const PinSubscription& subscription) {
+        return subscription.pin == m.pin;
+      });
   if (!m.enabled) {
     if (it != _pin_subscriptions.end()) _pin_subscriptions.erase(it);
   } else {

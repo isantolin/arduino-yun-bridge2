@@ -84,14 +84,21 @@ StackWatermark getStackWatermark() { return platform::getStackWatermark(); }
 namespace internal {
 bool run_power_on_self_tests_impl() {
   initStackCanary();
-  const bool march_ok = platform::runSramMarchTest();
-  const bool stack_ok = checkStackOverflow();
+
+  // Avoid running stack-consuming diagnostics when the initial stack margin
+  // or sentinel is already invalid.
+  if (!checkStackOverflow()) return false;
+
+  const bool sram_probe_ok = platform::runSramMarchTest();
 #if BRIDGE_ENABLE_POST_TESTS
   const bool crypto_ok = rpc::security::run_cryptographic_self_tests();
-  return march_ok && stack_ok && crypto_ok;
 #else
-  return march_ok && stack_ok;
+  constexpr bool crypto_ok = true;
 #endif
+
+  // Recheck after the largest diagnostic frames have returned.
+  const bool stack_ok = checkStackOverflow();
+  return sram_probe_ok && crypto_ok && stack_ok;
 }
 }  // namespace internal
 

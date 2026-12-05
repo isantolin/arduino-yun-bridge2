@@ -1,6 +1,6 @@
 # McuBridge Arduino Library
 
-[![C++ Standard](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus)](https://isocpp.org/)
+[![C++ Standard](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus)](https://isocpp.org/)
 [![SIL-2](https://img.shields.io/badge/IEC%2061508-SIL--2-brightgreen)](https://en.wikipedia.org/wiki/IEC_61508)
 [![FIPS 140-3](https://img.shields.io/badge/MIL--SPEC-FIPS%20140--3-critical)](https://csrc.nist.gov/publications/detail/fips/140/3/final)
 [![Arduino](https://img.shields.io/badge/Arduino-AVR%20|%20ESP32-00979D?logo=arduino)](https://www.arduino.cc/)
@@ -82,7 +82,7 @@ void loop() {
 
 ## Building From Source
 
-- The library targets AVR and ESP32 Arduino MCU boards alongside a host C++17 test/emulation target. SAMD21 remains an ARM Cortex-M0+ toolchain-only platform.
+- The library targets AVR and ESP32 Arduino MCU boards alongside a host C++20 test/emulation target. SAMD21 remains an ARM Cortex-M0+ toolchain-only platform.
 - The shared protocol headers are kept aligned with the Python daemon under `mcubridge/mcubridge/protocol`.
 - All payload serialization uses **nanopb/protobuf** via generated `rpc_pb_*` structs in `mcu_wire.pb.h` / `config_schema.pb.h` encoded and decoded via `rpc::encode_pb` and `rpc::decode_pb`.
 - MCU sketches should no longer attempt to initiate pin reads directly; GPIO reads are exclusively driven from the Linux daemon via Cloud/IPC requests (`GpioService/DigitalRead`/`GpioService/AnalogRead`), while asynchronous pin events are streamed via `Bridge.sendPinEvent` (`GpioService/SubscribePins`).

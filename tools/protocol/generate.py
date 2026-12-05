@@ -132,11 +132,11 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
     )
     missing = [proto_dir / name for name in required if not (proto_dir / name).is_file()]
     if missing:
-        diagnostics = "\\n".join(str(path) for path in diagnostic_files)
+        diagnostics = "\n".join(str(path) for path in diagnostic_files)
         raise FileNotFoundError(
             "Bazel protocol generation did not produce required artifacts: "
             + ", ".join(str(path) for path in missing)
-            + "\\nBazel outputs matching the protocol names:\\n"
+            + "\nBazel outputs matching the protocol names:\n"
             + diagnostics
         )
     init_file = proto_dir / "gateway" / "__init__.py"

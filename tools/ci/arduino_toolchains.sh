@@ -145,7 +145,8 @@ PW_PIGWEED_SRCS=(
     "$TOOLCHAIN_REPO_ROOT/third_party/avr_pigweed_port/pw_chrono_mcu/src/system_timer.cpp"
 )
 
-# Stages cooperative pw_transfer plus the selected Pigweed hardware backends
+# Stages Bazel-exported Pigweed RPC/metrics bindings, cooperative pw_transfer,
+# and the selected Pigweed hardware backends
 # exported by mcubridge-library-arduino/tools/install.sh into isolated include
 # and source directories. This prevents host/32-bit builds from inheriting
 # unrelated AVR-only headers from PigweedAVR/src.
@@ -185,7 +186,7 @@ stage_cooperative_pw_transfer() {
         pw_chrono_backend/system_timer_native.h \
         pw_chrono_backend/system_timer_inline.h; do
         if [ ! -f "${export_src}/${req_hdr}" ]; then
-            echo "ERROR: exported Pigweed transfer/log/peripheral header missing: ${export_src}/${req_hdr}" >&2
+            echo "ERROR: exported Pigweed generated/runtime header missing: ${export_src}/${req_hdr}" >&2
             return 1
         fi
     done

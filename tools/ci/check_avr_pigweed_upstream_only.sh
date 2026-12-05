@@ -124,8 +124,8 @@ grep -Fq 'commit = "e4355030ec32212570ae1a3d21a267a2265fdd5e"' "${PORT_STDLIB_RO
   echo "ERROR: AVR libstdc++ upstream source pin changed; review and align both roots." >&2
   exit 1
 }
-grep -Fq '"@avr_libstdcpp//:avr_libstdcpp"' "${BRIDGE_BUILD}" || {
-  echo "ERROR: Bridge firmware does not link the canonical AVR libstdc++ target." >&2
+[[ "$(grep -Fc '"@avr_libstdcpp//:avr_libstdcpp"' "${BRIDGE_BUILD}")" -eq 1 ]] || {
+  echo "ERROR: Bridge must declare the canonical AVR libstdc++ exactly once, on bridge_lib." >&2
   exit 1
 }
 grep -Fq '"@avr_libstdcpp//:avr_libstdcpp"' "${PORT_ROOT}/BUILD.bazel" || {

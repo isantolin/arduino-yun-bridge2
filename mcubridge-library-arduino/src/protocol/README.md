@@ -1,26 +1,37 @@
 # Protocol Definitions
 
-This directory contains the auto-generated C++ protocol definitions for the Arduino MCU Bridge v2.
+The protocol source of truth is the modular proto3 schema under
+`tools/protocol/`. Generated C/C++ bindings are Bazel outputs and must not be
+edited or checked into this directory.
 
-## Source of Truth
-The protocol is formally defined in modular proto3 files under `tools/protocol/`:
-- `config_schema.proto` & `mcu_wire.proto` — enums, constants, command IDs, and wire frame schemas.
-- Generated nanopb bindings: `config_schema.pb.h`/`.c` and `mcu_wire.pb.h`/`.c` — C structs for all MCU messages (no heap, static sizing).
+## Sources
 
-All files in this directory should be considered **read-only artifacts** of the generation process, with the exception of helper classes that wrap the generated structures.
+- `config_schema.proto`: protocol options, constants, hardware capabilities,
+  and configuration schema.
+- `mcu_wire.proto`: MCU messages and MCU RPC services.
+- `cloud_gateway.proto`: daemon/cloud-facing messages and services.
+- `gateway/gateway_control.proto`: Gateway northbound RPC services.
+- `*.options` and `*.pwpb_options`: generator options consumed by Bazel.
 
-## Files
-*   `rpc_protocol.h`: Protocol constants, HKDF domain tags, and architecture IDs generated from the protobuf spec (status codes use Pigweed `pw::Status` directly).
-*   `rpc_hw_config.h`: Hardware buffer sizes and limits generated from `config_schema.proto`.
-*   `mcu_wire.pb.h` / `mcu_wire.pb.c` & `config_schema.pb.h` / `config_schema.pb.c`: Zero-heap Nanopb C structs and descriptors.
-*   `mcu_wire.rpc.pb.h`: Upstream Pigweed `pw_rpc` Nanopb service and client stubs generated via `tools/protocol/protoc_gen_mcu_rpc.py`.
+## Bazel generation
 
-## Generation
-To regenerate these files after modifying the `.proto` schemas under `tools/protocol/`:
-```bash
-python3 tools/protocol/generate.py \
-  --spec tools/protocol/cloud_gateway.proto \
-  --py mcubridge/mcubridge/protocol/protocol.py \
-  --cpp mcubridge-library-arduino/src/protocol/rpc_protocol.h \
-  --py-client mcubridge-client-examples/mcubridge_client/protocol.py
+Pigweed's `pw_protobuf_compiler` rules own `protoc`, Nanopb generation,
+Nanopb `pw_rpc` stubs, PWPB bindings, and raw RPC generation. Python protobuf
+modules are generated through the Bazel proto graph as well.
+
+Build the canonical MCU and Gateway bindings with:
+
+```sh
+bazel build \
+  //tools/protocol:config_schema_nanopb \
+  //tools/protocol:mcu_wire_nanopb_rpc \
+  //tools/protocol:gateway_control_pwpb_rpc \
+  //tools/protocol:config_schema_py_proto \
+  //tools/protocol:mcu_wire_py_proto \
+  //tools/protocol:cloud_gateway_py_proto \
+  //tools/protocol:gateway_control_py_proto
 ```
+
+Firmware and Gateway targets should depend on these generated targets directly.
+Do not copy generated files into the source tree or regenerate them through
+separate `protoc`/Nanopb shell commands.

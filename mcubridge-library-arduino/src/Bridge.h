@@ -7,6 +7,8 @@
 #define BRIDGE_H
 
 #include <Arduino.h>
+#include <algorithm>
+#include <array>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -105,17 +107,15 @@ inline void copy_string(char* dst, size_t dst_cap, std::string_view src) {
 
 template <typename PbBytesField>
 inline void copy_bytes(PbBytesField& dst, pw::span<const uint8_t> src) {
-  const size_t capacity = sizeof(dst.bytes);
-  const size_t len = src.size() < capacity ? src.size() : capacity;
-  for (size_t i = 0; i < len; ++i) dst.bytes[i] = src[i];
+  const size_t len = std::min(src.size(), sizeof(dst.bytes));
+  std::copy_n(src.data(), len, dst.bytes);
   dst.size = static_cast<pb_size_t>(len);
 }
 
 template <typename PbBytesField>
 inline void copy_bytes(PbBytesField& dst, const uint8_t* src, size_t size) {
-  const size_t capacity = sizeof(dst.bytes);
-  const size_t len = size < capacity ? size : capacity;
-  for (size_t i = 0; i < len; ++i) dst.bytes[i] = src[i];
+  const size_t len = std::min(size, sizeof(dst.bytes));
+  std::copy_n(src, len, dst.bytes);
   dst.size = static_cast<pb_size_t>(len);
 }
 }  // namespace pb
@@ -278,7 +278,8 @@ class BridgeClass {
   avr_port::ArduinoStream _arduino_stream;
   // Match DecoderBuffer's storage size while retaining mutable ownership in
   // BridgeClass for in-place AEAD decryption and plaintext zeroization.
-  pw::ByteSpan::element_type _hdlc_rx_storage[bridge::config::RX_BUFFER_SIZE]{};
+  std::array<pw::ByteSpan::element_type, bridge::config::RX_BUFFER_SIZE>
+      _hdlc_rx_storage{};
   pw::hdlc::Decoder _hdlc_decoder;
   RpcChannelOutput _rpc_channel_output;
   pw::rpc::Channel _rpc_channel;
@@ -295,8 +296,10 @@ class BridgeClass {
                 "RX buffer must hold a maximum encrypted RPC packet");
   static_assert(kTransferEncodeBufferSize > kTransferChunkBufferSize,
                 "pw_transfer encode buffer must exceed its chunk buffer");
-  pw::ByteSpan::element_type _transfer_chunk_storage[kTransferChunkBufferSize]{};
-  pw::ByteSpan::element_type _transfer_encode_storage[kTransferEncodeBufferSize]{};
+  std::array<pw::ByteSpan::element_type, kTransferChunkBufferSize>
+      _transfer_chunk_storage{};
+  std::array<pw::ByteSpan::element_type, kTransferEncodeBufferSize>
+      _transfer_encode_storage{};
   pw::transfer::Thread<1, 1> _transfer_thread;
   pw::transfer::TransferService _transfer_service;
   pw::transfer::Client _transfer_client;
@@ -315,7 +318,7 @@ class BridgeClass {
 
   pw::Vector<uint8_t, 64> _shared_secret;
   // Contiguous RX||TX session keys let HKDF write directly into final storage.
-  uint8_t _session_aead_keys[rpc::RPC_AEAD_KEY_SIZE * 2U]{};
+  std::array<uint8_t, rpc::RPC_AEAD_KEY_SIZE * 2U> _session_aead_keys{};
   uint64_t _tx_aead_counter{0};
   uint64_t _rx_aead_counter{0};
   bool _session_keys_ready{false};

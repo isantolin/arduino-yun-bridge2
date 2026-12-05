@@ -15,20 +15,21 @@ Arduino MCU Bridge 2 implements deterministic communication mechanisms for Ardui
 ```mermaid
 flowchart TD
     subgraph Power-On Phase
-        A[Hardware Boot] --> B[POST: bounded SRAM scratch probe]
-        B --> C[POST: Stack Sentinel Initialization]
+        A[Hardware Boot] --> B[Initialize stack sentinel and check margin]
+        B --> C[POST: bounded SRAM scratch probe]
         C --> D[Cryptographic self-tests (KATs)]
-        D -- Fail --> E[Safe State: FAULT / Pins Disabled]
-        D -- Pass --> F[FSM Started / Unsynchronized]
+        D --> E{Final stack and POST checks pass?}
+        E -- No --> F[Safe State: FAULT / Pins Disabled]
+        E -- Yes --> G[FSM Started / Unsynchronized]
     end
 
     subgraph Operational Phase (100 Hz Loop)
-        F --> G[Bridge::process]
-        G --> H{Stack Sentinel Check}
-        H -- Overflow/Corrupt --> E
-        H -- Intact --> I[Execute Tasks / Watchdog Kick]
-        I --> J[Observed Process-Time Tracking]
-        J --> G
+        G --> H[Bridge::process]
+        H --> I{Stack Sentinel Check}
+        I -- Overflow/Corrupt --> F
+        I -- Intact --> J[Execute Tasks / Watchdog Kick]
+        J --> K[Observed Process-Time Tracking]
+        K --> H
     end
 ```
 
@@ -47,10 +48,11 @@ flowchart TD
 
 ### 2.3 Power-On Self-Test (POST)
 At system startup (`Bridge.begin()`), the HAL executes `bridge::hal::run_power_on_self_tests()`:
-1. **Bounded SRAM scratch probe**: Volatile, address-varying and complementary patterns are written/read from a 32-byte stack region. This is a non-destructive startup smoke test, not a full-SRAM March test; the heap and application data are not swept.
-2. **Stack Sentinel Initialization**: Sets the stack boundary canary (`0x55AA55AA`).
-3. **Cryptographic Self-Tests**: MCU KATs cover SHA-256, HMAC-SHA256, and ChaCha20-Poly1305. The daemon also checks its ChaCha20-Poly1305 library and exercises encrypted transport frames.
-4. **Safety Action**: If any POST step fails, `enterSafeState()` is invoked immediately, disabling transmitters and driving I/O pins to a safe state.
+1. **Stack sentinel and initial margin check**: Initializes the stack boundary canary (`0x55AA55AA`) and rejects startup if the sentinel or free-stack margin is already invalid.
+2. **Bounded SRAM scratch probe**: Volatile, address-varying and complementary patterns are written/read from a 32-byte stack region. This is a non-destructive startup smoke test, not a full-SRAM March test; the heap and application data are not swept.
+3. **Cryptographic Self-Tests**: MCU KATs cover SHA-256, HMAC-SHA256, and ChaCha20-Poly1305 when `BRIDGE_ENABLE_POST_TESTS=1`. The daemon also checks its ChaCha20-Poly1305 library and exercises encrypted transport frames.
+4. **Final stack check**: Rechecks the stack sentinel and free-stack margin after the largest diagnostic frames return.
+5. **Safety Action**: If any POST or stack check fails, `enterSafeState()` is invoked immediately, disabling transmitters and driving I/O pins to a safe state.
 
 ### 2.4 Continuous Stack Overflow Protection (Watermarking)
 * **Sentinel Canary**: A 32-bit sentinel (`STACK_CANARY_VALUE = 0x55AA55AA`) is placed at the boundary between static memory and the stack.

@@ -256,7 +256,6 @@ def update_cpp_install_script(cpp_deps: Sequence[_CppDepEntry], *, dry_run: bool
         return False
 
     var_map = {
-        "Embedded_Template_Library": "ETL_VERSION",
         "wolfssl": "WOLFSSL_VERSION",
     }
     # Archives downloaded as release zips must carry a pinned digest.

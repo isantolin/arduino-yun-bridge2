@@ -37,10 +37,11 @@ flowchart TD
 
 ## 2. Core Architectural Safety Measures
 
-### 2.1 Zero-Heap Memory Allocation
-* **Bounded Storage**: Firmware buffers and protocol payloads use target-sized storage. Do not claim that 100% of all allocations are static without a whole-program link-map and allocation-symbol audit for each supported target.
-* **Zero Dynamic Allocation**: `malloc()`, `free()`, `new`, `delete`, and STL heap-based containers (`std::vector`, `std::string`) are strictly prohibited in production code.
-* **Elimination of Memory Hazards**: Zero heap fragmentation, zero memory leaks, deterministic O(1) buffer access.
+### 2.1 Bounded Memory and Standard-Library Policy
+* **Capacity-first firmware design**: Buffers and protocol payloads on AVR use explicit capacities and target-sized storage where required by the memory budget. Heap use must be evaluated by call path and target, not prohibited merely because an API belongs to the C++ standard library.
+* **Consolidated STL**: `std::array`, `std::string_view`, standard algorithms, and other supported standard-library facilities are permitted when the selected toolchain provides them and their ABI, code size, stack use, and allocation behavior are verified. Do not replace them with parallel hand-written wrappers solely to avoid `std::`.
+* **Allocation constraints**: Heap-backed containers and dynamic allocation are not permitted in safety-critical or timing-critical firmware paths unless explicitly budgeted, bounded, and verified. A whole-program link-map and allocation-symbol audit is required before making a zero-heap claim for a target.
+* **Determinism**: Prefer fixed-capacity Pigweed containers or standard containers with inline/static storage for bounded firmware state. Gateway and host code may use dynamic STL facilities under their own resource policy.
 
 ### 2.2 Deterministic Finite State Machine (FSM)
 * **Strongly-Typed States**: The MCU uses `bridge::fsm::BridgeFsm` with `enum class StateId : uint8_t` and typed `Event` values. `receive()` encodes the supported transitions explicitly.
@@ -55,7 +56,7 @@ At system startup (`Bridge.begin()`), the HAL executes `bridge::hal::run_power_o
 5. **Safety Action**: If any POST or stack check fails, `enterSafeState()` is invoked immediately, disabling transmitters and driving I/O pins to a safe state.
 
 ### 2.4 Continuous Stack Overflow Protection (Watermarking)
-* **Sentinel Canary**: A 32-bit sentinel (`STACK_CANARY_VALUE = 0x55AA55AA`) is placed at the boundary between static memory and the stack.
+* **Sentinel Canary**: A 32-bit sentinel (`STACK_CANARY_VALUE = 0x55AA55AA`) is placed at the current heap/stack boundary by the AVR platform implementation. Its validity depends on preserving the reserved boundary bytes; heap growth and the resulting free-space accounting must be covered by target tests.
 * **Runtime Verification**: On every execution cycle of `Bridge.process()`, `bridge::hal::checkStackOverflow()` verifies that:
   - The stack canary has not been overwritten.
   - Free stack margin is $\ge$ `MIN_STACK_MARGIN_BYTES` (64 bytes on AVR).
@@ -100,7 +101,7 @@ The figures below are historical project-reported values. This manual does not i
 | Metric | Reference value | Project-reported value | Evidence status |
 | :--- | :--- | :--- | :--- |
 | **Safe Failure Fraction (SFF)** | Requires a documented safety analysis | $> 99.2\%$ | Calculation/evidence not included here |
-| **Dynamic Memory Allocation** | Target-specific property | 0 bytes (Zero-Heap) | Verify for each firmware configuration |
+| **Dynamic Memory Allocation** | Target-specific property | Not established by this manual | Measure from the exact firmware ELF, link map, allocator symbols, and runtime paths before claiming zero heap |
 | **Test Statement Coverage** | Test metric, not a certification threshold | **98.8%** (C++) / **98.4%** (Python) | Reproduce from the matching test run |
 | **Test Branch Coverage** | Test metric, not a certification threshold | **95.7%** (C++) / **95.2%** (Python) | Reproduce from the matching test run |
 | **Error Suppressions** | Audit policy | 0 suppressions | Verify with the current audit run |

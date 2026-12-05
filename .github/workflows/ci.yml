@@ -297,7 +297,7 @@ jobs:
           path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
-          install-buf: "true"
+          install-buf: "false"
           cache-suffix: arduino-examples
       - name: Download Bazel AVR firmware reports
         uses: actions/download-artifact@v8
@@ -409,15 +409,6 @@ jobs:
       - uses: ./.github/actions/setup-arduino-cache
         with:
           cache-scope: avr
-      - uses: ./.github/actions/setup-protoc
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
-      - uses: ./.github/actions/setup-python-tox
-        with:
-          install-buf: "true"
           cache-suffix: coverage
       - name: Install Build Tools
         run: |
@@ -495,10 +486,20 @@ jobs:
           tox -e protocol
           git diff --exit-code
           mkdir -p build
-          tar --exclude='__pycache__' --exclude='*.pyc' -czf build/protocol-generated.tar.gz \
-            mcubridge/mcubridge/protocol \
-            mcubridge-client-examples/mcubridge_client/protocol.py \
+          protocol_paths=(
+            mcubridge/mcubridge/protocol
+            mcubridge-client-examples/mcubridge_client
             mcubridge-library-arduino/src/protocol
+            luci-app-mcubridge/root/etc/config/mcubridge
+            luci-app-mcubridge/htdocs/luci-static/resources/view/mcubridge/config_schema.json
+            mcubridge/scripts/defaults.sh
+            tools/protocol/.mcubridge.proto.hash
+          )
+          if [ -f MODULE.bazel.lock ]; then
+            protocol_paths+=(MODULE.bazel.lock)
+          fi
+          tar --exclude='__pycache__' --exclude='*.pyc' \
+            -czf build/protocol-generated.tar.gz "${protocol_paths[@]}"
       - name: Upload canonical generated protocol sources
         uses: actions/upload-artifact@v7
         with:
@@ -566,15 +567,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: ./.github/actions/setup-protoc
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
-      - uses: ./.github/actions/setup-python-tox
-        with:
-          install-buf: "true"
           cache-suffix: emulation
       - name: Install Emulation Tools
         run: bash tools/ci/apt_update_with_fallback.sh socat
@@ -608,15 +600,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: ./.github/actions/setup-protoc
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
-      - uses: ./.github/actions/setup-python-tox
-        with:
-          install-buf: "true"
           cache-suffix: fuzz
       - name: Install Emulation Tools
         run: bash tools/ci/apt_update_with_fallback.sh socat
@@ -648,15 +631,6 @@ jobs:
         with:
           bazelisk-version: 1.31.0
       - uses: ./.github/actions/setup-ccache
-      - uses: ./.github/actions/setup-protoc
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
-      - uses: ./.github/actions/setup-python-tox
-        with:
-          install-buf: "true"
           cache-suffix: simavr
       - name: Download Bazel ATmega2560 firmware ELF and reports
         uses: actions/download-artifact@v8
@@ -699,7 +673,7 @@ jobs:
     if: false
     name: "Renode SAMD21 Emulation (paused: upstream backend unavailable)"
     runs-on: ubuntu-26.04
-    needs: [tox-checks, gateway-cpp]
+    needs: [tox-checks, gateway-cpp, arduino-emulation-build]
     timeout-minutes: 15
     env:
       RENODE_METRICS_DIR: renode-logs
@@ -712,15 +686,6 @@ jobs:
       - uses: ./.github/actions/setup-arduino-cache
         with:
           cache-scope: samd
-      - uses: ./.github/actions/setup-protoc
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
-      - uses: ./.github/actions/setup-python-tox
-        with:
-          install-buf: "true"
           cache-suffix: renode
       - name: Setup Arduino CLI & Tools
         run: |
@@ -765,7 +730,7 @@ jobs:
   qemu-esp32-emulation:
     name: QEMU Xtensa Emulation (Bazel Bridge Firmware)
     runs-on: ubuntu-26.04
-    needs: [tox-checks, gateway-cpp, bazel-esp32s3-toolchain]
+    needs: [tox-checks, gateway-cpp, bazel-esp32s3-toolchain, arduino-emulation-build]
     timeout-minutes: 15
     env:
       QEMU_METRICS_DIR: qemu-logs
@@ -776,15 +741,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: ./.github/actions/setup-protoc
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
-      - uses: ./.github/actions/setup-python-tox
-        with:
-          install-buf: "true"
           cache-suffix: qemu-esp32
       - name: Install QEMU runtime dependencies
         run: bash tools/ci/apt_update_with_fallback.sh libgcrypt20 libpixman-1-0 libsdl2-2.0-0 libslirp0

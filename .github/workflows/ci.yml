@@ -494,6 +494,17 @@ jobs:
         run: |
           tox -e protocol
           git diff --exit-code
+          tar --exclude='__pycache__' --exclude='*.pyc' -czf build/protocol-generated.tar.gz \
+            mcubridge/mcubridge/protocol \
+            mcubridge-client-examples/mcubridge_client/protocol.py \
+            mcubridge-library-arduino/src/protocol
+      - name: Upload canonical generated protocol sources
+        uses: actions/upload-artifact@v7
+        with:
+          name: protocol-generated-sources
+          path: build/protocol-generated.tar.gz
+          if-no-files-found: error
+          retention-days: 1
       - name: Compile both host emulators once
         run: |
           bazel build --config=arduino_host \
@@ -1059,7 +1070,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: ./.github/actions/setup-protoc
+      - name: Download canonical generated protocol sources
+        uses: actions/download-artifact@v8
+        with:
+          name: protocol-generated-sources
+          path: build/protocol-generated
+      - name: Restore canonical generated protocol sources
+        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -1067,10 +1084,8 @@ jobs:
           path: requirements
       - uses: ./.github/actions/setup-python-tox
         with:
-          install-buf: "true"
+          install-buf: "false"
           cache-suffix: summary
-      - name: Generate protocol bindings for reporting
-        run: tox -e protocol
 
       - name: Download Python Coverage
         uses: actions/download-artifact@v8

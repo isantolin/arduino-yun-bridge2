@@ -286,9 +286,9 @@ La migración a Bazel puro del repositorio `isantolin/avr_pigweed_port` es un wo
 3. Convertir `pw_transfer_compile` en un probe Bazel equivalente antes de retirar su compilación Arduino CLI.
 4. Reducir el staging y compilado manual de Pigweed en `arduino_toolchains.sh` cuando los sketches restantes consuman el grafo Bazel/export Arduino.
 5. Derivar clang-tidy de los flags/acciones Bazel, eliminando el grafo manual de includes.
-6. Reducir condicionales arquitectónicos de HAL solo donde Pigweed upstream o selección de fuentes Bazel cubran la función; no crear backends paralelos.
+6. Validar la selección de primitivas HAL por `select()` de Bazel; mantener las guardas Arduino CLI solo en los archivos de plataforma para los ejemplos heredados.
 7. Conservar reportes ELF, tokenizer y `pw_bloat` derivados del mismo ELF Bazel.
-7. Retirada de CMake/Ninja y de las rutas manuales de compilación solo después de que todo lo anterior y sus gates CI estén verdes.
+8. Retirar scripts de staging/compilación manual solo cuando sus consumidores hayan migrado y los gates CI estén verdes; no queda CMake/Ninja en el AVR port.
 
 **Criterio de cierre del port:** build y validación del port ejecutados exclusivamente con Bazel, incluyendo firmware, probes, test runner, SimAVR, exportación y reportes. **Criterio de cierre de Bridge:** firmware AVR y ESP32-S3 enlazados desde Bazel, reportes desde ELF Bazel, ningún build alternativo de firmware de producción y eliminación de compilaciones manuales de Pigweed cuando ya no sean necesarias para ejemplos independientes.
 
@@ -298,9 +298,9 @@ La lista técnica detallada y los criterios por etapa son autoritativos en `avr_
 ## Actualización de integración Pigweed — 30 de noviembre de 2026
 
 - **AVR Port → Bridge:** PR #170 está mergeado. El submódulo quedó fijado en `e6195ae565776e5122b4f2000954bf002d0ac297`, que incorpora las correcciones de AVR PR #36. No queda pendiente ese avance del gitlink.
-- **PR #171 — ETL delegates → Pigweed:** continúa abierto en `refactor/etl-pigweed-callables`, HEAD `bca29d681e9f9961888534e39a375d9536ab71d2`. GitHub informa `mergeable=true`, estado `unstable`; el CI asociado está `in_progress` (run 46339557567). No se considera validado ni listo para merge.
-- **Límite de PR #171:** migra la familia de callbacks `etl::delegate` a `pw::InlineFunction`; no completa ETL. La revisión pendiente debe demostrar compilación en el target AVR ATmega2560, propiedad y movimiento correctos de callbacks, almacenamiento inline acotado y ausencia de STL transitiva/heap en firmware. No aceptar `std::move`, `<utility>` ni contenedores STL en el firmware AVR.
-- **ETL restante:** `etl::string_view`, `etl::array`, `etl::pair`, algoritmos, optional e index_sequence requieren migración individual con equivalencia semántica y compatibilidad AVR demostradas. `etl::fsm` se conserva hasta demostrar un reemplazo funcional equivalente.
+- **PR #171 — ETL delegates → Pigweed:** mergeado el 30 de noviembre de 2026 en `43dfc12108fb397eb33b90205e94adf1c3b857f5`. Su alcance fue únicamente sustituir cinco familias de callbacks `etl::delegate`; el inventario restante de aquella PR quedó supersedido por la retirada ETL de PR #177.
+- **Límite histórico de PR #171:** la migración de callbacks no completaba por sí sola ETL. PR #177 amplió el cambio a los usos restantes y retiró la dependencia del build/CI. La validación final depende de CI del HEAD actual; la retirada de ETL no equivale a una auditoría completa de todo uso de la biblioteca estándar C++.
+- **Inventario histórico ETL:** `etl::string_view`, `etl::array`, `etl::pair`, algoritmos, optional, index_sequence y `etl::fsm` eran los usos identificados al cerrar PR #171. PR #177 los retiró del código productivo; el check `check_avr_pigweed_upstream_only.sh` y el test del manifiesto/CI son los gates de regresión.
 - **Validación física:** siguen pendientes las pruebas reales en Arduino Mega 2560 de `pw_chrono`, `pw_digital_io`, `pw_assert`, `pw_log`, `pw_transfer` y la cadena `pw_metric`; el harness físico está implementado pero no se ha ejecutado en placa. No convertir CI/emulación en evidencia de validación eléctrica o power-cycle.
 - **Prioridad arquitectónica principal:** sustituir el dispatcher manual MCU → Linux por un `pw::rpc::Server` upstream dentro del proceso del daemon, sin sidecar ni segunda tabla de dispatch. Python conserva UART/HDLC/AEAD y asyncio como runtime.
 - **Bazel puro AVR Port:** el árbol fijado por Bridge ya está basado en Bazel; el trabajo pendiente es cerrar la integración y eliminar caminos paralelos que aún existan en Bridge.
@@ -312,7 +312,7 @@ La lista técnica detallada y los criterios por etapa son autoritativos en `avr_
 - **API pública:** los callbacks que se guardan deben pasarse como temporales `pw::InlineFunction` o moverse explícitamente desde una variable existente. Los ejemplos y tests C++ fueron adaptados a esa semántica move-only.
 - **Cobertura modificada:** Bridge status, Process unary handlers, Mailbox callbacks, DataStore Get callback y AEAD chunk sink; tests host y sketches de ejemplo actualizados.
 - **Validación:** el PR está abierto. Al actualizar esta sección no hay runs ni status checks de CI reportados para el HEAD actual; por tanto, la compilación AVR/host y los tests todavía no están validados. No marcar esta etapa como cerrada hasta obtener CI verde y revisar cualquier regresión.
-- **Residuos ETL no cubiertos por este PR:** `etl::string_view`, `etl::array`, `etl::pair`, `etl::algorithm`, `etl::optional`, `etl::index_sequence`, `etl::debounce`, `etl::fsm` y el soporte de errores ETL. Cada grupo requiere una decisión de API/almacenamiento/compatibilidad separada. En particular, no sustituir `etl::fsm` por una FSM manual ni cambiar los arrays que viven en PROGMEM por almacenamiento RAM.
+- **Snapshot histórico de residuos de PR #171:** la lista de APIs ETL pendiente en aquella fecha quedó supersedida por PR #177. La FSM actual es `BridgeFsm`, con transiciones explícitas y tests de regresión en `test_fsm_mutual_auth.cpp`; no debe volver a introducirse ETL.
 
 ## Actualización de migración Bazel — 30 de noviembre de 2026
 

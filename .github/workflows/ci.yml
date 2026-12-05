@@ -399,7 +399,6 @@ jobs:
         run: |
           arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
           arduino-cli core install arduino:avr
-          arduino-cli lib install "Embedded Template Library ETL"
       - name: Enforce upstream Pigweed RPC and transfer
         run: bash tools/ci/check_avr_pigweed_upstream_only.sh
       - name: Build AVR port cooperative transfer target with Bazel
@@ -686,7 +685,7 @@ jobs:
         run: |
           arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
 
-          arduino-cli lib install WiFiNINA "Embedded Template Library ETL"
+          arduino-cli lib install WiFiNINA
       - name: Install Renode
         uses: ./.github/actions/setup-renode
       - name: Download standalone Gateway binary
@@ -838,7 +837,7 @@ jobs:
           arduino-cli core install arduino:avr
 
           bash tools/ci/install_espressif_core.sh
-          arduino-cli lib install WiFiNINA "Embedded Template Library ETL"
+          arduino-cli lib install WiFiNINA
           python -m pip install pyserial esptool
       - name: Install Renode
         uses: ./.github/actions/setup-renode

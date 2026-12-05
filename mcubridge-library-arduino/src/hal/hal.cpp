@@ -1,63 +1,25 @@
 #include <utility>
 #include <string_view>
-#include "hal.h"
 
 #include <algorithm>
-#include <array>
 #include <pw_bytes/endian.h>
-
-#include "hal_internal.h"
 #include <pw_digital_io_avr/digital_io.h>
-#if defined(ARDUINO_ARCH_AVR)
-#include <EEPROM.h>
-#include <avr/pgmspace.h>
-#endif
-#if defined(ARDUINO_ARCH_ESP32)
-#include <esp_random.h>
-#include <freertos/FreeRTOS.h>
-#include <freertos/task.h>
-#endif
 
-#include "ArchTraits.h"
+#include "hal.h"
+#include "hal_internal.h"
+#include "hal_platform.h"
 #include "config/bridge_config.h"
 #include "protocol/rpc_protocol.h"
 #include "security/security.h"
 
-#if defined(ARDUINO_ARCH_AVR)
-extern "C" {
-extern char* __brkval;
-extern char __heap_start;
-}
-#endif
-
 namespace bridge::hal {
 
-namespace {
-using Traits = CurrentArchTraits;
-
-constexpr uint8_t CURRENT_ARCH =
-    (Traits::id == ArchId::ARCH_AVR)     ? rpc::RPC_ARCH_AVR
-    : (Traits::id == ArchId::ARCH_ESP32) ? rpc::RPC_ARCH_ESP32
-    : (Traits::id == ArchId::ARCH_HOST)
-        ? rpc::RPC_ARCH_SAMD
-        : 0;
-
-}  // namespace
-
 bool isValidDigitalPin(uint32_t pin) {
-#if defined(ARDUINO_ARCH_ESP32)
-  return pin < digitalPinCount() && digitalPinIsValid(static_cast<uint8_t>(pin));
-#else
-  return pin < digitalPinCount();
-#endif
+  return platform::isValidDigitalPin(pin);
 }
 
 bool isValidDigitalOutputPin(uint32_t pin) {
-#if defined(ARDUINO_ARCH_ESP32)
-  return isValidDigitalPin(pin) && digitalPinCanOutput(static_cast<uint8_t>(pin));
-#else
-  return isValidDigitalPin(pin);
-#endif
+  return platform::isValidDigitalOutputPin(pin);
 }
 
 void forceSafeState() {
@@ -90,101 +52,33 @@ void forceSafeState() {
   }
 }
 
-
 void watchdog_kick() {
   if constexpr (bridge::config::ENABLE_WATCHDOG) {
-    if constexpr (Traits::id == ArchId::ARCH_AVR) {
-#if defined(ARDUINO_ARCH_AVR)
-      wdt_reset();
-#endif
-    } else if constexpr (Traits::id == ArchId::ARCH_ESP32) {
-#if defined(ARDUINO_ARCH_ESP32)
-      esp_task_wdt_reset();
-#endif
-    } else {
-      // Native or unsupported fallback
-      asm volatile("");  // no-op
-    }
+    platform::watchdogKick();
   }
 }
 
-uint32_t getFreeMemory() {
-  if constexpr (Traits::id == ArchId::ARCH_AVR) {
-#if defined(ARDUINO_ARCH_AVR)
-    int v;
-    return static_cast<uint32_t>(
-        reinterpret_cast<uintptr_t>(&v) -
-        (__brkval == 0 ? reinterpret_cast<uintptr_t>(&__heap_start)
-                       : reinterpret_cast<uintptr_t>(__brkval)));
-#endif
-  } else if constexpr (Traits::id == ArchId::ARCH_ESP32) {
-#if defined(ARDUINO_ARCH_ESP32)
-    return static_cast<uint32_t>(ESP.getFreeHeap());
-#endif
-  }
-  return Traits::default_free_memory;
-}
+uint32_t getFreeMemory() { return platform::getFreeMemory(); }
 
 static volatile uint32_t s_stack_canary = STACK_CANARY_VALUE;
+
 void initStackCanary() {
-#if defined(ARDUINO_ARCH_AVR)
-  char* heap_ptr = (__brkval == 0 ? &__heap_start : __brkval);
-  *reinterpret_cast<volatile uint32_t*>(heap_ptr) = STACK_CANARY_VALUE;
-#endif
+  platform::initStackCanary();
   s_stack_canary = STACK_CANARY_VALUE;
 }
 
 bool checkStackOverflow() {
-#if defined(ARDUINO_ARCH_AVR)
-  char* heap_ptr = (__brkval == 0 ? &__heap_start : __brkval);
-  if (*reinterpret_cast<volatile uint32_t*>(heap_ptr) != STACK_CANARY_VALUE) {
-    return false;
-  }
-#endif
-  return (s_stack_canary == STACK_CANARY_VALUE) &&
+  return s_stack_canary == STACK_CANARY_VALUE &&
+         platform::checkStackBoundary() &&
          (getFreeMemory() >= MIN_STACK_MARGIN_BYTES);
 }
 
-StackWatermark getStackWatermark() {
-#if defined(ARDUINO_ARCH_ESP32)
-  const uint32_t budget = static_cast<uint32_t>(getArduinoLoopTaskStackSize());
-  const uint32_t min_free =
-      static_cast<uint32_t>(uxTaskGetStackHighWaterMark(nullptr));
-  if (budget == 0U) {
-    return {0U, 0U};
-  }
-  const uint32_t used = (budget >= min_free) ? (budget - min_free) : budget;
-  return {used, budget};
-#else
-  return {0U, 0U};
-#endif
-}
-
-static bool run_sram_march_test() {
-  std::array<uint8_t, 32> march_probe{};
-#if defined(ARDUINO_ARCH_AVR)
-  static const uint8_t patterns[] PROGMEM = {0x55, 0xAA, 0x00, 0xFF};
-#else
-  static constexpr uint8_t patterns[] = {0x55, 0xAA, 0x00, 0xFF};
-#endif
-  for (size_t i = 0; i < sizeof(patterns) / sizeof(patterns[0]); ++i) {
-#if defined(ARDUINO_ARCH_AVR)
-    const uint8_t pat = pgm_read_byte(&patterns[i]);
-#else
-    const uint8_t pat = patterns[i];
-#endif
-    std::fill(march_probe.begin(), march_probe.end(), pat);
-    if (!std::all_of(march_probe.begin(), march_probe.end(),
-                     [pat](uint8_t v) { return v == pat; }))
-      return false;
-  }
-  return true;
-}
+StackWatermark getStackWatermark() { return platform::getStackWatermark(); }
 
 namespace internal {
 bool run_power_on_self_tests_impl() {
   initStackCanary();
-  const bool march_ok = run_sram_march_test();
+  const bool march_ok = platform::runSramMarchTest();
   const bool stack_ok = checkStackOverflow();
 #if BRIDGE_ENABLE_POST_TESTS
   const bool crypto_ok = rpc::security::run_cryptographic_self_tests();
@@ -195,105 +89,22 @@ bool run_power_on_self_tests_impl() {
 }
 }  // namespace internal
 
-#if !defined(ARDUINO_ARCH_AVR) && !defined(ARDUINO_ARCH_ESP32)
-#define BRIDGE_HOST_WEAK __attribute__((weak))
-#else
-#define BRIDGE_HOST_WEAK
-#endif
-
-BRIDGE_HOST_WEAK bool run_power_on_self_tests() {
+__attribute__((weak)) bool run_power_on_self_tests() {
   return internal::run_power_on_self_tests_impl();
 }
-#undef BRIDGE_HOST_WEAK
 
 void init() {
   forceSafeState();
   initStackCanary();
   if constexpr (bridge::config::ENABLE_WATCHDOG) {
-    if constexpr (Traits::id == ArchId::ARCH_AVR) {
-#if defined(ARDUINO_ARCH_AVR)
-      wdt_enable(WDTO_4S);
-#endif
-    } else if constexpr (Traits::id == ArchId::ARCH_ESP32) {
-#if defined(ARDUINO_ARCH_ESP32)
-      // ESP-IDF 5 (Espressif Arduino core 3.x) configures the task watchdog
-      // with a struct. The core usually starts the TWDT already, so reconfigure
-      // it and fall back to init only when it is not running yet.
-      const esp_task_wdt_config_t twdt_config = {
-          .timeout_ms = 4000U,
-          .idle_core_mask = 0U,
-          .trigger_panic = true,
-      };
-      if (esp_task_wdt_reconfigure(&twdt_config) != ESP_OK) {
-        (void)esp_task_wdt_init(&twdt_config);
-      }
-      (void)esp_task_wdt_add(nullptr);
-#endif
-    }
+    platform::initWatchdog();
   }
 }
 
-#if defined(ARDUINO_ARCH_AVR)
-namespace {
-// Boot epoch kept as two persisted copies (ADR-0005). The newest value is the
-// larger one; the increment overwrites the older copy, so a write torn by a
-// power loss leaves the other copy intact and the next boot still moves
-// forward. Erased EEPROM/flash reads as all ones and counts as zero. The write
-// completes before any nonce of this epoch is emitted.
-struct LinkEpochUpdate {
-  uint64_t next;
-  bool write_slot_a;
-};
-
-LinkEpochUpdate next_link_epoch(uint64_t slot_a, uint64_t slot_b) {
-  if (slot_a == UINT64_MAX) slot_a = 0U;
-  if (slot_b == UINT64_MAX) slot_b = 0U;
-  return {std::max(slot_a, slot_b) + 1U, slot_a <= slot_b};
-}
-}  // namespace
-#endif
-
-#if defined(ARDUINO_ARCH_AVR)
-uint64_t linkBootEpoch() {
-  // Both copies live in the EEPROM tail reserved by the pw_transfer resource.
-  constexpr int kSlotA = static_cast<int>(
-      E2END + 1U - bridge::config::LINK_EPOCH_EEPROM_RESERVED_BYTES);
-  constexpr int kSlotB = kSlotA + static_cast<int>(sizeof(uint64_t));
-  uint64_t slot_a = 0U;
-  uint64_t slot_b = 0U;
-  EEPROM.get(kSlotA, slot_a);
-  EEPROM.get(kSlotB, slot_b);
-  const LinkEpochUpdate update = next_link_epoch(slot_a, slot_b);
-  EEPROM.put(update.write_slot_a ? kSlotA : kSlotB, update.next);
-  return update.next;
-}
-#else
-// Host builds have no persistent store; nonces are unique within a run.
-__attribute__((weak)) uint64_t linkBootEpoch() { return 0U; }
-#endif
+uint64_t linkBootEpoch() { return platform::linkBootEpoch(); }
 
 bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
-  if (out.size() != rpc::RPC_HANDSHAKE_NONCE_LENGTH) return false;
-#if defined(ARDUINO_ARCH_ESP32)
-  (void)secret;
-  esp_fill_random(out.data(), out.size());
-  return true;
-#else
-  static bool epoch_loaded = false;
-  static uint64_t epoch = 0U;
-  static uint64_t handshakes = 0U;
-  if (!epoch_loaded) {
-    epoch = linkBootEpoch();
-    epoch_loaded = true;
-  }
-  static_assert(rpc::RPC_HANDSHAKE_NONCE_LENGTH == sizeof(uint64_t) * 2U);
-  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> counter_block = {};
-  pw::bytes::CopyInOrder(pw::endian::big, epoch, counter_block.data());
-  pw::bytes::CopyInOrder(pw::endian::big, handshakes,
-                         counter_block.data() + sizeof(uint64_t));
-  ++handshakes;
-  return rpc::security::derive_mcu_nonce(secret, counter_block, out);
-#endif
+  return platform::fillLinkNonce(secret, out);
 }
 
 __attribute__((weak)) bool hasSD() { return false; }
@@ -321,42 +132,11 @@ void applySafetyPin(uint8_t pin, SafetyPinState state) {
 
 void fillCapabilities(rpc_pb_Capabilities& caps) {
   caps.ver = rpc::PROTOCOL_VERSION;
-  caps.arch = CURRENT_ARCH;
+  caps.arch = platform::rpcArch();
   caps.dig = NUM_DIGITAL_PINS;
   caps.ana = NUM_ANALOG_INPUTS;
   caps.watchdog = bridge::config::ENABLE_WATCHDOG;
-
-#if defined(ARDUINO_AVR_MEGA2560) || defined(ARDUINO_AVR_MEGA)
-#define BRIDGE_BOARD_NAME "MEGA2560"
-#elif defined(ARDUINO_AVR_YUN)
-#define BRIDGE_BOARD_NAME "YUN"
-#elif defined(ARDUINO_AVR_LEONARDO)
-#define BRIDGE_BOARD_NAME "LEONARDO"
-#elif defined(ARDUINO_AVR_UNO)
-#define BRIDGE_BOARD_NAME "UNO"
-#elif defined(BRIDGE_HOST_BOARD_METADATA_SAMD)
-#define BRIDGE_BOARD_NAME "SAMD21"
-#elif defined(ARDUINO_ARCH_ESP32)
-#define BRIDGE_BOARD_NAME "ESP32"
-#else
-#define BRIDGE_BOARD_NAME "GENERIC"
-#endif
-#if defined(ARDUINO_ARCH_AVR)
-  static const char board_name[] PROGMEM = BRIDGE_BOARD_NAME;
-#else
-  static constexpr char board_name[] = BRIDGE_BOARD_NAME;
-#endif
-  const size_t len =
-      std::min(sizeof(board_name) - 1, sizeof(caps.board_name) - 1);
-  for (size_t i = 0; i < len; ++i) {
-#if defined(ARDUINO_ARCH_AVR)
-    caps.board_name[i] = static_cast<char>(pgm_read_byte(&board_name[i]));
-#else
-    caps.board_name[i] = board_name[i];
-#endif
-  }
-  caps.board_name[len] = '\0';
-#undef BRIDGE_BOARD_NAME
+  platform::fillBoardName(caps);
 
 #if defined(BRIDGE_ENABLE_DEBUG_FRAMES)
   caps.debug_frames = true;
@@ -370,9 +150,7 @@ void fillCapabilities(rpc_pb_Capabilities& caps) {
 #if defined(BRIDGE_ENABLE_DAC)
   caps.dac = true;
 #endif
-#if defined(ARDUINO_ARCH_AVR) && defined(HAVE_HWSERIAL1)
-  caps.hw_serial1 = true;
-#endif
+  caps.hw_serial1 = platform::hasHardwareSerial1();
 #if defined(BRIDGE_ENABLE_FPU)
   caps.fpu = true;
 #endif
@@ -394,22 +172,7 @@ void fillCapabilities(rpc_pb_Capabilities& caps) {
 
 [[noreturn]] void enterBootloader() {
   forceSafeState();
-  if constexpr (Traits::id == ArchId::ARCH_AVR) {
-#if defined(ARDUINO_ARCH_AVR)
-    // [SIL-2] Caterina/Optiboot: set magic key and trigger 15 ms WDT reset.
-    // The bootloader checks the token at 0x0800 on restart.
-    *reinterpret_cast<volatile uint16_t*>(0x0800u) = 0x7777u;
-#endif
-  }
-
-  if constexpr (Traits::id == ArchId::ARCH_HOST) {
-    // [SIL-2] On host/test environment, exit instead of hanging CI.
-    exit(0);
-  }
-
-  Traits::reset();
-  asm volatile("" ::: "memory");
-  __builtin_trap();
+  platform::enterBootloader();
 }
 
 }  // namespace bridge::hal

@@ -1,4 +1,5 @@
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -89,3 +90,55 @@ def test_incremental_build_invalidates_changed_inputs_and_missing_outputs(
     outputs[0].unlink()
     missing_output, _, _ = generate.check_incremental_build(args, "2.1.0", repo_root=tmp_path)
     assert not missing_output
+
+
+
+def test_bazel_protocol_outputs_are_staged_for_arduino_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    proto_dir = tmp_path / "tools" / "protocol"
+    proto_dir.mkdir(parents=True)
+    generated_root = tmp_path / "bazel-out"
+    outputs = {
+        "//tools/protocol:config_schema_nanopb": ["config_schema.pb.h", "config_schema.pb.c"],
+        "//tools/protocol:mcu_wire_nanopb": ["mcu_wire.pb.h", "mcu_wire.pb.c"],
+        "//tools/protocol:mcu_wire_nanopb_rpc": ["mcu_wire.rpc.pb.h"],
+        "//tools/protocol:config_schema_py_proto": ["config_schema_pb2.py", "config_schema_pb2.pyi"],
+        "//tools/protocol:mcu_wire_py_proto": ["mcu_wire_pb2.py", "mcu_wire_pb2.pyi"],
+        "//tools/protocol:cloud_gateway_py_proto": ["cloud_gateway_pb2.py", "cloud_gateway_pb2.pyi"],
+        "//tools/protocol:gateway_control_py_proto": [
+            "gateway_control_pb2.py",
+            "gateway_control_pb2.pyi",
+        ],
+    }
+    generated_paths: dict[str, list[Path]] = {}
+    for label, names in outputs.items():
+        label_dir = generated_root / label.removeprefix("//").replace(":", "_")
+        label_dir.mkdir(parents=True)
+        generated_paths[label] = []
+        for name in names:
+            path = label_dir / name
+            path.write_text("# generated\\n", encoding="utf-8")
+            generated_paths[label].append(path)
+
+    def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if command[1] == "build":
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+        if command[1] == "cquery":
+            label = command[-1]
+            return subprocess.CompletedProcess(
+                command,
+                0,
+                stdout="\\n".join(str(path) for path in generated_paths[label]),
+                stderr="",
+            )
+        raise AssertionError(f"Unexpected Bazel command: {command}")
+
+    monkeypatch.setattr(generate.subprocess, "run", fake_run)
+    generate.run_bazel_protocol_generate(tmp_path, proto_dir)
+
+    for names in outputs.values():
+        for name in names:
+            target_dir = proto_dir / "gateway" if name.startswith("gateway_control_") else proto_dir
+            assert (target_dir / name).is_file()
+    assert (proto_dir / "gateway" / "__init__.py").is_file()

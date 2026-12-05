@@ -85,10 +85,6 @@ bool run_power_on_self_tests_impl() {
 }
 }  // namespace internal
 
-__attribute__((weak)) bool run_power_on_self_tests() {
-  return internal::run_power_on_self_tests_impl();
-}
-
 void init() {
   forceSafeState();
   initStackCanary();

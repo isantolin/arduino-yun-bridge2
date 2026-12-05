@@ -12,7 +12,6 @@ def test_incremental_build_invalidates_changed_inputs_and_missing_outputs(tmp_pa
     template_dir.mkdir(parents=True)
     input_files = {
         proto_dir / "mcubridge.proto": 'syntax = "proto3";\n',
-        proto_dir / "buf.yaml": "version: v2\n",
         proto_dir / "BUILD.bazel": "filegroup(name='protocol')\\n",
         tmp_path / "MODULE.bazel": "module(name='test')\\n",
         tmp_path / "MODULE.bazel.lock": '{"lockFileVersion":1}\\n',

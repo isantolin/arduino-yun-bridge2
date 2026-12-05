@@ -640,7 +640,6 @@ def _generation_input_paths(args: Any, proto_path: Path, repo_root: Path) -> lis
         *sorted(proto_path.parent.rglob("*.proto")),
         *sorted(proto_path.parent.rglob("*.options")),
         *sorted(proto_path.parent.rglob("*.pwpb_options")),
-        proto_path.parent / "buf.yaml",
         repo_root / "tools/protocol/BUILD.bazel",
         repo_root / "MODULE.bazel",
         *template_paths,

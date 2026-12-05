@@ -377,3 +377,25 @@ Esta sección agrega los pendientes verificados contra el HEAD de PR #177 (`9bb7
 6. Sincronizar ADRs y documentación con el estado realmente validado.
 
 No cerrar un punto por tener un target, una fuente o una prueba de compilación parcial. Cada gate requiere build/link del artefacto que corresponda y tests de comportamiento; la validación física se registra aparte.
+
+### 7. C++ standard library en firmware AVR: deuda separada de ETL
+
+La retirada de ETL no demuestra por sí sola que el firmware cumpla la restricción Zero-STL. La auditoría del código actual de PR #177 encontró usos directos de biblioteca estándar en fuentes compartidas que compilan para AVR:
+
+- Bridge.h / Bridge.cpp: std::array, <algorithm>, std::string_view, std::move y algoritmos min/max/copy_n/find_if/for_each/any_of/clamp.
+- security.cpp: numerosos std::array, <algorithm> y operaciones de copia/comparación sobre buffers criptográficos y KATs PROGMEM.
+- FileSystem.cpp: std::optional<pw::stream::MemoryReader>; FileSystem.h, DataStore, Process y HAL: std::string_view.
+- Console.cpp y Mailbox.cpp: <algorithm> y std::min.
+
+Estos usos son una deuda detectada, no una dependencia ETL residual. Aunque varios tipos son header-only y no asignan heap, siguen siendo STL y contradicen la restricción AVR declarada.
+
+**Pendiente de implementación:**
+1. Sustituir arrays fijos de firmware por arrays C o almacenamiento fijo Pigweed (pw::span, pw::Vector<T, N> donde la semántica de capacidad lo permita); no usar contenedores dinámicos.
+2. Sustituir algoritmos genéricos por operaciones acotadas y explícitas o primitivas Pigweed ya disponibles, conservando exactamente los límites y el orden.
+3. Sustituir std::string_view por contratos no propietarios existentes basados en pw::span<const char> o cadenas C con longitud comprobada; preservar los límites Nanopb y no introducir copias ilimitadas.
+4. Sustituir std::optional únicamente por una API upstream Pigweed disponible en la versión fijada, o por almacenamiento estático con ciclo de vida explícito; no inventar una clase Optional propia.
+5. Sustituir std::move por movimiento soportado directamente por los tipos Pigweed y C++ sin introducir <utility> en el target AVR.
+6. Revisar las KATs criptográficas y los arrays PROGMEM: deben continuar leyéndose desde Flash, sin copiarlos inadvertidamente a SRAM.
+7. Añadir un gate de CI para el grafo AVR que rechace includes y símbolos STL no permitidos, inspeccione dependencias transitivas y compruebe el ELF/mapa de enlace. No basta con buscar std:: en el código fuente.
+
+**Criterio de cierre:** el firmware Mega 2560 compila y enlaza sin dependencias STL prohibidas ni heap; las pruebas criptográficas, RPC, transferencia y HAL conservan su comportamiento; Flash/SRAM se miden desde el ELF final. Hasta cumplirlo, no declarar el objetivo Zero-STL completado.

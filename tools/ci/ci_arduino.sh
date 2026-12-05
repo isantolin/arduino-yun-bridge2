@@ -44,17 +44,14 @@ if [ ! -d "$USER_LIB_DIR/WiFiNINA" ]; then
 fi
 
 # Install dependencies if not already generated/installed by CI workflow
-if [ ! -f "./mcubridge-library-arduino/src/protocol/rpc_protocol.h" ] || \
-   [ ! -f "./build/pigweed_generated/include/pw_rpc/internal/packet.pwpb.h" ] || \
-   [ ! -f "./build/pigweed_generated/include/pw_metric_proto/metric_service.pwpb.h" ]; then
+if [ ! -f "./mcubridge-library-arduino/src/protocol/rpc_protocol.h" ]; then
     echo "Generating protocol bindings..."
     generate_protocol_bindings
 fi
 
-# Always refresh the generated Arduino exports from the pinned source tree.
-# install.sh invokes export_arduino_library.py, which generates both
-# pw_rpc/internal/packet.pwpb.h and pw_transfer/{transfer.pwpb.h,transfer.raw_rpc.pb.h}
-# directly via protoc without needing a CMake build.
+# Always refresh the generated Arduino exports from the AVR port's Bazel targets.
+# The export includes upstream Pigweed RPC and cooperative pw_transfer bindings;
+# Bridge protocol generation must not invoke a second, manual protoc pipeline.
 echo "[ci_arduino] Refreshing Arduino libraries from the pinned source tree..."
 ./mcubridge-library-arduino/tools/install.sh "$USER_LIB_DIR"
 

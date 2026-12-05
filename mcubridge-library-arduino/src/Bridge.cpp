@@ -892,7 +892,9 @@ bool BridgeClass::_writeEncryptedHdlcFrame(uint64_t address,
   const uint64_t counter = ++_tx_aead_counter;
   aad[0] = static_cast<uint8_t>(address);
   pw::bytes::CopyInOrder(pw::endian::big, counter, nonce.data() + 4U);
-  std::copy_n(nonce.data() + 4U, rpc::RPC_AEAD_COUNTER_SIZE, aad.data() + 1U);
+  for (size_t i = 0; i < rpc::RPC_AEAD_COUNTER_SIZE; ++i) {
+    aad[i + 1U] = nonce[i + 4U];
+  }
 
   // Stream counter || ciphertext || tag straight into the HDLC encoder. The
   // bytes on the wire are identical to encrypting into a frame-sized envelope
@@ -938,8 +940,12 @@ bool BridgeClass::_decryptHdlcFrame(uint64_t address,
   std::array<uint8_t, rpc::RPC_AEAD_NONCE_SIZE> nonce = {};
   std::array<uint8_t, 1U + rpc::RPC_AEAD_COUNTER_SIZE> aad = {};
   aad[0] = static_cast<uint8_t>(address);
-  std::copy_n(envelope.data(), rpc::RPC_AEAD_COUNTER_SIZE, nonce.data() + 4U);
-  std::copy_n(envelope.data(), rpc::RPC_AEAD_COUNTER_SIZE, aad.data() + 1U);
+  for (size_t i = 0; i < rpc::RPC_AEAD_COUNTER_SIZE; ++i) {
+    nonce[i + 4U] = envelope[i];
+  }
+  for (size_t i = 0; i < rpc::RPC_AEAD_COUNTER_SIZE; ++i) {
+    aad[i + 1U] = envelope[i];
+  }
 
   const size_t ciphertext_size = envelope.size() - overhead;
   uint8_t* const ciphertext =

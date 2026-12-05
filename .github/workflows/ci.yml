@@ -494,6 +494,7 @@ jobs:
         run: |
           tox -e protocol
           git diff --exit-code
+          mkdir -p build
           tar --exclude='__pycache__' --exclude='*.pyc' -czf build/protocol-generated.tar.gz \
             mcubridge/mcubridge/protocol \
             mcubridge-client-examples/mcubridge_client/protocol.py \

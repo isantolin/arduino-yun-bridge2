@@ -132,12 +132,35 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
     )
     missing = [proto_dir / name for name in required if not (proto_dir / name).is_file()]
     if missing:
+        nanopb_query = subprocess.run(
+            [
+                "bazel",
+                "aquery",
+                "--output=files",
+                "deps(//tools/protocol:config_schema_nanopb) + "
+                "deps(//tools/protocol:mcu_wire_nanopb) + "
+                "deps(//tools/protocol:mcu_wire_nanopb_rpc)",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            cwd=repo_root,
+        )
+        nanopb_action_outputs = [
+            line
+            for line in nanopb_query.stdout.splitlines()
+            if ".pb.h" in line or ".pb.c" in line
+        ]
         diagnostics = "\n".join(str(path) for path in diagnostic_files)
         raise FileNotFoundError(
             "Bazel protocol generation did not produce required artifacts: "
             + ", ".join(str(path) for path in missing)
             + "\nBazel outputs matching the protocol names:\n"
             + diagnostics
+            + "\nNanopb action outputs:\n"
+            + "\n".join(nanopb_action_outputs)
+            + "\nNanopb aquery stderr:\n"
+            + nanopb_query.stderr
         )
     init_file = proto_dir / "gateway" / "__init__.py"
     init_file.write_text('"""Generated Gateway protobuf package."""\n', encoding="utf-8")

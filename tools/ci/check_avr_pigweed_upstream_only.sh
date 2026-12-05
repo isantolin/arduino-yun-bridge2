@@ -98,6 +98,49 @@ for module_file in "${MODULE}" "${PORT_MODULE}" "${PORT_STDLIB_MODULE}"; do
   }
 done
 
+# Bridge and AVR port must consume one port-owned AVR libstdc++ module and
+# compile the firmware with the same C++20 dialect. This is consolidation,
+# not a ban on standard-library APIs.
+PORT_STDLIB_MODULE="${PORT_ROOT}/tools/bazel/avr_libstdcpp_module"
+for module_file in "${MODULE}" "${PORT_MODULE}"; do
+  grep -Fq 'bazel_dep(name = "avr_libstdcpp", version = "0.1.0")' "${module_file}" || {
+    echo "ERROR: AVR libstdc++ module version is not aligned in ${module_file}." >&2
+    exit 1
+  }
+done
+grep -Fq 'module_name = "avr_libstdcpp"' "${MODULE}" || {
+  echo "ERROR: Bridge does not override AVR libstdc++ with the port-owned module." >&2
+  exit 1
+}
+grep -Fq 'path = "third_party/avr_pigweed_port/tools/bazel/avr_libstdcpp_module"' "${MODULE}" || {
+  echo "ERROR: Bridge resolves a second or non-canonical AVR libstdc++ module." >&2
+  exit 1
+}
+grep -Fq 'remote = "https://github.com/modm-io/avr-libstdcpp.git"' "${PORT_STDLIB_MODULE}/MODULE.bazel" || {
+  echo "ERROR: port-owned AVR libstdc++ source is not the canonical upstream repository." >&2
+  exit 1
+}
+grep -Fq 'commit = "e4355030ec32212570ae1a3d21a267a2265fdd5e"' "${PORT_STDLIB_MODULE}/MODULE.bazel" || {
+  echo "ERROR: AVR libstdc++ upstream source pin changed; review and align both roots." >&2
+  exit 1
+}
+grep -Fq '"@avr_libstdcpp//:avr_libstdcpp"' "${BRIDGE_BUILD}" || {
+  echo "ERROR: Bridge firmware does not link the canonical AVR libstdc++ target." >&2
+  exit 1
+}
+grep -Fq '"@avr_libstdcpp//:avr_libstdcpp"' "${PORT_ROOT}/BUILD.bazel" || {
+  echo "ERROR: AVR port firmware does not link the canonical AVR libstdc++ target." >&2
+  exit 1
+}
+grep -Fq 'build:avr --cxxopt=-std=gnu++20' "${ROOT_DIR}/.bazelrc" || {
+  echo "ERROR: Bridge AVR configuration is not aligned to the C++20 firmware dialect." >&2
+  exit 1
+}
+grep -Fq 'build:avr_target --cxxopt=-std=gnu++20' "${PORT_ROOT}/.bazelrc" || {
+  echo "ERROR: AVR port target configuration is not aligned to the C++20 firmware dialect." >&2
+  exit 1
+}
+
 # The cooperative timer depends on the selected SystemClock facade, not a
 # concrete AVR clock implementation. This allows the same timer backend to
 # pair with the deterministic host clock in Bridge tests.

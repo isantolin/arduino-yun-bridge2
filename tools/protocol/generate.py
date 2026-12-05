@@ -14,7 +14,6 @@ import functools
 import hashlib
 import importlib
 import importlib.util
-import os
 import re
 import shutil
 import subprocess
@@ -35,8 +34,6 @@ from pw_rpc.descriptors import Service
 REQUIRED_DEPS = [
     "jinja2",
     "google.protobuf",
-    "nanopb",
-    "mypy_protobuf",
     "black",
     "typer",
     "packaging",
@@ -46,83 +43,82 @@ REQUIRED_DEPS = [
     "pw_metric_proto",
 ]
 MISSING_DEPS: list[str] = [dep for dep in REQUIRED_DEPS if importlib.util.find_spec(dep.split(".")[0]) is None]
-HAS_BUF: bool = shutil.which("buf") is not None
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 TEMPLATE_DIR = Path(__file__).parent / "templates"
 VERSION_PATH = REPO_ROOT / "VERSION"
 
-if MISSING_DEPS or not HAS_BUF:
-    sys.stderr.write("ERROR: Missing dependencies required for protocol generation.\n")
+if MISSING_DEPS:
+    sys.stderr.write("ERROR: Missing Python dependencies required for protocol metadata generation.\n")
     for dep in MISSING_DEPS:
         sys.stderr.write(f"  - {dep} (Python)\n")
-    if not HAS_BUF:
-        sys.stderr.write("  - buf (Buf CLI not found in PATH)\n")
     sys.exit(1)
 
 
-def _resolve_nanopb_protoc_dir() -> Path | None:
-    """Locate the directory containing nanopb's bundled protoc binary."""
-    spec = importlib.util.find_spec("nanopb")
-    if spec and spec.origin:
-        candidate = Path(spec.origin).parent / "generator"
-        if (candidate / "protoc").exists():
-            return candidate
-    return None
-
-
-def run_buf_generate(proto_dir: Path) -> None:
-    """Run ``buf generate`` declaratively."""
-    env = os.environ.copy()
-    py_bin_dir = str(Path(sys.executable).parent)
-    if sys.prefix != sys.base_prefix:
-        env["PATH"] = f"{py_bin_dir}:{env.get('PATH', '')}"
-    nanopb_dir = _resolve_nanopb_protoc_dir()
-    if nanopb_dir:
-        env["PATH"] = f"{env['PATH']}:{nanopb_dir}"
-    try:
-        subprocess.run(["buf", "generate"], check=True, capture_output=True, text=True, cwd=str(proto_dir), env=env)
-    except subprocess.CalledProcessError as e:
-        sys.stderr.write(f"Error: buf generate failed:\n{e.stderr}\n")
-        sys.exit(1)
-
-
-def run_bazel_nanopb_generate(repo_root: Path, proto_dir: Path) -> None:
-    """Generate MCU Nanopb bindings through the canonical Bazel/Pigweed graph."""
+def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
+    """Generate every protocol binding through the canonical Bazel/Pigweed graph."""
     labels = (
         "//tools/protocol:config_schema_nanopb",
         "//tools/protocol:mcu_wire_nanopb",
         "//tools/protocol:mcu_wire_nanopb_rpc",
+        "//tools/protocol:config_schema_py_proto",
+        "//tools/protocol:mcu_wire_py_proto",
+        "//tools/protocol:cloud_gateway_py_proto",
+        "//tools/protocol:gateway_control_py_proto",
     )
-    for label in labels:
-        try:
-            subprocess.run(["bazel", "build", label], check=True, cwd=repo_root)
-            query = subprocess.run(
-                ["bazel", "cquery", "--output=files", label],
-                check=True,
-                capture_output=True,
-                text=True,
-                cwd=repo_root,
-            )
-        except subprocess.CalledProcessError as error:
-            raise RuntimeError(f"Bazel Nanopb generation failed for {label}") from error
+    subprocess.run(["bazel", "build", *labels], check=True, cwd=repo_root)
 
-        generated = []
+    generated_files: list[Path] = []
+    for label in labels:
+        query = subprocess.run(
+            ["bazel", "cquery", "--output=files", label],
+            check=True,
+            capture_output=True,
+            text=True,
+            cwd=repo_root,
+        )
+        outputs: list[Path] = []
         for entry in query.stdout.splitlines():
-            candidate = Path(entry.strip())
-            if not entry.strip():
+            value = entry.strip()
+            if not value:
                 continue
+            candidate = Path(value)
             if not candidate.is_absolute():
                 candidate = repo_root / candidate
-            if candidate.is_file() and candidate.name.endswith((".pb.h", ".pb.c")):
-                generated.append(candidate)
+            if candidate.is_file():
+                outputs.append(candidate)
+        if not outputs:
+            raise FileNotFoundError(f"Bazel target {label} produced no protocol artifacts")
+        generated_files.extend(outputs)
 
-        if not generated:
-            raise FileNotFoundError(f"Bazel target {label} produced no Nanopb C bindings")
+    for source in generated_files:
+        name = source.name
+        if name.endswith((".pb.h", ".pb.c")):
+            destination = proto_dir / name
+        elif name.endswith(("_pb2.py", "_pb2.pyi")):
+            destination_dir = proto_dir / "gateway" if name.startswith("gateway_control_") else proto_dir
+            destination = destination_dir / name
+        else:
+            continue
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if source.resolve() != destination.resolve():
+            shutil.copy2(source, destination)
 
-        for source in generated:
-            destination = proto_dir / source.name
-            if source.resolve() != destination.resolve():
-                shutil.copy2(source, destination)
+    required = (
+        "config_schema.pb.h", "config_schema.pb.c",
+        "mcu_wire.pb.h", "mcu_wire.pb.c", "mcu_wire.rpc.pb.h",
+        "config_schema_pb2.py", "config_schema_pb2.pyi",
+        "mcu_wire_pb2.py", "mcu_wire_pb2.pyi",
+        "cloud_gateway_pb2.py", "cloud_gateway_pb2.pyi",
+        "gateway/gateway_control_pb2.py", "gateway/gateway_control_pb2.pyi",
+    )
+    missing = [proto_dir / name for name in required if not (proto_dir / name).is_file()]
+    if missing:
+        raise FileNotFoundError(
+            "Bazel protocol generation did not produce required artifacts: "
+            + ", ".join(str(path) for path in missing)
+        )
+    init_file = proto_dir / "gateway" / "__init__.py"
+    init_file.write_text('"""Generated Gateway protobuf package."""\n', encoding="utf-8")
 
 
 def _resolve_pigweed_root(repo_root: Path) -> Path:
@@ -699,9 +695,8 @@ def _generation_input_paths(args: Any, proto_path: Path, repo_root: Path) -> lis
         *sorted(proto_path.parent.rglob("*.options")),
         *sorted(proto_path.parent.rglob("*.pwpb_options")),
         proto_path.parent / "buf.yaml",
-        proto_path.parent / "buf.gen.yaml",
-        repo_root / ".github/actions/setup-protoc/action.yml",
-        repo_root / "tools/protocol/protoc_gen_mcu_rpc.py",
+        repo_root / "tools/protocol/BUILD.bazel",
+        repo_root / "MODULE.bazel",
         *template_paths,
     ]
     pw_root = _resolve_pigweed_root(repo_root)
@@ -741,11 +736,11 @@ def check_incremental_build(args: Any, version: str, *, repo_root: Path = REPO_R
         h.update(input_path.stat().st_size.to_bytes(8, "big"))
         with input_path.open("rb") as f:
             h.update(hashlib.file_digest(f, "sha256").digest())
-    buf_version = subprocess.run(["buf", "--version"], check=True, capture_output=True, text=True).stdout.strip()
-    if not buf_version:
-        raise RuntimeError("buf --version returned an empty version")
-    h.update(b"buf-version\0")
-    h.update(buf_version.encode("utf-8"))
+    bazel_version = subprocess.run(["bazel", "--version"], check=True, capture_output=True, text=True).stdout.strip()
+    if not bazel_version:
+        raise RuntimeError("bazel --version returned an empty version")
+    h.update(b"bazel-version\\0")
+    h.update(bazel_version.encode("utf-8"))
     h.update(version.encode("utf-8"))
     current_hash = h.hexdigest()
 
@@ -808,10 +803,8 @@ def main(
         sys.stderr.write("Protocol bindings up-to-date, skipping generation.\n")
         return
 
-    sys.stderr.write(f"Generating protocol bindings from {proto_path} via buf...\n")
-    run_buf_generate(proto_path.parent)
-    if args.cpp:
-        run_bazel_nanopb_generate(REPO_ROOT, proto_path.parent)
+    sys.stderr.write(f"Generating protocol bindings from {proto_path} via Bazel...\n")
+    run_bazel_protocol_generate(REPO_ROOT, proto_path.parent)
     proto_spec = load_spec_from_proto(proto_path)
     context = build_protocol_context(proto_spec, version)
     py_targets = [args.py.parent if args.py else None, args.py_client.parent if args.py_client else None]

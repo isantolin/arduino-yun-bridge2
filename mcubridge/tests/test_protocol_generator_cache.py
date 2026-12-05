@@ -12,19 +12,13 @@ def test_incremental_build_invalidates_changed_inputs_and_missing_outputs(
     proto_dir = tmp_path / "tools" / "protocol"
     template_dir = proto_dir / "templates"
     template_dir.mkdir(parents=True)
-    execution_root = tmp_path / "bazel-execroot"
-    pigweed_root = execution_root / "external" / "pigweed+"
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     bazel = fake_bin / "bazel"
     bazel.write_text(
         "#!/usr/bin/env python3\\n"
-        "import os, sys\\n"
-        "if sys.argv[1] == 'query':\\n"
-        "    print('external/pigweed+/pw_rpc/internal/packet.proto:1:1: source file')\\n"
-        "elif sys.argv[1:3] == ['info', 'execution_root']:\\n"
-        "    print(os.environ['FAKE_BAZEL_EXECUTION_ROOT'])\\n"
-        "elif sys.argv[1] == '--version':\\n"
+        "import sys\\n"
+        "if sys.argv[1] == '--version':\\n"
         "    print('bazel 9.3.3')\\n"
         "else:\\n"
         "    raise SystemExit(2)\\n",
@@ -32,20 +26,14 @@ def test_incremental_build_invalidates_changed_inputs_and_missing_outputs(
     )
     bazel.chmod(0o755)
     monkeypatch.setenv("PATH", str(fake_bin) + os.pathsep + os.environ["PATH"])
-    monkeypatch.setenv("FAKE_BAZEL_EXECUTION_ROOT", str(execution_root))
     input_files = {
         proto_dir / "mcubridge.proto": 'syntax = "proto3";\n',
         proto_dir / "buf.yaml": "version: v2\n",
         proto_dir / "BUILD.bazel": "filegroup(name='protocol')\\n",
         tmp_path / "MODULE.bazel": "module(name='test')\\n",
         proto_dir / "mcubridge.options": "mcubridge.Message max_size:64\n",
-        tmp_path / ".github" / "actions" / "setup-protoc" / "action.yml": "name: setup-protoc\n",
         template_dir / "protocol.py.j2": "{{ protocol_version }}\n",
         tmp_path / "VERSION": "2.1.0\n",
-        pigweed_root / "pw_rpc" / "internal" / "packet.proto": 'syntax = "proto3";\n',
-        pigweed_root / "pw_protobuf" / "py" / "pw_protobuf" / "plugin.py": "def main(): ...\n",
-        pigweed_root / "pw_rpc" / "py" / "pw_rpc" / "codegen_pwpb.py": "class Generator: ...\n",
-        pigweed_root / "pw_codegen" / "py" / "pw_codegen" / "output.py": "class Output: ...\n",
     }
     for path, content in input_files.items():
         path.parent.mkdir(parents=True, exist_ok=True)

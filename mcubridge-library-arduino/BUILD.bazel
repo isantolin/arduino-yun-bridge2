@@ -171,6 +171,7 @@ cc_library(
     deps = [
         "//tools/protocol:config_schema_nanopb",
         "//tools/protocol:mcu_wire_nanopb",
+        "//tools/protocol:mcu_wire_nanopb_rpc",
         "@nanopb//:nanopb",
         "@wolfssl",
         "@pigweed//pw_assert:assert",

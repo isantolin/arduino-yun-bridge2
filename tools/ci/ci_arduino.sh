@@ -62,7 +62,17 @@ PROTOCOL_REQUIRED_FILES=(
     "./mcubridge/mcubridge/protocol/cloud_gateway_pb2.pyi"
     "./mcubridge/mcubridge/protocol/gateway/gateway_control_pb2.py"
     "./mcubridge/mcubridge/protocol/gateway/gateway_control_pb2.pyi"
+    "./mcubridge/mcubridge/protocol/gateway/__init__.py"
     "./mcubridge-client-examples/mcubridge_client/protocol.py"
+    "./mcubridge-client-examples/mcubridge_client/config_schema_pb2.py"
+    "./mcubridge-client-examples/mcubridge_client/config_schema_pb2.pyi"
+    "./mcubridge-client-examples/mcubridge_client/mcu_wire_pb2.py"
+    "./mcubridge-client-examples/mcubridge_client/mcu_wire_pb2.pyi"
+    "./mcubridge-client-examples/mcubridge_client/cloud_gateway_pb2.py"
+    "./mcubridge-client-examples/mcubridge_client/cloud_gateway_pb2.pyi"
+    "./mcubridge-client-examples/mcubridge_client/gateway/gateway_control_pb2.py"
+    "./mcubridge-client-examples/mcubridge_client/gateway/gateway_control_pb2.pyi"
+    "./mcubridge-client-examples/mcubridge_client/gateway/__init__.py"
 )
 PROTOCOL_GENERATION_REQUIRED=0
 for required_file in "${PROTOCOL_REQUIRED_FILES[@]}"; do

@@ -93,9 +93,14 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
         "gateway_control_pb2.pyi",
     }
     discovered: dict[str, Path] = {}
+    diagnostic_files: list[Path] = []
     for output_root in output_roots:
         for candidate in output_root.rglob("*"):
-            if candidate.name in generated_names and candidate.is_file():
+            if not candidate.is_file():
+                continue
+            if "config_schema" in candidate.name or "mcu_wire" in candidate.name:
+                diagnostic_files.append(candidate)
+            if candidate.name in generated_names:
                 discovered.setdefault(candidate.name, candidate)
     generated_files = list(discovered.values())
     if not generated_files:
@@ -127,9 +132,12 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
     )
     missing = [proto_dir / name for name in required if not (proto_dir / name).is_file()]
     if missing:
+        diagnostics = "\\n".join(str(path) for path in diagnostic_files)
         raise FileNotFoundError(
             "Bazel protocol generation did not produce required artifacts: "
             + ", ".join(str(path) for path in missing)
+            + "\\nBazel outputs matching the protocol names:\\n"
+            + diagnostics
         )
     init_file = proto_dir / "gateway" / "__init__.py"
     init_file.write_text('"""Generated Gateway protobuf package."""\n', encoding="utf-8")

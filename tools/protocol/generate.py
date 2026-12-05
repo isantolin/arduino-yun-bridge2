@@ -675,11 +675,6 @@ def check_incremental_build(args: Any, version: str, *, repo_root: Path = REPO_R
         h.update(input_path.stat().st_size.to_bytes(8, "big"))
         with input_path.open("rb") as f:
             h.update(hashlib.file_digest(f, "sha256").digest())
-    bazel_version = subprocess.run(["bazel", "--version"], check=True, capture_output=True, text=True).stdout.strip()
-    if not bazel_version:
-        raise RuntimeError("bazel --version returned an empty version")
-    h.update(b"bazel-version\\0")
-    h.update(bazel_version.encode("utf-8"))
     h.update(version.encode("utf-8"))
     current_hash = h.hexdigest()
 

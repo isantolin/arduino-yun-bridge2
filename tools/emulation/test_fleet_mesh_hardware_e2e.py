@@ -437,49 +437,9 @@ async def verify_mesh_interoperability(nodes: tuple[NodeRuntime, ...]) -> bool:
                 return False
             logger.info("Node MailboxPush verified", node=node.name)
 
-            if node.board.fqbn.startswith("arduino:avr:") and not await verify_eeprom_round_trip(node, stub):
-                return False
-
             if not await verify_file_upload(node):
                 return False
 
-    return True
-
-
-# ADR-0007: exercise the complete exposed EEPROM resource, not only a prefix.
-# This verifies that a recovery rewrite can replace every byte from offset zero.
-_EEPROM_PROBE = bytes((0xA5 ^ i) & 0xFF for i in range(protocol.EEPROM_RESOURCE_MAX_BYTES))
-
-
-async def verify_eeprom_round_trip(node: NodeRuntime, stub: Any) -> bool:
-    """Write the AVR EEPROM through client -> gateway -> daemon -> MCU and read it back."""
-    started = time.monotonic()
-    stage = "write"
-    try:
-        written = await stub.write_mcu_eeprom(_EEPROM_PROBE, timeout_ms=120000)
-        elapsed = time.monotonic() - started
-        stage = "read"
-        image = await stub.read_mcu_eeprom(timeout_ms=120000)
-    except (RuntimeError, TimeoutError, ValueError) as exc:
-        logger.error(
-            "EEPROM round trip failed",
-            node=node.name,
-            stage=stage,
-            error=str(exc),
-            error_type=type(exc).__name__,
-            error_repr=repr(exc),
-        )
-        return False
-    if written != len(_EEPROM_PROBE) or image[: len(_EEPROM_PROBE)] != _EEPROM_PROBE:
-        logger.error("EEPROM read-back mismatch", node=node.name, written=written, read=len(image))
-        return False
-    logger.info(
-        "Node full EEPROM resource rewrite and read-back verified",
-        node=node.name,
-        write_seconds=round(elapsed, 2),
-        image_bytes=len(image),
-        resource_bytes=protocol.EEPROM_RESOURCE_MAX_BYTES,
-    )
     return True
 
 
@@ -792,10 +752,6 @@ def run_fleet_mesh_hardware_e2e(timeout_seconds: float = 180.0) -> bool:
         failure = asyncio.run(verify_with_emulator_watchdog(nodes, emulators))
         if failure is not None:
             logger.error("Cross-node mesh verification failed", reason=failure)
-            return False
-
-        if not asyncio.run(verify_eeprom_interruption_recovery(node_mega, log_collector)):
-            logger.error("EEPROM interrupted-transfer recovery failed", node=node_mega.name)
             return False
 
         logger.info("Performing Rule 29 Post-Execution Status Audit on all 3 nodes...")

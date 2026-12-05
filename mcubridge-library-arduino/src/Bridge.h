@@ -7,11 +7,8 @@
 #define BRIDGE_H
 
 #include <Arduino.h>
-#include <algorithm>
-#include <array>
 #include <stddef.h>
 #include <stdint.h>
-
 
 #ifdef min
 #undef min
@@ -25,6 +22,9 @@
 #ifdef round
 #undef round
 #endif
+
+#include <algorithm>
+#include <array>
 
 #include <pw_bytes/span.h>
 #include <pw_containers/intrusive_forward_list.h>

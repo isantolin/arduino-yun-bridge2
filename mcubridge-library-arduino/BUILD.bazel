@@ -134,7 +134,6 @@ cc_library(
         ":avr_target": [
             "src/hal/backends/diagnostics_avr.cpp",
             "src/hal/backends/platform_avr.cpp",
-            "src/services/EepromTransfer.cpp",
             "src/hal/backends/pin_count_arduino.cpp",
         ],
         ":esp32s3_target": [

@@ -469,10 +469,10 @@ BridgeClass::BridgeClass(Stream& stream)
                                     _transfer_encode_storage.size())),
       _transfer_service(
           _transfer_thread, kTransferChunkBufferSize,
-          [this](uint32_t session_id, uint32_t resource_id) {
+          [](uint32_t session_id, uint32_t resource_id) {
             OnPwTransferServerStart(session_id, resource_id);
           },
-          [this](uint32_t session_id, pw::Status status) {
+          [](uint32_t session_id, pw::Status status) {
             OnPwTransferServerEnd(session_id, status);
           }),
       _transfer_client(_rpc_client, 1, _transfer_thread,

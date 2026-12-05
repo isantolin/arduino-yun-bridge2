@@ -64,7 +64,9 @@ bool checkStackBoundary() {
 
 StackWatermark getStackWatermark() { return {0U, 0U}; }
 
-bool runSramScratchProbe() { return pw::platform::avr::RunSramScratchProbe(); }
+bool runSramScratchProbe() {
+  return pw::platform::avr::RunSramScratchProbe();
+}
 
 void initWatchdog() {
   pw::platform::avr::InitWatchdog(bridge::config::ENABLE_WATCHDOG);
@@ -80,7 +82,8 @@ uint64_t linkBootEpoch() {
   EEPROM.get(slot_a_address, slot_a);
   EEPROM.get(slot_b_address, slot_b);
   const LinkEpochUpdate update = next_link_epoch(slot_a, slot_b);
-  EEPROM.put(update.write_slot_a ? slot_a_address : slot_b_address, update.next);
+  EEPROM.put(update.write_slot_a ? slot_a_address : slot_b_address,
+             update.next);
   return update.next;
 }
 
@@ -100,7 +103,8 @@ bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
                          counter_block.data() + sizeof(uint64_t));
   ++handshakes;
   return rpc::security::derive_mcu_nonce(
-      secret, pw::span<const uint8_t>(counter_block.data(), counter_block.size()), out);
+      secret,
+      pw::span<const uint8_t>(counter_block.data(), counter_block.size()), out);
 }
 
 void fillBoardName(rpc_pb_Capabilities& caps) {
@@ -109,7 +113,9 @@ void fillBoardName(rpc_pb_Capabilities& caps) {
 
 bool hasHardwareSerial1() { return pw::platform::avr::HasHardwareSerial1(); }
 
-[[noreturn]] void enterBootloader() { pw::platform::avr::EnterAtmega2560Bootloader(); }
+[[noreturn]] void enterBootloader() {
+  pw::platform::avr::EnterAtmega2560Bootloader();
+}
 
 }  // namespace bridge::hal::platform
 

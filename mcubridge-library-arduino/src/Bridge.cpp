@@ -536,12 +536,65 @@ bridge::services::unregisterPlatformTransferHandler(_transfer_service);
 }
 
 pw::Status BridgeClass::RpcChannelOutput::Send(pw::ConstByteSpan packet) {
-  const auto data = pw::span<const uint8_t>(
+  if (bridge_._stream == nullptr) return pw::Status::Unavailable();
+
+  const auto send_packet = [this](pw::ConstByteSpan payload) {
+    const pw::Status status = hdlc_output_.Send(payload);
+    if (status.ok()) g_metric_tx_frames.Increment();
+    return status;
+  };
+
+  if (bridge_._rpc_plaintext_response || bridge_._shared_secret.empty()) {
+    return send_packet(packet);
+  }
+
+  constexpr size_t kAeadOverhead =
+      rpc::RPC_AEAD_COUNTER_SIZE + rpc::RPC_AEAD_TAG_SIZE;
+  if (!bridge_._session_keys_ready ||
+      packet.size() > bridge_._rpc_tx_storage.size() - kAeadOverhead ||
+      bridge_._tx_aead_counter == UINT64_MAX) {
+    return pw::Status::ResourceExhausted();
+  }
+
+  static_assert(rpc::RPC_AEAD_NONCE_SIZE == 4U + rpc::RPC_AEAD_COUNTER_SIZE);
+  static_assert(rpc::RPC_AEAD_COUNTER_SIZE == sizeof(uint64_t));
+  std::array<uint8_t, rpc::RPC_AEAD_NONCE_SIZE> nonce{};
+  std::array<uint8_t, 1U + rpc::RPC_AEAD_COUNTER_SIZE> aad{};
+  const uint64_t counter = ++bridge_._tx_aead_counter;
+  aad[0] = static_cast<uint8_t>(rpc::RPC_HDLC_ADDRESS_RPC);
+  pw::bytes::CopyInOrder(pw::endian::big, counter, nonce.data() + 4U);
+  std::copy_n(nonce.data() + 4U, rpc::RPC_AEAD_COUNTER_SIZE,
+              aad.data() + 1U);
+
+  uint8_t* const envelope = bridge_._rpc_tx_storage.data();
+  std::copy_n(nonce.data() + 4U, rpc::RPC_AEAD_COUNTER_SIZE, envelope);
+  uint8_t* const ciphertext = envelope + rpc::RPC_AEAD_COUNTER_SIZE;
+  uint8_t* const tag = ciphertext + packet.size();
+  const auto plaintext = pw::span<const uint8_t>(
       reinterpret_cast<const uint8_t*>(packet.data()), packet.size());
-  return bridge_._writeHdlcFrame(rpc::RPC_HDLC_ADDRESS_RPC, data,
-                                 bridge_._rpc_plaintext_response)
-             ? pw::OkStatus()
-             : pw::Status::Unavailable();
+  const bool encrypted = rpc::security::aead_encrypt(
+      pw::span<const uint8_t>(
+          bridge_._session_aead_keys.data() + rpc::RPC_AEAD_KEY_SIZE,
+          rpc::RPC_AEAD_KEY_SIZE),
+      pw::span<const uint8_t>(nonce.data(), nonce.size()),
+      pw::span<const uint8_t>(aad.data(), aad.size()), plaintext,
+      pw::span<uint8_t>(ciphertext, packet.size()),
+      pw::span<uint8_t>(tag, rpc::RPC_AEAD_TAG_SIZE));
+
+  pw::Status status = pw::Status::Unavailable();
+  if (encrypted) {
+    const size_t envelope_size = packet.size() + kAeadOverhead;
+    const auto wire_packet = pw::as_bytes(pw::span<const uint8_t>(
+        bridge_._rpc_tx_storage.data(), envelope_size));
+    status = send_packet(wire_packet);
+  }
+
+  rpc::security::secure_zero(
+      pw::span<uint8_t>(bridge_._rpc_tx_storage.data(),
+                        bridge_._rpc_tx_storage.size()));
+  rpc::security::secure_zero(pw::span<uint8_t>(nonce.data(), nonce.size()));
+  rpc::security::secure_zero(pw::span<uint8_t>(aad.data(), aad.size()));
+  return status;
 }
 
 void BridgeClass::setStream(Stream& stream) {
@@ -860,66 +913,6 @@ void BridgeClass::_handleReceivedHdlcFrame(const pw::hdlc::Frame& frame) {
   if (decrypted) {
     zeroReceivedPlaintext(plaintext);
   }
-}
-
-bool BridgeClass::_writeHdlcFrame(uint64_t address,
-                                  pw::span<const uint8_t> data,
-                                  bool plaintext) {
-  if (!_stream) return false;
-  const bool ok =
-      (plaintext || _shared_secret.empty())
-          ? pw::hdlc::WriteUIFrame(address, pw::as_bytes(data), _arduino_stream)
-                .ok()
-          : _writeEncryptedHdlcFrame(address, data);
-  if (ok) {
-    g_metric_tx_frames.Increment();
-  }
-  return ok;
-}
-
-bool BridgeClass::_writeEncryptedHdlcFrame(uint64_t address,
-                                           pw::span<const uint8_t> data) {
-  constexpr size_t kAeadOverhead =
-      rpc::RPC_AEAD_COUNTER_SIZE + rpc::RPC_AEAD_TAG_SIZE;
-  // Same bound as the receive path, so every frame fits the peer's buffer.
-  if (!_session_keys_ready || address > UINT8_MAX ||
-      data.size() > bridge::config::RX_BUFFER_SIZE - kAeadOverhead ||
-      _tx_aead_counter == UINT64_MAX) {
-    return false;
-  }
-
-  static_assert(rpc::RPC_AEAD_NONCE_SIZE == 4U + rpc::RPC_AEAD_COUNTER_SIZE);
-  static_assert(rpc::RPC_AEAD_COUNTER_SIZE == sizeof(uint64_t));
-  std::array<uint8_t, rpc::RPC_AEAD_NONCE_SIZE> nonce{};
-  std::array<uint8_t, 1U + rpc::RPC_AEAD_COUNTER_SIZE> aad{};
-  const uint64_t counter = ++_tx_aead_counter;
-  aad[0] = static_cast<uint8_t>(address);
-  pw::bytes::CopyInOrder(pw::endian::big, counter, nonce.data() + 4U);
-  for (size_t i = 0; i < rpc::RPC_AEAD_COUNTER_SIZE; ++i) {
-    aad[i + 1U] = nonce[i + 4U];
-  }
-
-  // Stream counter || ciphertext || tag straight into the HDLC encoder. The
-  // bytes on the wire are identical to encrypting into a frame-sized envelope
-  // first, but the stack no longer holds a RX_BUFFER_SIZE copy, which was the
-  // deepest consumer on the ATmega2560's response path.
-  pw::hdlc::Encoder encoder(_arduino_stream);
-  auto write_chunk = [&encoder](pw::span<const uint8_t> chunk) {
-    return encoder.WriteData(pw::as_bytes(chunk)).ok();
-  };
-  bool ok = encoder.StartUnnumberedFrame(address).ok() &&
-            write_chunk(pw::span<const uint8_t>(aad.data() + 1U,
-                                                rpc::RPC_AEAD_COUNTER_SIZE));
-  ok = ok && rpc::security::aead_encrypt_chunked(
-                 pw::span<const uint8_t>(
-                     _session_aead_keys.data() + rpc::RPC_AEAD_KEY_SIZE,
-                     rpc::RPC_AEAD_KEY_SIZE),
-                 pw::span<const uint8_t>(nonce.data(), nonce.size()), pw::span<const uint8_t>(aad.data(), aad.size()),
-                 data, rpc::security::AeadOutputSink(write_chunk));
-  ok = ok && encoder.FinishFrame().ok();
-  rpc::security::secure_zero(pw::span<uint8_t>(nonce.data(), nonce.size()));
-  rpc::security::secure_zero(pw::span<uint8_t>(aad.data(), aad.size()));
-  return ok;
 }
 
 bool BridgeClass::_decryptHdlcFrame(uint64_t address,

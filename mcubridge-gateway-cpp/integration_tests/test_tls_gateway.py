@@ -845,9 +845,11 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             assert staging_file.read_bytes() == payload
             assert (self.gateway.staging_dir.stat().st_mode & 0o777) == 0o700
 
-            # The retired EEPROM resource ID is no longer registered.
+            # The retired EEPROM resource ID is no longer registered for either direction.
             with pytest.raises(PwTransferError):
                 transfer_manager.read(0x4D454741)
+            with pytest.raises(PwTransferError):
+                transfer_manager.write(0x4D454741, b"retired")
             assert not client_peer.errors
         finally:
             client_peer.close()

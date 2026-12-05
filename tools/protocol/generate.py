@@ -38,9 +38,6 @@ REQUIRED_DEPS = [
     "typer",
     "packaging",
     "pw_rpc",
-    "pw_transfer",
-    "pw_metric",
-    "pw_metric_proto",
 ]
 MISSING_DEPS: list[str] = [dep for dep in REQUIRED_DEPS if importlib.util.find_spec(dep.split(".")[0]) is None]
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -119,57 +116,6 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
         )
     init_file = proto_dir / "gateway" / "__init__.py"
     init_file.write_text('"""Generated Gateway protobuf package."""\n', encoding="utf-8")
-
-
-def _resolve_pigweed_root(repo_root: Path) -> Path:
-    """Resolve the exact Pigweed source tree selected by the root Bzlmod graph."""
-    query = subprocess.run(
-        ["bazel", "query", "--output=location", "@pigweed//pw_rpc:internal/packet.proto"],
-        check=False,
-        capture_output=True,
-        text=True,
-        cwd=repo_root,
-    )
-    if query.returncode:
-        raise RuntimeError(
-            "Bazel could not resolve the Pigweed source label "
-            "'@pigweed//pw_rpc:internal/packet.proto'. "
-            f"stdout: {query.stdout.strip()} stderr: {query.stderr.strip()}"
-        )
-    location = next(
-        (line.strip().split(":1:", 1)[0] for line in query.stdout.splitlines() if "packet.proto" in line),
-        None,
-    )
-    if location is None:
-        raise FileNotFoundError("Bazel did not report the resolved Pigweed pw_rpc packet.proto source")
-
-    execution_root = subprocess.run(
-        ["bazel", "info", "execution_root"],
-        check=True,
-        capture_output=True,
-        text=True,
-        cwd=repo_root,
-    ).stdout.strip()
-    packet_proto = Path(location)
-    if not packet_proto.is_absolute():
-        packet_proto = Path(execution_root) / packet_proto
-    packet_proto = packet_proto.resolve()
-    if not packet_proto.is_file():
-        raise FileNotFoundError(f"Resolved Pigweed packet.proto is missing: {packet_proto}")
-
-    pw_root = packet_proto.parents[2]
-    required_sources = (
-        pw_root / "pw_protobuf/py/pw_protobuf/plugin.py",
-        pw_root / "pw_rpc/py/pw_rpc/plugin_raw.py",
-        pw_root / "pw_transfer/transfer.proto",
-        pw_root / "pw_metric/pw_metric_proto/metric_service.proto",
-    )
-    missing = [path for path in required_sources if not path.is_file()]
-    if missing:
-        raise FileNotFoundError(
-            "Resolved Pigweed source tree is incomplete: " + ", ".join(str(path) for path in missing)
-        )
-    return pw_root
 
 
 @dataclass(frozen=True, slots=True)
@@ -699,17 +645,6 @@ def _generation_input_paths(args: Any, proto_path: Path, repo_root: Path) -> lis
         repo_root / "MODULE.bazel",
         *template_paths,
     ]
-    pw_root = _resolve_pigweed_root(repo_root)
-    input_paths.append(pw_root / "pw_rpc" / "internal" / "packet.proto")
-    for package in ("pw_protobuf/py/pw_protobuf", "pw_rpc/py/pw_rpc", "pw_codegen/py/pw_codegen"):
-        input_paths.extend(sorted((pw_root / package).rglob("*.py")))
-    input_paths.extend(
-        (
-            pw_root / "pw_transfer" / "transfer.proto",
-            pw_root / "pw_metric" / "pw_metric_proto" / "metric_service.proto",
-            pw_root / "pw_metric" / "pw_metric_proto" / "metric_service.pwpb_options",
-        )
-    )
     for extra_input in (
         repo_root / "MODULE.bazel.lock",
         repo_root / ".bazelversion",

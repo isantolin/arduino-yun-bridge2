@@ -181,10 +181,6 @@ class TestAccessor : public BridgeClass {
         _session_aead_keys.data() + rpc::RPC_AEAD_KEY_SIZE,
         rpc::RPC_AEAD_KEY_SIZE);
   }
-  bool invokeWriteEncryptedHdlcFrame(uint64_t address,
-                                     pw::span<const uint8_t> data) {
-    return _writeEncryptedHdlcFrame(address, data);
-  }
   bool invokeDecryptHdlcFrame(uint64_t address,
                               pw::span<uint8_t> envelope,
                               pw::span<uint8_t>& plaintext) {

@@ -703,11 +703,6 @@ def expected_generation_outputs(args: Any, *, repo_root: Path = REPO_ROOT) -> li
         for stem in ("config_schema", "mcu_wire"):
             outputs.extend((args.cpp.parent / f"{stem}.pb.h", args.cpp.parent / f"{stem}.pb.c"))
         outputs.append(repo_root / "mcubridge-library-arduino/src/protocol/mcu_wire.rpc.pb.h")
-        outputs.append(repo_root / "build/pigweed_generated/include/pw_rpc/internal/packet.pwpb.h")
-        outputs.append(repo_root / "build/pigweed_generated/include/pw_transfer/transfer.pwpb.h")
-        outputs.append(repo_root / "build/pigweed_generated/include/pw_transfer/transfer.raw_rpc.pb.h")
-        outputs.append(repo_root / "build/pigweed_generated/include/pw_metric_proto/metric_service.pwpb.h")
-        outputs.append(repo_root / "build/pigweed_generated/include/pw_metric_proto/metric_service.raw_rpc.pb.h")
 
     for output_dir in {path.parent for path in (args.py, args.py_client) if path}:
         for stem in ("config_schema", "mcu_wire", "cloud_gateway"):
@@ -853,9 +848,6 @@ def main(
 
     sys.stderr.write(f"Generating protocol bindings from {proto_path} via buf...\n")
     run_buf_generate(proto_path.parent)
-    if args.cpp:
-        run_pw_rpc_packet_generate(REPO_ROOT)
-
     proto_spec = load_spec_from_proto(proto_path)
     context = build_protocol_context(proto_spec, version)
     py_targets = [args.py.parent if args.py else None, args.py_client.parent if args.py_client else None]

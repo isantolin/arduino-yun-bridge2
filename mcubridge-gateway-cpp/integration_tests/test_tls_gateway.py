@@ -106,21 +106,25 @@ class _TlsRpcPeer:
                 wait_write = False
                 with self._ssl_lock:
                     if self._closed:
-                        # Propagate disconnects to Pigweed's transfer worker.
-                        # Silently dropping an RPC frame leaves the transfer
-                        # waiting for a response that can never arrive.
-                        raise ConnectionError("TLS RPC peer is closed")
+                        # pw_transfer's Python retry timer does not convert
+                        # exceptions from its send callback into a transfer
+                        # result. Let the bounded retry policy expire instead
+                        # of terminating the timer task and stranding write().
+                        return
                     try:
                         sent = self._sock.send(view)
                     except ssl.SSLWantReadError:
                         wait_read = True
                     except (ssl.SSLWantWriteError, BlockingIOError):
                         wait_write = True
-                    except OSError as exc:
-                        raise ConnectionError("TLS RPC socket disconnected") from exc
+                    except OSError:
+                        # The transport is gone; dropping this frame lets
+                        # pw_transfer observe the missing response and finish
+                        # through its normal retry-exhaustion path.
+                        return
                     else:
                         if sent == 0:
-                            raise ConnectionError("TLS RPC socket closed during send")
+                            return
                         view = view[sent:]
                 if wait_read:
                     select.select([self._sock], [], [], 0.05)

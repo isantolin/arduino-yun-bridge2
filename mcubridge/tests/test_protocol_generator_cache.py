@@ -12,9 +12,9 @@ def test_incremental_build_invalidates_changed_inputs_and_missing_outputs(tmp_pa
     template_dir.mkdir(parents=True)
     input_files = {
         proto_dir / "mcubridge.proto": 'syntax = "proto3";\n',
-        proto_dir / "BUILD.bazel": "filegroup(name='protocol')\\n",
-        tmp_path / "MODULE.bazel": "module(name='test')\\n",
-        tmp_path / "MODULE.bazel.lock": '{"lockFileVersion":1}\\n',
+        proto_dir / "BUILD.bazel": "filegroup(name='protocol')\n",
+        tmp_path / "MODULE.bazel": "module(name='test')\n",
+        tmp_path / "MODULE.bazel.lock": '{"lockFileVersion":1}\n',
         proto_dir / "mcubridge.options": "mcubridge.Message max_size:64\n",
         template_dir / "protocol.py.j2": "{{ protocol_version }}\n",
         tmp_path / "VERSION": "2.1.0\n",
@@ -101,7 +101,7 @@ def test_bazel_protocol_outputs_are_staged_for_arduino_cli(
         generated_paths[label] = []
         for name in names:
             path = label_dir / name
-            path.write_text("# generated\\n", encoding="utf-8")
+            path.write_text("# generated\n", encoding="utf-8")
             generated_paths[label].append(path)
 
     def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -112,7 +112,7 @@ def test_bazel_protocol_outputs_are_staged_for_arduino_cli(
             return subprocess.CompletedProcess(
                 command,
                 0,
-                stdout="\\n".join(str(path) for path in generated_paths[label]),
+                stdout="\n".join(str(path) for path in generated_paths[label]),
                 stderr="",
             )
         raise AssertionError(f"Unexpected Bazel command: {command}")

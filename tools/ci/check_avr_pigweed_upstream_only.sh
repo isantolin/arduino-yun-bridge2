@@ -232,12 +232,23 @@ if grep -E 'pw_(checksum|polyfill|preprocessor|protobuf|varint)|pw_assert:check|
 fi
 
 # ETL is no longer a firmware, example, test, or host-emulation dependency.
-if grep -R -n -E 'etl::|#include[[:space:]]*[<"]etl/|ETL_NO_STL|ETL_FORCE_STD_INITIALIZER_LIST' \
+if grep -R -n -E 'etl::|#include[[:space:]]*[<"]etl/|Embedded_Template_Library|ETL_NO_STL|ETL_FORCE_STD_INITIALIZER_LIST' \
     "${ROOT_DIR}/mcubridge-library-arduino/src" \
     "${ROOT_DIR}/mcubridge-library-arduino/examples" \
     "${ROOT_DIR}/mcubridge-library-arduino/tests" \
     "${ROOT_DIR}/tools/arduino_stub"; then
   echo "ERROR: ETL usage remains after the Pigweed migration." >&2
+  exit 1
+fi
+# The standalone AVR port is also a production dependency. Scan its C/C++
+# sources, Bazel packages, and module metadata so ETL cannot re-enter through
+# a port-owned adapter or target dependency.
+if grep -R -n -E 'etl::|#include[[:space:]]*[<"]etl/|Embedded_Template_Library|ETL_NO_STL|ETL_FORCE_STD_INITIALIZER_LIST' \
+    --exclude-dir=.git \
+    --include='*.h' --include='*.hpp' --include='*.c' --include='*.cc' \
+    --include='*.cpp' --include='*.cxx' --include='BUILD.bazel' \
+    --include='MODULE.bazel' "${PORT_ROOT}"; then
+  echo "ERROR: ETL usage remains in the AVR Pigweed port." >&2
   exit 1
 fi
 if grep -n -E 'ETL|etl|Embedded_Template_Library|@etl' \

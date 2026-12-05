@@ -15,7 +15,7 @@ Arduino MCU Bridge 2 implements deterministic communication mechanisms for Ardui
 ```mermaid
 flowchart TD
     subgraph Power-On Phase
-        A[Hardware Boot] --> B[POST: SRAM March Test]
+        A[Hardware Boot] --> B[POST: bounded SRAM scratch probe]
         B --> C[POST: Stack Sentinel Initialization]
         C --> D[Cryptographic self-tests (KATs)]
         D -- Fail --> E[Safe State: FAULT / Pins Disabled]
@@ -47,7 +47,7 @@ flowchart TD
 
 ### 2.3 Power-On Self-Test (POST)
 At system startup (`Bridge.begin()`), the HAL executes `bridge::hal::run_power_on_self_tests()`:
-1. **SRAM March Pattern Test**: Non-destructive pattern verification (`0x55`, `0xAA`, `0x00`, `0xFF`) verifying memory cell integrity.
+1. **Bounded SRAM scratch probe**: Volatile, address-varying and complementary patterns are written/read from a 32-byte stack region. This is a non-destructive startup smoke test, not a full-SRAM March test; the heap and application data are not swept.
 2. **Stack Sentinel Initialization**: Sets the stack boundary canary (`0x55AA55AA`).
 3. **Cryptographic Self-Tests**: MCU KATs cover SHA-256, HMAC-SHA256, and ChaCha20-Poly1305. The daemon also checks its ChaCha20-Poly1305 library and exercises encrypted transport frames.
 4. **Safety Action**: If any POST step fails, `enterSafeState()` is invoked immediately, disabling transmitters and driving I/O pins to a safe state.

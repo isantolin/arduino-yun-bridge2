@@ -552,8 +552,9 @@ pw::Status BridgeClass::AeadRpcChannelOutput::Send(pw::ConstByteSpan packet) {
 
   constexpr size_t kAeadOverhead =
       rpc::RPC_AEAD_COUNTER_SIZE + rpc::RPC_AEAD_TAG_SIZE;
-  if (!bridge_._session_keys_ready ||
-      packet.size() > bridge_._rpc_tx_storage.size() - kAeadOverhead ||
+  if (!bridge_._session_keys_ready) return pw::Status::Unavailable();
+  if (packet.size() >
+          bridge_._rpc_tx_storage.size() - kAeadOverhead ||
       bridge_._tx_aead_counter == UINT64_MAX) {
     return pw::Status::ResourceExhausted();
   }

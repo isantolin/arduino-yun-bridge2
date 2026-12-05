@@ -19,6 +19,7 @@
 #include <vector>
 
 #include <wolfssl/ssl.h>
+#include <wolfssl/openssl/x509v3.h>
 #include <wolfssl/wolfcrypt/asn.h>
 
 #include "pw_bytes/span.h"

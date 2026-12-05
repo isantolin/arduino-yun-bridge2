@@ -206,16 +206,6 @@ jobs:
         with:
           install-buf: "false"
           cache-suffix: bazel-avr-firmware
-      - name: Build canonical protocol code generation with Bazel
-        run: >-
-          bazel build --config=avr
-          //tools/protocol:config_schema_nanopb
-          //tools/protocol:mcu_wire_nanopb_rpc
-          //tools/protocol:gateway_control_pwpb_rpc
-          //tools/protocol:config_schema_py_proto
-          //tools/protocol:mcu_wire_py_proto
-          //tools/protocol:cloud_gateway_py_proto
-          //tools/protocol:gateway_control_py_proto
       - name: Build production Bridge firmware and pw_transfer probe with Bazel
         run: >-
           bazel build --config=avr

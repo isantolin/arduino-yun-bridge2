@@ -73,31 +73,47 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
     )
     execution_root = Path(execution_root_result.stdout.strip())
 
+    generated_names = {
+        "config_schema.pb.h",
+        "config_schema.pb.c",
+        "mcu_wire.pb.h",
+        "mcu_wire.pb.c",
+        "mcu_wire.rpc.pb.h",
+        "config_schema_pb2.py",
+        "config_schema_pb2.pyi",
+        "mcu_wire_pb2.py",
+        "mcu_wire_pb2.pyi",
+        "cloud_gateway_pb2.py",
+        "cloud_gateway_pb2.pyi",
+        "gateway_control_pb2.py",
+        "gateway_control_pb2.pyi",
+    }
+    query_expression = " + ".join(f"deps({label})" for label in labels)
+    query = subprocess.run(
+        [
+            "bazel",
+            "aquery",
+            "--config=avr",
+            "--output=files",
+            query_expression,
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        cwd=repo_root,
+    )
     generated_files: list[Path] = []
-    for label in labels:
-        query = subprocess.run(
-            ["bazel", "cquery", "--config=avr", "--output=files", label],
-            check=True,
-            capture_output=True,
-            text=True,
-            cwd=repo_root,
+    for line in query.stdout.splitlines():
+        candidate = Path(line.strip())
+        if not candidate.is_absolute():
+            candidate = execution_root / candidate
+        if candidate.name in generated_names and candidate.is_file():
+            generated_files.append(candidate)
+    if not generated_files:
+        raise FileNotFoundError(
+            "Bazel protocol action graph produced no generated artifacts; "
+            f"aquery output={query.stdout!r}; execution_root={execution_root}"
         )
-        outputs: list[Path] = []
-        for entry in query.stdout.splitlines():
-            value = entry.strip()
-            if not value:
-                continue
-            candidate = Path(value)
-            if not candidate.is_absolute():
-                candidate = execution_root / candidate
-            if candidate.is_file():
-                outputs.append(candidate)
-        if not outputs:
-            raise FileNotFoundError(
-                f"Bazel target {label} produced no protocol artifacts; "
-                f"cquery output={query.stdout!r}; execution_root={execution_root}"
-            )
-        generated_files.extend(outputs)
 
     for source in generated_files:
         name = source.name

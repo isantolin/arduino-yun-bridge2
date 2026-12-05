@@ -72,6 +72,7 @@ cc_library(
     ]),
     includes = ["."],
     defines = [
+        "WOLFSSL_NO_OPTIONS_H",
         "WOLFSSL_TLS13",
         "HAVE_FFDHE_2048",
         "HAVE_SYS_TIME_H",

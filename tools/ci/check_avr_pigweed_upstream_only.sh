@@ -197,7 +197,7 @@ if grep -R -n -E 'etl::|#include[[:space:]]*[<"]etl/|ETL_NO_STL|ETL_FORCE_STD_IN
   echo "ERROR: ETL usage remains after the Pigweed migration." >&2
   exit 1
 fi
-if grep -n -E 'ETL_NO_STL|ETL_FORCE_STD_INITIALIZER_LIST|Embedded_Template_Library|@etl' \
+if grep -n -E 'ETL|etl|Embedded_Template_Library|@etl' \
     "${ROOT_DIR}/MODULE.bazel" \
     "${ROOT_DIR}/mcubridge-library-arduino/BUILD.bazel" \
     "${ROOT_DIR}/mcubridge-library-arduino/library.properties" \
@@ -206,7 +206,10 @@ if grep -n -E 'ETL_NO_STL|ETL_FORCE_STD_INITIALIZER_LIST|Embedded_Template_Libra
     "${ROOT_DIR}/tools/ci/run_clang_tidy.sh" \
     "${ROOT_DIR}/mcubridge-library-arduino/tools/install.sh" \
     "${ROOT_DIR}/tools/protocol/templates/rpc_protocol.h.j2" \
-    "${ROOT_DIR}/tools/arduino_stub/BUILD.bazel"; then
+    "${ROOT_DIR}/tools/arduino_stub/BUILD.bazel" \
+    "${ROOT_DIR}/requirements/runtime.toml" \
+    "${ROOT_DIR}/tools/audit/sync_runtime_deps.py" \
+    "${ROOT_DIR}/.github/workflows/ci.yml"; then
   echo "ERROR: ETL remains in production dependency or build metadata." >&2
   exit 1
 fi

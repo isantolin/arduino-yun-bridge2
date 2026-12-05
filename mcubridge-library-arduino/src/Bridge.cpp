@@ -84,6 +84,9 @@ PW_METRIC_STATIC(g_bridge_metrics, g_metric_pw_transfer_server_aborts,
 PW_METRIC_STATIC(g_bridge_metrics, g_metric_pw_transfer_server_duration_ms,
                  "pw_transfer_server_duration_ms", 0U);
 
+// The upstream completion callback reports session/status, not elapsed time.
+// Thread<1, 1> permits one active transfer, so this bounded snapshot is enough
+// to derive the cumulative duration metric without duplicating transfer state.
 uint32_t g_active_transfer_session_id = 0U;
 pw::chrono::SystemClock::time_point g_active_transfer_started_at{};
 uint32_t g_pw_transfer_server_duration_ms = 0U;

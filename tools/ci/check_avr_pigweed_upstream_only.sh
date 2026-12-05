@@ -389,36 +389,13 @@ grep -Fq '":samd21_mcu"' "${ROOT_DIR}/platforms/BUILD.bazel" || {
   echo "ERROR: SAMD21 platform is not uniquely identified apart from generic Cortex-M0+." >&2
   exit 1
 }
-for upstream_exception_target in \
-  '"@pigweed//pw_cpu_exception:basic_handler"' \
-  '"@pigweed//pw_cpu_exception_cortex_m:cpu_exception"' \
-  '"@pigweed//pw_cpu_exception_cortex_m:cpu_exception_impl"' \
-  '"@pigweed//pw_cpu_exception_cortex_m:support"' \
-  '"@pigweed//pw_cpu_exception_cortex_m:cpu_state"' \
-  '"@pigweed//pw_cpu_exception_cortex_m:util"'; do
-  grep -Fq "${upstream_exception_target}" "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {
-    echo "ERROR: SAMD21 probe omits upstream Cortex-M exception target ${upstream_exception_target}." >&2
-    exit 1
-  }
-done
-for upstream_exception_flag in \
-  '--@pigweed//pw_cpu_exception:entry_backend=@pigweed//pw_cpu_exception_cortex_m:cpu_exception' \
-  '--@pigweed//pw_cpu_exception:entry_backend_impl=@pigweed//pw_cpu_exception_cortex_m:cpu_exception_impl' \
-  '--@pigweed//pw_cpu_exception:handler_backend=@pigweed//pw_cpu_exception:basic_handler' \
-  '--@pigweed//pw_cpu_exception:support_backend=@pigweed//pw_cpu_exception_cortex_m:support'; do
-  grep -Fq -- "${upstream_exception_flag}" "${ROOT_DIR}/platforms/BUILD.bazel" || {
-    echo "ERROR: SAMD21 platform does not select upstream Cortex-M exception facade ${upstream_exception_flag}." >&2
-    exit 1
-  }
-done
-grep -Fq '"@pigweed//pw_cpu_exception_cortex_m:cpu_state"' "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {
-  echo "ERROR: SAMD21 compile probe omits upstream Cortex-M CPU state support." >&2
+# SAMD21 is Cortex-M0+ for portable API compilation only. Pigweed's
+# Cortex-M exception implementation is incompatible with this target, so do
+# not require or select those backend targets in this probe.
+if grep -E 'pw_cpu_exception(_cortex_m)?' "${ROOT_DIR}/tools/bazel/BUILD.bazel" "${ROOT_DIR}/platforms/BUILD.bazel"; then
+  echo "ERROR: SAMD21 portable probe must not select the incompatible Cortex-M exception backend." >&2
   exit 1
-}
-grep -Fq '"@pigweed//pw_cpu_exception_cortex_m:util"' "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {
-  echo "ERROR: SAMD21 compile probe omits upstream Cortex-M exception utilities." >&2
-  exit 1
-}
+fi
 grep -Fq 'name = "samd21_pigweed_portable_probe"' "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {
   echo "ERROR: SAMD21 Pigweed portable probe target is missing." >&2
   exit 1

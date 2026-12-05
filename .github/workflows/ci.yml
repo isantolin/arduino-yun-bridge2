@@ -71,9 +71,11 @@ jobs:
         with:
           submodules: recursive
       - uses: bazel-contrib/setup-bazel@0.19.2
+        if: matrix.env == 'lint' || matrix.env == 'typecheck' || matrix.env == 'codebase-auditor'
         with:
           bazelisk-version: 1.31.0
       - name: Initialize pinned Bazel before Tox protocol generation
+        if: matrix.env == 'lint' || matrix.env == 'typecheck' || matrix.env == 'codebase-auditor'
         run: bazel --version
       - uses: ./.github/actions/setup-arduino-cache
         if: matrix.env == 'cppcheck' || matrix.env == 'lint'

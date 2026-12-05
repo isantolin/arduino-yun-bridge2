@@ -298,6 +298,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - name: Download canonical generated protocol sources
+        uses: actions/download-artifact@v8
+        with:
+          name: protocol-generated-sources
+          path: build/protocol-generated
+      - name: Restore canonical generated protocol sources
+        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
@@ -439,6 +446,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - name: Download canonical generated protocol sources
+        uses: actions/download-artifact@v8
+        with:
+          name: protocol-generated-sources
+          path: build/protocol-generated
+      - name: Restore canonical generated protocol sources
+        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
@@ -499,6 +513,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - name: Download canonical generated protocol sources
+        uses: actions/download-artifact@v8
+        with:
+          name: protocol-generated-sources
+          path: build/protocol-generated
+      - name: Restore canonical generated protocol sources
+        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
       - uses: ./.github/actions/setup-ccache
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
@@ -526,32 +547,10 @@ jobs:
             curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"
           }
           arduino-cli core install arduino:avr
-      - name: Generate protocol bindings and verify they are current
+      - name: Verify canonical protocol artifact is current
         run: |
           tox -e protocol
           git diff --exit-code
-          mkdir -p build
-          protocol_paths=(
-            mcubridge/mcubridge/protocol
-            mcubridge-client-examples/mcubridge_client
-            mcubridge-library-arduino/src/protocol
-            luci-app-mcubridge/root/etc/config/mcubridge
-            luci-app-mcubridge/htdocs/luci-static/resources/view/mcubridge/config_schema.json
-            mcubridge/scripts/defaults.sh
-            tools/protocol/.mcubridge.proto.hash
-          )
-          if [ -f MODULE.bazel.lock ]; then
-            protocol_paths+=(MODULE.bazel.lock)
-          fi
-          tar --exclude='__pycache__' --exclude='*.pyc' \
-            -czf build/protocol-generated.tar.gz "${protocol_paths[@]}"
-      - name: Upload canonical generated protocol sources
-        uses: actions/upload-artifact@v7
-        with:
-          name: protocol-generated-sources
-          path: build/protocol-generated.tar.gz
-          if-no-files-found: error
-          retention-days: 1
       - name: Compile both host emulators once
         run: |
           bazel build --config=arduino_host \
@@ -702,6 +701,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - name: Download canonical generated protocol sources
+        uses: actions/download-artifact@v8
+        with:
+          name: protocol-generated-sources
+          path: build/protocol-generated
+      - name: Restore canonical generated protocol sources
+        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
@@ -1000,6 +1006,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - name: Download canonical generated protocol sources
+        uses: actions/download-artifact@v8
+        with:
+          name: protocol-generated-sources
+          path: build/protocol-generated
+      - name: Restore canonical generated protocol sources
+        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0

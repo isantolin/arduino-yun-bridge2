@@ -1010,22 +1010,21 @@ TEST_F(BridgeEdgePathsFixture, EncryptedHdlcAndSessionEdgePaths) {
   ba.setSessionKeysReady(true);
   std::array<uint8_t, 10> small_env = {};
   std::array<uint8_t, 24> exact_env = {};
-  EXPECT_FALSE(ba.invokeWriteEncryptedHdlcFrame(
-      256U, pw::span<const uint8_t>(msg_bytes, sizeof(msg_bytes))));
   // One byte past the largest payload whose counter || ciphertext || tag fits
   // the peer's RX buffer.
   std::array<uint8_t, bridge::config::RX_BUFFER_SIZE -
                           rpc::RPC_AEAD_COUNTER_SIZE - rpc::RPC_AEAD_TAG_SIZE +
                           1U>
       oversized_payload = {};
-  EXPECT_FALSE(ba.invokeWriteEncryptedHdlcFrame(1U, oversized_payload));
+  EXPECT_FALSE(ba.invokeChannelSend(pw::as_bytes(
+      pw::span<const uint8_t>(oversized_payload))).ok());
   ba.setTxAeadCounter(UINT64_MAX);
-  EXPECT_FALSE(ba.invokeWriteEncryptedHdlcFrame(
-      1U, pw::span<const uint8_t>(msg_bytes, sizeof(msg_bytes))));
+  EXPECT_FALSE(ba.invokeChannelSend(pw::as_bytes(
+      pw::span<const uint8_t>(msg_bytes, sizeof(msg_bytes)))).ok());
   ba.setTxAeadCounter(0U);
   ba.setSessionKeysReady(false);
-  EXPECT_FALSE(ba.invokeWriteEncryptedHdlcFrame(
-      1U, pw::span<const uint8_t>(msg_bytes, sizeof(msg_bytes))));
+  EXPECT_FALSE(ba.invokeChannelSend(pw::as_bytes(
+      pw::span<const uint8_t>(msg_bytes, sizeof(msg_bytes)))).ok());
 
   pw::span<uint8_t> plain_out;
   EXPECT_FALSE(ba.invokeDecryptHdlcFrame(1U, exact_env, plain_out));
@@ -1046,10 +1045,10 @@ TEST_F(BridgeEdgePathsFixture, EncryptedHdlcAndSessionEdgePaths) {
   EXPECT_FALSE(send_status.ok());
 }
 
-// Regression: the MCU now streams counter || ciphertext || tag into the HDLC
-// encoder in 32-byte chunks instead of building a frame-sized envelope on the
-// stack. The bytes on the wire must stay identical to one-shot AEAD.
-TEST_F(BridgeEdgePathsFixture, EncryptedFrameStreamingMatchesOneShotAead) {
+// Regression: AEAD transforms the RPC packet before Pigweed's upstream
+// RpcChannelOutput applies HDLC framing. The wire envelope must match one-shot
+// ChaCha20-Poly1305 exactly.
+TEST_F(BridgeEdgePathsFixture, EncryptedFrameUsesUpstreamHdlcAndMatchesOneShotAead) {
   BiStream stream;
   reset_bridge_core(Bridge, stream, 0U, "shared-key");
   auto& ba = TestAccessor::create(Bridge);
@@ -1071,8 +1070,8 @@ TEST_F(BridgeEdgePathsFixture, EncryptedFrameStreamingMatchesOneShotAead) {
   for (size_t i = 0; i < payload.size(); ++i) {
     payload[i] = static_cast<uint8_t>(i * 7U + 3U);
   }
-  EXPECT_TRUE(
-      ba.invokeWriteEncryptedHdlcFrame(rpc::RPC_HDLC_ADDRESS_RPC, payload));
+  EXPECT_TRUE(ba.invokeChannelSend(
+      pw::as_bytes(pw::span<const uint8_t>(payload))).ok());
 
   // pw::hdlc::Frame is only constructible by the Decoder, so keep the
   // decoder's Result and stop at the first complete frame.
@@ -1176,9 +1175,8 @@ class WriteBudgetStream : public Stream {
   size_t written_ = 0U;
 };
 
-// A short write at any point of the streamed frame (start, counter,
-// ciphertext chunks, tag or closing FCS/flag) must make the send fail.
-TEST_F(BridgeEdgePathsFixture, EncryptedFrameStreamingFailsOnShortWrite) {
+// A short write anywhere in the upstream HDLC frame must make the send fail.
+TEST_F(BridgeEdgePathsFixture, EncryptedFrameUpstreamHdlcFailsOnShortWrite) {
   BiStream stream;
   reset_bridge_core(Bridge, stream, 0U, "shared-key");
   auto& ba = TestAccessor::create(Bridge);
@@ -1199,8 +1197,8 @@ TEST_F(BridgeEdgePathsFixture, EncryptedFrameStreamingFailsOnShortWrite) {
   WriteBudgetStream unlimited(4096U);
   Bridge.setStream(unlimited);
   ba.setTxAeadCounter(0U);
-  EXPECT_TRUE(
-      ba.invokeWriteEncryptedHdlcFrame(rpc::RPC_HDLC_ADDRESS_RPC, payload));
+  EXPECT_TRUE(ba.invokeChannelSend(
+      pw::as_bytes(pw::span<const uint8_t>(payload))).ok());
   const size_t frame_size = unlimited.written();
   EXPECT_TRUE(frame_size > rpc::RPC_AEAD_COUNTER_SIZE + payload.size() +
                                rpc::RPC_AEAD_TAG_SIZE);
@@ -1209,15 +1207,15 @@ TEST_F(BridgeEdgePathsFixture, EncryptedFrameStreamingFailsOnShortWrite) {
     WriteBudgetStream limited(budget);
     Bridge.setStream(limited);
     ba.setTxAeadCounter(0U);
-    EXPECT_FALSE(
-        ba.invokeWriteEncryptedHdlcFrame(rpc::RPC_HDLC_ADDRESS_RPC, payload));
+    EXPECT_FALSE(ba.invokeChannelSend(
+        pw::as_bytes(pw::span<const uint8_t>(payload))).ok());
   }
 
   WriteBudgetStream exact(frame_size);
   Bridge.setStream(exact);
   ba.setTxAeadCounter(0U);
-  EXPECT_TRUE(
-      ba.invokeWriteEncryptedHdlcFrame(rpc::RPC_HDLC_ADDRESS_RPC, payload));
+  EXPECT_TRUE(ba.invokeChannelSend(
+      pw::as_bytes(pw::span<const uint8_t>(payload))).ok());
   Bridge.setStream(stream);
 }
 

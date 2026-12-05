@@ -1091,11 +1091,12 @@ TEST_F(BridgeEdgePathsFixture, EncryptedRawStreamsUseUpstreamHdlcEncoder) {
     }
     EXPECT_EQ(0, memcmp(envelope.data(), aad.data() + 1U,
                         rpc::RPC_AEAD_COUNTER_SIZE));
-    std::array<uint8_t, payload.size()> expected_ciphertext{};
+    std::array<uint8_t, 2U> expected_ciphertext{};
     std::array<uint8_t, rpc::RPC_AEAD_TAG_SIZE> expected_tag{};
     EXPECT_TRUE(rpc::security::aead_encrypt(
-        ba.txAeadKey(), nonce, aad, payload, expected_ciphertext,
-        expected_tag));
+        ba.txAeadKey(), nonce, aad,
+        pw::span<const uint8_t>(payload.data(), payload.size()),
+        expected_ciphertext, expected_tag));
     EXPECT_EQ(0, memcmp(envelope.data() + rpc::RPC_AEAD_COUNTER_SIZE,
                         expected_ciphertext.data(), payload.size()));
     EXPECT_EQ(0,
@@ -1105,12 +1106,14 @@ TEST_F(BridgeEdgePathsFixture, EncryptedRawStreamsUseUpstreamHdlcEncoder) {
   };
 
   ba.setTxAeadCounter(0U);
-  ASSERT_TRUE(Bridge.sendConsoleStream(payload));
+  ASSERT_TRUE(Bridge.sendConsoleStream(
+      pw::span<const uint8_t>(payload.data(), payload.size())));
   verify_frame(rpc::RPC_HDLC_ADDRESS_CONSOLE);
 
   stream.clear();
   ba.setTxAeadCounter(0U);
-  ASSERT_TRUE(Bridge.sendLogStream(payload));
+  ASSERT_TRUE(Bridge.sendLogStream(
+      pw::span<const uint8_t>(payload.data(), payload.size())));
   verify_frame(rpc::RPC_HDLC_ADDRESS_LOG);
 }
 

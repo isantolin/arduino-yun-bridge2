@@ -195,7 +195,7 @@ class TestAccessor : public BridgeClass {
     return _hdlc_decoder.Process(static_cast<pw::ByteSpan::element_type>(byte));
   }
   pw::Status invokeChannelSend(pw::ConstByteSpan packet) {
-    return _rpc_channel_output.Send(packet);
+    return _aead_rpc_channel_output.Send(packet);
   }
 };
 

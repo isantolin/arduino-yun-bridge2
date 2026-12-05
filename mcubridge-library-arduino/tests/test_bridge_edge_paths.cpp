@@ -1065,7 +1065,7 @@ TEST_F(BridgeEdgePathsFixture, EncryptedFrameUsesUpstreamHdlcAndMatchesOneShotAe
   stream.clear();
   constexpr uint64_t kPreviousCounter = 41U;
   ba.setTxAeadCounter(kPreviousCounter);
-  // Spans several 32-byte chunks and ends with a partial chunk.
+  // Exercise a full-size encrypted RPC payload.
   std::array<uint8_t, 100> payload = {};
   for (size_t i = 0; i < payload.size(); ++i) {
     payload[i] = static_cast<uint8_t>(i * 7U + 3U);
@@ -1190,7 +1190,7 @@ TEST_F(BridgeEdgePathsFixture, EncryptedFrameUpstreamHdlcFailsOnShortWrite) {
                        rpc_pb_LinkSync_fields, sync);
   EXPECT_TRUE(ba.isSessionKeysReady());
 
-  // 40 bytes: two ciphertext chunks plus the tag.
+  // 40-byte RPC packet plus AEAD envelope.
   std::array<uint8_t, 40> payload = {};
   payload.fill(0x11U);
 

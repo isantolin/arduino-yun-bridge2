@@ -43,8 +43,8 @@ async def test_cloud_file_write_asserts_serial(
 ) -> None:
     _service, _state, serial = service_setup
     serial.transfer_write = AsyncMock()
-    await serial.transfer_write(0x4D454741, b"new_data")
-    serial.transfer_write.assert_awaited_once_with(0x4D454741, b"new_data")
+    await serial.transfer_write(0x1001, b"new_data")
+    serial.transfer_write.assert_awaited_once_with(0x1001, b"new_data")
     serial.invoke_rpc.assert_not_called()
     serial.send_rpc_message.assert_not_called()
 

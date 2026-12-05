@@ -537,11 +537,11 @@ bridge::services::unregisterPlatformTransferHandler(_transfer_service);
   _unregisterRpcServices();
 }
 
-pw::Status BridgeClass::RpcChannelOutput::Send(pw::ConstByteSpan packet) {
+pw::Status BridgeClass::AeadRpcChannelOutput::Send(pw::ConstByteSpan packet) {
   if (bridge_._stream == nullptr) return pw::Status::Unavailable();
 
   const auto send_packet = [this](pw::ConstByteSpan payload) {
-    const pw::Status status = hdlc_output_.Send(payload);
+    const pw::Status status = pw::hdlc::RpcChannelOutput::Send(payload);
     if (status.ok()) g_metric_tx_frames.Increment();
     return status;
   };

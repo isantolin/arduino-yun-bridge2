@@ -294,7 +294,7 @@ for platform_source in \
   "src/hal/backends/platform_host.cpp" \
   "src/hal/backends/platform_avr.cpp" \
   "src/hal/backends/platform_esp32.cpp"; do
-  grep -Fq "\\"${platform_source}\\"" "${BRIDGE_BUILD}" || {
+  grep -Fq "${platform_source}" "${BRIDGE_BUILD}" || {
     echo "ERROR: Bazel does not select the HAL platform source ${platform_source}." >&2
     exit 1
   }

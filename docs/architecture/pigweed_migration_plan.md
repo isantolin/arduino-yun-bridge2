@@ -362,10 +362,10 @@ Esta sección agrega los pendientes verificados contra el HEAD de PR #177 (`9bb7
 
 ### 6. ETL → Pigweed: retirada de dependencias y controles residuales
 
-- **Estado de código en PR #177:** el target Bazel ya no declara `@etl`; la FSM MCU está implementada como `bridge::fsm::BridgeFsm` con transiciones explícitas. El check `tools/ci/check_avr_pigweed_upstream_only.sh` ya inspecciona firmware, ejemplos, tests y stubs para impedir includes/símbolos ETL.
+- **Estado de código en PR #177:** el target Bazel ya no declara `@etl`; la FSM MCU está implementada como `bridge::fsm::BridgeFsm` con transiciones explícitas. El check `tools/ci/check_avr_pigweed_upstream_only.sh` inspecciona firmware, ejemplos, tests, stubs y fuentes/targets C++ de `third_party/avr_pigweed_port`, además de los metadatos de dependencias, para impedir includes/símbolos ETL.
 - **Limpieza completada en esta actualización:** se retiró ETL de las tres instalaciones Arduino CLI del workflow CI; se eliminó `Embedded_Template_Library` de `requirements/runtime.toml`; se quitó el mapeo `ETL_VERSION` del sincronizador; el check de arquitectura ahora también inspecciona manifiesto, sincronizador y workflow; se añadió una prueba para impedir que ETL vuelva a entrar como dependencia de build/CI.
 - **Configuración y documentación sincronizadas:** se quitaron macros e include paths ETL de los archivos clangd, el namespace ETL de la configuración clang-tidy, las reglas/documentos que recomendaban APIs ETL y las afirmaciones de uso de ETL en README, SECURITY, PROTOCOL y manual de seguridad.
-- **Criterio de cierre:** el check reforzado y los tests de sincronización deben pasar en CI. Las referencias históricas dentro de este plan pueden mencionar ETL para explicar la migración; no son dependencias de compilación. No reintroducir ETL para resolver una incompatibilidad: usar APIs upstream de Pigweed o C++ disponibles y compatibles con el target.
+- **Criterio de cierre:** el check reforzado y los tests de sincronización deben pasar en CI, incluido el barrido del AVR port y la detección del include umbrella `Embedded_Template_Library`. Las referencias históricas dentro de este plan pueden mencionar ETL para explicar la migración; no son dependencias de compilación. No reintroducir ETL para resolver una incompatibilidad: usar APIs upstream de Pigweed o C++ disponibles y compatibles con el target.
 
 ### Orden de ejecución y gates
 

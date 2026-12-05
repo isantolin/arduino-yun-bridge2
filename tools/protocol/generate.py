@@ -647,6 +647,7 @@ def _generation_input_paths(args: Any, proto_path: Path, repo_root: Path) -> lis
     ]
     for extra_input in (
         repo_root / "MODULE.bazel.lock",
+        repo_root / ".bazelrc",
         repo_root / ".bazelversion",
         repo_root / "VERSION",
     ):

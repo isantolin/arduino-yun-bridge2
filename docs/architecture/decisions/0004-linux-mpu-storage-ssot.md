@@ -1,6 +1,6 @@
 # ADR-0004: Filesystem de Linux MPU como SSOT de Almacenamiento Común
 
-- **Estado:** Accepted (aprobado); modificado por [ADR-0007](0007-cloud-eeprom-access-and-persistent-storage.md)
+- **Estado:** Accepted (aprobado); el acceso de aplicación a EEPROM por `pw_transfer` queda retirado por [ADR-0009](0009-retire-eeprom-transfer-resource.md)
 - **Fecha:** 2026-11-15
 - **Responsables de la decisión:** mantenedor del repositorio
 - **Contexto:** PR #85 / Arquitectura McuBridge 2
@@ -39,9 +39,9 @@ Se adopta formalmente la **Opción 1**:
    * Toda sincronización remota de archivos entre clientes, Gateway central y dispositivos edge opera **exclusivamente mediante streaming `pw_transfer` contra `FileTransferService`** (`PushToLinux` / `FetchFromLinux`).
    * Se prohíben y extirpan los métodos unarios legados que transportaban archivos completos en payloads Protobuf (`FileWrite`, `FileRead`).
 
-4. **Delimitación de la EEPROM de Hardware:**
-   * La EEPROM interna de 4 KiB del ATmega2560 (recurso fijo `0x4D454741`) permanece accesible vía `pw_transfer` como un recurso de hardware nativo de bajo nivel para compatibilidad de proyectos AVR (y, según ADR-0007, también desde la nube con permisos `eeprom_read`/`eeprom_write`), pero **no** constituye el modelo general de almacenamiento de la plataforma. El recurso expone los primeros 4.080 bytes; los últimos 16 bytes guardan el epoch de arranque del handshake ([ADR-0005](0005-mcu-contributed-handshake-nonce.md)).
-   * Excepción acotada: el epoch de arranque de ADR-0005 es el único estado persistente propio del MCU (AVR: 16 bytes de EEPROM; SAMD21: dos filas NVM vía `FlashStorage`, una escritura por arranque). No es almacenamiento de aplicación y no contradice esta decisión.
+4. **EEPROM interna y estado de seguridad:**
+   * La EEPROM del ATmega2560 no se expone como recurso de aplicación ni como almacenamiento genérico de `pw_transfer`. No existe API de lectura/escritura remota de la EEPROM.
+   * La única utilización AVR que permanece es el boot epoch protegido de ADR-0005, necesario para la frescura del nonce MCU. No forma parte del almacenamiento de aplicación y no se publica como recurso de transferencia.
 
 ---
 
@@ -49,7 +49,7 @@ Se adopta formalmente la **Opción 1**:
 
 * **Filesystem emulado en la memoria interna de cada MCU** (EEPROM emulada, LittleFS/NVS): descartada por desgaste de Flash, bloqueos de 20–100 ms en borrados y capacidades incompatibles entre arquitecturas.
 * **Almacenamiento externo en el MCU (tarjeta SD por SPI):** depende del hardware de cada placa y duplica la validación de rutas y cuotas que ya hace el MPU.
-* **Quitar el acceso a la EEPROM AVR:** descartada para mantener compatibilidad con proyectos AVR existentes; queda como recurso de hardware, no como contrato de almacenamiento.
+* **Exponer la EEPROM AVR mediante `pw_transfer`:** retirada por ADR-0009; el acceso de aplicación amplía superficie de escritura, desgaste y latencia, y no es necesario para el contrato común de archivos.
 
 ---
 
@@ -61,7 +61,7 @@ Se adopta formalmente la **Opción 1**:
 * **Contrato Homogéneo para la Nube:** La interfaz de transferencia de archivos para clientes y Gateway es idéntica independientemente del MCU conectado.
 
 ### Negativas / Mitigaciones
-* **Dependencia del MPU para persistencia:** Si el MPU Linux está apagado o en arranque, el MCU solo puede retener datos temporalmente en su SRAM (o en su EEPROM física si es AVR).
+* **Dependencia del MPU para persistencia:** Si el MPU Linux está apagado o en arranque, el MCU solo puede retener datos temporalmente en SRAM; la EEPROM AVR queda reservada al estado interno del handshake.
 * *Mitigación:* Para el caso de uso del Bridge, el MCU y el MPU están acoplados en la misma placa; el enlace HDLC sincroniza el estado (`LinkSync`) antes de habilitar el intercambio de datos.
 
 ---
@@ -69,6 +69,7 @@ Se adopta formalmente la **Opción 1**:
 ## 5. Relacionados
 
 * [ADR-0002](0002-pigweed-hdlc-rpc-migration.md): migración a Pigweed HDLC/RPC (`pw_transfer`).
-* [ADR-0007](0007-cloud-eeprom-access-and-persistent-storage.md): acceso desde la nube a la EEPROM y almacenamiento persistente.
+* [ADR-0007](0007-cloud-eeprom-access-and-persistent-storage.md): persistencia Linux y autorización cloud; su etapa E5 de acceso EEPROM está retirada.
+* [ADR-0009](0009-retire-eeprom-transfer-resource.md): retiro del recurso EEPROM de `pw_transfer`.
 * [ADR-0005](0005-mcu-contributed-handshake-nonce.md): reserva de 16 bytes de EEPROM AVR y epoch SAMD21 para el nonce del MCU.
-* [`docs/architecture/pw-transfer-integration.md`](../pw-transfer-integration.md): recurso EEPROM `0x4D454741` y frontera de transferencia de archivos.
+* [`docs/architecture/pw-transfer-integration.md`](../pw-transfer-integration.md): transferencia de archivos con upstream `pw_transfer`, sin recurso EEPROM.

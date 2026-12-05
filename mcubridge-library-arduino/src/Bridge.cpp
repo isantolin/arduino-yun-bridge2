@@ -1,6 +1,6 @@
 #define PW_LOG_MODULE_NAME "BRG"
 
-#include <string_view>
+#include <string.h>
 #include "Bridge.h"
 
 #include <pw_assert/assert.h>
@@ -609,12 +609,13 @@ void BridgeClass::begin(uint32_t baudrate, const char* secret) {
   _shared_secret.clear();
   bool secret_too_long = false;
   if (secret != nullptr) {
-    const std::string_view s(secret);
-    if (s.size() > _shared_secret.capacity()) {
+    const size_t secret_length = strlen(secret);
+    if (secret_length > _shared_secret.capacity()) {
       secret_too_long = true;
     } else {
-      const auto data_ptr = reinterpret_cast<const uint8_t*>(s.data());
-      _shared_secret.assign(data_ptr, data_ptr + s.size());
+      const uint8_t* const data_ptr =
+          reinterpret_cast<const uint8_t*>(secret);
+      _shared_secret.assign(data_ptr, data_ptr + secret_length);
     }
   }
   bridge::hal::init();

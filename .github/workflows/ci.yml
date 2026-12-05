@@ -155,6 +155,13 @@ jobs:
         run: |
           bazel mod deps --lockfile_mode=update
           bazel mod deps --lockfile_mode=error
+      - name: Archive resolved per-run Bzlmod lockfile
+        uses: actions/upload-artifact@v7
+        with:
+          name: bazel-module-lockfile-resolved
+          path: MODULE.bazel.lock
+          if-no-files-found: error
+          retention-days: 90
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -170,13 +177,6 @@ jobs:
           //mcubridge-library-arduino:bridge_firmware_mega2560
           //mcubridge-library-arduino:pw_transfer_compile_probe
           @avr_pigweed_port//:avr_stdlib_probe_mega2560
-      - name: Archive resolved per-run Bzlmod lockfile
-        uses: actions/upload-artifact@v7
-        with:
-          name: bazel-module-lockfile-resolved
-          path: MODULE.bazel.lock
-          if-no-files-found: error
-          retention-days: 90
       - name: Export ELF resource, tokenizer, and stack reports
         run: >-
           tox -e bazel-firmware-reports --

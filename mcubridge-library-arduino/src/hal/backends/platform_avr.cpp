@@ -4,7 +4,6 @@
 
 #include <Arduino.h>
 #include <EEPROM.h>
-#include <avr/pgmspace.h>
 #include <pw_platform_avr/platform.h>
 
 #include <stdint.h>
@@ -105,26 +104,7 @@ bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
 }
 
 void fillBoardName(rpc_pb_Capabilities& caps) {
-#if defined(ARDUINO_AVR_MEGA2560) || defined(ARDUINO_AVR_MEGA)
-#define BRIDGE_BOARD_NAME "MEGA2560"
-#elif defined(ARDUINO_AVR_YUN)
-#define BRIDGE_BOARD_NAME "YUN"
-#elif defined(ARDUINO_AVR_LEONARDO)
-#define BRIDGE_BOARD_NAME "LEONARDO"
-#elif defined(ARDUINO_AVR_UNO)
-#define BRIDGE_BOARD_NAME "UNO"
-#else
-#define BRIDGE_BOARD_NAME "GENERIC"
-#endif
-  static const char board_name[] PROGMEM = BRIDGE_BOARD_NAME;
-  const size_t board_name_size = sizeof(board_name) - 1U;
-  const size_t caps_size = sizeof(caps.board_name) - 1U;
-  const size_t length = std::min(board_name_size, caps_size);
-  for (size_t i = 0; i < length; ++i) {
-    caps.board_name[i] = static_cast<char>(pgm_read_byte(&board_name[i]));
-  }
-  caps.board_name[length] = '\0';
-#undef BRIDGE_BOARD_NAME
+  pw::platform::avr::CopyBoardName(caps.board_name, sizeof(caps.board_name));
 }
 
 bool hasHardwareSerial1() { return pw::platform::avr::HasHardwareSerial1(); }

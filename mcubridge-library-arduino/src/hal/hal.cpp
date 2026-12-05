@@ -89,7 +89,7 @@ bool run_power_on_self_tests_impl() {
   // or sentinel is already invalid.
   if (!checkStackOverflow()) return false;
 
-  const bool sram_probe_ok = platform::runSramMarchTest();
+  const bool sram_probe_ok = platform::runSramScratchProbe();
 #if BRIDGE_ENABLE_POST_TESTS
   const bool crypto_ok = rpc::security::run_cryptographic_self_tests();
 #else

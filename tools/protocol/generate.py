@@ -853,6 +853,9 @@ def main(
         missing_str = ", ".join(map(str, missing_outputs))
         raise RuntimeError(f"Protocol generation did not create expected artifacts: {missing_str}")
 
+    # Bazel may materialize or normalize the module lock while resolving
+    # toolchains. Fingerprint the final resolved graph, not the pre-build file.
+    _, hash_file, current_hash = check_incremental_build(args, version, repo_root=REPO_ROOT)
     hash_file.write_text(current_hash, encoding="utf-8")
 
 

@@ -701,15 +701,15 @@ pw::ByteSpan BridgeClass::_mutableHdlcFrameData(
   // so frame.data() points into this instance's mutable receive storage.
   const pw::ConstByteSpan frame_data = frame.data();
   const uintptr_t storage_begin =
-      reinterpret_cast<uintptr_t>(_hdlc_rx_storage.data());
+      reinterpret_cast<uintptr_t>(_hdlc_rx_storage);
   const uintptr_t frame_begin =
       reinterpret_cast<uintptr_t>(frame_data.data());
   PW_ASSERT(frame_begin >= storage_begin);
   const uintptr_t frame_offset = frame_begin - storage_begin;
-  PW_ASSERT(frame_offset <= _hdlc_rx_storage.size());
+  PW_ASSERT(frame_offset <= sizeof(_hdlc_rx_storage));
   const size_t offset = static_cast<size_t>(frame_offset);
-  PW_ASSERT(frame_data.size() <= _hdlc_rx_storage.size() - offset);
-  return {_hdlc_rx_storage.data() + offset, frame_data.size()};
+  PW_ASSERT(frame_data.size() <= sizeof(_hdlc_rx_storage) - offset);
+  return {_hdlc_rx_storage + offset, frame_data.size()};
 }
 
 void BridgeClass::_serialTask() {
@@ -936,8 +936,8 @@ bool BridgeClass::_decryptHdlcFrame(uint64_t address,
     return false;
   }
 
-  std::array<uint8_t, rpc::RPC_AEAD_NONCE_SIZE> nonce = {};
-  std::array<uint8_t, 1U + rpc::RPC_AEAD_COUNTER_SIZE> aad = {};
+  uint8_t nonce[rpc::RPC_AEAD_NONCE_SIZE] = {};
+  uint8_t aad[1U + rpc::RPC_AEAD_COUNTER_SIZE] = {};
   aad[0] = static_cast<uint8_t>(address);
   for (size_t i = 0; i < rpc::RPC_AEAD_COUNTER_SIZE; ++i) {
     nonce[i + 4U] = envelope[i];
@@ -954,14 +954,14 @@ bool BridgeClass::_decryptHdlcFrame(uint64_t address,
   // wolfCrypt authenticates the ciphertext before overwriting it with
   // plaintext, avoiding a second RX_BUFFER_SIZE allocation on the AVR.
   const bool decrypted = rpc::security::aead_decrypt(
-      pw::span<const uint8_t>(_session_aead_keys.data(),
+      pw::span<const uint8_t>(_session_aead_keys,
                               rpc::RPC_AEAD_KEY_SIZE),
-      pw::span<const uint8_t>(nonce), pw::span<const uint8_t>(aad),
+      pw::span<const uint8_t>(nonce, sizeof(nonce)), pw::span<const uint8_t>(aad, sizeof(aad)),
       pw::span<const uint8_t>(ciphertext, ciphertext_size),
       pw::span<const uint8_t>(tag, rpc::RPC_AEAD_TAG_SIZE),
       pw::span<uint8_t>(ciphertext, ciphertext_size));
-  rpc::security::secure_zero(pw::span<uint8_t>(nonce));
-  rpc::security::secure_zero(pw::span<uint8_t>(aad));
+  rpc::security::secure_zero(pw::span<uint8_t>(nonce, sizeof(nonce)));
+  rpc::security::secure_zero(pw::span<uint8_t>(aad, sizeof(aad)));
   if (!decrypted) {
     return false;
   }
@@ -1283,7 +1283,7 @@ void BridgeClass::_handleLinkSync(const rpc_pb_LinkSync& request,
         response_tag_ok && rpc::security::derive_session_keys(
                                pw::span<const uint8_t>(_shared_secret),
                                host_nonce, pw::span<const uint8_t>(mcu_nonce),
-                               pw::span<uint8_t>(_session_aead_keys));
+                               pw::span<uint8_t>(_session_aead_keys, sizeof(_session_aead_keys)));
     if (!session_keys_ok) {
       _clearLinkSession();
       _fsm.receive(bridge::fsm::Event::kHandshakeFailed);

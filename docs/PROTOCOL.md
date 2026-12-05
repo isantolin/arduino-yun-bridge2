@@ -104,12 +104,13 @@ python3 tools/protocol/generate.py \
   --py-client mcubridge-client-examples/mcubridge_client/protocol.py
 ```
 
-…se regeneran los bindings de enums/constantes y el catálogo `PW_SERVICES` / `OPERATIONS`. Además, el generador produce artefactos protobuf para ambos lados:
+…se regeneran los bindings de enums/constantes y el catálogo `PW_SERVICES` / `OPERATIONS`. El generador ejecuta los targets canónicos de Bazel: reglas upstream de Pigweed para Nanopb y stubs `pw_rpc`, y la regla upstream de Protobuf para módulos Python y stubs de tipos. Los templates del proyecto siguen produciendo metadatos y constantes específicos del Bridge.
 
-- **Python:** módulos de mensajes `mcu_wire_pb2.py`, `config_schema_pb2.py`, `cloud_gateway_pb2.py`, stubs `.pyi`, descriptores Pigweed RPC y el módulo `protocol.py`.
-- **C++ (nanopb/protobuf):** cabeceras de protocolo `rpc_protocol.h` y `rpc_hw_config.h`, junto con las cabeceras Nanopb `mcu_wire.pb.h`/`.c` y `config_schema.pb.h`/`.c` (estáticas, Zero-Heap, sin asignación dinámica de memoria en runtime). La deserialización utiliza `pb_decode_noinit` (Nanopb 0.4.9.1) para eliminar limpiezas `memset` redundantes en estructuras pre-inicializadas de memoria estática.
+- **Python:** módulos `mcu_wire_pb2.py`, `config_schema_pb2.py`, `cloud_gateway_pb2.py`, `gateway_control_pb2.py`, stubs `.pyi`, descriptores Pigweed RPC y el módulo `protocol.py`.
+- **C++ (Nanopb/Pigweed):** `rpc_protocol.h`, `rpc_hw_config.h`, `mcu_wire.pb.h/.c`, `config_schema.pb.h/.c` y el stub upstream `mcu_wire.rpc.pb.h`. La serialización MCU usa Nanopb y sus opciones estáticas; Bazel firmware y Gateway consumen los outputs directamente desde el árbol de build.
+- **Arduino CLI:** el generador puede copiar temporalmente los mismos outputs Bazel al directorio de la biblioteca para compilar sketches; esas copias son derivadas, ignoradas por Git y no deben editarse ni commitearse.
 
-Todos los artefactos generados deben commitearse en el mismo cambio.
+Buf se conserva para formato y comprobación de compatibilidad del schema; no ejecuta generación de bindings. No se usa un plugin protoc propio ni una segunda ruta manual de Nanopb.
 
 Este documento actúa además como **contrato normativo** de direccionalidad y semántica (ACK/RESP). Si el comportamiento real difiere, se considera un bug: hay que ajustar implementación  + este documento.
 

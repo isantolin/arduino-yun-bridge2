@@ -58,7 +58,7 @@ def test_etl_is_absent_from_runtime_build_and_ci_dependencies() -> None:
     assert "ETL" in checker.read_text(encoding="utf-8")
 
 
-def test_nanopb_c_runtime_is_owned_by_avr_port_bzlmod() -> None
+def test_nanopb_c_runtime_is_owned_by_avr_port_bzlmod() -> None:
     manifest = sync_runtime_deps.load_manifest()
     nanopb_generator = next(dep for dep in manifest.runtime if dep["name"] == "nanopb")
     protobuf = next(dep for dep in manifest.runtime if dep["name"] == "protobuf")

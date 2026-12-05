@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <string.h>
+#include <utility>
 
 #include "Bridge.h"
 
@@ -1215,7 +1216,7 @@ void BridgeClass::_handlePinSubscribe(
     it->last_report_ms = 0;
   }
 
-  _pin_stream_writer.emplace(static_cast<decltype(writer)&&>(writer));
+  _pin_stream_writer.emplace(std::move(writer));
   const bool any_active = std::any_of(
       _pin_subscriptions.begin(), _pin_subscriptions.end(),
       [](const PinSubscription& sub) { return sub.active; });

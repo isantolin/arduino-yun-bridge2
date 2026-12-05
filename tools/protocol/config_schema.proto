@@ -519,6 +519,7 @@ message Constants {
     (py_type) = "int",
     (client_constant) = true
   ];
+  // Retired by ADR-0009. Keep these published identifiers unavailable for reuse.
   reserved 93, 94;
   reserved "eeprom_transfer_resource_id", "eeprom_resource_max_bytes";
   // ADR-0007 (E6): read-only MCU resource ("UPLD") for MCU -> Linux uploads.
@@ -729,6 +730,7 @@ message TopicAuthorization {
   bool spi_config = 23;
   bool clock_sync = 24;
   bool gpio_subscribe = 25;
+  // Retired by ADR-0009. EEPROM application storage is no longer cloud-addressable.
   reserved 26, 27;
   reserved "eeprom_read", "eeprom_write";
 }

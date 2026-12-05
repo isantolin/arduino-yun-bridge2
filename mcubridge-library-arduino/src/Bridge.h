@@ -267,6 +267,7 @@ class BridgeClass {
   void _notifyObservers(bridge::SystemEvent event);
   pw::ByteSpan _mutableHdlcFrameData(const pw::hdlc::Frame& frame);
   void _handleReceivedHdlcFrame(const pw::hdlc::Frame& frame);
+  bool _writeHdlcFrame(uint64_t address, pw::span<const uint8_t> data);
   bool _decryptHdlcFrame(uint64_t address, pw::span<uint8_t> envelope,
                          pw::span<uint8_t>& plaintext);
   void _clearLinkSession();

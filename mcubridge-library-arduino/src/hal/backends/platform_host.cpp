@@ -3,6 +3,10 @@
 #if !defined(ARDUINO_ARCH_AVR) && !defined(ARDUINO_ARCH_ESP32)
 
 #include <stdlib.h>
+
+#include <algorithm>
+#include <array>
+
 #include <pw_bytes/endian.h>
 
 #include "protocol/rpc_protocol.h"
@@ -28,12 +32,13 @@ bool checkStackBoundary() { return true; }
 StackWatermark getStackWatermark() { return {0U, 0U}; }
 
 bool runSramMarchTest() {
-  uint8_t march_probe[32] = {};
-  static constexpr uint8_t patterns[] = {0x55, 0xAA, 0x00, 0xFF};
+  std::array<uint8_t, 32> march_probe{};
+  constexpr std::array<uint8_t, 4> patterns{{0x55, 0xAA, 0x00, 0xFF}};
   for (uint8_t pattern : patterns) {
-    for (uint8_t& value : march_probe) value = pattern;
-    for (uint8_t value : march_probe) {
-      if (value != pattern) return false;
+    std::fill(march_probe.begin(), march_probe.end(), pattern);
+    if (!std::all_of(march_probe.begin(), march_probe.end(),
+                     [pattern](uint8_t value) { return value == pattern; })) {
+      return false;
     }
   }
   return true;
@@ -47,13 +52,13 @@ bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
   if (out.size() != rpc::RPC_HANDSHAKE_NONCE_LENGTH) return false;
   static uint64_t handshakes = 0U;
   static_assert(rpc::RPC_HANDSHAKE_NONCE_LENGTH == sizeof(uint64_t) * 2U);
-  uint8_t counter_block[rpc::RPC_HANDSHAKE_NONCE_LENGTH] = {};
+  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> counter_block{};
   pw::bytes::CopyInOrder(pw::endian::big, uint64_t{0U}, counter_block.data());
   pw::bytes::CopyInOrder(pw::endian::big, handshakes,
                          counter_block.data() + sizeof(uint64_t));
   ++handshakes;
   return rpc::security::derive_mcu_nonce(
-      secret, pw::span<const uint8_t>(counter_block, sizeof(counter_block)), out);
+      secret, pw::span<const uint8_t>(counter_block.data(), counter_block.size()), out);
 }
 
 void fillBoardName(rpc_pb_Capabilities& caps) {
@@ -64,8 +69,8 @@ void fillBoardName(rpc_pb_Capabilities& caps) {
 #endif
   const size_t board_name_size = sizeof(board_name) - 1U;
   const size_t caps_size = sizeof(caps.board_name) - 1U;
-  const size_t length = board_name_size < caps_size ? board_name_size : caps_size;
-  for (size_t i = 0; i < length; ++i) caps.board_name[i] = board_name[i];
+  const size_t length = std::min(board_name_size, caps_size);
+  std::copy_n(board_name, length, caps.board_name);
   caps.board_name[length] = '\0';
 }
 

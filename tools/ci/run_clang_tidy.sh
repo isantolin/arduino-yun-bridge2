@@ -7,12 +7,7 @@ cd "${ROOT_DIR}"
 # Generate compile commands per configured platform. The aggregate target also
 # resolves ESP32-S3 and therefore requires the Xtensa SDK/toolchain, which is
 # intentionally provisioned only in its dedicated CI job.
-for target in \
-    //:gateway_compile_commands \
-    //:arduino_compile_commands \
-    //:avr_compile_commands; do
-  bazel run "${target}" -- --verbose
-done
+bazel run //:compile_commands_ci -- --verbose
 
 # Include ESP32-S3 only when its hermetic Xtensa toolchain is present (for
 # example, after the dedicated toolchain-provisioning step in CI).

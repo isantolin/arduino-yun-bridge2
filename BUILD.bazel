@@ -64,6 +64,15 @@ pw_compile_commands_generator(
 )
 
 pw_compile_commands_generator(
+    name = "compile_commands_ci",
+    deps = [
+        ":arduino_compile_commands",
+        ":avr_compile_commands",
+        ":gateway_compile_commands",
+    ],
+)
+
+pw_compile_commands_generator(
     name = "compile_commands",
     deps = [
         ":arduino_compile_commands",

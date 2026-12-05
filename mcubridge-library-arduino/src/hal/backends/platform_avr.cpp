@@ -14,6 +14,7 @@
 #include "config/bridge_config.h"
 #include "protocol/rpc_protocol.h"
 #include "security/security.h"
+#include "hal/hal_internal.h"
 
 extern "C" {
 extern char* __brkval;
@@ -109,12 +110,13 @@ bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
     epoch_loaded = true;
   }
   static_assert(rpc::RPC_HANDSHAKE_NONCE_LENGTH == sizeof(uint64_t) * 2U);
-  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> counter_block{};
+  uint8_t counter_block[rpc::RPC_HANDSHAKE_NONCE_LENGTH] = {};
   pw::bytes::CopyInOrder(pw::endian::big, epoch, counter_block.data());
   pw::bytes::CopyInOrder(pw::endian::big, handshakes,
                          counter_block.data() + sizeof(uint64_t));
   ++handshakes;
-  return rpc::security::derive_mcu_nonce(secret, counter_block, out);
+  return rpc::security::derive_mcu_nonce(
+      secret, pw::span<const uint8_t>(counter_block, sizeof(counter_block)), out);
 }
 
 void fillBoardName(rpc_pb_Capabilities& caps) {
@@ -156,5 +158,11 @@ bool hasHardwareSerial1() {
 }
 
 }  // namespace bridge::hal::platform
+
+namespace bridge::hal {
+bool run_power_on_self_tests() {
+  return internal::run_power_on_self_tests_impl();
+}
+}  // namespace bridge::hal
 
 #endif  // ARDUINO_ARCH_AVR

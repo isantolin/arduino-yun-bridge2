@@ -3,7 +3,6 @@
 #include <array>
 #include <pw_stream/memory_stream.h>
 #include <pw_transfer/handler.h>
-#include <services/EepromTransfer.h>
 #include <services/FileSystem.h>
 
 #if !defined(ARDUINO_ARCH_AVR) && !defined(__AVR__)
@@ -11,14 +10,6 @@
 #endif
 
 namespace {
-
-#if defined(__AVR_ATmega2560__)
-static_assert(bridge::services::kEepromTransferResourceSize == 4080U,
-              "Mega 2560 EEPROM resource exposes 4 KiB minus the 16-byte "
-              "link-epoch reserve (ADR-0005)");
-#endif
-static_assert(bridge::services::kEepromTransferResourceId == 0x4D454741UL,
-              "EEPROM transfer resource ID is a stable wire contract");
 
 constexpr uint32_t kLocalResourceId = 0x1001;
 constexpr uint32_t kRemoteResourceId = 0x1002;

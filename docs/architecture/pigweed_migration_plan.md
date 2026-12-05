@@ -378,24 +378,24 @@ Esta sección agrega los pendientes verificados contra el HEAD de PR #177 (`9bb7
 
 No cerrar un punto por tener un target, una fuente o una prueba de compilación parcial. Cada gate requiere build/link del artefacto que corresponda y tests de comportamiento; la validación física se registra aparte.
 
-### 7. C++ standard library en firmware AVR: deuda separada de ETL
+### 7. Consolidación de C++ standard library + Pigweed
 
-La retirada de ETL no demuestra por sí sola que el firmware cumpla la restricción Zero-STL. La auditoría del código actual de PR #177 encontró usos directos de biblioteca estándar en fuentes compartidas que compilan para AVR:
+**Objetivo: consolidar STL, no eliminarla.** La presencia de `std::array`, `std::string_view`, algoritmos estándar u otros componentes de la biblioteca estándar no constituye por sí misma una deuda. La migración debe eliminar implementaciones y dependencias duplicadas, mantener una política coherente entre plataformas y usar Pigweed cuando aporte una abstracción de sistema embebido superior o ya sea la API canónica del proyecto.
 
-- Bridge.h / Bridge.cpp: std::array, <algorithm>, std::string_view, std::move y algoritmos min/max/copy_n/find_if/for_each/any_of/clamp.
-- security.cpp: numerosos std::array, <algorithm> y operaciones de copia/comparación sobre buffers criptográficos y KATs PROGMEM.
-- FileSystem.cpp: std::optional<pw::stream::MemoryReader>; FileSystem.h, DataStore, Process y HAL: std::string_view.
-- Console.cpp y Mailbox.cpp: <algorithm> y std::min.
+**Estado observado en PR #177:**
+- `Bridge.h` / `Bridge.cpp` usan tipos estándar como `std::array` y `std::string_view`, además de algoritmos de `<algorithm>`.
+- La integración AVR declara un único módulo `@avr_libstdcpp` procedente del AVR port; el firmware Mega lo incorpora explícitamente. Este es el punto de centralización que debe validarse, no reemplazarse por implementaciones propias.
+- Pigweed aporta contenedores y vistas como `pw::span`, `pw::Vector`, `pw::InlineQueue`, `pw::IntrusiveForwardList` y `pw::InlineFunction`. Deben conservarse donde ya son contratos Pigweed o donde sus límites/capacidades son relevantes.
+- La auditoría de dependencias y el grafo real de Bazel todavía deben demostrar que no se mezclan runtimes, headers o ABI incompatibles entre toolchains.
 
-Estos usos son una deuda detectada, no una dependencia ETL residual. Aunque varios tipos son header-only y no asignan heap, siguen siendo STL y contradicen la restricción AVR declarada.
+**Trabajo pendiente de consolidación:**
+1. Inventariar los usos de STL, Pigweed y cualquier tipo/algoritmo duplicado en Bridge, AVR port, Gateway y tests, separando código de producción de herramientas y pruebas host.
+2. Definir una política por responsabilidad: STL para abstracciones estándar adecuadas y soportadas por cada toolchain; Pigweed para APIs y estructuras propias del ecosistema Pigweed; evitar aliases, wrappers o contenedores paralelos que solo repliquen cualquiera de las dos.
+3. Verificar la implementación real de AVR libstdc++ y sus headers, símbolos, ABI y dependencias transitivas con el toolchain fijado. No asumir que toda API disponible en host existe o es viable en AVR.
+4. Revisar contenedores dinámicos por su política de asignación y capacidad, no por pertenecer a STL. Mantener almacenamiento acotado en firmware donde lo exija el contrato de memoria; permitir STL dinámica en Gateway/host cuando corresponda.
+5. Centralizar versiones, flags C++ y selección de toolchains en Bzlmod/Bazel. El Bridge y el AVR port deben consumir la misma integración estándar sin copias ni configuraciones divergentes.
+6. Medir SRAM, Flash, stack, símbolos de asignación y tamaño de ELF por target; verificar PROGMEM/KATs para que los datos constantes no terminen copiados a SRAM.
+7. Ejecutar builds y tests reales en AVR Mega 2560, ESP32-S3 y host. SAMD21 continúa siendo probe hasta disponer de firmware soportado y validado. Registrar por separado cualquier limitación de la biblioteca estándar de un toolchain.
+8. Mantener gates de CI que detecten versiones divergentes, dependencias duplicadas, usos de heap no permitidos por el perfil del firmware y regresiones de ABI; **no** prohibir globalmente `std::` ni headers STL.
 
-**Pendiente de implementación:**
-1. Sustituir arrays fijos de firmware por arrays C o almacenamiento fijo Pigweed (pw::span, pw::Vector<T, N> donde la semántica de capacidad lo permita); no usar contenedores dinámicos.
-2. Sustituir algoritmos genéricos por operaciones acotadas y explícitas o primitivas Pigweed ya disponibles, conservando exactamente los límites y el orden.
-3. Sustituir std::string_view por contratos no propietarios existentes basados en pw::span<const char> o cadenas C con longitud comprobada; preservar los límites Nanopb y no introducir copias ilimitadas.
-4. Sustituir std::optional únicamente por una API upstream Pigweed disponible en la versión fijada, o por almacenamiento estático con ciclo de vida explícito; no inventar una clase Optional propia.
-5. Sustituir std::move por movimiento soportado directamente por los tipos Pigweed y C++ sin introducir <utility> en el target AVR.
-6. Revisar las KATs criptográficas y los arrays PROGMEM: deben continuar leyéndose desde Flash, sin copiarlos inadvertidamente a SRAM.
-7. Añadir un gate de CI para el grafo AVR que rechace includes y símbolos STL no permitidos, inspeccione dependencias transitivas y compruebe el ELF/mapa de enlace. No basta con buscar std:: en el código fuente.
-
-**Criterio de cierre:** el firmware Mega 2560 compila y enlaza sin dependencias STL prohibidas ni heap; las pruebas criptográficas, RPC, transferencia y HAL conservan su comportamiento; Flash/SRAM se miden desde el ELF final. Hasta cumplirlo, no declarar el objetivo Zero-STL completado.
+**Criterio de cierre:** una política única y documentada de STL/Pigweed, un solo runtime estándar coherente por target, grafo Bazel sin duplicaciones, firmware AVR enlazado con la biblioteca estándar prevista y métricas reproducibles de memoria. No se considera terminado por eliminar referencias a `std::`; tampoco se permite introducir implementaciones paralelas para evitar la STL.

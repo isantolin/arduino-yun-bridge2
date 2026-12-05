@@ -62,10 +62,10 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
         "//tools/protocol:cloud_gateway_py_proto",
         "//tools/protocol:gateway_control_py_proto",
     )
-    subprocess.run(["bazel", "build", "--config=avr", *labels], check=True, cwd=repo_root)
+    subprocess.run(["bazel", "build", *labels], check=True, cwd=repo_root)
     subprocess.run(["bazel", "mod", "deps", "--lockfile_mode=error"], check=True, cwd=repo_root)
     output_roots: list[Path] = []
-    for config_args in (("--config=avr",), ()):
+    for config_args in ((),):
         for key in ("bazel-bin", "bazel-genfiles"):
             result = subprocess.run(
                 ["bazel", "info", *config_args, key],

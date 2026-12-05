@@ -7,26 +7,10 @@ import pytest
 from tools.protocol import generate
 
 
-def test_incremental_build_invalidates_changed_inputs_and_missing_outputs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_incremental_build_invalidates_changed_inputs_and_missing_outputs(tmp_path: Path) -> None:
     proto_dir = tmp_path / "tools" / "protocol"
     template_dir = proto_dir / "templates"
     template_dir.mkdir(parents=True)
-    fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
-    bazel = fake_bin / "bazel"
-    bazel.write_text(
-        "#!/usr/bin/env python3\\n"
-        "import sys\\n"
-        "if sys.argv[1] == '--version':\\n"
-        "    print('bazel 9.3.3')\\n"
-        "else:\\n"
-        "    raise SystemExit(2)\\n",
-        encoding="utf-8",
-    )
-    bazel.chmod(0o755)
-    monkeypatch.setenv("PATH", str(fake_bin) + os.pathsep + os.environ["PATH"])
     input_files = {
         proto_dir / "mcubridge.proto": 'syntax = "proto3";\n',
         proto_dir / "buf.yaml": "version: v2\n",

@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -120,7 +120,7 @@ def main() -> int:
                 entry["command"] = shlex.join(command)
         try:
             database.write_text(
-                json.dumps(entries, indent=2) + "\\n", encoding="utf-8"
+                json.dumps(entries, indent=2) + "\n", encoding="utf-8"
             )
             subprocess.run(
                 [

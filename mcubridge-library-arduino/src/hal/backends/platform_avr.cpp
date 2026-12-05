@@ -5,7 +5,7 @@
 #include <Arduino.h>
 #include <EEPROM.h>
 #include <avr/pgmspace.h>
-#include <avr/wdt.h>
+#include <pw_platform_avr/platform.h>
 
 #include <stdint.h>
 
@@ -18,11 +18,6 @@
 #include "protocol/rpc_protocol.h"
 #include "security/security.h"
 #include "hal/hal_internal.h"
-
-extern "C" {
-extern char* __brkval;
-extern char __heap_start;
-}
 
 namespace bridge::hal::platform {
 namespace {
@@ -40,13 +35,11 @@ LinkEpochUpdate next_link_epoch(uint64_t slot_a, uint64_t slot_b) {
 
 }  // namespace
 
-uint32_t nowMicros() { return static_cast<uint32_t>(::micros()); }
+uint32_t nowMicros() { return pw::platform::avr::NowMicros(); }
 
-void delayMilliseconds(uint32_t milliseconds) { ::delay(milliseconds); }
+void delayMilliseconds(uint32_t milliseconds) { pw::platform::avr::DelayMilliseconds(milliseconds); }
 
-void writePwm(uint8_t pin, uint8_t duty) {
-  ::analogWrite(pin, static_cast<int>(duty));
-}
+void writePwm(uint8_t pin, uint8_t duty) { pw::platform::avr::WritePwm(pin, duty); }
 
 uint8_t rpcArch() { return rpc::RPC_ARCH_AVR; }
 
@@ -54,68 +47,19 @@ bool isValidDigitalPin(uint32_t pin) { return pin < digitalPinCount(); }
 
 bool isValidDigitalOutputPin(uint32_t pin) { return isValidDigitalPin(pin); }
 
-void watchdogKick() { wdt_reset(); }
+void watchdogKick() { pw::platform::avr::WatchdogKick(); }
 
-uint32_t getFreeMemory() {
-  int stack_marker;
-  const uintptr_t heap_end =
-      __brkval == nullptr ? reinterpret_cast<uintptr_t>(&__heap_start)
-                          : reinterpret_cast<uintptr_t>(__brkval);
-  return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&stack_marker) -
-                               heap_end);
-}
+uint32_t getFreeMemory() { return pw::platform::avr::GetFreeMemory(); }
 
-void initStackCanary() {
-  char* heap_ptr = (__brkval == nullptr ? &__heap_start : __brkval);
-  *reinterpret_cast<volatile uint32_t*>(heap_ptr) = STACK_CANARY_VALUE;
-}
+void initStackCanary() { pw::platform::avr::InitStackCanary(STACK_CANARY_VALUE); }
 
-bool checkStackBoundary() {
-  char* heap_ptr = (__brkval == nullptr ? &__heap_start : __brkval);
-  return *reinterpret_cast<volatile uint32_t*>(heap_ptr) == STACK_CANARY_VALUE;
-}
+bool checkStackBoundary() { return pw::platform::avr::CheckStackBoundary(STACK_CANARY_VALUE); }
 
 StackWatermark getStackWatermark() { return {0U, 0U}; }
 
-bool runSramScratchProbe() {
-  // Bounded stack scratch probe: volatile accesses force real SRAM writes and
-  // reads. Address-varying and complementary patterns catch more than a
-  // constant fill, without sweeping or corrupting heap/application state.
-  volatile uint8_t march_probe[32];
-  static const uint8_t patterns[] PROGMEM = {0x00, 0xFF, 0x55, 0xAA};
+bool runSramScratchProbe() { return pw::platform::avr::RunSramScratchProbe(); }
 
-  for (size_t pattern_index = 0;
-       pattern_index < sizeof(patterns);
-       ++pattern_index) {
-    const uint8_t pattern = pgm_read_byte(&patterns[pattern_index]);
-    for (size_t i = 0; i < sizeof(march_probe); ++i) {
-      march_probe[i] = static_cast<uint8_t>(pattern ^ static_cast<uint8_t>(i));
-    }
-    for (size_t i = 0; i < sizeof(march_probe); ++i) {
-      const uint8_t expected =
-          static_cast<uint8_t>(pattern ^ static_cast<uint8_t>(i));
-      if (march_probe[i] != expected) return false;
-    }
-
-    const uint8_t inverse = static_cast<uint8_t>(~pattern);
-    for (size_t i = 0; i < sizeof(march_probe); ++i) {
-      march_probe[i] =
-          static_cast<uint8_t>(inverse ^ static_cast<uint8_t>(i));
-    }
-    for (size_t i = 0; i < sizeof(march_probe); ++i) {
-      const uint8_t expected =
-          static_cast<uint8_t>(inverse ^ static_cast<uint8_t>(i));
-      if (march_probe[i] != expected) return false;
-    }
-  }
-  return true;
-}
-
-void initWatchdog() {
-  if constexpr (bridge::config::ENABLE_WATCHDOG) {
-    wdt_enable(WDTO_4S);
-  }
-}
+void initWatchdog() { pw::platform::avr::InitWatchdog(bridge::config::ENABLE_WATCHDOG); }
 
 uint64_t linkBootEpoch() {
   constexpr int slot_a_address = static_cast<int>(
@@ -173,20 +117,9 @@ void fillBoardName(rpc_pb_Capabilities& caps) {
 #undef BRIDGE_BOARD_NAME
 }
 
-bool hasHardwareSerial1() {
-#if defined(HAVE_HWSERIAL1)
-  return true;
-#else
-  return false;
-#endif
-}
+bool hasHardwareSerial1() { return pw::platform::avr::HasHardwareSerial1(); }
 
-[[noreturn]] void enterBootloader() {
-  *reinterpret_cast<volatile uint16_t*>(0x0800U) = 0x7777U;
-  wdt_enable(WDTO_15MS);
-  ::delay(20);
-  __builtin_trap();
-}
+[[noreturn]] void enterBootloader() { pw::platform::avr::EnterAtmega2560Bootloader(); }
 
 }  // namespace bridge::hal::platform
 

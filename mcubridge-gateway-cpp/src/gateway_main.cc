@@ -1333,10 +1333,9 @@ pw::Result<TlsContext> CreateTlsContext(const std::string& certificate,
     error << "TLS certificate configuration failed: " << stage;
     return pw::Status::InvalidArgument();
   };
-  if (wolfSSL_CTX_set_min_proto_version(context.get(), WOLFSSL_TLSV1_3) !=
-      WOLFSSL_SUCCESS) {
-    return configuration_error("minimum TLS 1.3");
-  }
+  // wolfTLSv1_3_server_method() already constrains this context to TLS 1.3.
+  // Do not call wolfSSL_CTX_set_min_proto_version(): the pinned wolfSSL build
+  // does not implement that OpenSSL compatibility setter consistently.
   if (wolfSSL_CTX_use_certificate_chain_file(context.get(), certificate.c_str()) !=
       WOLFSSL_SUCCESS) {
     return configuration_error("server certificate chain");

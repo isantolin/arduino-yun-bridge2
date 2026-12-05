@@ -1045,6 +1045,75 @@ TEST_F(BridgeEdgePathsFixture, EncryptedHdlcAndSessionEdgePaths) {
   EXPECT_FALSE(send_status.ok());
 }
 
+// Raw console and log frames keep the same AEAD envelope, while the
+// upstream Pigweed Encoder owns HDLC framing and CRC generation.
+TEST_F(BridgeEdgePathsFixture, EncryptedRawStreamsUseUpstreamHdlcEncoder) {
+  BiStream stream;
+  reset_bridge_core(Bridge, stream, 0U, "shared-key");
+  auto& ba = TestAccessor::create(Bridge);
+  constexpr uint32_t kSysSvc = pw::tokenizer::Hash("rpc.pb.SystemService");
+  rpc_pb_LinkSync sync = rpc_pb_LinkSync_init_default;
+  memset(sync.nonce.bytes, 0x29, rpc::RPC_HANDSHAKE_NONCE_LENGTH);
+  sync.nonce.size = rpc::RPC_HANDSHAKE_NONCE_LENGTH;
+  ba.computeHandshakeTag(sync.nonce.bytes, sync.nonce.size, sync.tag.bytes);
+  sync.tag.size = rpc::RPC_HANDSHAKE_TAG_LENGTH;
+  feed_rpc_request_msg(ba, kSysSvc, pw::tokenizer::Hash("LinkSync"),
+                       rpc_pb_LinkSync_fields, sync);
+  ASSERT_TRUE(ba.isSessionKeysReady());
+
+  const std::array<uint8_t, 2> payload = {'O', 'K'};
+  const auto verify_frame = [&](uint64_t address) {
+    pw::hdlc::DecoderBuffer<128> decoder;
+    pw::Result<pw::hdlc::Frame> decoded = pw::Status::NotFound();
+    for (size_t i = 0; i < stream.tx_buf.len && !decoded.ok(); ++i) {
+      decoded = decoder.Process(
+          static_cast<pw::ByteSpan::element_type>(stream.tx_buf.data[i]));
+    }
+    ASSERT_TRUE(decoded.ok());
+    const pw::hdlc::Frame& frame = decoded.value();
+    EXPECT_EQ(address, frame.address());
+    const auto envelope = pw::span<const uint8_t>(
+        reinterpret_cast<const uint8_t*>(frame.data().data()),
+        frame.data().size());
+    constexpr size_t kOverhead =
+        rpc::RPC_AEAD_COUNTER_SIZE + rpc::RPC_AEAD_TAG_SIZE;
+    ASSERT_EQ(payload.size() + kOverhead, envelope.size());
+
+    std::array<uint8_t, rpc::RPC_AEAD_NONCE_SIZE> nonce{};
+    std::array<uint8_t, 1U + rpc::RPC_AEAD_COUNTER_SIZE> aad{};
+    aad[0] = static_cast<uint8_t>(address);
+    constexpr uint64_t kCounter = 1U;
+    for (size_t i = 0; i < rpc::RPC_AEAD_COUNTER_SIZE; ++i) {
+      const size_t shift = (rpc::RPC_AEAD_COUNTER_SIZE - 1U - i) * 8U;
+      const uint8_t byte = static_cast<uint8_t>(kCounter >> shift);
+      nonce[4U + i] = byte;
+      aad[1U + i] = byte;
+    }
+    EXPECT_EQ(0, memcmp(envelope.data(), aad.data() + 1U,
+                        rpc::RPC_AEAD_COUNTER_SIZE));
+    std::array<uint8_t, payload.size()> expected_ciphertext{};
+    std::array<uint8_t, rpc::RPC_AEAD_TAG_SIZE> expected_tag{};
+    EXPECT_TRUE(rpc::security::aead_encrypt(
+        ba.txAeadKey(), nonce, aad, payload, expected_ciphertext,
+        expected_tag));
+    EXPECT_EQ(0, memcmp(envelope.data() + rpc::RPC_AEAD_COUNTER_SIZE,
+                        expected_ciphertext.data(), payload.size()));
+    EXPECT_EQ(0,
+              memcmp(envelope.data() + rpc::RPC_AEAD_COUNTER_SIZE +
+                         payload.size(),
+                     expected_tag.data(), expected_tag.size()));
+  };
+
+  ba.setTxAeadCounter(0U);
+  ASSERT_TRUE(Bridge.sendConsoleStream(payload));
+  verify_frame(rpc::RPC_HDLC_ADDRESS_CONSOLE);
+
+  stream.clear();
+  ba.setTxAeadCounter(0U);
+  ASSERT_TRUE(Bridge.sendLogStream(payload));
+  verify_frame(rpc::RPC_HDLC_ADDRESS_LOG);
+}
+
 // Regression: AEAD transforms the RPC packet before Pigweed's upstream
 // RpcChannelOutput applies HDLC framing. The wire envelope must match one-shot
 // ChaCha20-Poly1305 exactly.

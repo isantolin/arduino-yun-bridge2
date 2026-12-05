@@ -32,12 +32,12 @@ git_override(
     patch_strip = 1,
 )
 
-# Consume the exact AVR port commit that adds the reusable platform backend.
+# Consume the AVR port including the SRAM-boundary guard in pw_platform_avr.
 # The submodule remains the source of the reviewed Pigweed patches below.
 git_override(
     module_name = "avr_pigweed_port",
     remote = "https://github.com/isantolin/avr_pigweed_port.git",
-    commit = "506252f322989d8135989112fc574def570e6bb6",
+    commit = "3d47b880f74b798fc08074612bdbe11107ba0bac",
 )
 
 # Use the same upstream Nanopb source revision as the AVR port. This replaces
@@ -94,6 +94,7 @@ register_toolchains(
     "@avr//cc/toolchain:avr_toolchain_linux_arm64",
     "@avr//cc/toolchain:avr_toolchain_darwin_arm64",
 )
+
 
 
 

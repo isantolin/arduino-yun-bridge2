@@ -1,6 +1,7 @@
 #define PW_LOG_MODULE_NAME "BRG"
 
 #include <algorithm>
+#include <array>
 #include <string.h>
 
 #include "Bridge.h"
@@ -678,7 +679,7 @@ void BridgeClass::process() {
   Mailbox.process();
 #endif
   const uint32_t elapsed_us = ::micros() - start_us;
-  if (elapsed_us > _wcet_max_micros) _wcet_max_micros = elapsed_us;
+  _wcet_max_micros = std::max(_wcet_max_micros, elapsed_us);
   g_metric_wcet_max_us.Set(_wcet_max_micros);
 }
 
@@ -723,10 +724,10 @@ void BridgeClass::_serialTask() {
   static_assert(bridge::config::RX_BUFFER_SIZE % kReadChunkSize == 0U);
   constexpr size_t kReadPasses =
       bridge::config::RX_BUFFER_SIZE / kReadChunkSize;
-  pw::ByteSpan::element_type chunk[kReadChunkSize] = {};
+  std::array<pw::ByteSpan::element_type, kReadChunkSize> chunk{};
   for (size_t pass = 0; pass < kReadPasses; ++pass) {
     const auto read_result =
-        _arduino_stream.Read(pw::ByteSpan(chunk, sizeof(chunk)));
+        _arduino_stream.Read(pw::ByteSpan(chunk.data(), chunk.size()));
     if (!read_result.ok()) break;  // no data: DoRead never returns 0 bytes OK
     const pw::ConstByteSpan rx_span = read_result.value();
     for (const pw::ByteSpan::element_type byte : rx_span) {
@@ -887,11 +888,11 @@ bool BridgeClass::_writeEncryptedHdlcFrame(uint64_t address,
 
   static_assert(rpc::RPC_AEAD_NONCE_SIZE == 4U + rpc::RPC_AEAD_COUNTER_SIZE);
   static_assert(rpc::RPC_AEAD_COUNTER_SIZE == sizeof(uint64_t));
-  uint8_t nonce[rpc::RPC_AEAD_NONCE_SIZE] = {};
-  uint8_t aad[1U + rpc::RPC_AEAD_COUNTER_SIZE] = {};
+  std::array<uint8_t, rpc::RPC_AEAD_NONCE_SIZE> nonce{};
+  std::array<uint8_t, 1U + rpc::RPC_AEAD_COUNTER_SIZE> aad{};
   const uint64_t counter = ++_tx_aead_counter;
   aad[0] = static_cast<uint8_t>(address);
-  pw::bytes::CopyInOrder(pw::endian::big, counter, nonce + 4U);
+  pw::bytes::CopyInOrder(pw::endian::big, counter, nonce.data() + 4U);
   for (size_t i = 0; i < rpc::RPC_AEAD_COUNTER_SIZE; ++i) {
     aad[i + 1U] = nonce[i + 4U];
   }
@@ -905,17 +906,17 @@ bool BridgeClass::_writeEncryptedHdlcFrame(uint64_t address,
     return encoder.WriteData(pw::as_bytes(chunk)).ok();
   };
   bool ok = encoder.StartUnnumberedFrame(address).ok() &&
-            write_chunk(pw::span<const uint8_t>(aad + 1U,
+            write_chunk(pw::span<const uint8_t>(aad.data() + 1U,
                                                 rpc::RPC_AEAD_COUNTER_SIZE));
   ok = ok && rpc::security::aead_encrypt_chunked(
                  pw::span<const uint8_t>(
                      _session_aead_keys.data() + rpc::RPC_AEAD_KEY_SIZE,
                      rpc::RPC_AEAD_KEY_SIZE),
-                 pw::span<const uint8_t>(nonce, sizeof(nonce)), pw::span<const uint8_t>(aad, sizeof(aad)),
+                 pw::span<const uint8_t>(nonce.data(), nonce.size()), pw::span<const uint8_t>(aad.data(), aad.size()),
                  data, rpc::security::AeadOutputSink(write_chunk));
   ok = ok && encoder.FinishFrame().ok();
-  rpc::security::secure_zero(pw::span<uint8_t>(nonce, sizeof(nonce)));
-  rpc::security::secure_zero(pw::span<uint8_t>(aad, sizeof(aad)));
+  rpc::security::secure_zero(pw::span<uint8_t>(nonce.data(), nonce.size()));
+  rpc::security::secure_zero(pw::span<uint8_t>(aad.data(), aad.size()));
   return ok;
 }
 
@@ -937,15 +938,12 @@ bool BridgeClass::_decryptHdlcFrame(uint64_t address,
     return false;
   }
 
-  uint8_t nonce[rpc::RPC_AEAD_NONCE_SIZE] = {};
-  uint8_t aad[1U + rpc::RPC_AEAD_COUNTER_SIZE] = {};
+  std::array<uint8_t, rpc::RPC_AEAD_NONCE_SIZE> nonce{};
+  std::array<uint8_t, 1U + rpc::RPC_AEAD_COUNTER_SIZE> aad{};
   aad[0] = static_cast<uint8_t>(address);
-  for (size_t i = 0; i < rpc::RPC_AEAD_COUNTER_SIZE; ++i) {
-    nonce[i + 4U] = envelope[i];
-  }
-  for (size_t i = 0; i < rpc::RPC_AEAD_COUNTER_SIZE; ++i) {
-    aad[i + 1U] = envelope[i];
-  }
+  std::copy_n(envelope.data(), rpc::RPC_AEAD_COUNTER_SIZE,
+                nonce.begin() + 4U);
+  std::copy_n(envelope.data(), rpc::RPC_AEAD_COUNTER_SIZE, aad.begin() + 1U);
 
   const size_t ciphertext_size = envelope.size() - overhead;
   uint8_t* const ciphertext =

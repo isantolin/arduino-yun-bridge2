@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 ROOT = Path(__file__).resolve().parents[2]
 DATABASE_ROOT = ROOT / ".compile_commands"
@@ -59,12 +59,14 @@ def _database_sources(database: Path) -> list[Path]:
         ) from exc
     if not isinstance(entries, list):
         raise RuntimeError(f"Invalid compilation database format: {database}")
-    sources = {
-        source
-        for entry in entries
-        if isinstance(entry, dict)
-        if (source := _source_path(entry)) is not None and _is_project_cpp_source(source)
-    }
+    sources: set[Path] = set()
+    for raw_entry in entries:
+        if not isinstance(raw_entry, dict):
+            continue
+        entry = cast(dict[str, Any], raw_entry)
+        source = _source_path(entry)
+        if source is not None and _is_project_cpp_source(source):
+            sources.add(source)
     return sorted(sources)
 
 

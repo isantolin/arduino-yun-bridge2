@@ -86,7 +86,6 @@ PW_COMMON_INC_FLAGS=(
     -I"${PW_ROOT}/pw_toolchain/public"
     -I"${PW_ROOT}/third_party/fuchsia/repo/sdk/lib/stdcompat/include"
     -I"${PW_ROOT}/third_party/fuchsia/repo/sdk/lib/fit/include"
-    -I"${TOOLCHAIN_REPO_ROOT}/build/pigweed_generated/include"
 )
 
 PW_INC_FLAGS=(
@@ -168,6 +167,9 @@ stage_cooperative_pw_transfer() {
         pw_transfer/transfer_thread.h \
         pw_transfer/transfer.pwpb.h \
         pw_transfer/transfer.raw_rpc.pb.h \
+        pw_rpc/internal/packet.pwpb.h \
+        pw_metric_proto/metric_service.pwpb.h \
+        pw_metric_proto/metric_service.raw_rpc.pb.h \
         pw_log_avr/log_avr.h \
         pw_assert_avr/assert_avr.h \
         pw_log_backend/log_backend.h \
@@ -193,6 +195,9 @@ stage_cooperative_pw_transfer() {
     rm -rf "${PW_TRANSFER_STAGED_INC_DIR}" "${PW_TRANSFER_STAGED_SRC_DIR}"
     mkdir -p "${PW_TRANSFER_STAGED_INC_DIR}" "${PW_TRANSFER_STAGED_SRC_DIR}"
     cp -a "${export_src}/pw_transfer" "${PW_TRANSFER_STAGED_INC_DIR}/"
+    mkdir -p "${PW_TRANSFER_STAGED_INC_DIR}/pw_rpc"
+    cp -a "${export_src}/pw_rpc/internal" "${PW_TRANSFER_STAGED_INC_DIR}/pw_rpc/"
+    cp -a "${export_src}/pw_metric_proto" "${PW_TRANSFER_STAGED_INC_DIR}/"
     cp -a "${export_src}/pw_log_avr" "${PW_TRANSFER_STAGED_INC_DIR}/"
     cp -a "${export_src}/pw_assert_avr" "${PW_TRANSFER_STAGED_INC_DIR}/"
     cp -a "${export_src}/pw_log_backend" "${PW_TRANSFER_STAGED_INC_DIR}/"

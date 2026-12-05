@@ -37,12 +37,12 @@ flowchart TD
 ## 2. Core Architectural Safety Measures
 
 ### 2.1 Zero-Heap Memory Allocation
-* **Static Memory Guarantee**: Strictly 100% of memory allocations on the MCU are static (`etl::array`, `etl::vector`, static queues).
+* **Bounded Storage**: Firmware buffers and protocol payloads use target-sized storage. Do not claim that 100% of all allocations are static without a whole-program link-map and allocation-symbol audit for each supported target.
 * **Zero Dynamic Allocation**: `malloc()`, `free()`, `new`, `delete`, and STL heap-based containers (`std::vector`, `std::string`) are strictly prohibited in production code.
 * **Elimination of Memory Hazards**: Zero heap fragmentation, zero memory leaks, deterministic O(1) buffer access.
 
 ### 2.2 Deterministic Finite State Machine (FSM)
-* **Strongly-Typed States**: Implemented via `etl::fsm` using `enum class StateId : uint8_t` (e.g. `UNSYNCHRONIZED`, `SYNCHRONIZED`, `FAULT`).
+* **Strongly-Typed States**: The MCU uses `bridge::fsm::BridgeFsm` with `enum class StateId : uint8_t` and typed `Event` values. `receive()` encodes the supported transitions explicitly.
 * **Explicit Transitions**: Supported transitions are encoded per state. Some unhandled events remain in the current state; their safety behavior must be verified for each event/state pair.
 
 ### 2.3 Power-On Self-Test (POST)
@@ -86,7 +86,7 @@ At system startup (`Bridge.begin()`), the HAL executes `bridge::hal::run_power_o
 
 ### 2.10 Google Pigweed Framing, RPC Dispatch, and Atomic Timekeeping (`pw_hdlc`, `pw_rpc`, `pw_chrono`)
 * **Multi-Channel HDLC Framing (`pw_hdlc`)**: All serial frames use `pw::hdlc::DecoderBuffer` and `pw::hdlc::EncodeUIFrame` (`pw_hdlc`) with IEEE 802.3 CRC-32 FCS verification, isolating `pw_rpc` control packets (`HDLC_ADDRESS_RPC = 1`), tokenized diagnostics (`HDLC_ADDRESS_LOG = 2`), and console streams (`HDLC_ADDRESS_CONSOLE = 3`).
-* **Compile-Time FNV-1a Service & Client Dispatch (`pw::rpc::Server` & `pw::rpc::Client`)**: The MCU registers 6 static Nanopb server services (`rpc::pb::pw_rpc::nanopb::<Service>::Service<Impl>`) and invokes MCU-to-MPU RPCs via generated Nanopb clients (`rpc::pb::pw_rpc::nanopb::<Service>::Client` with `pw::rpc::NanopbUnaryReceiver` and `pw::rpc::NanopbServerWriter`) over `pw::rpc::Channel` using `constexpr` `pw::tokenizer::Hash("rpc.pb.<Service>")` and `pw::tokenizer::Hash("<Method>")` identifiers without dynamic allocation or STL dependencies (`-DETL_NO_STL`).
+* **Compile-Time FNV-1a Service & Client Dispatch (`pw::rpc::Server` & `pw::rpc::Client`)**: The MCU registers 6 static Nanopb server services (`rpc::pb::pw_rpc::nanopb::<Service>::Service<Impl>`) and invokes MCU-to-MPU RPCs via generated Nanopb clients (`rpc::pb::pw_rpc::nanopb::<Service>::Client` with `pw::rpc::NanopbUnaryReceiver` and `pw::rpc::NanopbServerWriter`) over `pw::rpc::Channel` using `constexpr` `pw::tokenizer::Hash("rpc.pb.<Service>")` and `pw::tokenizer::Hash("<Method>")` identifiers without dynamic allocation; bounded STL types may be used where the selected target toolchain supports them and their memory behavior is verified.
 * **Atomic Millisecond Timekeeping & Tokenized Logging (`pw::chrono::SystemClock`, `pw::log::SetLogSink`)**: `BridgeClass` uses `pw::chrono::SystemClock::now()` (backed by `pw_chrono` with 1 ms tick resolution) for atomic 32-bit millisecond timestamps across watchdog supervision, frame timeouts, handshake deadlines, and periodic pin sampling, and routes tokenized logs through `pw::log::SetLogSink`.
 
 ---

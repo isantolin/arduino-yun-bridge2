@@ -1,6 +1,6 @@
 #include <Arduino.h>
 #include <Bridge.h>
-#include <etl/array.h>
+#include <array>
 #include <pw_stream/memory_stream.h>
 #include <pw_transfer/handler.h>
 #include <services/EepromTransfer.h>
@@ -23,13 +23,13 @@ static_assert(bridge::services::kEepromTransferResourceId == 0x4D454741UL,
 constexpr uint32_t kLocalResourceId = 0x1001;
 constexpr uint32_t kRemoteResourceId = 0x1002;
 
-etl::array<pw::byte, 32> resource_bytes{};
+std::array<pw::byte, 32> resource_bytes{};
 pw::stream::MemoryReader resource_reader{
     pw::ConstByteSpan(resource_bytes.data(), resource_bytes.size())};
 pw::transfer::ReadOnlyHandler resource_handler{kLocalResourceId,
                                                resource_reader};
 
-etl::array<pw::byte, 64> client_output_bytes{};
+std::array<pw::byte, 64> client_output_bytes{};
 pw::stream::MemoryWriter client_output{
     pw::ByteSpan(client_output_bytes.data(), client_output_bytes.size())};
 
@@ -47,7 +47,7 @@ void StartRemoteRead() {
 #if BRIDGE_ENABLE_FILESYSTEM
 // ADR-0007 (E6): MCU -> Linux upload API. The buffer must outlive the
 // upload, so it is static.
-etl::array<uint8_t, 16> upload_bytes{};
+std::array<uint8_t, 16> upload_bytes{};
 
 void StartUpload() {
   if (FileSystemClass::uploadPending()) return;

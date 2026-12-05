@@ -256,15 +256,11 @@ def update_cpp_install_script(cpp_deps: Sequence[_CppDepEntry], *, dry_run: bool
         return False
 
     var_map = {
-        "Embedded_Template_Library": "ETL_VERSION",
-        "nanopb_core": "NANOPB_VERSION",
         "wolfssl": "WOLFSSL_VERSION",
-        "FlashStorage": "FLASHSTORAGE_VERSION",
     }
     # Archives downloaded as release zips must carry a pinned digest.
     sha_map = {
         "wolfssl": "WOLFSSL_SHA256",
-        "FlashStorage": "FLASHSTORAGE_SHA256",
     }
     lines: list[str] = []
     for dep in cpp_deps:
@@ -273,12 +269,7 @@ def update_cpp_install_script(cpp_deps: Sequence[_CppDepEntry], *, dry_run: bool
             continue
         val = f"{dep['ref_type']}/{dep['version']}" if dep["ref_type"] == "heads" else dep["version"]
         lines.append(f'{var_name}="{val}"')
-        if dep["name"] == "nanopb_core":
-            if not dep["files"]:
-                raise ManifestError("nanopb_core must list its runtime files")
-            quoted_files = " ".join(f'"{file_name}"' for file_name in dep["files"])
-            lines.append(f"NANOPB_CORE_FILES=({quoted_files})")
-        elif dep["name"] in sha_map:
+        if dep["name"] in sha_map:
             if not dep["sha256"]:
                 raise ManifestError(f"{dep['name']} must have a pinned SHA-256 archive digest")
             lines.append(f'{sha_map[dep["name"]]}="{dep["sha256"]}"')

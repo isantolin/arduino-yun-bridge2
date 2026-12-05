@@ -1,7 +1,28 @@
 load("@pigweed//pw_unit_test:pw_cc_test.bzl", "pw_cc_test")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("@avr//cc:defs.bzl", "avr_cc_binary")
 
 package(default_visibility = ["//visibility:public"])
+
+config_setting(
+    name = "samd21_target",
+    constraint_values = ["//platforms:samd21_mcu"],
+)
+
+config_setting(
+    name = "avr_target",
+    constraint_values = ["@avr//avr/platform:atmega2560"],
+)
+
+config_setting(
+    name = "host_target",
+    constraint_values = ["@platforms//os:linux"],
+)
+
+config_setting(
+    name = "esp32s3_target",
+    constraint_values = ["@avr_pigweed_port//platforms:esp32s3"],
+)
 
 HOST_COPTS = [
     "-Wall",
@@ -9,6 +30,33 @@ HOST_COPTS = [
     "-Werror",
     "-Wno-unused-parameter",
     "-fno-exceptions",
+]
+
+AVR_FIRMWARE_COPTS = [
+    "-flto",
+    "-fstack-usage",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-Wno-unused-parameter",
+    "-Wno-pedantic",
+    "-DPW_CHECKSUM_CRC32_DEFAULT_IMPL=PW_CHECKSUM_CRC32_4BITS",
+]
+
+AVR_FIRMWARE_LINKOPTS = [
+    "-Wl,--gc-sections",
+    "-flto",
+]
+
+ESP32_FIRMWARE_COPTS = [
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-Wno-unused-parameter",
+    "-ffunction-sections",
+    "-fdata-sections",
+    "-fno-exceptions",
+    "-fno-rtti",
 ]
 
 TEST_COPTS = HOST_COPTS + [
@@ -39,10 +87,18 @@ cc_library(
 )
 
 # Production firmware library without global Bridge instantiation so unit tests
-# (TestAccessor via bridge_core) and native emulators (BridgeInstance.cpp) share
-# one identical compilation graph.
+# (TestAccessor via bridge_core) and native emulators share one compilation graph.
 cc_library(
     name = "bridge_lib",
+    # SAMD21 currently has only an upstream ARM toolchain, not upstream MCU drivers.
+    # Keep the platform available without advertising Bridge firmware support.
+    target_compatible_with = select({
+        ":samd21_target": ["@platforms//:incompatible"],
+        ":host_target": [],
+        ":avr_target": [],
+        ":esp32s3_target": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
     srcs = [
         "src/Bridge.cpp",
         "src/fsm/bridge_fsm.cpp",
@@ -54,9 +110,42 @@ cc_library(
         "src/services/Mailbox.cpp",
         "src/services/Process.cpp",
         "src/services/SPIService.cpp",
-        "//third_party/avr_pigweed_port/pw_digital_io_avr:pw_digital_io_avr_sources",
-        "//third_party/avr_pigweed_port/pw_spi_avr:pw_spi_avr_sources",
-    ] + glob(
+    ] + select({
+        ":host_target": [
+            "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr_sources",
+            "@avr_pigweed_port//pw_spi_avr:pw_spi_avr_sources",
+        ],
+        ":avr_target": [
+            "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr_sources",
+            "@avr_pigweed_port//pw_spi_avr:pw_spi_avr_sources",
+        ],
+        ":esp32s3_target": [
+            "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr_sources",
+            "@avr_pigweed_port//pw_spi_avr:pw_spi_avr_sources",
+        ],
+        "//conditions:default": [],
+    }) + select({
+        ":host_target": [
+            "//tools/bazel/host:diagnostics.cpp",
+            "src/hal/backends/platform_host.cpp",
+            "//tools/bazel/host:platform_transfer.cpp",
+            "src/hal/backends/pin_count_arduino.cpp",
+        ],
+        ":avr_target": [
+            "src/hal/backends/diagnostics_avr.cpp",
+            "src/hal/backends/platform_avr.cpp",
+            "src/services/backends/platform_transfer_avr.cpp",
+            "src/services/EepromTransfer.cpp",
+            "src/hal/backends/pin_count_arduino.cpp",
+        ],
+        ":esp32s3_target": [
+            "src/hal/backends/diagnostics_esp32.cpp",
+            "src/hal/backends/platform_esp32.cpp",
+            "//tools/bazel/host/platform_transfer.cpp",
+            "src/hal/backends/pin_count_arduino.cpp",
+        ],
+        "//conditions:default": [],
+    }) + glob(
         ["src/protocol/*.pb.c"],
         allow_empty = True,
     ),
@@ -64,32 +153,32 @@ cc_library(
         [
             "src/**/*.h",
             "src/**/*.hpp",
-            "tests/*.h",
         ],
         allow_empty = True,
     ),
-    copts = HOST_COPTS,
-    defines = HOST_DEFINES,
+    # Host diagnostics and feature defaults must never leak into MCU
+    # configurations. Firmware compilation gets its board configuration from
+    # the selected Bazel platform/toolchain.
+    copts = select({
+        ":host_target": HOST_COPTS,
+        ":avr_target": AVR_FIRMWARE_COPTS,
+        ":esp32s3_target": ESP32_FIRMWARE_COPTS,
+        "//conditions:default": [],
+    }),
+    defines = select({
+        ":host_target": HOST_DEFINES,
+        "//conditions:default": [],
+    }),
     includes = [
         "src",
         "src/config",
         "src/protocol",
-        "tests",
     ],
     deps = [
-        "//third_party/avr_pigweed_port/pw_analog_avr",
-        "//third_party/avr_pigweed_port/pw_digital_io_avr",
-        "//third_party/avr_pigweed_port/pw_spi_avr",
-        "//tools/arduino_stub",
-        "@avr_pigweed_port//pw_log_avr:pw_log_avr",
-        "@avr_pigweed_port//pw_chrono_avr:pw_chrono_avr_system_timer",
-        "@avr_pigweed_port_transfer//:pw_transfer",
-        "@etl",
-        "@nanopb_c",
+        "@nanopb//:nanopb",
+        "@wolfssl",
         "@pigweed//pw_assert:assert",
-        "@pigweed//pw_assert:check",
         "@pigweed//pw_bytes",
-        "@pigweed//pw_checksum",
         "@pigweed//pw_chrono:system_clock",
         "@pigweed//pw_chrono:system_timer",
         "@pigweed//pw_containers:inline_queue",
@@ -101,22 +190,80 @@ cc_library(
         "@pigweed//pw_metric:global",
         "@pigweed//pw_metric:metric",
         "@pigweed//pw_metric:metric_service_pwpb",
-        "@pigweed//pw_polyfill",
-        "@pigweed//pw_preprocessor",
-        "@pigweed//pw_protobuf",
         "@pigweed//pw_result",
         "@pigweed//pw_rpc",
         "@pigweed//pw_rpc/nanopb:client_api",
         "@pigweed//pw_rpc/nanopb:server_api",
-        "@pigweed//pw_rpc/raw:client_api",
         "@pigweed//pw_span",
         "@pigweed//pw_status",
         "@pigweed//pw_stream",
         "@pigweed//pw_string:util",
-        "@pigweed//pw_sync:interrupt_spin_lock",
-        "@pigweed//pw_sync:no_lock",
         "@pigweed//pw_tokenizer",
-        "@pigweed//pw_varint",
+    ] + select({
+        ":samd21_target": [],
+        ":host_target": [
+            "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr",
+            "@avr_pigweed_port//pw_analog_avr:pw_analog_avr",
+            "@avr_pigweed_port//pw_spi_avr:pw_spi_avr",
+            "@avr_pigweed_port//pw_stream_avr:pw_stream_avr",
+            "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_timer_headers",
+            "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer",
+            "//tools/arduino_stub",
+            "@pigweed//pw_transfer:pw_transfer_avr",
+        ],
+        ":avr_target": [
+            # The AVR port owns the sole pinned libstdc++ integration. Make it
+            # a direct dependency of the library that includes standard headers.
+            "@avr_libstdcpp//:avr_libstdcpp",
+            "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr",
+            "@avr_pigweed_port//pw_analog_avr:pw_analog_avr",
+            "@avr_pigweed_port//pw_spi_avr:pw_spi_avr",
+            "@avr_pigweed_port//pw_stream_avr:pw_stream_avr",
+            "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_timer_headers",
+            "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer",
+            "@arduino_avr_core//:core",
+            "@arduino_avr_core//:spi",
+            "@arduino_avr_core//:eeprom",
+            "@pigweed//pw_transfer:pw_transfer_avr",
+        ],
+        ":esp32s3_target": [
+            "@avr_pigweed_port//tools/bazel:pw_assert_nano_esp32",
+            "@avr_pigweed_port//pw_log_avr:pw_log_avr",
+            "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr",
+            "@avr_pigweed_port//pw_analog_avr:pw_analog_avr",
+            "@avr_pigweed_port//pw_spi_avr:pw_spi_avr",
+            "@avr_pigweed_port//pw_stream_avr:pw_stream_avr",
+            "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_timer_headers",
+            "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer_esp32s3",
+            "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_esp32s3_system_clock",
+            "@avr_pigweed_port//:esp32s3_arduino_core",
+            "@avr_pigweed_port//:esp32s3_sdk_headers",
+            "@pigweed//pw_transfer:pw_transfer_avr",
+        ],
+        "//conditions:default": [],
+    }),
+)
+
+# Test-only headers are kept out of the production bridge_lib target.
+# Their Pigweed checksum helper dependency belongs to the host test graph only.
+cc_library(
+    name = "bridge_test_support",
+    hdrs = glob(["tests/*.h"], allow_empty = True),
+    includes = ["tests"],
+    deps = [
+        ":bridge_lib",
+        "//tools/arduino_stub",
+        "@nanopb//:nanopb",
+        "@pigweed//pw_assert:check",
+        "@pigweed//pw_bytes",
+        "@pigweed//pw_checksum",
+        "@pigweed//pw_hdlc",
+        "@pigweed//pw_result",
+        "@pigweed//pw_rpc",
+        "@pigweed//pw_span",
+        "@pigweed//pw_status",
+        "@pigweed//pw_stream",
+        "@pigweed//pw_tokenizer",
         "@wolfssl",
     ],
 )
@@ -127,7 +274,10 @@ cc_library(
     srcs = ["tests/bridge_test_global.cpp"],
     copts = HOST_COPTS,
     defines = HOST_DEFINES,
-    deps = [":bridge_lib"],
+    deps = [
+        ":bridge_lib",
+        ":bridge_test_support",
+    ],
     alwayslink = True,
 )
 
@@ -179,9 +329,95 @@ cc_binary(
     ],
 )
 
+
+# Compile-only integration probe for the public Bridge pw_transfer API.
+# The sketch is included verbatim through a C++ translation unit and built with
+# the same selected AVR toolchain and upstream Pigweed graph as production.
+cc_library(
+    name = "pw_transfer_compile_probe",
+    srcs = ["tests/pw_transfer_compile/pw_transfer_compile.cpp"],
+    copts = AVR_FIRMWARE_COPTS,
+    deps = [
+        ":bridge_lib",
+        "@arduino_avr_core//:core",
+        "@pigweed//pw_stream",
+        "@pigweed//pw_transfer:pw_transfer_avr",
+    ],
+    target_compatible_with = select({
+        ":avr_target": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# Production ATmega2560 firmware, linked with the pinned Arduino AVR core.
+avr_cc_binary(
+    name = "bridge_firmware_mega2560",
+    srcs = [
+        "src/BridgeInstance.cpp",
+        "src/BridgeControlFirmware.cpp",
+        "@arduino_avr_core//:arduino_main",
+        "@avr_pigweed_port//:src/cxx_abi_stubs.cpp",
+    ],
+    compatible_mcus = ["atmega2560"],
+    copts = AVR_FIRMWARE_COPTS,
+    includes = [
+        "src",
+        "src/config",
+        "src/protocol",
+    ],
+    linkopts = AVR_FIRMWARE_LINKOPTS,
+    deps = [
+        ":bridge_control_sketch",
+        ":bridge_lib",
+        "@arduino_avr_core//:core",
+        "@arduino_avr_core//:spi",
+        "@arduino_avr_core//:eeprom",
+        "@avr_pigweed_port//:avr_tokenizer_linker_script",
+        "@avr_pigweed_port//pw_chrono_avr:pw_chrono_avr_system_clock",
+        "@avr_pigweed_port//pw_metric_avr:pw_metric_avr",
+        "@pigweed//pw_assert:assert_backend_impl",
+        "@pigweed//pw_assert:check_backend_impl",
+        "@pigweed//pw_build:default_link_extra_lib",
+        "@pigweed//pw_bytes",
+        "@pigweed//pw_chrono:system_clock",
+        "@pigweed//pw_checksum",
+        "@pigweed//pw_containers:vector",
+        "@pigweed//pw_hdlc:pw_hdlc",
+        "@pigweed//pw_log:backend_impl",
+        "@pigweed//pw_result",
+        "@pigweed//pw_span",
+        "@pigweed//pw_status",
+        "@pigweed//pw_stream",
+        "@pigweed//pw_sync:no_lock",
+        "@pigweed//pw_varint",
+    ],
+)
+
+# Fully linked Arduino Nano ESP32 Bridge firmware. The canonical port owns
+# the Arduino core, SDK response files, Xtensa toolchain and SDK libraries;
+# Bridge contributes only its production entrypoints and shared bridge_lib.
+cc_binary(
+    name = "bridge_firmware_nano_esp32",
+    srcs = [
+        "src/BridgeInstance.cpp",
+        "src/BridgeControlFirmware.cpp",
+        "@avr_pigweed_port//:esp32s3_arduino_main",
+    ],
+    copts = ESP32_FIRMWARE_COPTS,
+    deps = [
+        ":bridge_lib",
+        "@avr_pigweed_port//:esp32s3_arduino_core",
+        "@avr_pigweed_port//:esp32s3_sdkconfig",
+    ],
+    additional_linker_inputs = [
+        "@avr_pigweed_port//:esp32s3_sdk_static_libraries",
+        "@avr_pigweed_port//:esp32s3_sdk_linker_inputs",
+    ],
+    target_compatible_with = ["@avr_pigweed_port//platforms:esp32s3"],
+)
+
 HOST_TEST_SUITES = [
     "test_integrated",
-    "test_bridge_core",
     "test_bridge_components",
     "test_host_filesystem",
     "test_protocol",
@@ -193,6 +429,23 @@ HOST_TEST_SUITES = [
     "test_bridge_edge_paths",
 ]
 
+pw_cc_test(
+    name = "test_bridge_core",
+    size = "small",
+    srcs = ["tests/test_bridge_core.cpp"],
+    copts = TEST_COPTS,
+    defines = HOST_DEFINES,
+    deps = [
+        ":bridge_core",
+        ":bridge_test_support",
+        ":host_filesystem_mock",
+        "@pigweed//pw_assert:backend_impl",
+        "@pigweed//pw_log:backend_impl",
+        "@pigweed//pw_protobuf",
+        "@pigweed//pw_unit_test",
+    ],
+)
+
 [
     pw_cc_test(
         name = suite,
@@ -202,6 +455,7 @@ HOST_TEST_SUITES = [
         defines = HOST_DEFINES,
         deps = [
             ":bridge_core",
+            ":bridge_test_support",
             ":host_filesystem_mock",
             "@pigweed//pw_assert:backend_impl",
             "@pigweed//pw_log:backend_impl",
@@ -221,6 +475,6 @@ pw_cc_test(
         ":bridge_core",
         "@pigweed//pw_assert:backend_impl",
         "@pigweed//pw_log:backend_impl",
-        "@pigweed//pw_unit_test",
+       "@pigweed//pw_unit_test",
     ],
 )

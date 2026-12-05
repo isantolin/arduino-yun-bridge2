@@ -4,7 +4,6 @@
 [![OpenWrt](https://img.shields.io/badge/OpenWrt-25.12.6-00B5E2?logo=openwrt)](https://openwrt.org/releases/25.12.6)
 [![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/release/python-3130/)
 [![C++ Standard](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus)](https://isocpp.org/)
-[![ETL](https://img.shields.io/badge/ETL-Embedded%20Template%20Library-green)](https://www.etlcpp.com/)
 [![Cryptography](https://img.shields.io/badge/Cryptography-HMAC--SHA256-informational)](https://www.rfc-editor.org/rfc/rfc2104)
 
 > **Estado de certificación:** Las referencias SIL-2/FIPS describen objetivos de diseño, algoritmos y pruebas del proyecto. Este repositorio no acredita certificación SIL-2 ni validación FIPS 140-3.
@@ -18,7 +17,7 @@ Este proyecto re-imagina la comunicación entre el microcontrolador (MCU) y el p
 - **Límites configurables:** Los buffers internos de consola y mailbox se pueden ajustar vía UCI (`console_queue_limit_bytes`, `mailbox_queue_limit`, `mailbox_queue_bytes_limit`) para prevenir desbordes. Se incluyen límites estrictos como `pending_pin_request_limit`, `file_write_max_bytes` y `file_storage_quota_bytes`.
 - **Control de Flujo (Backpressure) en la Nube:** Regulación mediante colas de telemetría y buffer backpressure en el stream gRPC.
 - **Respuestas correladas sobre gRPC:** El flujo bidireccional gRPC correlaciona de forma nativa peticiones y respuestas mediante identificadores estables (`sequence_id`).
-- **Diseño orientado a seguridad funcional:** Librería MCU escrita en C++17 con ETL y almacenamiento estático en las configuraciones documentadas; esto no constituye una certificación SIL-2.
+- **Diseño orientado a seguridad funcional:** Librería MCU escrita en C++17 con abstracciones upstream de Pigweed y almacenamiento acotado; esto no constituye una certificación SIL-2.
 - **Protección del enlace:** Con un secreto compartido configurado, `LinkSync` autentica ambos extremos con HMAC-SHA256 y deriva claves direccionales mediante HKDF-SHA256. Tras la sincronización, los payloads HDLC de RPC, consola y logs usan ChaCha20-Poly1305 con contadores monotónicos por dirección y sesión. Esto rechaza repetición y reordenamiento dentro de una sesión y, gracias al nonce aportado por el MCU con época persistida (ADR-0005), evita reutilizar claves tras un `LinkReset` o reinicio. `LinkReset` es un control plaintext explícito (puede forzar resincronización, no leer ni inyectar datos).
 - **Protección de Flash:** el arranque se bloquea si `cloud_spool_dir` no está en RAM (`/tmp`) o si `file_system_root` está fuera de `/srv/mcubridge`, `/mnt` o RAM, salvo `allow_non_tmp_paths` ([ADR-0007](architecture/decisions/0007-cloud-eeprom-access-and-persistent-storage.md)).
 
@@ -153,7 +152,7 @@ uci commit mcubridge
 | --- | --- | --- | --- |
 | Python (daemon en el MPU) | Base en Python 3.13+ (última versión del sistema). | Mantener compatibilidad con futuras versiones. | `tox -e py` |
 | Toolchain OpenWrt | SDK 25.12.6 (APK). | Compilación de paquetes APK. | `./1_compile.sh` |
-| MCU Firmware | C++17 / ETL; diseño orientado a seguridad. | Compilación y cobertura según la configuración elegida. | `./tools/ci/coverage_arduino.sh` |
+| MCU Firmware | C++17 / Pigweed; almacenamiento acotado y diseño orientado a seguridad. | Compilación y cobertura según la configuración elegida. | `./tools/ci/coverage_arduino.sh` |
 
 - Para personalizar el SDK durante la compilación basta pasar la versión/target como argumentos:
 	```sh

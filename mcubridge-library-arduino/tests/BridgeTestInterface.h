@@ -6,6 +6,8 @@
 #endif
 
 #include <pw_rpc/internal/packet.h>
+#include <array>
+#include <algorithm>
 #include <pw_span/span.h>
 
 #include "Bridge.h"
@@ -22,29 +24,23 @@ class TestAccessor : public BridgeClass {
   }
 
   void setSynchronized() {
-    _fsm.receive(bridge::fsm::EvHandshakeStart());
-    _fsm.receive(bridge::fsm::EvHandshakeComplete());
+    _fsm.receive(bridge::fsm::Event::kHandshakeStart);
+    _fsm.receive(bridge::fsm::Event::kHandshakeComplete);
     _setFlag(FLAG_TX_ENABLED, true);
   }
 
   bool isFault() const {
-    return _fsm.get_state_id() ==
-           static_cast<etl::fsm_state_id_t>(bridge::fsm::StateId::FAULT);
+    return _fsm.state() == bridge::fsm::StateId::FAULT;
   }
-  etl::fsm_state_id_t get_state_id() const { return _fsm.get_state_id(); }
+  bridge::fsm::StateId get_state_id() const { return _fsm.state(); }
   bool isUnsynchronized() const {
-    return _fsm.get_state_id() == static_cast<etl::fsm_state_id_t>(
-                                      bridge::fsm::StateId::UNSYNCHRONIZED);
+    return _fsm.state() == bridge::fsm::StateId::UNSYNCHRONIZED;
   }
   bool getStartupStabilizing() const {
-    return _fsm.get_state_id() ==
-           static_cast<etl::fsm_state_id_t>(bridge::fsm::StateId::STARTUP);
+    return _fsm.state() == bridge::fsm::StateId::STARTUP;
   }
 
-  template <typename TEvent>
-  void trigger(const TEvent& ev) {
-    _fsm.receive(ev);
-  }
+  void trigger(bridge::fsm::Event event) { _fsm.receive(event); }
 
   bool isSharedSecretEmpty() const { return _shared_secret.empty(); }
   bool isTxEnabled() const { return _hasFlag(FLAG_TX_ENABLED); }
@@ -56,12 +52,12 @@ class TestAccessor : public BridgeClass {
   void computeHandshakeTag(const uint8_t* nonce_ptr, size_t len,
                            uint8_t* tag_out) {
     if (_shared_secret.empty()) return;
-    etl::array<uint8_t, rpc::RPC_HANDSHAKE_TAG_LENGTH> out_tag = {};
+    std::array<uint8_t, rpc::RPC_HANDSHAKE_TAG_LENGTH> out_tag = {};
     if (rpc::security::handshake_generate_tag(
             pw::span<const uint8_t>(_shared_secret),
             pw::span<const uint8_t>(nonce_ptr, len),
             pw::span<uint8_t>(out_tag))) {
-      etl::copy_n(out_tag.begin(), out_tag.size(), tag_out);
+      std::copy_n(out_tag.begin(), out_tag.size(), tag_out);
     }
   }
 
@@ -135,7 +131,7 @@ class TestAccessor : public BridgeClass {
   void setHardwareSerial(HardwareSerial* serial) { _hardware_serial = serial; }
   HardwareSerial* hardwareSerial() const { return _hardware_serial; }
 
-  void clearSynchronized() { _fsm.receive(bridge::fsm::EvReset()); }
+  void clearSynchronized() { _fsm.receive(bridge::fsm::Event::kReset); }
   void clearSharedSecret() { _shared_secret.clear(); }
 
   void setNullStream() { _stream = nullptr; }
@@ -169,7 +165,7 @@ class TestAccessor : public BridgeClass {
 
   void setIdle() {
     if (!_fsm.is_started()) _fsm.start();
-    _fsm.receive(bridge::fsm::EvReset());
+    _fsm.receive(bridge::fsm::Event::kReset);
   }
 
   bool isSessionKeysReady() const { return _session_keys_ready; }

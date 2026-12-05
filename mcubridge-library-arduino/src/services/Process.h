@@ -1,13 +1,9 @@
 #ifndef SERVICES_PROCESS_H
 #define SERVICES_PROCESS_H
 
-#ifndef ETL_FORCE_STD_INITIALIZER_LIST
-#define ETL_FORCE_STD_INITIALIZER_LIST
-#endif
 
-#include <etl/delegate.h>
-#include <etl/string_view.h>
-#include <etl/utility.h>
+#include <string_view>
+#include <pw_function/function.h>
 #include <pw_span/span.h>
 
 #include "Bridge.h"
@@ -16,16 +12,18 @@
 
 class ProcessClass : public bridge::BridgeObserver {
  public:
-  using ProcessRunHandler = etl::delegate<void(int32_t)>;
-  using ProcessPollHandler = etl::delegate<void(
-      pw::Status, uint16_t, pw::span<const uint8_t>, pw::span<const uint8_t>)>;
-  using PendingPoll = etl::pair<int32_t, ProcessPollHandler>;
+  using ProcessRunHandler =
+      pw::InlineFunction<void(int32_t), 2U * sizeof(void*)>;
+  using ProcessPollHandler = pw::InlineFunction<
+      void(pw::Status, uint16_t, pw::span<const uint8_t>,
+           pw::span<const uint8_t>),
+      2U * sizeof(void*)>;
 
   ProcessClass() = default;
-  static void runAsync(etl::string_view cmd,
-                       pw::span<const etl::string_view> args,
-                       ProcessRunHandler handler);
-  void poll(int32_t pid, ProcessPollHandler handler);
+  static void runAsync(std::string_view cmd,
+                       pw::span<const std::string_view> args,
+                       ProcessRunHandler&& handler);
+  void poll(int32_t pid, ProcessPollHandler&& handler);
   static void kill(int32_t pid);
 
   void _onRunAsyncResponse(const rpc_pb_ProcessRunAsyncResponse& msg,

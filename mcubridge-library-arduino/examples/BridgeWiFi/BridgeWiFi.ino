@@ -7,6 +7,8 @@
  */
 
 #include <Arduino.h>
+#include <algorithm>
+#include <array>
 
 #if defined(__has_include)
 #if __has_include(<WiFi.h>)
@@ -18,7 +20,7 @@
 #else
 // Transparent UART Coprocessor Stream for AVR architectures / hardware
 // emulation
-#if defined(HAVE_HWSERIAL1) || defined(ARDUINO_ARCH_SAMD) || \
+#if defined(HAVE_HWSERIAL1) || \
     defined(ARDUINO_ARCH_SAM)
 #define WIFI_UART_STREAM Serial1
 #else
@@ -85,9 +87,9 @@ void setup() {
   constexpr unsigned long WIFI_CONNECT_TIMEOUT_MS = 10000;
   const unsigned long wifi_deadline = millis() + WIFI_CONNECT_TIMEOUT_MS;
   constexpr size_t MAX_WIFI_ATTEMPTS = 40;  // 40 * 250ms = 10000ms
-  etl::array<uint8_t, MAX_WIFI_ATTEMPTS> wifi_attempts{};
+  std::array<uint8_t, MAX_WIFI_ATTEMPTS> wifi_attempts{};
   auto wifi_it =
-      etl::find_if(wifi_attempts.begin(), wifi_attempts.end(), [&](uint8_t) {
+      std::find_if(wifi_attempts.begin(), wifi_attempts.end(), [&](uint8_t) {
         if (WiFi.status() == WL_CONNECTED) return true;
         if (static_cast<int32_t>(millis() - wifi_deadline) > 0) return true;
         delay(250);

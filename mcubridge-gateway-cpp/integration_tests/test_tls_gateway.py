@@ -106,10 +106,10 @@ class _TlsRpcPeer:
                 wait_write = False
                 with self._ssl_lock:
                     if self._closed:
-                        # A disconnected peer cannot receive more frames. Drop
-                        # them and let Pigweed's transfer retry/timeout path
-                        # complete the operation instead of orphaning its
-                        # background _handle_chunk task with a send exception.
+                        # pw_transfer's Python retry timer does not convert
+                        # exceptions from its send callback into a transfer
+                        # result. Let the bounded retry policy expire instead
+                        # of terminating the timer task and stranding write().
                         return
                     try:
                         sent = self._sock.send(view)
@@ -118,6 +118,9 @@ class _TlsRpcPeer:
                     except (ssl.SSLWantWriteError, BlockingIOError):
                         wait_write = True
                     except OSError:
+                        # The transport is gone; dropping this frame lets
+                        # pw_transfer observe the missing response and finish
+                        # through its normal retry-exhaustion path.
                         return
                     else:
                         if sent == 0:
@@ -953,6 +956,7 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             client_peer.rpc_client.channel(1).rpcs.pw.transfer.Transfer,
             default_response_timeout_s=1.0,
             max_retries=2,
+            max_lifetime_retries=2,
         )
         transfer_errors: list[BaseException] = []
         client_closed = False

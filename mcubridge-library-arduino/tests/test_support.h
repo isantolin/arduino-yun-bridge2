@@ -1,8 +1,5 @@
 #pragma once
 
-#ifndef ETL_FORCE_STD_INITIALIZER_LIST
-#define ETL_FORCE_STD_INITIALIZER_LIST
-#endif
 
 #if defined(ARDUINO_ARCH_AVR) || defined(__AVR__)
 #include <PigweedAVR.h>
@@ -16,9 +13,9 @@
 #include <pw_stream/memory_stream.h>
 #include <pw_stream/stream.h>
 #endif
-#include <etl/algorithm.h>
-#include <etl/array.h>
-#include <etl/string_view.h>
+#include <algorithm>
+#include <array>
+#include <string_view>
 #include <pw_rpc/internal/packet.h>
 #include <pw_span/span.h>
 #include <stddef.h>
@@ -36,7 +33,7 @@
 
 template <size_t N>
 struct ByteBuffer {
-  etl::array<uint8_t, N> data;
+  std::array<uint8_t, N> data;
   size_t len;
   size_t pos;
 
@@ -64,7 +61,7 @@ struct ByteBuffer {
     if (len + n > N) {
       return false;
     }
-    etl::copy_n(src, n, data.begin() + len);
+    std::copy_n(src, n, data.begin() + len);
     len += n;
     return true;
   }
@@ -148,7 +145,7 @@ class BiStream : public Stream {
 struct TestHdlc {
   template <size_t N>
   static size_t encodeUIFrame(uint64_t address, pw::span<const uint8_t> payload,
-                              etl::array<uint8_t, N>& out_buf) {
+                              std::array<uint8_t, N>& out_buf) {
     pw::stream::MemoryWriter writer(
         pw::as_writable_bytes(pw::span(out_buf.data(), out_buf.size())));
     auto res = pw::hdlc::WriteUIFrame(address, pw::as_bytes(payload), writer);
@@ -187,7 +184,7 @@ inline size_t build_hdlc_rpc_frame(uint64_t address,
                                    pw::rpc::internal::pwpb::PacketType type,
                                    uint32_t service_id, uint32_t method_id,
                                    pw::span<const uint8_t> payload,
-                                   etl::array<uint8_t, N>& out_frame_buf,
+                                   std::array<uint8_t, N>& out_frame_buf,
                                    uint32_t call_id = 0,
                                    uint32_t channel_id = 1) {
   uint8_t packet_buf[512];
@@ -228,7 +225,7 @@ inline size_t send_hdlc_rpc(bridge::test::TestAccessor& ba,
                             pw::rpc::internal::pwpb::PacketType type =
                                 pw::rpc::internal::pwpb::PacketType::REQUEST,
                             uint32_t call_id = 0, uint32_t channel_id = 1) {
-  etl::array<uint8_t, 256> frame;
+  std::array<uint8_t, 256> frame;
   size_t len = build_hdlc_rpc_frame(1, type, service_hash, method_hash, payload,
                                     frame, call_id, channel_id);
   if (len > 0) {
@@ -270,21 +267,21 @@ inline void invoke_rpc_response(bridge::test::TestAccessor& ba,
 inline bool perform_test_link_sync(bridge::test::TestAccessor& ba,
                                    uint8_t nonce_fill = 0xABU,
                                    pw::span<uint8_t> out_nonce = {}) {
-  etl::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> handshake_nonce = {};
+  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> handshake_nonce = {};
   handshake_nonce.fill(nonce_fill);
   if (!out_nonce.empty()) {
-    etl::copy_n(handshake_nonce.begin(),
-                etl::min(out_nonce.size(), handshake_nonce.size()),
+    std::copy_n(handshake_nonce.begin(),
+                std::min(out_nonce.size(), handshake_nonce.size()),
                 out_nonce.begin());
   }
   rpc_pb_LinkSync sync = rpc_pb_LinkSync_init_default;
-  etl::copy_n(handshake_nonce.begin(), handshake_nonce.size(),
+  std::copy_n(handshake_nonce.begin(), handshake_nonce.size(),
               sync.nonce.bytes);
   sync.nonce.size = handshake_nonce.size();
-  etl::array<uint8_t, rpc::RPC_HANDSHAKE_TAG_LENGTH> handshake_tag = {};
+  std::array<uint8_t, rpc::RPC_HANDSHAKE_TAG_LENGTH> handshake_tag = {};
   ba.computeHandshakeTag(sync.nonce.bytes, sync.nonce.size,
                          handshake_tag.data());
-  etl::copy_n(handshake_tag.begin(), handshake_tag.size(), sync.tag.bytes);
+  std::copy_n(handshake_tag.begin(), handshake_tag.size(), sync.tag.bytes);
   sync.tag.size = handshake_tag.size();
 
   return send_rpc_request(ba, pw::tokenizer::Hash("rpc.pb.SystemService"),

@@ -2,69 +2,20 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-LIB_DIR="${ROOT_DIR}/mcubridge-library-arduino"
-SRC_DIR="${LIB_DIR}/src"
-STUB_DIR="${ROOT_DIR}/tools/arduino_stub/include"
-METADATA_DIR="${ROOT_DIR}/build/clang-tidy"
-ARDUINO_LIBS="${ARDUINO_LIB_DIR:-$HOME/Arduino/libraries}"
+cd "${ROOT_DIR}"
 
-python3 "${ROOT_DIR}/tools/arduino_core_metadata.py" \
-    --host-test \
-    --write-header "${METADATA_DIR}/ArduinoCoreMetadata.h"
-
-# Ensure Arduino libraries are present
-if [ ! -d "$ARDUINO_LIBS/Embedded_Template_Library" ] || \
-   [ ! -f "$ARDUINO_LIBS/wolfssl/src/user_settings.h" ] || \
-   [ ! -d "$ARDUINO_LIBS/PigweedAVR/src/pw_transfer" ] || \
-   [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_transfer/transfer_thread.h" ] || \
-   [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_log_avr/log_avr.h" ] || \
-   [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_log_backend/log_backend.h" ] || \
-   [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_chrono_avr/system_timer.h" ] || \
-   [ ! -f "$ARDUINO_LIBS/PigweedAVR/src/pw_chrono_backend/system_timer_native.h" ] || \
-   [ ! -f "$SRC_DIR/pb_common.h" ] || \
-   [ ! -f "$SRC_DIR/pb_decode.h" ] || \
-   [ ! -f "$SRC_DIR/pb_encode.h" ]; then
-    mkdir -p "${ARDUINO_LIBS}"
-    "${LIB_DIR}/tools/install.sh" "${ARDUINO_LIBS}"
-fi
-
-# shellcheck source=tools/ci/arduino_toolchains.sh
-source "${ROOT_DIR}/tools/ci/arduino_toolchains.sh"
-
-ETL_INC="$ARDUINO_LIBS/Embedded_Template_Library/src"
-WOLFSSL_INC="$ARDUINO_LIBS/wolfssl/src"
-stage_cooperative_pw_transfer "$METADATA_DIR/pw_transfer" "$ARDUINO_LIBS"
-
-INCLUDES=(
-    "-I${SRC_DIR}"
-    "-I${SRC_DIR}/config"
-    "-I${SRC_DIR}/protocol"
-    "-I${METADATA_DIR}"
-    "-I${STUB_DIR}"
-    "-isystem${ETL_INC}"
-    "-isystem${WOLFSSL_INC}"
-    "-isystem${ARDUINO_LIBS}/wolfssl"
-    "${PW_HOST_INC_FLAGS[@]}"
-)
-
-COMPILE_FLAGS=(
-    "-std=c++17"
-    "-DPROGMEM="
-    "-DPB_PROTO_HEADER_VERSION=40"
-    "-DETL_NO_STL"
-    "-DETL_FORCE_STD_INITIALIZER_LIST"
-    "-DWOLFSSL_USER_SETTINGS"
-    "-DPW_RPC_USE_GLOBAL_MUTEX=0"
-    "${PW_COOPERATIVE_DEFINES[@]}"
-    "${INCLUDES[@]}"
-)
-
-echo "[clang-tidy] Auditing C++ sources with clang-tidy..."
-SOURCES=($(find "${SRC_DIR}" -name "*.cpp" ! -name "pb_*.c" ! -name "*.pb.c") "${PW_PERIPHERAL_STAGED_SRCS[@]}")
-
-for src in "${SOURCES[@]}"; do
-    echo "[clang-tidy] Checking $(basename "$src")..."
-    clang-tidy "$src" -- "${COMPILE_FLAGS[@]}"
+# Generate independent databases so clang-tidy uses each platform's exact
+# compile flags instead of collapsing AVR and host commands for the same file.
+for target in \
+    //:gateway_compile_commands \
+    //:arduino_compile_commands \
+    //:avr_compile_commands; do
+  bazel run "${target}" -- --verbose
 done
 
-echo "[clang-tidy] All C++ sources passed static analysis successfully."
+# Include ESP32-S3 only when its hermetic Xtensa toolchain is available.
+if [[ -x "${ROOT_DIR}/.toolchains/xtensa-esp-elf/bin/xtensa-esp-elf-g++" ]]; then
+  bazel run //:esp32s3_compile_commands -- --verbose
+fi
+
+python3 tools/ci/run_clang_tidy.py

@@ -16,16 +16,15 @@
  * - Reactive GPIO, PWM, and Pin Subscriptions (Bridge GPIO core)
  * - Hardware Watchdog Keepalive monitoring
  *
- * Safety / Architecture: Zero-Heap, No STL, ETL Algorithms (Rule 8), SIL-2.
+ * Safety / Architecture: Zero-heap, fixed-capacity Pigweed strings, SIL-2.
  */
 
+#include <string_view>
 #include <Arduino.h>
 #include <Bridge.h>
-#include <etl/algorithm.h>
-#include <etl/string.h>
-#include <etl/string_view.h>
 #include <hal/hal.h>
 #include <pw_span/span.h>
+#include <pw_string/string.h>
 #include <services/Console.h>
 #include <services/DataStore.h>
 #include <services/FileSystem.h>
@@ -41,24 +40,24 @@
 #if defined(ARDUINO_ARCH_AVR)
 inline constexpr uint8_t TEST_PWM_PIN = 9;
 inline constexpr uint8_t TEST_IN_PIN = 7;
-#elif defined(ARDUINO_ARCH_SAMD)
-inline constexpr uint8_t TEST_PWM_PIN = 5;
-inline constexpr uint8_t TEST_IN_PIN = 4;
 #else
 inline constexpr uint8_t TEST_PWM_PIN = 8;
 inline constexpr uint8_t TEST_IN_PIN = 7;
 #endif
 
 static void onMailboxMessage(pw::span<const uint8_t> payload) {
-  etl::string_view msg(reinterpret_cast<const char*>(payload.data()),
+  std::string_view msg(reinterpret_cast<const char*>(payload.data()),
                        payload.size());
   Console.print(F("[MAILBOX_IN] "));
   Console.write(payload.data(), payload.size());
   Console.println();
 
-  if (msg.starts_with("TARGET:")) {
-    etl::string<64> reply = "RESP:";
-    etl::string_view rest = msg.substr(7);
+  if (msg.substr(0, 7) == "TARGET:") {
+    pw::InlineString<64> reply;
+    constexpr std::string_view kPrefix = "RESP:";
+    const std::string_view rest = msg.substr(7);
+    if (rest.size() > reply.max_size() - kPrefix.size()) return;
+    reply.append(kPrefix.data(), kPrefix.size());
     reply.append(rest.data(), rest.size());
     Mailbox.push(pw::span<const uint8_t>(
         reinterpret_cast<const uint8_t*>(reply.data()), reply.size()));
@@ -69,7 +68,7 @@ static void onMailboxMessage(pw::span<const uint8_t> payload) {
   }
 }
 
-static void onDataStoreRead(etl::string_view key,
+static void onDataStoreRead(std::string_view key,
                             pw::span<const uint8_t> value) {
   Console.print(F("[DATASTORE_GET] key="));
   if (!key.empty() && key.data() != nullptr) {
@@ -96,7 +95,7 @@ void setup() {
   Bridge.begin(rpc::RPC_DEFAULT_BAUDRATE, BRIDGE_SERIAL_SHARED_SECRET);
 
   Mailbox.registerMessageCallback(
-      MailboxClass::MessageCallback::create<onMailboxMessage>());
+      MailboxClass::MessageCallback(&onMailboxMessage));
 
   Bridge.awaitSynchronization();
 
@@ -192,6 +191,6 @@ void loop() {
     Console.println(bridge::hal::getFreeMemory());
 
     DataStore.get("fleet/shared_key",
-                  DataStoreClass::GetHandler::create<onDataStoreRead>());
+                  DataStoreClass::GetHandler(&onDataStoreRead));
   }
 }

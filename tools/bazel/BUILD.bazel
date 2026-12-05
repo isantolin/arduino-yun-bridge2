@@ -1,1 +1,29 @@
-# Starlark helpers for the root Bazel module.
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "samd21_pigweed_portable_probe",
+    srcs = ["samd21_toolchain_probe.cc"],
+    target_compatible_with = ["//platforms:samd21_mcu"],
+    deps = [
+        "@pigweed//pw_containers:vector",
+        "@pigweed//pw_function",
+        "@pigweed//pw_hdlc",
+        "@pigweed//pw_metric:metric",
+        "@pigweed//pw_result",
+        "@pigweed//pw_rpc",
+        "@pigweed//pw_span",
+        "@pigweed//pw_status",
+        "@pigweed//pw_stream",
+        "@pigweed//pw_tokenizer",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# Arduino-ESP32's external Bazel package resolves @// against the consuming
+# workspace. Re-export the port-owned board config at the Bridge root so the
+# pinned Nano ESP32 core compiles with its matching board identity.
+alias(
+    name = "nano_esp32_build_config.h",
+    actual = "@avr_pigweed_port//tools/bazel:nano_esp32_build_config.h",
+    visibility = ["//visibility:public"],
+)

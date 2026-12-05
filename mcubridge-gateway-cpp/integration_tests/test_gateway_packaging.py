@@ -82,7 +82,8 @@ def test_dockerfile_dockerignore_scopes_context_without_affecting_apk_feed() -> 
     assert "!mcubridge-gateway-cpp/**" in lines or "!mcubridge-gateway-cpp/src/**" in lines
     assert "!tools/bazel/**" in lines
     assert "!tools/protocol/**" in lines
-    assert "!third_party/pigweed/**" in lines
+    assert "!third_party/avr_pigweed_port/**" in lines
+    assert "!third_party/pigweed/**" not in lines
 
     # OpenWrt APK workflow uses context "." with Dockerfile.apk-feed copying bin/.
     apk_workflow = BUILD_APK_WORKFLOW.read_text(encoding="utf-8")

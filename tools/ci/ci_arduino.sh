@@ -21,7 +21,6 @@ fi
 
 # Update core index and install cores only if not already installed by CI workflow
 if [ ! -d "$HOME/.arduino15/packages/arduino/hardware/avr" ] || \
-   [ ! -d "$HOME/.arduino15/packages/arduino/hardware/samd" ] || \
    [ ! -d "$HOME/.arduino15/packages/esp32/hardware/esp32" ]; then
     echo "Updating core index..."
     if ! arduino-cli core update-index; then
@@ -30,8 +29,8 @@ if [ ! -d "$HOME/.arduino15/packages/arduino/hardware/avr" ] || \
         curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"
     fi
 
-    echo "Installing Arduino AVR and SAMD cores and the Espressif ESP32 core..."
-    arduino-cli core install arduino:avr arduino:samd || {
+    echo "Installing Arduino AVR and the Espressif ESP32 core..."
+    arduino-cli core install arduino:avr || {
         echo "Failed to install required Arduino board cores" >&2
         exit 1
     }
@@ -79,7 +78,7 @@ LIB_PATH="$PWD/mcubridge-library-arduino"
 if command -v python3 >/dev/null 2>&1 && python3 -c "import tools.boards" >/dev/null 2>&1; then
     TARGET_BOARDS=($(python3 -m tools.boards fqbns))
 else
-    TARGET_BOARDS=("arduino:avr:mega" "arduino:samd:mkrwifi1010" "esp32:esp32:nano_nora")
+    TARGET_BOARDS=("arduino:avr:mega" "esp32:esp32:nano_nora")
 fi
 EXAMPLES_DIR="$LIB_PATH/examples"
 BUILD_OUTPUT_DIR="${1:-}"
@@ -109,8 +108,8 @@ MAX_JOBS=${MAX_JOBS:-4}
 _LOG_DIR=$(mktemp -d)
 trap 'rm -rf "$_LOG_DIR"' EXIT
 
-# Stage cooperative pw_transfer once for all 32-bit board workers so SAMD21
-# and ESP32-S3 compile against the exact cooperative headers/sources exported
+# Stage cooperative pw_transfer for the ESP32-S3 worker using the exact
+# cooperative headers/sources exported
 # by install.sh without sharing AVR-only headers from PigweedAVR/src.
 stage_cooperative_pw_transfer "${_LOG_DIR}/pw_transfer" "$USER_LIB_DIR" || exit 1
 
@@ -135,19 +134,7 @@ compile_sketch() {
     local AVR_PROPS=()
     local AVR_STDCPP_INC=""
     local ARCH_INC=""
-    if [[ "$FQBN" == arduino:samd:* ]]; then
-        samd_toolchain_props || return 1
-        AVR_PROPS+=("${SAMD_TOOLCHAIN_PROPS[@]}")
-        local PW_LIB_ARCHIVE_SAMD="${_LOG_DIR}/libpigweed_samd.a"
-        if [ ! -f "$PW_LIB_ARCHIVE_SAMD" ]; then
-            build_pigweed_archive_samd "$PW_LIB_ARCHIVE_SAMD" "${LIB_PATH}/src" "$USER_LIB_DIR" || return 1
-        fi
-        LINK_FLAGS=(
-            "--build-property" "compiler.c.elf.extra_flags=-Wl,--whole-archive,${PW_LIB_ARCHIVE_SAMD},--no-whole-archive -Wl,-T,${PW_TOKENIZER_CUSTOM_LD}"
-        )
-        COMMON_FLAGS+=" -Wno-psabi $PW_COOPERATIVE_DEFS"
-        ARCH_INC="$PW_SAMD_INC"
-    elif [[ "$FQBN" == esp32:esp32:* ]]; then
+    if [[ "$FQBN" == esp32:esp32:* ]]; then
         local PW_LIB_ARCHIVE_ESP32="${_LOG_DIR}/libpigweed_esp32.a"
         if [ ! -f "$PW_LIB_ARCHIVE_ESP32" ]; then
             build_pigweed_archive_esp32 "$PW_LIB_ARCHIVE_ESP32" "${LIB_PATH}/src" "$USER_LIB_DIR" || return 1
@@ -158,7 +145,7 @@ compile_sketch() {
         COMMON_FLAGS+=" $PW_COOPERATIVE_DEFS"
         ARCH_INC="$PW_ESP32_INC"
     elif [[ "$FQBN" == arduino:avr:* ]]; then
-        COMMON_FLAGS+=" -flto -Wno-lto-type-mismatch -D__cpp_lib_endian=201907L -DETL_FORCE_STD_INITIALIZER_LIST"
+        COMMON_FLAGS+=" -flto -Wno-lto-type-mismatch -D__cpp_lib_endian=201907L"
         avr_toolchain_props "$USER_LIB_DIR"
         LINK_FLAGS=(
             "--build-property" "compiler.c.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,-T,${PW_TOKENIZER_DEFAULT_LD}"
@@ -173,8 +160,8 @@ compile_sketch() {
         "--libraries" "$USER_LIB_DIR"
         "--warnings" "default"
         "${AVR_PROPS[@]}"
-        "--build-property" "compiler.cpp.extra_flags=-std=gnu++17 -fno-exceptions $COMMON_FLAGS -DETL_NO_STL $ARCH_INC -I$USER_LIB_DIR/Embedded_Template_Library/include"
-        "--build-property" "compiler.c.extra_flags=-std=gnu11 $COMMON_FLAGS $ARCH_INC -I$USER_LIB_DIR/Embedded_Template_Library/include"
+        "--build-property" "compiler.cpp.extra_flags=-std=gnu++17 -fno-exceptions $COMMON_FLAGS $ARCH_INC"
+        "--build-property" "compiler.c.extra_flags=-std=gnu11 $COMMON_FLAGS $ARCH_INC"
     )
     BUILD_FLAGS+=("${LINK_FLAGS[@]}")
     BUILD_FLAGS+=("${EXTRA_PROPS[@]}")
@@ -230,7 +217,15 @@ CRITICAL_FAIL=0
 
 SKETCHES=()
 while IFS= read -r s; do
-    [ -n "$s" ] && SKETCHES+=("$s")
+    [ -n "$s" ] || continue
+    # BridgeControl is compiled and linked from the canonical Bazel firmware
+    # targets for Mega2560 and Nano ESP32. Do not rebuild the same production
+    # firmware through Arduino CLI in the examples matrix.
+    if [[ "$s" == "$EXAMPLES_DIR/BridgeControl/BridgeControl.ino" ]]; then
+        echo "[ci_arduino] Skipping BridgeControl: production firmware is built by Bazel."
+        continue
+    fi
+    SKETCHES+=("$s")
 done < <(find "$EXAMPLES_DIR" -name "*.ino" | sort)
 
 compile_board() {

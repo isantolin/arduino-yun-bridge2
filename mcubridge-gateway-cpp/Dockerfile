@@ -2,7 +2,7 @@
 # Multi-stage production OCI image for the standalone Pigweed Linux Gateway
 # (ADR-0003 / ADR-0007).
 #
-# Build from repository root (required for MODULE.bazel, third_party/pigweed,
+# Build from repository root (required for MODULE.bazel, the AVR port Bzlmod dependency,
 # tools/bazel, and tools/protocol):
 #   docker build -f mcubridge-gateway-cpp/Dockerfile -t mcubridge-gateway:latest .
 
@@ -17,7 +17,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential \
       ca-certificates \
       curl \
-      libssl-dev \
+      git \
       patch \
       python3 \
     && rm -rf /var/lib/apt/lists/* \
@@ -34,7 +34,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /src
 COPY .bazelignore .bazelrc BUILD.bazel MODULE.bazel /src/
-COPY third_party/pigweed /src/third_party/pigweed
 # The AVR port is a local Bzlmod dependency of the root workspace.
 COPY third_party/avr_pigweed_port /src/third_party/avr_pigweed_port
 COPY tools/bazel /src/tools/bazel
@@ -54,14 +53,13 @@ ARG IMAGE_SOURCE="https://github.com/isantolin/arduino-yun-bridge2"
 LABEL org.opencontainers.image.title="mcubridge-gateway-cpp" \
       org.opencontainers.image.description="Standalone Pigweed C++20 mTLS 1.3 Gateway for Arduino MCU Bridge 2" \
       org.opencontainers.image.source="${IMAGE_SOURCE}" \
-      org.opencontainers.image.licenses="GPL-2.0-or-later"
+      org.opencontainers.image.licenses="GPL-3.0-or-later"
 
 ENV DEBIAN_FRONTEND=noninteractive \
     MCUBRIDGE_GATEWAY_PORT=8443
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
-      libssl3 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 mcubridge \
     && useradd --system --uid 10001 --gid mcubridge \

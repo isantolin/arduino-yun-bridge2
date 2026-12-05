@@ -1,13 +1,10 @@
-#ifndef ETL_FORCE_STD_INITIALIZER_LIST
-#define ETL_FORCE_STD_INITIALIZER_LIST
-#endif
 #include "SPIService.h"
 
+#include "config/bridge_config.h"
+
 #if BRIDGE_ENABLE_SPI
-SPIServiceClass::SPIServiceClass() = default;
 
 void SPIServiceClass::begin() { _initiator.Begin(); }
-
 void SPIServiceClass::end() { _initiator.End(); }
 
 pw::Status SPIServiceClass::setConfig(const rpc_pb_SpiConfig& config) {
@@ -46,9 +43,7 @@ pw::Status SPIServiceClass::setConfig(const rpc_pb_SpiConfig& config) {
       return pw::Status::InvalidArgument();
   }
 
-  if (config.frequency == 0U) {
-    return pw::Status::InvalidArgument();
-  }
+  if (config.frequency == 0U) return pw::Status::InvalidArgument();
   _initiator.SetFrequency(config.frequency);
   _initiator.SetTimeoutMs(bridge::config::SPI_TIMEOUT_MS);
   return _initiator.Configure(pw::spi::Config{
@@ -63,15 +58,13 @@ pw::Status SPIServiceClass::transfer(pw::span<uint8_t> buffer) {
   if (!_initiator.IsInitialized()) {
     return pw::Status::FailedPrecondition();
   }
-  if (buffer.empty()) {
-    return pw::OkStatus();
-  }
-
+  if (buffer.empty()) return pw::OkStatus();
   const pw::ConstByteSpan tx =
       pw::as_bytes(pw::span<const uint8_t>(buffer.data(), buffer.size()));
   const pw::ByteSpan rx =
       pw::as_writable_bytes(pw::span<uint8_t>(buffer.data(), buffer.size()));
   return _initiator.WriteRead(tx, rx);
 }
+
 SPIServiceType SPIService;
 #endif

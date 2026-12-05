@@ -4,6 +4,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -18,8 +19,9 @@
 #include <utility>
 #include <vector>
 
-#include <openssl/ssl.h>
-#include <openssl/x509v3.h>
+#include <wolfssl/ssl.h>
+#include <wolfssl/openssl/x509v3.h>
+#include <wolfssl/wolfcrypt/asn.h>
 
 #include "pw_bytes/span.h"
 #include "pw_result/result.h"
@@ -114,40 +116,51 @@ struct PeerIdentity {
 
 inline bool IsValidPrincipalId(std::string_view id) {
   if (id.empty() || id.size() > 128U) return false;
-  for (size_t i = 0; i < id.size(); ++i) {
-    const unsigned char ch = static_cast<unsigned char>(id[i]);
-    const bool alpha_numeric = (ch >= 'a' && ch <= 'z') ||
-                               (ch >= 'A' && ch <= 'Z') ||
-                               (ch >= '0' && ch <= '9');
-    if (i == 0U && !alpha_numeric) return false;
-    if (!alpha_numeric && ch != '-' && ch != '_') return false;
-  }
-  return true;
+  const auto is_alpha_numeric = [](unsigned char ch) {
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+           (ch >= '0' && ch <= '9');
+  };
+  if (!is_alpha_numeric(static_cast<unsigned char>(id.front()))) return false;
+  return std::all_of(id.begin() + 1, id.end(), [&](char value) {
+    const auto ch = static_cast<unsigned char>(value);
+    return is_alpha_numeric(ch) || ch == '-' || ch == '_';
+  });
 }
 
-inline pw::Result<PeerIdentity> PeerIdentityFromCertificate(SSL* ssl) {
-  if (SSL_get_verify_result(ssl) != X509_V_OK) {
+inline pw::Result<PeerIdentity> PeerIdentityFromCertificate(WOLFSSL* ssl) {
+  if (wolfSSL_get_verify_result(ssl) != WOLFSSL_X509_V_OK) {
     return pw::Status::Unauthenticated();
   }
-  X509* certificate = SSL_get1_peer_certificate(ssl);
+  WOLFSSL_X509* certificate = wolfSSL_get_peer_certificate(ssl);
   if (certificate == nullptr) {
     return pw::Status::Unauthenticated();
   }
-  auto* names = static_cast<GENERAL_NAMES*>(
-      X509_get_ext_d2i(certificate, NID_subject_alt_name, nullptr, nullptr));
+  const unsigned int extension_flags =
+      wolfSSL_X509_get_extension_flags(certificate);
+  const unsigned int extended_key_usage =
+      wolfSSL_X509_get_extended_key_usage(certificate);
+  if ((extension_flags & WOLFSSL_EXFLAG_XKUSAGE) != 0U &&
+      (extended_key_usage &
+       (WOLFSSL_XKU_SSL_CLIENT | WOLFSSL_XKU_ANYEKU)) == 0U) {
+    wolfSSL_X509_free(certificate);
+    return pw::Status::Unauthenticated();
+  }
+  auto* names = static_cast<WOLFSSL_GENERAL_NAMES*>(
+      wolfSSL_X509_get_ext_d2i(certificate, WC_NID_subject_alt_name, nullptr,
+                               nullptr));
   std::optional<PeerIdentity> identity;
   size_t uri_san_count = 0;
   if (names != nullptr) {
-    for (int i = 0; i < sk_GENERAL_NAME_num(names); ++i) {
-      const GENERAL_NAME* name = sk_GENERAL_NAME_value(names, i);
-      if (name == nullptr || name->type != GEN_URI) continue;
+    for (int i = 0; i < wolfSSL_sk_GENERAL_NAME_num(names); ++i) {
+      const WOLFSSL_GENERAL_NAME* name = wolfSSL_sk_GENERAL_NAME_value(names, i);
+      if (name == nullptr || name->type != WOLFSSL_GEN_URI) continue;
       if (++uri_san_count != 1U) {
         identity.reset();
         break;
       }
-      const ASN1_IA5STRING* uri = name->d.uniformResourceIdentifier;
-      const unsigned char* raw = ASN1_STRING_get0_data(uri);
-      const int raw_size = ASN1_STRING_length(uri);
+      const WOLFSSL_ASN1_STRING* uri = name->d.uniformResourceIdentifier;
+      const unsigned char* raw = wolfSSL_ASN1_STRING_get0_data(uri);
+      const int raw_size = wolfSSL_ASN1_STRING_length(uri);
       if (raw == nullptr || raw_size <= 0) continue;
       const std::string_view value(reinterpret_cast<const char*>(raw),
                                    static_cast<size_t>(raw_size));
@@ -176,8 +189,8 @@ inline pw::Result<PeerIdentity> PeerIdentityFromCertificate(SSL* ssl) {
       identity = PeerIdentity{role, std::string(principal_id)};
     }
   }
-  GENERAL_NAMES_free(names);
-  X509_free(certificate);
+  wolfSSL_GENERAL_NAMES_free(names);
+  wolfSSL_X509_free(certificate);
   if (uri_san_count != 1U || !identity.has_value()) {
     return pw::Status::InvalidArgument();
   }
@@ -233,14 +246,11 @@ class GatewayAcl {
 
   bool Allows(std::string_view client, std::string_view device,
               std::string_view operation) const {
-    for (const Rule& rule : rules_) {
-      if (rule.client == client &&
-          (rule.device == "*" || rule.device == device) &&
-          (rule.operation == "*" || rule.operation == operation)) {
-        return true;
-      }
-    }
-    return false;
+    return std::any_of(rules_.begin(), rules_.end(), [&](const Rule& rule) {
+      return rule.client == client &&
+             (rule.device == "*" || rule.device == device) &&
+             (rule.operation == "*" || rule.operation == operation);
+    });
   }
 
   size_t size() const { return rules_.size(); }
@@ -286,14 +296,12 @@ class TelemetrySnapshotStore {
     const std::string key(device_id);
     auto it = snapshots_.find(key);
     if (it == snapshots_.end() && snapshots_.size() >= kMaxTelemetryDevices) {
-      auto oldest = snapshots_.begin();
-      for (auto candidate = snapshots_.begin(); candidate != snapshots_.end();
-           ++candidate) {
-        if (candidate->second.last_access < oldest->second.last_access) {
-          oldest = candidate;
-        }
-      }
-      snapshots_.erase(oldest);
+      const auto oldest = std::min_element(
+          snapshots_.begin(), snapshots_.end(),
+          [](const auto& lhs, const auto& rhs) {
+            return lhs.second.last_access < rhs.second.last_access;
+          });
+      if (oldest != snapshots_.end()) snapshots_.erase(oldest);
       it = snapshots_.end();
     }
     if (it == snapshots_.end()) {
@@ -350,13 +358,9 @@ class TelemetrySnapshotStore {
   };
 
   void PruneExpiredLocked(TimePoint now) PW_EXCLUSIVE_LOCKS_REQUIRED(mutex_) {
-    for (auto it = snapshots_.begin(); it != snapshots_.end();) {
-      if (now - it->second.received_at >= kTelemetrySnapshotTtl) {
-        it = snapshots_.erase(it);
-      } else {
-        ++it;
-      }
-    }
+    std::erase_if(snapshots_, [now](const auto& entry) {
+      return now - entry.second.received_at >= kTelemetrySnapshotTtl;
+    });
   }
 
   pw::sync::Mutex mutex_;

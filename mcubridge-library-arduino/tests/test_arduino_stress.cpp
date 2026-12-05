@@ -1,12 +1,9 @@
-#ifndef ETL_FORCE_STD_INITIALIZER_LIST
-#define ETL_FORCE_STD_INITIALIZER_LIST
-#endif
 
 #ifndef BRIDGE_ENABLE_TEST_INTERFACE
 #define BRIDGE_ENABLE_TEST_INTERFACE 1
 #endif
 #include <Arduino.h>
-#include <etl/array.h>
+#include <array>
 
 #include "Bridge.h"
 #include "BridgeTestInterface.h"
@@ -22,7 +19,6 @@ unsigned long millis() { return g_test_millis; }
 void delay(unsigned long ms) { g_test_millis += ms; }
 
 namespace etl {
-void handle_error(const etl::exception& e);
 }
 
 namespace {
@@ -67,7 +63,7 @@ TEST(ArduinoStress, BridgeDispatchSecurityDenial) {
   // MPU is NOT synchronized yet.
   // Try to send a restricted command (GetFreeMemory) before mutual auth
   // handshake
-  etl::array<uint8_t, 256> frame_buf;
+  std::array<uint8_t, 256> frame_buf;
   size_t len =
       build_hdlc_rpc_frame(1, pw::rpc::internal::pwpb::PacketType::REQUEST,
                            pw::tokenizer::Hash("rpc.pb.SystemService"),

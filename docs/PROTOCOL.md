@@ -45,7 +45,7 @@ Este documento unifica y reemplaza documentación histórica y dispersa.
                       │  - Pigweed (pw_hdlc, pw_rpc, pw_log, pw_chrono)        │
                       │  - SIL-2 Zero-Heap, static Nanopb (pb_decode_noinit)   │
                       │  - Server-Stream Telemetry Push (Bridge.sendPinEvent)  │
-                      │  - Handshake HMAC-auth & Deterministic etl::fsm        │
+                      │  - Handshake HMAC-auth & typed BridgeFsm        │
                       └────────────────────────────────────────────────────────┘
 
 Notas:
@@ -75,8 +75,8 @@ El daemon consulta `pw.metric.proto.MetricService/Get` del MCU y agrega las mues
 - **Contrato de tópicos público**: prefijo por defecto y tokens canónicos que impactan interoperabilidad (`CLOUD_DEFAULT_TOPIC_PREFIX`, `STATUS_REASON_*`).
 - **Catálogo Centralizado de Servicios y Operaciones (`PW_SERVICES` + `OPERATIONS` SSOT)**: En Python, `protocol.py` expone `PW_SERVICES` (`pw_rpc.descriptors.Services`) desde los descriptores de aplicación, `pw_transfer` y `pw_metric.proto.MetricService`; las tablas `OPERATIONS` siguen limitadas a los contratos de aplicación. Los descriptores aportan `service_id`, `method_id`, `request_type`, `response_type` y `cardinality` sin duplicar el catálogo de métodos Pigweed.
 
-### Determinismo C++17 y Zero-Cost Abstractions
-La librería C++ utiliza intensivamente `constexpr` e `if constexpr` (sin STL, `-DETL_NO_STL`) para:
+### Determinismo C++20 y Zero-Cost Abstractions
+La librería C++ combina `constexpr` e `if constexpr` con la biblioteca estándar C++ y las abstracciones de Pigweed. ETL ya no es una dependencia; STL y Pigweed se consolidan según la responsabilidad y las capacidades de cada toolchain para:
 - Evaluación en `constexpr` de identificadores de servicio y método `pw::tokenizer::Hash(...)`.
 - Resolución de capacidades de hardware en tiempo de compilación.
 - Eliminación de ramas de código inalcanzables según la arquitectura.
@@ -145,7 +145,7 @@ El protocolo binario MCU Bridge 2 está diseñado para ser completamente agnóst
 
 ## Seguridad
 
-El enlace serial usa handshake v2 (ADR-0005): el host aporta `nonce_h`, el MCU responde con `nonce_mcu`, y ambos valores participan en la prueba HMAC de respuesta y en la derivación HKDF de las claves de sesión. Los frames RPC, consola y logs quedan protegidos con ChaCha20-Poly1305 cuando `serial_shared_secret` no está vacío. El nonce MCU usa RNG hardware en ESP32 y un boot epoch persistente en AVR/SAMD21; después de borrar EEPROM o reprogramar flash que contenga ese epoch, debe rotarse el secreto.
+El enlace serial usa handshake v2 (ADR-0005): el host aporta `nonce_h`, el MCU responde con `nonce_mcu`, y ambos valores participan en la prueba HMAC de respuesta y en la derivación HKDF de las claves de sesión. Los frames RPC, consola y logs quedan protegidos con ChaCha20-Poly1305 cuando `serial_shared_secret` no está vacío. El nonce MCU usa RNG hardware en ESP32 y un boot epoch persistente en AVR; después de borrar la EEPROM AVR que contiene ese epoch, debe rotarse el secreto. SAMD21 está fuera de la matriz de firmware activa.
 
 `LinkReset` continúa siendo un control plaintext sin autenticación y permite provocar una resincronización no solicitada (denegación de servicio). No es un mecanismo de fallback para los datos protegidos.
 
@@ -169,7 +169,7 @@ El enlace serial usa handshake v2 (ADR-0005): el host aporta `nonce_h`, el MCU r
 
 ## Máquinas de Estados (FSM)
 
-El ecosistema implementa máquinas de estados explícitas en C++ (`etl::fsm`) y Python (`python-statemachine`). Sus propiedades, transiciones no manejadas y recuperación deben verificarse con pruebas; su uso no garantiza ausencia de deadlocks ni certificación SIL-2.
+El firmware MCU implementa `bridge::fsm::BridgeFsm` como una función explícita de transición estado/evento; el daemon Python mantiene sus máquinas `python-statemachine`. Sus propiedades, transiciones no manejadas y recuperación deben verificarse con pruebas; su uso no garantiza ausencia de deadlocks ni certificación SIL-2.
 
 ### 1. Link Handshake FSM (`HandshakeMachine` — Python Daemon)
 
@@ -276,56 +276,27 @@ Las rutas locales se resuelven y validan con `pathlib.Path`; las operaciones de 
 
 ---
 
-### 7. ETL FSM (MCU Firmware) — Diseño de estados
+### 7. Bridge MCU FSM — máquina de estados explícita
 
-Máquina de estados estática en el MCU (C++) para la gestión del enlace RPC.
-Implementada con `etl::fsm` y `enum class StateId : uint8_t` para cero conversiones narrowing.
+El firmware implementa la máquina de estados en `mcubridge-library-arduino/src/fsm/bridge_fsm.cpp` mediante `bridge::fsm::BridgeFsm::receive(Event)`. La transición se resuelve con un `switch` explícito sobre el estado actual; no depende de ETL ni de una máquina de estados genérica.
 
 #### Estados
+
 | Estado | ID | Descripción |
 |--------|----|-------------|
-| `STARTUP` | 0 | Estado inicial al arrancar. Esperando primer reset. |
-| `UNSYNCHRONIZED` | 1 | Enlace no establecido. Esperando handshake. |
-| `HANDSHAKE` | 2 | Handshake en progreso (`LinkSync` enviado). |
-| `SYNCHRONIZED` | 3 | Enlace sincronizado y autenticado, listo para operar. |
-| `AWAITING_ACK` | 4 | Frame crítico enviado, esperando confirmación ACK. |
-| `FAULT` | 5 | Fallo crítico (timeout, auth fail). Llama `hal::forceSafeState()`. |
+| `STARTUP` | 0 | Estado inicial antes de iniciar el Bridge. |
+| `UNSYNCHRONIZED` | 1 | Enlace no establecido. |
+| `HANDSHAKE` | 2 | Handshake en curso. |
+| `SYNCHRONIZED` | 3 | Enlace autenticado y operativo. |
+| `FAULT` | 4 | Fallo; la transición ejecuta `hal::forceSafeState()`. |
+| `ENTERING_BOOTLOADER` | 5 | Entrada al bootloader; fuerza estado seguro. |
+| `CHANGING_BAUDRATE` | 6 | Cambio de velocidad durante enlace sincronizado. |
 
-#### Diagrama de Transiciones (MCU)
+#### Eventos
 
-```
-                    ┌─────────────────────┐
-                    │       STARTUP       │◄────────────────────┐
-                    │        (0)          │◄─ EvHandshakeFailed ┤
-                    └──────────┬──────────┘                     │
-                               │ EvReset                        │
-                               ▼                                │
-                    ┌─────────────────────┐                     │
-                    │   UNSYNCHRONIZED    │─── EvTimeout ──► FAULT
-                    │        (1)          │                     │
-                    └──────────┬──────────┘                     │
-                               │ EvHandshakeStart               │
-                               ▼                                │
-                    ┌─────────────────────┐                     │
-                    │     HANDSHAKE       │─── EvTimeout ──────►┤
-                    │        (2)          │                     │
-                    └──────────┬──────────┘                     │
-                               │ EvHandshakeComplete            │
-                               ▼                                │
-               ┌──────────────────────────┐                    │
-   EvAckRcvd ◄─┤      SYNCHRONIZED        │─── EvTimeout ─────►┤
-               │           (3)            │                    │
-               └──────────┬───────────────┘                    │
-                          │ EvSendCritical                      │
-                          ▼                                     │
-               ┌─────────────────────┐                         │
-               │    AWAITING_ACK     │─── EvTimeout ──────────►┘
-               │        (4)          │
-               └─────────────────────┘
+`kHandshakeStart`, `kHandshakeComplete`, `kHandshakeFailed`, `kTimeout`, `kReset`, `kEnterBootloader`, `kBaudrateChange` y `kBaudrateApplied`.
 
-[FAULT (5)] ──► EvReset ──► UNSYNCHRONIZED
-FaultState::on_enter_state() → hal::forceSafeState() [SIL-2]
-```
+Los eventos no contemplados para un estado dejan el estado sin cambios. `FAULT` y `ENTERING_BOOTLOADER` llaman a `bridge::hal::forceSafeState()` al entrar. Esta descripción refleja el código actual; la cobertura de cada par estado/evento y la validación de hardware deben demostrarse con tests separados.
 
 ---
 
@@ -498,17 +469,17 @@ El enlace físico comparte **3 canales lógicos HDLC** independientes:
 - **Cifrado de enlace:** Tras un `LinkSync` autenticado, los payloads HDLC de RPC (`1`), logs (`2`) y consola (`3`) se cifran y autentican con ChaCha20-Poly1305. El envelope es `contador[8 bytes BE] || ciphertext || tag[16 bytes]`; el nonce es `00 00 00 00 || contador` y el AAD es `dirección HDLC[1 byte] || contador`.
 - Las claves host→MCU y MCU→host se derivan como dos bloques de 32 bytes mediante HKDF-SHA256 (`IKM=secreto`, `salt=nonce_host || mcu_nonce`, `info="session-key-v2"`). Cada dirección mantiene un contador común a todos los canales protegidos; el receptor rechaza contadores cero o no crecientes.
 - `LinkSync` y su respuesta autenticada ocurren antes de activar AEAD. `LinkReset` también es un control plaintext explícito de recuperación; no habilita tráfico de datos plaintext y puede polarizar una nueva sincronización.
-- **Origen de `mcu_nonce`:** en ESP32, `esp_fill_random()` (RNG hardware). En AVR y SAMD21, que no tienen RNG hardware, `HMAC-SHA256(HKDF(secreto, info="mcu-nonce-v2"), boot_epoch || contador_handshake)[:16]` con ambos contadores de 64 bits big-endian. `boot_epoch` se persiste en dos copias (AVR: últimos 16 bytes de la EEPROM; SAMD21: dos filas NVM vía `FlashStorage`) y se incrementa en cada arranque antes de emitir el primer nonce, de modo que un corte de energía durante la escritura no lo hace retroceder.
+- **Origen de `mcu_nonce`:** en ESP32, `esp_fill_random()` (RNG hardware). En AVR, que no tiene RNG hardware, `HMAC-SHA256(HKDF(secreto, info="mcu-nonce-v2"), boot_epoch || contador_handshake)[:16]` con ambos contadores de 64 bits big-endian. `boot_epoch` se persiste en dos copias (AVR: últimos 16 bytes de la EEPROM) y se incrementa en cada arranque antes de emitir el primer nonce, de modo que un corte de energía durante la escritura no lo hace retroceder.
 - **Anti-replay entre sesiones:** como cada sesión mezcla un `mcu_nonce` que no se repite, repetir un `LinkSync` capturado tras un `LinkReset` produce claves nuevas: los frames capturados no autentican y el MCU no reutiliza clave y nonce. `LinkReset` sigue aceptándose en claro, así que quien tenga acceso al transporte puede forzar resincronizaciones (denegación de servicio), pero no repetir sesiones.
-- **Limitación:** reflashear un sketch SAMD21 reescribe las filas de `FlashStorage` y un chip erase por ISP borra la EEPROM AVR; en ambos casos `boot_epoch` vuelve a empezar y nonces anteriores pueden repetirse. Rotar `serial_shared_secret` después de esas operaciones.
+- **Limitación:** un chip erase por ISP borra la EEPROM AVR y puede reiniciar `boot_epoch`; rotar `serial_shared_secret` después de esa operación.
 - Los peers deben actualizarse juntos: v2 usa etiquetas HKDF nuevas (`session-key-v2`, `handshake-response-v2`, `mcu-nonce-v2`) y no hay negociación ni modo de compatibilidad con v1; una mezcla v1/v2 falla cerrada con `sync_auth_mismatch`.
 
 ### 3.3 Implementación de bibliotecas (Wire Format)
 
 | Componente | Función | Implementación MCU (Arduino/C++) | Implementación Daemon (Python) |
 | :--- | :--- | :--- | :--- |
-| **Autenticación del handshake** | HKDF-SHA256 + HMAC-SHA256 | **Mbed TLS PSA** para HMAC; Mbed TLS 4 para HKDF en AVR/SAMD y **wolfCrypt 5.8.4** en ESP32. | **`cryptography`** para HKDF/HMAC y comparación constante. |
-| **Protección del enlace** | ChaCha20-Poly1305 con claves direccionales y contadores monotónicos por sesión | **Mbed TLS 4** en AVR/SAMD y **wolfCrypt 5.8.4** en ESP32. | **`cryptography`** (`ChaCha20Poly1305`); envuelve/desenvuelve los payloads HDLC. |
+| **Autenticación del handshake** | HKDF-SHA256 + HMAC-SHA256 | **Mbed TLS PSA** para HMAC; Mbed TLS 4 para HKDF en AVR y **wolfCrypt 5.8.4** en ESP32. | **`cryptography`** para HKDF/HMAC y comparación constante. |
+| **Protección del enlace** | ChaCha20-Poly1305 con claves direccionales y contadores monotónicos por sesión | **Mbed TLS 4** en AVR y **wolfCrypt 5.8.4** en ESP32. | **`cryptography`** (`ChaCha20Poly1305`); envuelve/desenvuelve los payloads HDLC. |
 | **HDLC Framing & Multiplexing** | Framing (`0x7E`) + CRC-32 FCS | **Google Pigweed**: `pw::hdlc::WriteUIFrame` / `pw::hdlc::DecoderBuffer`. | **Google Pigweed**: `pw_hdlc.encode` / `pw_hdlc.decode.FrameDecoder`. |
 | **Motor RPC & Despacho** | Enrutamiento de `RpcPacket` | **Google Pigweed**: `pw::rpc::Server`, `pw::rpc::Client`, `pw::rpc::Channel` y `protoc_gen_mcu_rpc.py` (`rpc::pb::pw_rpc::nanopb::<Service>::Service` para 6 servicios servidor registrados y `Client` para `ProcessService` y `DataStoreService`). | **Google Pigweed**: `pw_rpc.packets` + `pw_rpc.descriptors.Services` (`PW_SERVICES`) para los 8 contratos Protobuf. |
 | **Logs Tokenizados** | Telemetría diagnóstica cero-RAM | **Google Pigweed**: fachada `pw::log::SetLogSink` (`pw_log` + `pw_tokenizer`). | **Google Pigweed**: `pw_tokenizer.Detokenizer`. |
@@ -764,7 +735,7 @@ Notas operativas:
 
 ### 5.6 Sistema de archivos (`rpc.pb.FileSystemService`)
 
-- **Transferencia de contenido**: upstream `pw_transfer` (`pw.transfer.Transfer.Read/Write`) es el único protocolo de transferencia de contenido en AVR Mega 2560, SAMD21 MKR WiFi 1010 y ESP32-S3 Nano ESP32. En Mega 2560 existe un handler de lectura/escritura para la EEPROM interna (4.080 bytes útiles, recurso fijo `0x4D454741`, reservando los últimos 16 bytes para el epoch de ADR-0005); no implementa filesystem. La sincronización Cloud ↔ Linux opera vía `FileTransferService` (`PushToLinux` / `FetchFromLinux`).
+- **Transferencia de contenido**: upstream `pw_transfer` (`pw.transfer.Transfer.Read/Write`) es el único protocolo de transferencia de contenido en AVR Mega 2560 y ESP32-S3 Nano ESP32. En Mega 2560 existe un handler de lectura/escritura para la EEPROM interna (4.080 bytes útiles, recurso fijo `0x4D454741`, reservando los últimos 16 bytes para el epoch de ADR-0005); no implementa filesystem. La sincronización Cloud ↔ Linux opera vía `FileTransferService` (`PushToLinux` / `FetchFromLinux`).
 - **`rpc.pb.FileSystemService/Upload` (MCU → MPU)**: Payload `FileUpload { path, size }`. El MCU expone los bytes en `FILE_UPLOAD_RESOURCE_ID` (`0x55504C44`) vía `FileSystem.upload(path, data)`; el daemon valida ruta, `file_write_max_bytes` y `file_storage_quota_bytes`, lee el recurso con su cliente `pw_transfer` y completa la llamada con el `pw::Status` resultante. Requiere permiso `file_write`.
 - **`rpc.pb.FileSystemService/Remove` (MCU/Cloud → MPU)**: Payload `FileRemove { path }`. Elimina archivos bajo `file_system_root`. Requiere permiso `file_remove`.
 - **Retiro de `FileSystemService/Write` (ADR-0008)**: el RPC unario transicional `rpc.pb.FileSystemService/Write` y el mensaje `FileWrite` fueron retirados del esquema y firmware; las invocaciones entrantes hacia el método retirado se rechazan (`UNIMPLEMENTED`). La interfaz local OpenWrt UBUS `mcubridge.file_write` permanece disponible solo en el MPU para herramientas locales (`mcubridge-file-push`).

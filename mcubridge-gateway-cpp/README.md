@@ -41,10 +41,12 @@ No arbitrary host paths are exposed.
 
 ## Build and Install
 
-The Gateway is built and packaged with Bazel from the repository root. The
-build uses the recursively pinned upstream Pigweed submodule and the
-repository's `MODULE.bazel` dependency graph; CMake is no longer the Gateway
-build system.
+The Gateway is built and packaged with Bazel from the repository root. TLS 1.3
+and mutual certificate authentication use the pinned wolfSSL 5.9.4 TLS stack;
+the MCU's separate `WOLFCRYPT_ONLY` settings are not reused by the Gateway. The
+build resolves the pinned upstream Pigweed source through the repository's
+Bzlmod graph in `MODULE.bazel`. Pigweed is not a separate Git submodule; the
+AVR port is the only third-party source submodule required by this workspace.
 
 Initialize the source submodules:
 
@@ -53,7 +55,7 @@ Initialize the source submodules:
 On Debian/Ubuntu, install the native build prerequisites and Bazelisk (exposed
 as the `bazel` command):
 
-    sudo apt-get install -y build-essential ca-certificates libssl-dev patch
+    sudo apt-get install -y build-essential ca-certificates patch
 
 Build the optimized Gateway binary, deployment tarball, and OCI image:
 
@@ -117,16 +119,16 @@ SAN. There is no insecure mode or metadata identity fallback.
 
 ### Hardened OCI / Docker Container (`Dockerfile`)
 
-Build from the **repository root** (required because CMake compiles pinned
-sources from `third_party/pigweed` and schemas from `tools/protocol`;
+Build from the **repository root** (required because Bazel resolves Pigweed
+through Bzlmod and uses schemas from `tools/protocol`;
 `mcubridge-gateway-cpp/Dockerfile.dockerignore` scopes the BuildKit context
 without affecting `build-apk.yml`'s `Dockerfile.apk-feed`):
 
     docker build -f mcubridge-gateway-cpp/Dockerfile -t mcubridge-gateway:latest .
 
 The multi-stage `debian:bookworm-slim` image compiles the optimized Bazel binary in the
-`builder` stage and copies only the stripped executable onto a minimal `libssl3`
-runtime image running as unprivileged user `mcubridge:mcubridge` (UID/GID
+`builder` stage and copies only the stripped executable onto a minimal runtime image (wolfSSL is
+statically linked) running as unprivileged user `mcubridge:mcubridge` (UID/GID
 `10001`), exposing `8443/tcp`, handling `SIGTERM`, and verifying the listening
 socket via `/proc/net/tcp{,6}` in `HEALTHCHECK`.
 

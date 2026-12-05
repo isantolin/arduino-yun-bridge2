@@ -86,9 +86,60 @@ def run_buf_generate(proto_dir: Path) -> None:
         sys.exit(1)
 
 
+def _resolve_pigweed_root(repo_root: Path) -> Path:
+    """Resolve the exact Pigweed source tree selected by the root Bzlmod graph."""
+    query = subprocess.run(
+        ["bazel", "query", "--output=location", "@pigweed//pw_rpc:internal/packet.proto"],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=repo_root,
+    )
+    if query.returncode:
+        raise RuntimeError(
+            "Bazel could not resolve the Pigweed source label "
+            "'@pigweed//pw_rpc:internal/packet.proto'. "
+            f"stdout: {query.stdout.strip()} stderr: {query.stderr.strip()}"
+        )
+    location = next(
+        (line.strip().split(":1:", 1)[0] for line in query.stdout.splitlines() if "packet.proto" in line),
+        None,
+    )
+    if location is None:
+        raise FileNotFoundError("Bazel did not report the resolved Pigweed pw_rpc packet.proto source")
+
+    execution_root = subprocess.run(
+        ["bazel", "info", "execution_root"],
+        check=True,
+        capture_output=True,
+        text=True,
+        cwd=repo_root,
+    ).stdout.strip()
+    packet_proto = Path(location)
+    if not packet_proto.is_absolute():
+        packet_proto = Path(execution_root) / packet_proto
+    packet_proto = packet_proto.resolve()
+    if not packet_proto.is_file():
+        raise FileNotFoundError(f"Resolved Pigweed packet.proto is missing: {packet_proto}")
+
+    pw_root = packet_proto.parents[2]
+    required_sources = (
+        pw_root / "pw_protobuf/py/pw_protobuf/plugin.py",
+        pw_root / "pw_rpc/py/pw_rpc/plugin_raw.py",
+        pw_root / "pw_transfer/transfer.proto",
+        pw_root / "pw_metric/pw_metric_proto/metric_service.proto",
+    )
+    missing = [path for path in required_sources if not path.is_file()]
+    if missing:
+        raise FileNotFoundError(
+            "Resolved Pigweed source tree is incomplete: " + ", ".join(str(path) for path in missing)
+        )
+    return pw_root
+
+
 def run_pw_rpc_packet_generate(repo_root: Path) -> None:
-    """Generate pw_rpc's internal packet type and pw_transfer protos with Pigweed's PWPB compiler."""
-    pw_root = repo_root / "third_party" / "pigweed"
+    """Generate Pigweed RPC, transfer, and metric bindings from Bzlmod's resolved source."""
+    pw_root = _resolve_pigweed_root(repo_root)
     proto_path = pw_root / "pw_rpc" / "internal" / "packet.proto"
     plugin_path = pw_root / "pw_protobuf" / "py" / "pw_protobuf" / "plugin.py"
     raw_rpc_plugin_path = pw_root / "pw_rpc" / "py" / "pw_rpc" / "plugin_raw.py"
@@ -696,22 +747,16 @@ def _generation_input_paths(args: Any, proto_path: Path, repo_root: Path) -> lis
         repo_root / "tools/protocol/protoc_gen_mcu_rpc.py",
         *template_paths,
     ]
-    pw_root = repo_root / "third_party" / "pigweed"
-    packet_proto = pw_root / "pw_rpc" / "internal" / "packet.proto"
-    if packet_proto.is_file():
-        input_paths.append(packet_proto)
-        for package in ("pw_protobuf/py/pw_protobuf", "pw_rpc/py/pw_rpc", "pw_codegen/py/pw_codegen"):
-            input_paths.extend(sorted((pw_root / package).rglob("*.py")))
-    transfer_proto = pw_root / "pw_transfer" / "transfer.proto"
-    if transfer_proto.is_file():
-        input_paths.append(transfer_proto)
+    pw_root = _resolve_pigweed_root(repo_root)
+    input_paths.append(pw_root / "pw_rpc" / "internal" / "packet.proto")
+    for package in ("pw_protobuf/py/pw_protobuf", "pw_rpc/py/pw_rpc", "pw_codegen/py/pw_codegen"):
+        input_paths.extend(sorted((pw_root / package).rglob("*.py")))
     input_paths.extend(
-        metric_file
-        for metric_file in (
+        (
+            pw_root / "pw_transfer" / "transfer.proto",
             pw_root / "pw_metric" / "pw_metric_proto" / "metric_service.proto",
             pw_root / "pw_metric" / "pw_metric_proto" / "metric_service.pwpb_options",
         )
-        if metric_file.is_file()
     )
     version_path = repo_root / "VERSION"
     if version_path.is_file():

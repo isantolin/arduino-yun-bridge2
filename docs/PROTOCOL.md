@@ -75,8 +75,8 @@ El daemon consulta `pw.metric.proto.MetricService/Get` del MCU y agrega las mues
 - **Contrato de tópicos público**: prefijo por defecto y tokens canónicos que impactan interoperabilidad (`CLOUD_DEFAULT_TOPIC_PREFIX`, `STATUS_REASON_*`).
 - **Catálogo Centralizado de Servicios y Operaciones (`PW_SERVICES` + `OPERATIONS` SSOT)**: En Python, `protocol.py` expone `PW_SERVICES` (`pw_rpc.descriptors.Services`) desde los descriptores de aplicación, `pw_transfer` y `pw_metric.proto.MetricService`; las tablas `OPERATIONS` siguen limitadas a los contratos de aplicación. Los descriptores aportan `service_id`, `method_id`, `request_type`, `response_type` y `cardinality` sin duplicar el catálogo de métodos Pigweed.
 
-### Determinismo C++17 y Zero-Cost Abstractions
-La librería C++ utiliza intensivamente `constexpr` e `if constexpr` (sin dependencia de ETL ni STL) para:
+### Determinismo C++20 y Zero-Cost Abstractions
+La librería C++ combina `constexpr` e `if constexpr` con la biblioteca estándar C++ y las abstracciones de Pigweed. ETL ya no es una dependencia; STL y Pigweed se consolidan según la responsabilidad y las capacidades de cada toolchain para:
 - Evaluación en `constexpr` de identificadores de servicio y método `pw::tokenizer::Hash(...)`.
 - Resolución de capacidades de hardware en tiempo de compilación.
 - Eliminación de ramas de código inalcanzables según la arquitectura.

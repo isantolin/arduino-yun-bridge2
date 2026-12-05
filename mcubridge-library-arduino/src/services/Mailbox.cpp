@@ -1,5 +1,7 @@
 #include "services/Mailbox.h"
 
+#include <algorithm>
+
 #include <pw_span/span.h>
 
 #if BRIDGE_ENABLE_MAILBOX
@@ -82,7 +84,7 @@ void MailboxClass::_enqueue(pw::span<const uint8_t> data) {
   if (!_queue.full()) {
     _queue.emplace();
     MailboxBuffer& m = _queue.back();
-    const size_t sz = (data.size() < m.max_size()) ? data.size() : m.max_size();
+    const size_t sz = std::min(data.size(), m.max_size());
     m.assign(data.data(), data.data() + sz);
   }
 }

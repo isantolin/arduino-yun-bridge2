@@ -55,9 +55,7 @@ def _database_sources(database: Path) -> list[Path]:
     try:
         entries = json.loads(database.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        raise RuntimeError(
-            f"Unable to read compilation database {database}: {exc}"
-        ) from exc
+        raise RuntimeError(f"Unable to read compilation database {database}: {exc}") from exc
     if not isinstance(entries, list):
         raise RuntimeError(f"Invalid compilation database format: {database}")
     raw_entries = cast(list[object], entries)
@@ -93,10 +91,7 @@ def _nanopb_include_dir() -> Path:
 
 def _add_nanopb_include(entry: dict[str, Any], include_dir: Path) -> None:
     source = Path(str(entry.get("file", "")))
-    if not any(
-        part in {"mcubridge-library-arduino", "avr_pigweed_port"}
-        for part in source.parts
-    ):
+    if not any(part in {"mcubridge-library-arduino", "avr_pigweed_port"} for part in source.parts):
         return
     arguments = entry.get("arguments")
     if isinstance(arguments, list):
@@ -111,15 +106,10 @@ def main() -> int:
     requested_clang_tidy = os.environ.get("CLANG_TIDY", "clang-tidy-21")
     clang_tidy = shutil.which(requested_clang_tidy) or shutil.which("clang-tidy")
     if clang_tidy is None:
-        raise RuntimeError(
-            f"{requested_clang_tidy} (or clang-tidy) not found on PATH"
-        )
+        raise RuntimeError(f"{requested_clang_tidy} (or clang-tidy) not found on PATH")
     databases = sorted(DATABASE_ROOT.rglob("compile_commands.json"))
     if not databases:
-        raise RuntimeError(
-            "No Pigweed Bazel compilation databases found under "
-            f"{DATABASE_ROOT}"
-        )
+        raise RuntimeError("No Pigweed Bazel compilation databases found under " f"{DATABASE_ROOT}")
 
     analyzed = 0
     nanopb_include_dir = _nanopb_include_dir()
@@ -143,23 +133,13 @@ def main() -> int:
             arguments = entry.get("arguments")
             if isinstance(arguments, list):
                 argument_list = cast(list[str], arguments)
-                entry["arguments"] = [
-                    argument
-                    for argument in argument_list
-                    if argument != "-fno-canonical-system-headers"
-                ]
+                entry["arguments"] = [argument for argument in argument_list if argument != "-fno-canonical-system-headers"]
             elif isinstance(entry.get("command"), str):
                 command = shlex.split(entry["command"])
-                command = [
-                    argument
-                    for argument in command
-                    if argument != "-fno-canonical-system-headers"
-                ]
+                command = [argument for argument in command if argument != "-fno-canonical-system-headers"]
                 entry["command"] = shlex.join(command)
         try:
-            database.write_text(
-                json.dumps(entries, indent=2) + "\n", encoding="utf-8"
-            )
+            database.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
             subprocess.run(
                 [
                     clang_tidy,
@@ -176,9 +156,7 @@ def main() -> int:
         analyzed += len(sources)
 
     if analyzed == 0:
-        raise RuntimeError(
-            "Compilation databases contained no project C++ sources to analyze"
-        )
+        raise RuntimeError("Compilation databases contained no project C++ sources to analyze")
     print(
         f"[clang-tidy] Analyzed {analyzed} source/configuration pairs",
         flush=True,

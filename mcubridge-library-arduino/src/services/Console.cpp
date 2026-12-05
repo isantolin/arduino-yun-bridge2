@@ -1,7 +1,6 @@
 
 #include "services/Console.h"
 
-#include <algorithm>
 
 #include "Bridge.h"
 
@@ -13,7 +12,7 @@ void ConsoleClass::begin() {
 void ConsoleClass::pushBytes(const uint8_t* data, size_t size) {
   if (data == nullptr || size == 0) return;
   const size_t avail = _rx_buffer.max_size() - _rx_buffer.size();
-  const size_t to_write = std::min(size, avail);
+  const size_t to_write = (size < avail) ? size : avail;
   for (size_t i = 0; i < to_write; ++i) {
     _rx_buffer.push(data[i]);
   }
@@ -46,7 +45,7 @@ size_t ConsoleClass::write(const uint8_t* buffer, size_t size) {
   if (to_write < size) {
     process();
     const size_t extra_avail = _tx_buffer.max_size() - _tx_buffer.size();
-    const size_t extra_write = std::min(size - to_write, extra_avail);
+    const size_t extra_write = ((size - to_write) < extra_avail) ? (size - to_write) : extra_avail;
     _tx_buffer.insert(_tx_buffer.end(), buffer + to_write,
                       buffer + to_write + extra_write);
     return to_write + extra_write;

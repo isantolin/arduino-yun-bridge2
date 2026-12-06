@@ -9,7 +9,7 @@
 
 #include "Bridge.h"
 #include "config/bridge_config.h"
-#include "protocol/mcu_wire.pb.h"
+#include "protocol/mcu_wire.nanopb.h"
 
 #ifndef MAILBOX_QUEUE_CAPACITY
 #define MAILBOX_QUEUE_CAPACITY bridge::config::MAX_MAILBOX_QUEUE_SIZE

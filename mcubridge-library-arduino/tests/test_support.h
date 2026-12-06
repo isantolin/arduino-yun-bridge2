@@ -28,7 +28,7 @@
 
 #include "pb_decode.h"
 #include "pb_encode.h"
-#include "protocol/mcu_wire.pb.h"
+#include "protocol/mcu_wire.nanopb.h"
 #include "protocol/rpc_protocol.h"
 
 template <size_t N>

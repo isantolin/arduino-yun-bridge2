@@ -78,11 +78,11 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
             output_roots.append(output_root)
 
     generated_names = {
-        "config_schema.nanopb.h",
-        "config_schema.nanopb.c",
-        "mcu_wire.nanopb.h",
-        "mcu_wire.nanopb.c",
-        "mcu_wire.nanopb_rpc.pb.h",
+        "config_schema.pb.h",
+        "config_schema.pb.c",
+        "mcu_wire.pb.h",
+        "mcu_wire.pb.c",
+        "mcu_wire.rpc.pb.h",
         "config_schema_pb2.py",
         "config_schema_pb2.pyi",
         "mcu_wire_pb2.py",
@@ -123,8 +123,8 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
             shutil.copy2(source, destination)
 
     required = (
-        "config_schema.nanopb.h", "config_schema.nanopb.c",
-        "mcu_wire.nanopb.h", "mcu_wire.nanopb.c", "mcu_wire.nanopb_rpc.pb.h",
+        "config_schema.pb.h", "config_schema.pb.c",
+        "mcu_wire.pb.h", "mcu_wire.pb.c", "mcu_wire.rpc.pb.h",
         "config_schema_pb2.py", "config_schema_pb2.pyi",
         "mcu_wire_pb2.py", "mcu_wire_pb2.pyi",
         "cloud_gateway_pb2.py", "cloud_gateway_pb2.pyi",
@@ -149,7 +149,7 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
         nanopb_action_outputs = [
             line
             for line in nanopb_query.stdout.splitlines()
-            if ".nanopb" in line
+            if ".pb." in line
         ]
         diagnostics = "\n".join(str(path) for path in diagnostic_files)
         raise FileNotFoundError(
@@ -653,8 +653,8 @@ def expected_generation_outputs(args: Any, *, repo_root: Path = REPO_ROOT) -> li
     outputs = list(explicit_outputs)
     if args.cpp:
         for stem in ("config_schema", "mcu_wire"):
-            outputs.extend((args.cpp.parent / f"{stem}.nanopb.h", args.cpp.parent / f"{stem}.nanopb.c"))
-        outputs.append(repo_root / "mcubridge-library-arduino/src/protocol/mcu_wire.nanopb_rpc.pb.h")
+            outputs.extend((args.cpp.parent / f"{stem}.pb.h", args.cpp.parent / f"{stem}.pb.c"))
+        outputs.append(repo_root / "mcubridge-library-arduino/src/protocol/mcu_wire.rpc.pb.h")
 
     for output_dir in {path.parent for path in (args.py, args.py_client) if path}:
         for stem in ("config_schema", "mcu_wire", "cloud_gateway"):
@@ -841,12 +841,12 @@ def main(
 
     for stem in ("config_schema", "mcu_wire"):
         _dispatch_generated_file(
-            proto_path.parent / f"{stem}.nanopb.h",
+            proto_path.parent / f"{stem}.pb.h",
             cpp_targets,
         )
-        _dispatch_generated_file(proto_path.parent / f"{stem}.nanopb.c", cpp_targets)
+        _dispatch_generated_file(proto_path.parent / f"{stem}.pb.c", cpp_targets)
 
-    _dispatch_generated_file(proto_path.parent / "mcu_wire.nanopb_rpc.pb.h", cpp_targets)
+    _dispatch_generated_file(proto_path.parent / "mcu_wire.rpc.pb.h", cpp_targets)
 
     for stem in ("config_schema", "mcu_wire", "cloud_gateway"):
         _dispatch_generated_file(proto_path.parent / f"{stem}_pb2.py", py_targets, _sanitize_pb2)

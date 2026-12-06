@@ -70,8 +70,8 @@
 #include "config/bridge_config.h"
 #include "fsm/bridge_fsm.h"
 #include "hal/hal.h"
-#include "protocol/mcu_wire.nanopb.h"
-#include "protocol/mcu_wire.nanopb_rpc.pb.h"
+#include "protocol/mcu_wire.pb.h"
+#include "protocol/mcu_wire.rpc.pb.h"
 #include "protocol/rpc_protocol.h"
 
 namespace bridge {

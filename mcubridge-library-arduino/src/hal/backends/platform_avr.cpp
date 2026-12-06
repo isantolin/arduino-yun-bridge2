@@ -50,6 +50,8 @@ bool isValidDigitalPin(uint32_t pin) { return pin < digitalPinCount(); }
 
 bool isValidDigitalOutputPin(uint32_t pin) { return isValidDigitalPin(pin); }
 
+bool hasPhysicalEeprom() { return E2END > 0U; }
+
 void watchdogKick() { pw::platform::avr::WatchdogKick(); }
 
 uint32_t getFreeMemory() {

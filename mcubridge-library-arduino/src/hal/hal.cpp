@@ -153,9 +153,9 @@ void fillCapabilities(rpc_pb_Capabilities& caps) {
 #if defined(BRIDGE_ENABLE_DEBUG_IO)
   caps.debug_io = true;
 #endif
-#if defined(BRIDGE_ENABLE_EEPROM)
-  caps.eeprom = true;
-#endif
+// Report the physical board capability only. This does not expose an
+  // application-storage API or a pw_transfer resource.
+  caps.eeprom = platform::hasPhysicalEeprom();
 #if defined(BRIDGE_ENABLE_DAC)
   caps.dac = true;
 #endif

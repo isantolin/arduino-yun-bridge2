@@ -25,6 +25,7 @@ message Capabilities {
   bool watchdog = 5;
   bool debug_frames = 6;
   bool debug_io = 7;
+  // Physical EEPROM hardware presence; this does not imply application storage.
   bool eeprom = 8;
   bool dac = 9;
   bool hw_serial1 = 10;

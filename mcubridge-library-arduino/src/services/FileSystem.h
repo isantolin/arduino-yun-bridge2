@@ -9,7 +9,7 @@
 #include <pw_transfer/transfer_thread.h>
 
 #include "config/bridge_config.h"
-#include "protocol/mcu_wire.pb.h"
+#include "protocol/mcu_wire.nanopb.h"
 
 class FileSystemClass {
  public:

@@ -64,7 +64,7 @@ La **fuente de verdad machine-readable** del protocolo vive modularizada en `too
 Todos los servicios y payloads del protocolo se definen en los schemas bajo `tools/protocol/` y se transportan dentro de sobres **`pw.rpc.internal.RpcPacket`** sobre tramas **`pw_hdlc`**.
 
 - **Python (daemon y clientes):** utiliza las clases tipadas nativas generadas por `google.protobuf` (`mcu_wire_pb2.py`, `config_schema_pb2.py`, `cloud_gateway_pb2.py`) y los módulos oficiales de Google Pigweed (`pw_hdlc`, `pw_rpc.packets`, `pw_rpc.descriptors.Services`, `pw_tokenizer.Detokenizer`, `pw_metric.metric_parser`), orquestados por `PW_SERVICES` y las tablas modulares de `protocol.py`. El daemon consulta `pw.metric.proto.MetricService/Get` del MCU y adjunta muestras tipadas al snapshot `DaemonMetrics`.
-- **C++ (MCU):** usa Nanopb (`mcu_wire.pb.h` / `config_schema.pb.h`) junto con los stubs generados por Bazel target `//tools/protocol:mcu_wire_nanopb_rpc` (`mcu_wire.rpc.pb.h`, `pw_rpc.codegen_nanopb`) para codificar/decodificar payloads sin heap dinámico en runtime (`pb_encode` / `pb_decode_noinit`), manteniendo las restricciones estáticas de tamaño definidas en `mcu_wire.options` y `config_schema.options`.
+- **C++ (MCU):** usa Nanopb (`mcu_wire.nanopb.h` / `config_schema.nanopb.h`) junto con los stubs generados por Bazel target `//tools/protocol:mcu_wire_nanopb_rpc` (`mcu_wire.nanopb_rpc.pb.h`, `pw_rpc.codegen_nanopb`) para codificar/decodificar payloads sin heap dinámico en runtime (`pb_encode` / `pb_decode_noinit`), manteniendo las restricciones estáticas de tamaño definidas en `mcu_wire.options` y `config_schema.options`.
 
 ### Telemetría Pigweed (`pw_metric`, `pw_transfer`)
 
@@ -107,7 +107,7 @@ python3 tools/protocol/generate.py \
 …se regeneran los bindings de enums/constantes y el catálogo `PW_SERVICES` / `OPERATIONS`. El generador ejecuta los targets canónicos de Bazel: reglas upstream de Pigweed para Nanopb y stubs `pw_rpc`, y la regla upstream de Protobuf para módulos Python y stubs de tipos. Los templates del proyecto siguen produciendo metadatos y constantes específicos del Bridge.
 
 - **Python:** módulos `mcu_wire_pb2.py`, `config_schema_pb2.py`, `cloud_gateway_pb2.py`, `gateway_control_pb2.py`, stubs `.pyi`, descriptores Pigweed RPC y el módulo `protocol.py`.
-- **C++ (Nanopb/Pigweed):** `rpc_protocol.h`, `rpc_hw_config.h`, `mcu_wire.pb.h/.c`, `config_schema.pb.h/.c` y el stub upstream `mcu_wire.rpc.pb.h`. La serialización MCU usa Nanopb y sus opciones estáticas; Bazel firmware y Gateway consumen los outputs directamente desde el árbol de build.
+- **C++ (Nanopb/Pigweed):** `rpc_protocol.h`, `rpc_hw_config.h`, `mcu_wire.nanopb.h/.c`, `config_schema.nanopb.h/.c` y el stub upstream `mcu_wire.nanopb_rpc.pb.h`. La serialización MCU usa Nanopb y sus opciones estáticas; Bazel firmware y Gateway consumen los outputs directamente desde el árbol de build.
 - **Arduino CLI:** el generador puede copiar temporalmente los mismos outputs Bazel al directorio de la biblioteca para compilar sketches; esas copias son derivadas, ignoradas por Git y no deben editarse ni commitearse.
 
 Buf se conserva para formato y comprobación de compatibilidad del schema; no ejecuta generación de bindings. No se usa un plugin protoc propio ni una segunda ruta manual de Nanopb.
@@ -412,7 +412,7 @@ dmesg -n 1
 El enlace binario entre el microcontrolador (MCU) y el procesador Linux (MPU) se basa en **Google Pigweed**:
 - **Capa de enlace (`pw_hdlc`):** Encapsulado HDLC con delimitadores `0x7E`, byte-stuffing (`0x7D`), control UI (`0x03`), secuencia de verificación de trama **CRC-32 IEEE 802.3 (FCS)** y multiplexación nativa por dirección lógica.
 - **Capa de procedimiento remoto (`pw_rpc`):** Transporte de sobres Protobuf `pw.rpc.internal.RpcPacket` (`REQUEST`, `RESPONSE`, `SERVER_STREAM`, `SERVER_ERROR`) direccionados por hashes FNV-1a de 32 bits (`service_id`, `method_id`) y correlacionados por `call_id`.
-- **Serialización de payloads (Protobuf / Nanopb):** Las definiciones viven en `tools/protocol/` (`mcu_wire.proto`, `config_schema.proto`, `cloud_gateway.proto`), generando structs estáticos C++ (`mcu_wire.pb.h`, `config_schema.pb.h`) y descriptores/mensajes Python (`mcu_wire_pb2.py`, `config_schema_pb2.py`, `cloud_gateway_pb2.py`, `protocol.py`).
+- **Serialización de payloads (Protobuf / Nanopb):** Las definiciones viven en `tools/protocol/` (`mcu_wire.proto`, `config_schema.proto`, `cloud_gateway.proto`), generando structs estáticos C++ (`mcu_wire.nanopb.h`, `config_schema.nanopb.h`) y descriptores/mensajes Python (`mcu_wire_pb2.py`, `config_schema_pb2.py`, `cloud_gateway_pb2.py`, `protocol.py`).
 
 ## 1.1 Contrato de direccionalidad, `RpcPacket` y confirmación
 

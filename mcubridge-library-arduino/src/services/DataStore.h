@@ -5,7 +5,7 @@
 #include <pw_span/span.h>
 
 #include "Bridge.h"
-#include "protocol/mcu_wire.pb.h"
+#include "protocol/mcu_wire.nanopb.h"
 
 class DataStoreClass : public bridge::BridgeObserver {
  public:

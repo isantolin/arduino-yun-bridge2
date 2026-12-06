@@ -102,10 +102,63 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
                 diagnostic_files.append(candidate)
             if candidate.name in generated_names:
                 discovered.setdefault(candidate.name, candidate)
+    # Bazel's action graph is authoritative for generated C/C++ files. Some
+    # Pigweed Nanopb outputs are action inputs to cc_library targets and may not
+    # be discoverable by recursively walking bazel-bin (notably with remote
+    # execution/download settings), even though the build completed successfully.
+    nanopb_query: subprocess.CompletedProcess[str] | None = None
+    unresolved_nanopb = {
+        name
+        for name in generated_names - discovered.keys()
+        if name.endswith((".pb.h", ".pb.c", ".rpc.pb.h"))
+    }
+    artifact_candidates: dict[str, list[Path]] = {}
+    if unresolved_nanopb:
+        nanopb_query = subprocess.run(
+            [
+                "bazel",
+                "aquery",
+                "--output=text",
+                "deps(//tools/protocol:config_schema_nanopb) + "
+                "deps(//tools/protocol:mcu_wire_nanopb) + "
+                "deps(//tools/protocol:mcu_wire_nanopb_rpc)",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            cwd=repo_root,
+        )
+        execution_root_result = subprocess.run(
+            ["bazel", "info", "execution_root"],
+            check=True,
+            capture_output=True,
+            text=True,
+            cwd=repo_root,
+        )
+        execution_root = Path(execution_root_result.stdout.strip())
+        for line in nanopb_query.stdout.splitlines():
+            for token in re.findall(r"(?:\.\./)?bazel-out/[^\\s,\\]\\[()]+", line):
+                relative = token.rstrip(",\\\\")
+                name = Path(relative).name
+                if name not in unresolved_nanopb:
+                    continue
+                candidates = (
+                    execution_root / relative,
+                    repo_root / relative,
+                    repo_root / "bazel-bin" / relative.split("/bin/", 1)[-1]
+                    if "/bin/" in relative
+                    else execution_root / relative,
+                )
+                artifact_candidates.setdefault(name, []).extend(candidates)
+                for candidate in candidates:
+                    if candidate.is_file():
+                        discovered.setdefault(name, candidate)
+                        break
+
     generated_files = list(discovered.values())
     if not generated_files:
         raise FileNotFoundError(
-            "Bazel output directories contain no generated protocol artifacts; "
+            "Bazel output directories and action graph contain no generated protocol artifacts; "
             f"roots={output_roots}; expected={sorted(generated_names)}"
         )
 
@@ -132,35 +185,33 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
     )
     missing = [proto_dir / name for name in required if not (proto_dir / name).is_file()]
     if missing:
-        nanopb_query = subprocess.run(
+        nanopb_action_outputs = (
             [
-                "bazel",
-                "aquery",
-                "--output=text",
-                "deps(//tools/protocol:config_schema_nanopb) + "
-                "deps(//tools/protocol:mcu_wire_nanopb) + "
-                "deps(//tools/protocol:mcu_wire_nanopb_rpc)",
-            ],
-            check=False,
-            capture_output=True,
-            text=True,
-            cwd=repo_root,
+                line
+                for line in nanopb_query.stdout.splitlines()
+                if ".pb." in line
+            ]
+            if nanopb_query is not None
+            else []
         )
-        nanopb_action_outputs = [
-            line
-            for line in nanopb_query.stdout.splitlines()
-            if ".pb." in line
-        ]
-        diagnostics = "\n".join(str(path) for path in diagnostic_files)
+        candidate_diagnostics = {
+            name: [f"{path} (file={path.is_file()}, exists={path.exists()})" for path in paths]
+            for name, paths in artifact_candidates.items()
+        }
+        diagnostics = "\\n".join(str(path) for path in diagnostic_files)
         raise FileNotFoundError(
             "Bazel protocol generation did not produce required artifacts: "
             + ", ".join(str(path) for path in missing)
-            + "\nBazel outputs matching the protocol names:\n"
+            + "\\nBazel output directories inspected:\\n"
+            + "\\n".join(str(path) for path in output_roots)
+            + "\\nBazel files matching the protocol names:\\n"
             + diagnostics
-            + "\nNanopb action outputs:\n"
-            + "\n".join(nanopb_action_outputs)
-            + "\nNanopb aquery stderr:\n"
-            + nanopb_query.stderr
+            + "\\nNanopb action outputs:\\n"
+            + "\\n".join(nanopb_action_outputs)
+            + "\\nNanopb artifact path candidates:\\n"
+            + str(candidate_diagnostics)
+            + "\\nNanopb aquery stderr:\\n"
+            + (nanopb_query.stderr if nanopb_query is not None else "aquery not run")
         )
     init_file = proto_dir / "gateway" / "__init__.py"
     init_file.write_text('"""Generated Gateway protobuf package."""\n', encoding="utf-8")

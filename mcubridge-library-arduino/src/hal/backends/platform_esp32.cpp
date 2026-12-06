@@ -37,6 +37,8 @@ bool isValidDigitalOutputPin(uint32_t pin) {
          digitalPinCanOutput(static_cast<uint8_t>(pin));
 }
 
+bool hasPhysicalEeprom() { return false; }
+
 void watchdogKick() { (void)esp_task_wdt_reset(); }
 
 uint32_t getFreeMemory() { return static_cast<uint32_t>(ESP.getFreeHeap()); }

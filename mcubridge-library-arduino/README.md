@@ -12,7 +12,7 @@ This library provides the MCU-side runtime for the Arduino MCU Bridge v2 project
 - `src/`
   - Public headers available to sketches (`Bridge.h`, `Console.h`, `Mailbox.h`, etc.).
   - `services/`: implementation files and classes that depend on the Arduino core (e.g. `Bridge.cpp`).
-  - `protocol/`: generated protocol constants (`rpc_protocol.h`, `rpc_hw_config.h`), Nanopb payload bindings (`mcu_wire.pb.h`/`.c`, `config_schema.pb.h`/`.c`), and upstream Pigweed Nanopb RPC service/client stubs (`mcu_wire.rpc.pb.h` generated via Bazel target `//tools/protocol:mcu_wire_nanopb_rpc`).
+  - `protocol/`: generated protocol constants (`rpc_protocol.h`, `rpc_hw_config.h`), Nanopb payload bindings (`mcu_wire.nanopb.h`/`.c`, `config_schema.nanopb.h`/`.c`), and upstream Pigweed Nanopb RPC service/client stubs (`mcu_wire.nanopb_rpc.pb.h` generated via Bazel target `//tools/protocol:mcu_wire_nanopb_rpc`).
 - `examples/`
   - Arduino sketches demonstrating usage of the library:
     - `BridgeControl`: Standard UART/TTY wired bridge setup with GPIO, mailbox and process control.
@@ -84,7 +84,7 @@ void loop() {
 
 - The library targets AVR and ESP32 Arduino MCU boards alongside a host C++20 test/emulation target. SAMD21 remains an ARM Cortex-M0+ toolchain-only platform.
 - The shared protocol headers are kept aligned with the Python daemon under `mcubridge/mcubridge/protocol`.
-- All payload serialization uses **nanopb/protobuf** via generated `rpc_pb_*` structs in `mcu_wire.pb.h` / `config_schema.pb.h` encoded and decoded via `rpc::encode_pb` and `rpc::decode_pb`.
+- All payload serialization uses **nanopb/protobuf** via generated `rpc_pb_*` structs in `mcu_wire.nanopb.h` / `config_schema.nanopb.h` encoded and decoded via `rpc::encode_pb` and `rpc::decode_pb`.
 - MCU sketches should no longer attempt to initiate pin reads directly; GPIO reads are exclusively driven from the Linux daemon via Cloud/IPC requests (`GpioService/DigitalRead`/`GpioService/AnalogRead`), while asynchronous pin events are streamed via `Bridge.sendPinEvent` (`GpioService/SubscribePins`).
 
 ## Contributing

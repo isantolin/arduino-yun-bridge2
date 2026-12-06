@@ -841,11 +841,11 @@ def main(
 
     for stem in ("config_schema", "mcu_wire"):
         _dispatch_generated_file(
-            proto_path.parent / f"{stem}.pb.h",
+            proto_path.parent / f"{stem}.nanopb.h",
             cpp_targets,
             lambda t, s=stem: t.replace("#include <pb.h>", f"#include <pb.h>\n\ntypedef pb_byte_t {s}_pb_byte_t;"),
         )
-        _dispatch_generated_file(proto_path.parent / f"{stem}.pb.c", cpp_targets)
+        _dispatch_generated_file(proto_path.parent / f"{stem}.nanopb.c", cpp_targets)
 
     _dispatch_generated_file(proto_path.parent / "mcu_wire.nanopb_rpc.pb.h", cpp_targets)
 
@@ -863,10 +863,10 @@ def main(
     _dispatch_generated_file(gateway_proto_dir / "gateway_control_pb2.pyi", gateway_targets, _sanitize_gateway_pb2)
 
     for orphan_nanopb in (
-        gateway_proto_dir / "gateway_control.pb.h",
-        gateway_proto_dir / "gateway_control.pb.c",
-        proto_path.parent / "cloud_gateway.pb.h",
-        proto_path.parent / "cloud_gateway.pb.c",
+        gateway_proto_dir / "gateway_control.nanopb.h",
+        gateway_proto_dir / "gateway_control.nanopb.c",
+        proto_path.parent / "cloud_gateway.nanopb.h",
+        proto_path.parent / "cloud_gateway.nanopb.c",
     ):
         orphan_nanopb.unlink(missing_ok=True)
 

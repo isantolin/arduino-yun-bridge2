@@ -41,13 +41,13 @@ The transfer protocol is upstream Pigweed `pw_transfer` at every endpoint; cance
 No persistent storage resource is registered automatically on AVR. The EEPROM boot epoch described by ADR-0005 is private security state and is not reachable through `pw_transfer`. Applications can register their own transfer handlers, provided handlers and backing streams have static or otherwise transfer-long lifetime. For example, a read-only in-memory resource can be registered after `Bridge.begin()`:
 
 ```cpp
-#include <etl/array.h>
+#include <array>
 #include <pw_stream/memory_stream.h>
 #include <pw_transfer/handler.h>
 
 namespace {
 constexpr uint32_t kResourceId = 0x1001;
-etl::array<pw::byte, 32> resource_bytes{};
+std::array<pw::byte, 32> resource_bytes{};
 pw::stream::MemoryReader resource_reader{
     pw::ConstByteSpan(resource_bytes.data(), resource_bytes.size())};
 pw::transfer::ReadOnlyHandler resource_handler{

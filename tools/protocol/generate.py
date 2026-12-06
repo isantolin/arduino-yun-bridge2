@@ -137,7 +137,7 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
         )
         execution_root = Path(execution_root_result.stdout.strip())
         for line in nanopb_query.stdout.splitlines():
-            for token in re.findall(r"(?:\.\./)?bazel-out/[^\\s,\\]\\[()]+", line):
+            for token in re.findall(r"(?:\.\./)?bazel-out/[^\s,\[\]()]+", line):
                 relative = token.rstrip(",\\\\")
                 name = Path(relative).name
                 if name not in unresolved_nanopb:

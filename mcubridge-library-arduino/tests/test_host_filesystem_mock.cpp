@@ -4,7 +4,7 @@
 #include <unistd.h>
 
 #include "hal/hal.h"
-#include "protocol/mcu_wire.pb.h"
+#include "protocol/mcu_wire.nanopb.h"
 
 bool g_host_has_sd = true;
 bool g_host_fs_enabled = true;

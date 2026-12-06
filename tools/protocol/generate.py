@@ -136,7 +136,7 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
             [
                 "bazel",
                 "aquery",
-                "--output=files",
+                "--output=text",
                 "deps(//tools/protocol:config_schema_nanopb) + "
                 "deps(//tools/protocol:mcu_wire_nanopb) + "
                 "deps(//tools/protocol:mcu_wire_nanopb_rpc)",

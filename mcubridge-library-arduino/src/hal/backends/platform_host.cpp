@@ -29,6 +29,8 @@ bool isValidDigitalPin(uint32_t pin) { return pin < digitalPinCount(); }
 
 bool isValidDigitalOutputPin(uint32_t pin) { return isValidDigitalPin(pin); }
 
+bool hasPhysicalEeprom() { return false; }
+
 void watchdogKick() {}
 
 uint32_t getFreeMemory() { return 65535U; }

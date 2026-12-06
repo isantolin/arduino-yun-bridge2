@@ -111,7 +111,7 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
 
     for source in generated_files:
         name = source.name
-        if name.endswith((".nanopb.h", ".nanopb.c", ".nanopb_rpc.pb.h")):
+        if name.endswith((".pb.h", ".pb.c", ".rpc.pb.h")):
             destination = proto_dir / name
         elif name.endswith(("_pb2.py", "_pb2.pyi")):
             destination_dir = proto_dir / "gateway" if name.startswith("gateway_control_") else proto_dir

@@ -653,7 +653,7 @@ def expected_generation_outputs(args: Any, *, repo_root: Path = REPO_ROOT) -> li
     outputs = list(explicit_outputs)
     if args.cpp:
         for stem in ("config_schema", "mcu_wire"):
-            outputs.extend((args.cpp.parent / f"{stem}.pb.h", args.cpp.parent / f"{stem}.pb.c"))
+            outputs.extend((args.cpp.parent / f"{stem}.nanopb.h", args.cpp.parent / f"{stem}.nanopb.c"))
         outputs.append(repo_root / "mcubridge-library-arduino/src/protocol/mcu_wire.nanopb_rpc.pb.h")
 
     for output_dir in {path.parent for path in (args.py, args.py_client) if path}:
@@ -843,7 +843,6 @@ def main(
         _dispatch_generated_file(
             proto_path.parent / f"{stem}.nanopb.h",
             cpp_targets,
-            lambda t, s=stem: t.replace("#include <pb.h>", f"#include <pb.h>\n\ntypedef pb_byte_t {s}_pb_byte_t;"),
         )
         _dispatch_generated_file(proto_path.parent / f"{stem}.nanopb.c", cpp_targets)
 

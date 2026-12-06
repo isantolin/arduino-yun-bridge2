@@ -1,18 +1,15 @@
 #ifndef SERVICES_MAILBOX_H
 #define SERVICES_MAILBOX_H
 
-#ifndef ETL_FORCE_STD_INITIALIZER_LIST
-#define ETL_FORCE_STD_INITIALIZER_LIST
-#endif
 
-#include <etl/delegate.h>
+#include <pw_function/function.h>
 #include <pw_containers/inline_queue.h>
 #include <pw_containers/vector.h>
 #include <pw_span/span.h>
 
 #include "Bridge.h"
 #include "config/bridge_config.h"
-#include "protocol/mcu_wire.pb.h"
+#include "protocol/mcu_wire.nanopb.h"
 
 #ifndef MAILBOX_QUEUE_CAPACITY
 #define MAILBOX_QUEUE_CAPACITY bridge::config::MAX_MAILBOX_QUEUE_SIZE
@@ -20,8 +17,10 @@
 
 class MailboxClass : public bridge::BridgeObserver {
  public:
-  using MessageCallback = etl::delegate<void(pw::span<const uint8_t>)>;
-  using AvailableCallback = etl::delegate<void(uint32_t)>;
+  using MessageCallback =
+      pw::InlineFunction<void(pw::span<const uint8_t>), 2U * sizeof(void*)>;
+  using AvailableCallback =
+      pw::InlineFunction<void(uint32_t), 2U * sizeof(void*)>;
   using MailboxBuffer = pw::Vector<uint8_t, rpc::MAX_PAYLOAD_SIZE>;
 
   MailboxClass();
@@ -30,11 +29,11 @@ class MailboxClass : public bridge::BridgeObserver {
   static bool requestAvailable();
   static void signalProcessed(uint32_t message_id);
 
-  static void registerMessageCallback(MessageCallback cb) {
-    _message_callback = cb;
+  static void registerMessageCallback(MessageCallback&& cb) {
+    _message_callback = static_cast<decltype(cb)&&>(cb);
   }
-  static void registerAvailableCallback(AvailableCallback cb) {
-    _available_callback = cb;
+  static void registerAvailableCallback(AvailableCallback&& cb) {
+    _available_callback = static_cast<decltype(cb)&&>(cb);
   }
 
   static void _onReadResponse(const rpc_pb_MailboxReadResponse& msg,

@@ -14,7 +14,6 @@ import functools
 import hashlib
 import importlib
 import importlib.util
-import os
 import re
 import shutil
 import subprocess
@@ -35,132 +34,136 @@ from pw_rpc.descriptors import Service
 REQUIRED_DEPS = [
     "jinja2",
     "google.protobuf",
-    "nanopb",
-    "mypy_protobuf",
     "black",
     "typer",
     "packaging",
     "pw_rpc",
-    "pw_transfer",
-    "pw_metric",
-    "pw_metric_proto",
 ]
 MISSING_DEPS: list[str] = [dep for dep in REQUIRED_DEPS if importlib.util.find_spec(dep.split(".")[0]) is None]
-HAS_BUF: bool = shutil.which("buf") is not None
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 TEMPLATE_DIR = Path(__file__).parent / "templates"
 VERSION_PATH = REPO_ROOT / "VERSION"
 
-if MISSING_DEPS or not HAS_BUF:
-    sys.stderr.write("ERROR: Missing dependencies required for protocol generation.\n")
+if MISSING_DEPS:
+    sys.stderr.write("ERROR: Missing Python dependencies required for protocol metadata generation.\n")
     for dep in MISSING_DEPS:
         sys.stderr.write(f"  - {dep} (Python)\n")
-    if not HAS_BUF:
-        sys.stderr.write("  - buf (Buf CLI not found in PATH)\n")
     sys.exit(1)
 
 
-def _resolve_nanopb_protoc_dir() -> Path | None:
-    """Locate the directory containing nanopb's bundled protoc binary."""
-    spec = importlib.util.find_spec("nanopb")
-    if spec and spec.origin:
-        candidate = Path(spec.origin).parent / "generator"
-        if (candidate / "protoc").exists():
-            return candidate
-    return None
-
-
-def run_buf_generate(proto_dir: Path) -> None:
-    """Run ``buf generate`` declaratively."""
-    env = os.environ.copy()
-    py_bin_dir = str(Path(sys.executable).parent)
-    if sys.prefix != sys.base_prefix:
-        env["PATH"] = f"{py_bin_dir}:{env.get('PATH', '')}"
-    nanopb_dir = _resolve_nanopb_protoc_dir()
-    if nanopb_dir:
-        env["PATH"] = f"{env['PATH']}:{nanopb_dir}"
-    try:
-        subprocess.run(["buf", "generate"], check=True, capture_output=True, text=True, cwd=str(proto_dir), env=env)
-    except subprocess.CalledProcessError as e:
-        sys.stderr.write(f"Error: buf generate failed:\n{e.stderr}\n")
-        sys.exit(1)
-
-
-def run_pw_rpc_packet_generate(repo_root: Path) -> None:
-    """Generate pw_rpc's internal packet type and pw_transfer protos with Pigweed's PWPB compiler."""
-    pw_root = repo_root / "third_party" / "pigweed"
-    proto_path = pw_root / "pw_rpc" / "internal" / "packet.proto"
-    plugin_path = pw_root / "pw_protobuf" / "py" / "pw_protobuf" / "plugin.py"
-    raw_rpc_plugin_path = pw_root / "pw_rpc" / "py" / "pw_rpc" / "plugin_raw.py"
-    output_dir = repo_root / "build" / "pigweed_generated" / "include"
-    output_dir.mkdir(parents=True, exist_ok=True)
-    if not proto_path.is_file() or not plugin_path.is_file():
-        raise FileNotFoundError("Pigweed pw_rpc PWPB generator sources are missing")
-
-    env = os.environ.copy()
-    python_paths = (
-        pw_root / "pw_protobuf" / "py",
-        pw_root / "pw_rpc" / "py",
-        pw_root / "pw_codegen" / "py",
-        pw_root / "pw_cli" / "py",
+def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
+    """Generate every protocol binding through the canonical Bazel/Pigweed graph."""
+    labels = (
+        "//tools/protocol:config_schema_nanopb",
+        "//tools/protocol:mcu_wire_nanopb",
+        "//tools/protocol:mcu_wire_nanopb_rpc",
+        "//tools/protocol:config_schema_py_proto",
+        "//tools/protocol:mcu_wire_py_proto",
+        "//tools/protocol:cloud_gateway_py_proto",
+        "//tools/protocol:gateway_control_py_proto",
     )
-    existing_pythonpath = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = os.pathsep.join(
-        [*(str(path) for path in python_paths), *([existing_pythonpath] if existing_pythonpath else [])]
+    subprocess.run(["bazel", "build", "--remote_download_outputs=all", *labels], check=True, cwd=repo_root)
+    subprocess.run(["bazel", "mod", "deps", "--lockfile_mode=error"], check=True, cwd=repo_root)
+    output_roots: list[Path] = []
+    for key in ("bazel-bin", "bazel-genfiles"):
+        result = subprocess.run(
+            ["bazel", "info", key],
+            check=True,
+            capture_output=True,
+            text=True,
+            cwd=repo_root,
+        )
+        output_root = Path(result.stdout.strip())
+        if output_root.is_dir() and output_root not in output_roots:
+            output_roots.append(output_root)
+
+    generated_names = {
+        "config_schema.nanopb.h",
+        "config_schema.nanopb.c",
+        "mcu_wire.nanopb.h",
+        "mcu_wire.nanopb.c",
+        "mcu_wire.nanopb_rpc.pb.h",
+        "config_schema_pb2.py",
+        "config_schema_pb2.pyi",
+        "mcu_wire_pb2.py",
+        "mcu_wire_pb2.pyi",
+        "cloud_gateway_pb2.py",
+        "cloud_gateway_pb2.pyi",
+        "gateway_control_pb2.py",
+        "gateway_control_pb2.pyi",
+    }
+    discovered: dict[str, Path] = {}
+    diagnostic_files: list[Path] = []
+    for output_root in output_roots:
+        for candidate in output_root.rglob("*"):
+            if not candidate.is_file():
+                continue
+            if "config_schema" in candidate.name or "mcu_wire" in candidate.name:
+                diagnostic_files.append(candidate)
+            if candidate.name in generated_names:
+                discovered.setdefault(candidate.name, candidate)
+    generated_files = list(discovered.values())
+    if not generated_files:
+        raise FileNotFoundError(
+            "Bazel output directories contain no generated protocol artifacts; "
+            f"roots={output_roots}; expected={sorted(generated_names)}"
+        )
+
+    for source in generated_files:
+        name = source.name
+        if name.endswith((".nanopb.h", ".nanopb.c", ".nanopb_rpc.pb.h")):
+            destination = proto_dir / name
+        elif name.endswith(("_pb2.py", "_pb2.pyi")):
+            destination_dir = proto_dir / "gateway" if name.startswith("gateway_control_") else proto_dir
+            destination = destination_dir / name
+        else:
+            continue
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if source.resolve() != destination.resolve():
+            shutil.copy2(source, destination)
+
+    required = (
+        "config_schema.nanopb.h", "config_schema.nanopb.c",
+        "mcu_wire.nanopb.h", "mcu_wire.nanopb.c", "mcu_wire.nanopb_rpc.pb.h",
+        "config_schema_pb2.py", "config_schema_pb2.pyi",
+        "mcu_wire_pb2.py", "mcu_wire_pb2.pyi",
+        "cloud_gateway_pb2.py", "cloud_gateway_pb2.pyi",
+        "gateway/gateway_control_pb2.py", "gateway/gateway_control_pb2.pyi",
     )
-
-    command = [
-        "protoc",
-        f"-I{pw_root}",
-        f"--plugin=protoc-gen-pwpb={plugin_path}",
-        f"--pwpb_out={output_dir}",
-        "pw_rpc/internal/packet.proto",
-    ]
-    try:
-        subprocess.run(command, check=True, capture_output=True, text=True, cwd=pw_root, env=env)
-    except subprocess.CalledProcessError as e:
-        sys.stderr.write(f"Error: pw_rpc packet generation failed:\n{e.stderr}\n")
-        sys.exit(1)
-
-    transfer_proto_dir = pw_root / "pw_transfer"
-    transfer_out_dir = output_dir / "pw_transfer"
-    transfer_out_dir.mkdir(parents=True, exist_ok=True)
-    transfer_command = [
-        "protoc",
-        "--experimental_allow_proto3_optional",
-        f"-I{transfer_proto_dir}",
-        f"--plugin=protoc-gen-pwpb={plugin_path}",
-        f"--pwpb_opt=-I{transfer_proto_dir}",
-        f"--pwpb_out={transfer_out_dir}",
-        f"--plugin=protoc-gen-raw_rpc={raw_rpc_plugin_path}",
-        f"--raw_rpc_out={transfer_out_dir}",
-        "transfer.proto",
-    ]
-    try:
-        subprocess.run(transfer_command, check=True, capture_output=True, text=True, cwd=transfer_proto_dir, env=env)
-    except subprocess.CalledProcessError as e:
-        sys.stderr.write(f"Error: pw_transfer proto generation failed:\n{e.stderr}\n")
-        sys.exit(1)
-
-    metric_proto_dir = pw_root / "pw_metric"
-    tokenizer_proto_dir = pw_root / "pw_tokenizer"
-    metric_command = [
-        "protoc",
-        "--experimental_allow_proto3_optional",
-        f"-I{metric_proto_dir}",
-        f"-I{tokenizer_proto_dir}",
-        f"--plugin=protoc-gen-pwpb={plugin_path}",
-        f"--pwpb_opt=-I{metric_proto_dir}",
-        f"--pwpb_out={output_dir}",
-        f"--plugin=protoc-gen-raw_rpc={raw_rpc_plugin_path}",
-        f"--raw_rpc_out={output_dir}",
-        "pw_metric_proto/metric_service.proto",
-    ]
-    try:
-        subprocess.run(metric_command, check=True, capture_output=True, text=True, cwd=metric_proto_dir, env=env)
-    except subprocess.CalledProcessError as e:
-        sys.stderr.write(f"Error: pw_metric proto generation failed:\n{e.stderr}\n")
-        sys.exit(1)
+    missing = [proto_dir / name for name in required if not (proto_dir / name).is_file()]
+    if missing:
+        nanopb_query = subprocess.run(
+            [
+                "bazel",
+                "aquery",
+                "--output=text",
+                "deps(//tools/protocol:config_schema_nanopb) + "
+                "deps(//tools/protocol:mcu_wire_nanopb) + "
+                "deps(//tools/protocol:mcu_wire_nanopb_rpc)",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            cwd=repo_root,
+        )
+        nanopb_action_outputs = [
+            line
+            for line in nanopb_query.stdout.splitlines()
+            if ".nanopb" in line
+        ]
+        diagnostics = "\n".join(str(path) for path in diagnostic_files)
+        raise FileNotFoundError(
+            "Bazel protocol generation did not produce required artifacts: "
+            + ", ".join(str(path) for path in missing)
+            + "\nBazel outputs matching the protocol names:\n"
+            + diagnostics
+            + "\nNanopb action outputs:\n"
+            + "\n".join(nanopb_action_outputs)
+            + "\nNanopb aquery stderr:\n"
+            + nanopb_query.stderr
+        )
+    init_file = proto_dir / "gateway" / "__init__.py"
+    init_file.write_text('"""Generated Gateway protobuf package."""\n', encoding="utf-8")
 
 
 @dataclass(frozen=True, slots=True)
@@ -650,13 +653,8 @@ def expected_generation_outputs(args: Any, *, repo_root: Path = REPO_ROOT) -> li
     outputs = list(explicit_outputs)
     if args.cpp:
         for stem in ("config_schema", "mcu_wire"):
-            outputs.extend((args.cpp.parent / f"{stem}.pb.h", args.cpp.parent / f"{stem}.pb.c"))
-        outputs.append(repo_root / "mcubridge-library-arduino/src/protocol/mcu_wire.rpc.pb.h")
-        outputs.append(repo_root / "build/pigweed_generated/include/pw_rpc/internal/packet.pwpb.h")
-        outputs.append(repo_root / "build/pigweed_generated/include/pw_transfer/transfer.pwpb.h")
-        outputs.append(repo_root / "build/pigweed_generated/include/pw_transfer/transfer.raw_rpc.pb.h")
-        outputs.append(repo_root / "build/pigweed_generated/include/pw_metric_proto/metric_service.pwpb.h")
-        outputs.append(repo_root / "build/pigweed_generated/include/pw_metric_proto/metric_service.raw_rpc.pb.h")
+            outputs.extend((args.cpp.parent / f"{stem}.nanopb.h", args.cpp.parent / f"{stem}.nanopb.c"))
+        outputs.append(repo_root / "mcubridge-library-arduino/src/protocol/mcu_wire.nanopb_rpc.pb.h")
 
     for output_dir in {path.parent for path in (args.py, args.py_client) if path}:
         for stem in ("config_schema", "mcu_wire", "cloud_gateway"):
@@ -690,32 +688,18 @@ def _generation_input_paths(args: Any, proto_path: Path, repo_root: Path) -> lis
         *sorted(proto_path.parent.rglob("*.proto")),
         *sorted(proto_path.parent.rglob("*.options")),
         *sorted(proto_path.parent.rglob("*.pwpb_options")),
-        proto_path.parent / "buf.yaml",
-        proto_path.parent / "buf.gen.yaml",
-        repo_root / ".github/actions/setup-protoc/action.yml",
-        repo_root / "tools/protocol/protoc_gen_mcu_rpc.py",
+        repo_root / "tools/protocol/BUILD.bazel",
+        repo_root / "MODULE.bazel",
         *template_paths,
     ]
-    pw_root = repo_root / "third_party" / "pigweed"
-    packet_proto = pw_root / "pw_rpc" / "internal" / "packet.proto"
-    if packet_proto.is_file():
-        input_paths.append(packet_proto)
-        for package in ("pw_protobuf/py/pw_protobuf", "pw_rpc/py/pw_rpc", "pw_codegen/py/pw_codegen"):
-            input_paths.extend(sorted((pw_root / package).rglob("*.py")))
-    transfer_proto = pw_root / "pw_transfer" / "transfer.proto"
-    if transfer_proto.is_file():
-        input_paths.append(transfer_proto)
-    input_paths.extend(
-        metric_file
-        for metric_file in (
-            pw_root / "pw_metric" / "pw_metric_proto" / "metric_service.proto",
-            pw_root / "pw_metric" / "pw_metric_proto" / "metric_service.pwpb_options",
-        )
-        if metric_file.is_file()
-    )
-    version_path = repo_root / "VERSION"
-    if version_path.is_file():
-        input_paths.append(version_path)
+    for extra_input in (
+        repo_root / "MODULE.bazel.lock",
+        repo_root / ".bazelrc",
+        repo_root / ".bazelversion",
+        repo_root / "VERSION",
+    ):
+        if extra_input.is_file():
+            input_paths.append(extra_input)
 
     unique_paths = list(dict.fromkeys(path.resolve() for path in input_paths))
     missing = [path for path in unique_paths if not path.is_file()]
@@ -725,6 +709,13 @@ def _generation_input_paths(args: Any, proto_path: Path, repo_root: Path) -> lis
 
 
 def check_incremental_build(args: Any, version: str, *, repo_root: Path = REPO_ROOT) -> tuple[bool, Path, str]:
+    lockfile = repo_root / "MODULE.bazel.lock"
+    if not lockfile.is_file():
+        subprocess.run(
+            ["bazel", "mod", "deps", "--lockfile_mode=update"],
+            check=True,
+            cwd=repo_root,
+        )
     proto_path = _resolve_proto_path(args.spec)
     input_paths = _generation_input_paths(args, proto_path, repo_root)
     repo_resolved = repo_root.resolve()
@@ -739,11 +730,6 @@ def check_incremental_build(args: Any, version: str, *, repo_root: Path = REPO_R
         h.update(input_path.stat().st_size.to_bytes(8, "big"))
         with input_path.open("rb") as f:
             h.update(hashlib.file_digest(f, "sha256").digest())
-    buf_version = subprocess.run(["buf", "--version"], check=True, capture_output=True, text=True).stdout.strip()
-    if not buf_version:
-        raise RuntimeError("buf --version returned an empty version")
-    h.update(b"buf-version\0")
-    h.update(buf_version.encode("utf-8"))
     h.update(version.encode("utf-8"))
     current_hash = h.hexdigest()
 
@@ -806,11 +792,8 @@ def main(
         sys.stderr.write("Protocol bindings up-to-date, skipping generation.\n")
         return
 
-    sys.stderr.write(f"Generating protocol bindings from {proto_path} via buf...\n")
-    run_buf_generate(proto_path.parent)
-    if args.cpp:
-        run_pw_rpc_packet_generate(REPO_ROOT)
-
+    sys.stderr.write(f"Generating protocol bindings from {proto_path} via Bazel...\n")
+    run_bazel_protocol_generate(REPO_ROOT, proto_path.parent)
     proto_spec = load_spec_from_proto(proto_path)
     context = build_protocol_context(proto_spec, version)
     py_targets = [args.py.parent if args.py else None, args.py_client.parent if args.py_client else None]
@@ -858,11 +841,12 @@ def main(
 
     for stem in ("config_schema", "mcu_wire"):
         _dispatch_generated_file(
-            proto_path.parent / f"{stem}.pb.h",
+            proto_path.parent / f"{stem}.nanopb.h",
             cpp_targets,
-            lambda t, s=stem: t.replace("#include <pb.h>", f"#include <pb.h>\n\ntypedef pb_byte_t {s}_pb_byte_t;"),
         )
-        _dispatch_generated_file(proto_path.parent / f"{stem}.pb.c", cpp_targets)
+        _dispatch_generated_file(proto_path.parent / f"{stem}.nanopb.c", cpp_targets)
+
+    _dispatch_generated_file(proto_path.parent / "mcu_wire.nanopb_rpc.pb.h", cpp_targets)
 
     for stem in ("config_schema", "mcu_wire", "cloud_gateway"):
         _dispatch_generated_file(proto_path.parent / f"{stem}_pb2.py", py_targets, _sanitize_pb2)
@@ -878,10 +862,10 @@ def main(
     _dispatch_generated_file(gateway_proto_dir / "gateway_control_pb2.pyi", gateway_targets, _sanitize_gateway_pb2)
 
     for orphan_nanopb in (
-        gateway_proto_dir / "gateway_control.pb.h",
-        gateway_proto_dir / "gateway_control.pb.c",
-        proto_path.parent / "cloud_gateway.pb.h",
-        proto_path.parent / "cloud_gateway.pb.c",
+        gateway_proto_dir / "gateway_control.nanopb.h",
+        gateway_proto_dir / "gateway_control.nanopb.c",
+        proto_path.parent / "cloud_gateway.nanopb.h",
+        proto_path.parent / "cloud_gateway.nanopb.c",
     ):
         orphan_nanopb.unlink(missing_ok=True)
 
@@ -916,6 +900,9 @@ def main(
         missing_str = ", ".join(map(str, missing_outputs))
         raise RuntimeError(f"Protocol generation did not create expected artifacts: {missing_str}")
 
+    # Bazel may materialize or normalize the module lock while resolving
+    # toolchains. Fingerprint the final resolved graph, not the pre-build file.
+    _, hash_file, current_hash = check_incremental_build(args, version, repo_root=REPO_ROOT)
     hash_file.write_text(current_hash, encoding="utf-8")
 
 

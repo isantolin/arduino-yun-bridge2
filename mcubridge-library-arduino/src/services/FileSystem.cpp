@@ -1,17 +1,14 @@
-#ifndef ETL_FORCE_STD_INITIALIZER_LIST
-#define ETL_FORCE_STD_INITIALIZER_LIST
-#endif
 
 #include "services/FileSystem.h"
 
-#include <etl/string_view.h>
+#include <string_view>
 #include <pw_span/span.h>
 
 #include "Bridge.h"
 
 #if BRIDGE_ENABLE_FILESYSTEM
 
-#include <etl/optional.h>
+#include <optional>
 #include <pw_stream/memory_stream.h>
 #include <pw_transfer/cooperative_handler_registration.h>
 #include <pw_transfer/handler.h>
@@ -67,7 +64,7 @@ class UploadTransferHandler final : public pw::transfer::ReadOnlyHandler {
  private:
   pw::transfer::CooperativeHandlerRegistration registration_;
   pw::ConstByteSpan data_;
-  etl::optional<pw::stream::MemoryReader> reader_;
+  std::optional<pw::stream::MemoryReader> reader_;
 };
 
 UploadTransferHandler g_upload_handler;
@@ -110,7 +107,7 @@ bool FileSystemClass::uploadPending() { return g_upload_pending; }
 
 pw::Status FileSystemClass::lastUploadStatus() { return g_last_upload_status; }
 
-bool FileSystemClass::upload(etl::string_view path,
+bool FileSystemClass::upload(std::string_view path,
                              pw::span<const uint8_t> data) {
   const bool invalid = g_upload_pending || path.empty() || data.empty() ||
                        path.size() >= sizeof(rpc_pb_FileUpload{}.path) ||
@@ -133,7 +130,7 @@ bool FileSystemClass::upload(etl::string_view path,
   return true;
 }
 
-void FileSystemClass::remove(etl::string_view path) {
+void FileSystemClass::remove(std::string_view path) {
   if (!Bridge.isRpcTxReady()) {
     Bridge.emitStatus(pw::Status::Unavailable());
     return;
@@ -145,7 +142,7 @@ void FileSystemClass::remove(etl::string_view path) {
 }
 
 void FileSystemClass::_onRemove(const rpc_pb_FileRemove& msg) {
-  bridge::hal::removeFile(etl::string_view(msg.path)).IgnoreError();
+  bridge::hal::removeFile(std::string_view(msg.path)).IgnoreError();
 }
 
 FileSystemType FileSystem;

@@ -1,5 +1,5 @@
 #include "hal/hal.h"
-#include "protocol/mcu_wire.pb.h"
+#include "protocol/mcu_wire.nanopb.h"
 #include "pw_unit_test/framework.h"
 
 bool g_host_has_sd = false;

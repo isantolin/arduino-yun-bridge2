@@ -1,23 +1,20 @@
 #ifndef SERVICES_FILESYSTEM_H
 #define SERVICES_FILESYSTEM_H
 
-#ifndef ETL_FORCE_STD_INITIALIZER_LIST
-#define ETL_FORCE_STD_INITIALIZER_LIST
-#endif
 
-#include <etl/string_view.h>
+#include <string_view>
 #include <pw_span/span.h>
 #include <pw_status/status.h>
 #include <pw_transfer/transfer.h>
 #include <pw_transfer/transfer_thread.h>
 
 #include "config/bridge_config.h"
-#include "protocol/mcu_wire.pb.h"
+#include "protocol/mcu_wire.nanopb.h"
 
 class FileSystemClass {
  public:
   FileSystemClass() = default;
-  static void remove(etl::string_view path);
+  static void remove(std::string_view path);
 
   static void _onRemove(const rpc_pb_FileRemove& msg);
 
@@ -26,7 +23,7 @@ class FileSystemClass {
   // and must stay valid and unchanged until uploadPending() returns false.
   // Returns false when an upload is already running, the link is not ready,
   // or the arguments are invalid. One upload runs at a time.
-  static bool upload(etl::string_view path, pw::span<const uint8_t> data);
+  static bool upload(std::string_view path, pw::span<const uint8_t> data);
   static bool uploadPending();
   // Status reported by the daemon for the last finished upload.
   static pw::Status lastUploadStatus();

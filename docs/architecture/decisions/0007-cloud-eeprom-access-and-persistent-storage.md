@@ -1,68 +1,69 @@
-# ADR-0007: Cloud Access to the AVR EEPROM and Persistent Linux Storage
+# ADR-0007: Cloud Authorization and Persistent Linux Storage
 
-- Status: Accepted
+- Status: Accepted for cloud authorization and Linux persistence; EEPROM-access decision superseded by [ADR-0009](0009-retire-eeprom-transfer-resource.md).
 - Date: 2026-11-16
 - Decision owners: Repository maintainer
 - Amends: [ADR-0004](0004-linux-mpu-storage-ssot.md)
 
 ## Context
 
-[ADR-0004](0004-linux-mpu-storage-ssot.md) made the OpenWrt Linux filesystem the single source of truth for common storage and kept the ATmega2560 EEPROM (`pw_transfer` resource `0x4D454741`) as a local hardware resource. It left two questions open:
+[ADR-0004](0004-linux-mpu-storage-ssot.md) established the OpenWrt Linux filesystem as the single source of truth for common persistent files. This ADR originally also approved cloud access to the AVR EEPROM through a dedicated `pw_transfer` resource and `EepromService`.
 
-- **D1: Can the cloud reach the AVR EEPROM?** Today the sketch can, through `pw_transfer`, but the daemon never calls its MCU transfer client (`SerialTransport.transfer_read/transfer_write`). The gateway registers a resource with the same ID, but it is a 4096-byte buffer in gateway RAM that is not connected to any MCU.
-- **D2: Must Linux storage survive a reboot?** `file_system_root` defaults to `/tmp/yun_files`, which is RAM on OpenWrt (`/var` is also RAM). The "source of truth" of ADR-0004 is therefore lost on every reboot.
+The EEPROM application resource has since been retired. The AVR EEPROM is no longer registered with `pw_transfer`, staged by the Gateway, or exposed through daemon/client RPCs. The final 16 bytes remain reserved for the AVR boot epoch required by [ADR-0005](0005-mcu-contributed-handshake-nonce.md); this internal security state is not application storage.
 
-Making the EEPROM writable from the cloud also makes the current gateway authorization model insufficient: any authenticated client can address any device, and an empty `topic_authorization` allows everything.
+## Decisions retained
 
-## Decision
-
-1. **D1: the AVR EEPROM is reachable from the cloud.**
-   - Path: cloud client → gateway (`EepromService.Read` / `EepromService.Write`) → daemon → MCU `pw_transfer` resource `0x4D454741`.
-   - The gateway resource `0x4D454741` becomes the per-device staging area for the EEPROM image. Its size equals the MCU resource: 4,080 bytes (the last 16 bytes hold the ADR-0005 boot epoch and are never exposed).
-   - The daemon validates the size, performs one transfer at a time (the existing transfer lock), and reports progress and failures explicitly.
-   - Writes keep the one-byte transfer window that protects the UART receive path while the EEPROM controller programs a byte. A full 4,080-byte write takes on the order of tens of seconds; it is measured in simavr before release.
-2. **Authorization is deny-by-default.**
-   - New authorization fields `eeprom_read` and `eeprom_write`, off by default.
-   - The daemon enforces `topic_authorization` on cloud-dispatched operations (`handle_cloud_edge_dispatch`).
-   - The gateway checks, per client identity, which devices and operations it may use; an unlisted pair is rejected.
-3. **D2: Linux storage is persistent by default.**
+1. **Cloud authorization is deny-by-default.**
+   - The daemon enforces `topic_authorization` on cloud-dispatched operations.
+   - The Gateway checks, per client identity, which devices and operations they may use; an unlisted pair is rejected.
+2. **Linux storage is persistent by default.**
    - `file_system_root` defaults to `/srv/mcubridge/files` (OpenWrt overlay). It is no longer marked volatile.
-   - `allow_non_tmp_paths` stays the explicit opt-in for other locations; the default persistent root is accepted without it.
-   - An existing installation that still has the old default `/tmp/yun_files` is migrated by `uci-defaults`; an explicit user value is kept.
-   - The overlay is router flash: the default quota drops from 8 MiB to 2 MiB, and LuCI offers a mounted SD card as the root and warns about flash wear.
+   - `allow_non_tmp_paths` remains the explicit opt-in for other locations; the default persistent root is accepted without it.
+   - Existing installations using the old default `/tmp/yun_files` are migrated by `uci-defaults`; explicit user values are preserved.
+   - The overlay is router flash: the default quota is 2 MiB, and LuCI offers mounted SD storage as an alternative and warns about flash wear.
+
+## Superseded decision
+
+The former D1 decision made the AVR EEPROM reachable from the cloud through `EepromService.Read/Write`, Gateway staging resource `0x4D454741`, and MCU `pw_transfer`. That entire application-storage path is retired by ADR-0009:
+
+- no AVR EEPROM `pw_transfer` handler or resource ID;
+- no Gateway EEPROM staging file or handler;
+- no daemon `EepromService` dispatch or MCU EEPROM synchronization;
+- no client SDK read/write methods or LuCI EEPROM permissions.
+
+The boot epoch remains private to the MCU security implementation and is not remotely readable or writable.
 
 ## Alternatives considered
 
-- **Keep the EEPROM local only (D1 option A):** simpler and safer, but rejected by the maintainer; projects need to read and provision EEPROM contents remotely.
-- **Expose the EEPROM through the generic `FileTransferService`:** rejected; the EEPROM is a fixed-size device resource, not a file, and it needs its own permissions and size checks.
-- **Keep Linux storage volatile (D2 option B):** rejected; it contradicts ADR-0004.
-- **`/var` or `/tmp` with periodic sync to flash:** rejected; data written between syncs is lost and the sync still wears flash.
+- **Keep cloud EEPROM access:** rejected by ADR-0009 because it exposes application memory as an unbounded-purpose hardware resource, increases remote write and wear risk, and creates a platform-specific storage contract.
+- **Expose EEPROM through generic `FileTransferService`:** rejected; EEPROM is not a filesystem or a file.
+- **Keep Linux storage volatile:** rejected because it contradicts ADR-0004.
+- **Use `/var` or `/tmp` with periodic flash sync:** rejected because data can be lost between syncs and the sync still wears flash.
 
 ## Consequences
 
-- **Breaking changes:**
-  - deployments that relied on "everything allowed" must list their permissions;
-  - the gateway contract gains `EepromService`;
-  - the default storage location and quota change (migrated automatically).
-- **Security:** remote writes can alter sketch data in EEPROM. They require `eeprom_write` and the gateway ACL; the boot epoch is outside the resource and cannot be overwritten.
-- **Flash wear on the router:** mitigated by the smaller quota, the SD option and the LuCI warning.
+- Deployments must continue to use the Gateway ACL and daemon per-operation permissions for supported cloud RPCs.
+- The default storage location and quota remain as defined above.
+- Existing clients calling `EepromService` or resource `0x4D454741` receive an unsupported/not-found result after the coordinated firmware, daemon, and Gateway upgrade. Those calls must be removed; no replacement persistent MCU store is provided.
+- AVR boot-epoch persistence remains a private security mechanism. Chip erase/reprogramming still requires rotating `serial_shared_secret`, as documented in ADR-0005.
 
-## Implementation plan
+## Implementation history
 
-| Stage | Content |
-|---|---|
-| E1 | This ADR, ADR-0004 update, ADR renumbering |
-| E2 | Deny-by-default authorization and gateway ACL |
-| E3 | Persistent `file_system_root`, migration, quota, LuCI |
-| E4 | Gateway staging hardening; `0x4D454741` staging sized 4,080 bytes per device |
-| E5 | `EepromService` cloud ↔ MCU path, end-to-end test in simavr, write-time measurement |
-| E6 | MCU → Linux uploads through `pw_transfer` on AVR, replacing `FileSystemService.Write` |
-| E7 | `pw_transfer` on ESP32 (FreeRTOS `pw_thread` backend) |
-| E8 | `pw_transfer` on SAMD21 (cooperative mode) |
-| E9 | Remove `FileSystemService.Write` and the unused MCU SD-card hooks |
+| Stage | Content | Status |
+|---|---|---|
+| E1 | This ADR, ADR-0004 update | Retained |
+| E2 | Deny-by-default authorization and Gateway ACL | Retained |
+| E3 | Persistent `file_system_root`, migration, quota, LuCI | Retained |
+| E4 | Gateway staging hardening for Linux file transfers | Retained for file resource 2 |
+| E5 | `EepromService` cloud ↔ MCU path | Retired by ADR-0009 |
+| E6 | MCU → Linux uploads through upstream `pw_transfer` | Retained |
+| E7 | `pw_transfer` on ESP32 | Retained |
+| E8 | `pw_transfer` on SAMD21 | Historical; SAMD21 firmware support remains paused |
+| E9 | Remove transitional `FileSystemService.Write` and unused MCU SD hooks | Retained via ADR-0008 |
 
 ## Related
 
 - [ADR-0004](0004-linux-mpu-storage-ssot.md): storage source of truth.
-- [ADR-0005](0005-mcu-contributed-handshake-nonce.md): EEPROM tail reserved for the boot epoch.
+- [ADR-0005](0005-mcu-contributed-handshake-nonce.md): private AVR EEPROM boot-epoch reservation.
+- [ADR-0009](0009-retire-eeprom-transfer-resource.md): removal of EEPROM application transfer.
 - [`docs/architecture/pw-transfer-integration.md`](../pw-transfer-integration.md).

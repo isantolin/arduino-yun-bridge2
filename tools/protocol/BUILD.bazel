@@ -1,23 +1,47 @@
-load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
+load("@com_google_protobuf//bazel/common:proto_info.bzl", "proto_library")
 load("@pigweed//pw_protobuf_compiler:pw_proto_filegroup.bzl", "pw_proto_filegroup")
+load("@pigweed//pw_protobuf_compiler:pw_proto_library.bzl", "nanopb_proto_library", "nanopb_rpc_proto_library")
 load("@pigweed//pw_protobuf_compiler:pwpb_proto_library.bzl", "pwpb_proto_library")
 load("@pigweed//pw_protobuf_compiler:pwpb_rpc_proto_library.bzl", "pwpb_rpc_proto_library")
 load("@pigweed//pw_protobuf_compiler:raw_rpc_proto_library.bzl", "raw_rpc_proto_library")
+load("@com_google_protobuf//bazel:py_proto_library.bzl", "py_proto_library")
 
 package(default_visibility = ["//visibility:public"])
 
+pw_proto_filegroup(
+    name = "config_schema_proto_and_options",
+    srcs = ["config_schema.proto"],
+    options_files = ["config_schema.options"],
+)
+
 proto_library(
     name = "config_schema_proto",
-    srcs = ["config_schema.proto"],
+    srcs = [":config_schema_proto_and_options"],
     strip_import_prefix = "/tools/protocol",
     deps = ["@com_google_protobuf//:descriptor_proto"],
 )
 
+pw_proto_filegroup(
+    name = "mcu_wire_proto_and_options",
+    srcs = ["mcu_wire.proto"],
+    options_files = ["mcu_wire.options"],
+)
+
 proto_library(
     name = "mcu_wire_proto",
-    srcs = ["mcu_wire.proto"],
+    srcs = [":mcu_wire_proto_and_options"],
     strip_import_prefix = "/tools/protocol",
     deps = [":config_schema_proto"],
+)
+
+proto_library(
+    name = "cloud_gateway_proto",
+    srcs = ["cloud_gateway.proto"],
+    strip_import_prefix = "/tools/protocol",
+    deps = [
+        ":config_schema_proto",
+        ":mcu_wire_proto",
+    ],
 )
 
 pw_proto_filegroup(
@@ -33,6 +57,26 @@ proto_library(
     deps = [":config_schema_proto"],
 )
 
+# Pigweed generates all MCU C bindings and Nanopb RPC service/client stubs.
+# Options files are inputs to the proto graph; outputs remain in Bazel's tree.
+nanopb_proto_library(
+    name = "config_schema_nanopb",
+    deps = [":config_schema_proto"],
+)
+
+nanopb_proto_library(
+    name = "mcu_wire_nanopb",
+    deps = [":mcu_wire_proto"],
+)
+
+nanopb_rpc_proto_library(
+    name = "mcu_wire_nanopb_rpc",
+    nanopb_proto_library_deps = [":mcu_wire_nanopb"],
+    deps = [":mcu_wire_proto"],
+)
+
+# Pigweed PWPB and raw RPC targets are retained for consumers using those
+# encodings; they share the exact same proto_library source graph.
 pwpb_proto_library(
     name = "gateway_control_pwpb",
     deps = [":gateway_control_proto"],
@@ -52,4 +96,26 @@ pwpb_proto_library(
 raw_rpc_proto_library(
     name = "mcu_wire_raw_rpc",
     deps = [":mcu_wire_proto"],
+)
+
+# Use Protobuf's upstream py_proto_library rule. It generates both *_pb2.py
+# and *_pb2.pyi from the same proto_library graph, without a Buf plugin path.
+py_proto_library(
+    name = "config_schema_py_proto",
+    deps = [":config_schema_proto"],
+)
+
+py_proto_library(
+    name = "mcu_wire_py_proto",
+    deps = [":mcu_wire_proto"],
+)
+
+py_proto_library(
+    name = "cloud_gateway_py_proto",
+    deps = [":cloud_gateway_proto"],
+)
+
+py_proto_library(
+    name = "gateway_control_py_proto",
+    deps = [":gateway_control_proto"],
 )

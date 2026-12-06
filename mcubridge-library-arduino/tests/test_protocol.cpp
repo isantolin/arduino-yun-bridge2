@@ -1,7 +1,4 @@
 
-#ifndef ETL_FORCE_STD_INITIALIZER_LIST
-#define ETL_FORCE_STD_INITIALIZER_LIST
-#endif
 #include <Arduino.h>
 #include <string.h>
 #if defined(ARDUINO_ARCH_AVR) || defined(__AVR__)
@@ -12,7 +9,7 @@
 #include <pw_status/status.h>
 #include <pw_tokenizer/hash.h>
 #endif
-#include <etl/array.h>
+#include <array>
 #include <pw_span/span.h>
 
 #include "pw_unit_test/framework.h"
@@ -23,7 +20,7 @@ HardwareSerial Serial1;
 Stream* g_arduino_stream_delegate = nullptr;
 
 TEST(Protocol, HdlcRoundtripAndCrc) {
-  etl::array<uint8_t, 256> out_buf;
+  std::array<uint8_t, 256> out_buf;
   const uint8_t test_payload[] = {0x01, 0x02, 0x03, 0x04, 0x05};
   size_t encoded_len = TestHdlc::encodeUIFrame(
       1, pw::span<const uint8_t>(test_payload, sizeof(test_payload)), out_buf);
@@ -64,7 +61,7 @@ TEST(Protocol, HdlcAddressDemux) {
   const uint64_t addresses[] = {1, 2, 3};
 
   for (uint64_t addr : addresses) {
-    etl::array<uint8_t, 128> frame_buf;
+    std::array<uint8_t, 128> frame_buf;
     const uint8_t payload[] = {0xAA, 0xBB};
     size_t len = TestHdlc::encodeUIFrame(
         addr, pw::span<const uint8_t>(payload, sizeof(payload)), frame_buf);

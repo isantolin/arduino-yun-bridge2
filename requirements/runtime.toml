@@ -56,7 +56,7 @@ rationale = "Ultra-fast asyncio event loop implementation (libuv)"
 [[dependency]]
 name = "cryptography"
 openwrt = "python3-cryptography"
-pip = "cryptography==50.0.2"
+pip = "cryptography==51.0.1"
 rationale = "ChaCha20-Poly1305 frame protection and HKDF/HMAC handshake security"
 
 [[dependency]]
@@ -131,7 +131,7 @@ rationale = "Declarative CLI application builder for MPU diagnostic utilities an
 [[dependency]]
 name = "black"
 openwrt = "python3-black"
-pip = "black==26.10.1"
+pip = "black==26.12.0"
 rationale = "PEP 8 canonical code formatter required for generated code and development environments [BUILD-ONLY]"
 
 [[dependency]]
@@ -139,7 +139,7 @@ name = "nanopb"
 openwrt = "nanopb"
 pip = "nanopb==0.4.9.1"
 check_latest = false
-rationale = "Nanopb generator pinned for Pigweed 0.0.24 / Protobuf 5.28.3 compatibility; paired with nanopb_core 0.4.9.1 [BUILD-ONLY]"
+rationale = "Nanopb Python generator pinned to 0.4.9.1 for Protobuf 5.28.3 code-generation compatibility; C runtime is supplied by AVR port Bzlmod 0.4.9.3 [BUILD-ONLY]"
 
 [[dependency]]
 name = "lmdb"
@@ -153,33 +153,6 @@ rationale = "Ultra-fast memory-mapped C storage engine for persistent queues and
 # =============================================================================
 
 [[cpp_dependency]]
-name = "Embedded_Template_Library"
-github = "ETLCPP/etl"
-ref_type = "tags"
-version = "20.49.0"
-check_file = "include/etl/algorithm.h"
-rationale = "Zero-heap, STL-free deterministic C++ template library for SIL-2 MCU algorithms"
-
-
-[[cpp_dependency]]
-name = "nanopb_core"
-github = "nanopb/nanopb"
-ref_type = "version"
-version = "0.4.9.1"
-check_latest = false
-check_file = "pb.h"
-files = [
-    "pb.h",
-    "pb_common.h",
-    "pb_common.c",
-    "pb_decode.h",
-    "pb_decode.c",
-    "pb_encode.h",
-    "pb_encode.c",
-]
-rationale = "Lightweight zero-heap C Protobuf serialization runtime for embedded MCUs"
-
-[[cpp_dependency]]
 name = "wolfssl"
 github = "wolfSSL/Arduino-wolfSSL"
 ref_type = "tags"
@@ -187,17 +160,8 @@ version = "5.8.4"
 check_file = "library.properties"
 check_latest = true
 sha256 = "a3199eb282afdff6ed7ee438a175842a8c425a4264022019153e430def20ef96"
-rationale = "GPL-3.0-or-later wolfCrypt unified cryptographic provider (HKDF-SHA256, HMAC-SHA256, and ChaCha20-Poly1305) across AVR, SAMD, ESP32, and host"
+rationale = "GPL-3.0-or-later wolfCrypt unified cryptographic provider (HKDF-SHA256, HMAC-SHA256, and ChaCha20-Poly1305) across AVR, ESP32, and host"
 
-[[cpp_dependency]]
-name = "FlashStorage"
-github = "cmaglie/FlashStorage"
-ref_type = "tags"
-version = "1.0.0"
-check_file = "src/FlashStorage.h"
-check_latest = true
-sha256 = "2f5a349e1c5dc4ec7f7e22268c0f998af3f471b98ed873abd6e671ac67940e39"
-rationale = "LGPL-2.1 SAMD21 NVM row storage for the persisted link boot epoch (ADR-0005 MCU handshake nonce)"
 
 
 # =============================================================================
@@ -237,7 +201,7 @@ rationale = "Static dead code scanner detecting unused functions, classes, and p
 
 [[dev_dependency]]
 name = "pyrefly"
-pip = "pyrefly==1.5.1"
+pip = "pyrefly==1.5.2"
 rationale = "Fast Python type checker and LSP language server for strict type safety"
 
 [[dev_dependency]]
@@ -272,7 +236,7 @@ rationale = "Style guide enforcement and PEP 8 linter"
 
 [[dev_dependency]]
 name = "semgrep"
-pip = "semgrep==1.187.0"
+pip = "semgrep==1.188.0"
 rationale = "Static AST analysis engine enforcing SIL-2 zero-suppression and deterministic coding rules"
 
 [[dev_dependency]]
@@ -302,7 +266,7 @@ rationale = "Strongly-typed pytest wrapper for unittest.mock"
 
 [[dev_dependency]]
 name = "hypothesis"
-pip = "hypothesis==6.170.27"
+pip = "hypothesis==6.170.29"
 check_latest = true
 rationale = "Property-based testing and state machine fuzzing engine"
 
@@ -370,7 +334,7 @@ rationale = "Pytest plugin for measuring line and branch code coverage"
 
 [[dev_dependency]]
 name = "gcovr"
-pip = "gcovr==8.8"
+pip = "gcovr==8.9"
 rationale = "C++ code coverage analysis utility parsing gcov instrumentation data"
 
 [toolchain.renode]

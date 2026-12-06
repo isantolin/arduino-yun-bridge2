@@ -1,9 +1,6 @@
 #define BRIDGE_ENABLE_TEST_INTERFACE 1
 
-#ifndef ETL_FORCE_STD_INITIALIZER_LIST
-#define ETL_FORCE_STD_INITIALIZER_LIST
-#endif
-#include <etl/array.h>
+#include <array>
 
 #include "Bridge.h"
 #include "BridgeTestInterface.h"
@@ -40,7 +37,7 @@ TEST(Integrated, BridgeCore) {
       pb_ostream_from_buffer(payload_buf, sizeof(payload_buf));
   EXPECT_TRUE(pb_encode(&ostream, rpc_pb_LinkSync_fields, &sync_req));
 
-  etl::array<uint8_t, 256> frame_buf;
+  std::array<uint8_t, 256> frame_buf;
   size_t frame_len = build_hdlc_rpc_frame(
       1, pw::rpc::internal::pwpb::PacketType::REQUEST,
       pw::tokenizer::Hash("rpc.pb.SystemService"),
@@ -67,7 +64,7 @@ TEST(Integrated, Components) {
   FileSystem.remove("test.txt");
 
 #if BRIDGE_ENABLE_DATASTORE
-  etl::array<uint8_t, 1> val = {1};
+  std::array<uint8_t, 1> val = {1};
   DataStore.set("k", pw::span<const uint8_t>(val.data(), 1));
 #endif
 

@@ -1,25 +1,20 @@
 #ifndef SERVICES_DATASTORE_H
 #define SERVICES_DATASTORE_H
 
-#ifndef ETL_FORCE_STD_INITIALIZER_LIST
-#define ETL_FORCE_STD_INITIALIZER_LIST
-#endif
-
-#include <etl/delegate.h>
-#include <etl/string_view.h>
+#include <string_view>
 #include <pw_span/span.h>
 
 #include "Bridge.h"
-#include "protocol/mcu_wire.pb.h"
+#include "protocol/mcu_wire.nanopb.h"
 
 class DataStoreClass : public bridge::BridgeObserver {
  public:
-  using GetHandler =
-      etl::delegate<void(etl::string_view, pw::span<const uint8_t>)>;
+  using GetHandler = pw::InlineFunction<
+      void(std::string_view, pw::span<const uint8_t>), 2U * sizeof(void*)>;
 
   DataStoreClass() = default;
-  static void set(etl::string_view key, pw::span<const uint8_t> value);
-  void get(etl::string_view key, GetHandler handler);
+  static void set(std::string_view key, pw::span<const uint8_t> value);
+  void get(std::string_view key, GetHandler&& handler);
 
   void _onResponse(const rpc_pb_DatastoreGetResponse& msg,
                    pw::Status status = pw::OkStatus());

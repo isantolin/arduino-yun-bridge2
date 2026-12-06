@@ -3,43 +3,78 @@ module(
     version = "2.8.9",
 )
 
-bazel_dep(name = "pigweed", version = "0.0.1")
 bazel_dep(name = "avr_pigweed_port", version = "0.1.0")
 bazel_dep(name = "toolchains_avr", version = "0.1.2", repo_name = "avr")
-bazel_dep(name = "avr_libstdcpp", version = "0.1.0", repo_name = "avr_libstdcpp_module")
+bazel_dep(name = "avr_libstdcpp", version = "0.1.0")
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "protobuf", version = "36.2", repo_name = "com_google_protobuf")
-bazel_dep(name = "rules_cc", version = "0.2.28")
+bazel_dep(name = "nanopb", version = "0.4.9")
+bazel_dep(name = "rules_python", version = "2.4.6")
+bazel_dep(name = "rules_cc", version = "0.2.29")
 bazel_dep(name = "rules_oci", version = "2.2.0")
 bazel_dep(name = "rules_pkg", version = "1.0.1")
 
-local_path_override(
+# Pigweed is a single canonical Bzlmod dependency shared with the AVR
+# port. The Bridge root applies the port-owned patches from the checked-out
+# port submodule; no Pigweed source or patch mirror is maintained here.
+bazel_dep(name = "pigweed", version = "0.0.1")
+git_override(
     module_name = "pigweed",
-    path = "third_party/pigweed",
+    remote = "https://pigweed.googlesource.com/pigweed/pigweed.git",
+    commit = "247492d08e49dc912bc60e855b57c542a84257df",
+    patches = [
+        "//third_party/avr_pigweed_port/patches:0000-avr-libstdcpp-headers.patch",
+        "//third_party/avr_pigweed_port/patches:0001-avr-pw-transfer-and-protobuf.patch",
+        "//third_party/avr_pigweed_port/patches:0002-avr-bzlmod-repository-mapping.patch",
+        "//third_party/avr_pigweed_port/patches:0003b-avr-pw-transfer-bazel-targets.patch",
+        "//third_party/avr_pigweed_port/patches:0003c-cooperative-transfer-registration.patch",
+        "//third_party/avr_pigweed_port/patches:0004-avr-pw-string-vsnprintf.patch",
+    ],
+    patch_strip = 1,
 )
 
-local_path_override(
+# Consume the AVR port including the SRAM-boundary guard in pw_platform_avr.
+# The submodule remains the source of the reviewed Pigweed patches below.
+git_override(
     module_name = "avr_pigweed_port",
-    path = "third_party/avr_pigweed_port",
+    remote = "https://github.com/isantolin/avr_pigweed_port.git",
+    commit = "8b7f429f5ec958ab93019eef5703fa364180217f",
 )
 
-# Keep the port's declared Bzlmod dependency resolvable. The apparent
-# @avr_libstdcpp name used by the generated pw_transfer repository is mapped
-# separately to the actual nested source submodule below.
+# Use the same upstream Nanopb source revision as the AVR port. This replaces
+# the former Bridge-local 0.4.9.1 archive with the single Bzlmod runtime.
+git_override(
+    module_name = "nanopb",
+    remote = "https://github.com/nanopb/nanopb.git",
+    commit = "93550bb52a6216a7396d0a168a42b3a88223d811",
+)
+
+# One canonical Bzlmod module supplies AVR libstdc++ to the Bridge, port,
+# and patched Pigweed graph. Keep the apparent repository name identical.
 local_path_override(
     module_name = "avr_libstdcpp",
     path = "third_party/avr_pigweed_port/tools/bazel/avr_libstdcpp_module",
 )
 
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
-
-# Cooperative upstream pw_transfer is exported and maintained by the AVR port.
-avr_pigweed_transfer = use_repo_rule(
-    "//third_party/avr_pigweed_port/tools/bazel:pw_transfer.bzl",
-    "avr_pigweed_transfer",
+git_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:git.bzl", "git_repository")
+# Pin the official Arduino AVR core independently of the Arduino IDE. The
+# Bazel firmware target compiles this exact upstream source revision.
+git_repository(
+    name = "arduino_avr_core",
+    remote = "https://github.com/arduino/ArduinoCore-avr.git",
+    commit = "86df345b3cf46754a5db38fb983ec2808ce31303",
+    build_file = "//tools/bazel:arduino_avr_core.BUILD",
 )
 
-avr_pigweed_transfer(name = "avr_pigweed_port_transfer")
+# Full upstream wolfSSL source is required for Linux TLS 1.3. The Arduino
+# distribution below remains the MCU's wolfCrypt-only provider.
+git_repository(
+    name = "wolfssl",
+    remote = "https://github.com/wolfSSL/wolfssl.git",
+    commit = "3c5eead44904df64e6a5a1f4ebdce377d35a849a",
+    build_file = "//tools/bazel:wolfssl_full.BUILD",
+)
 
 # Bzlmod does not import toolchain-extension repositories from dependencies.
 # The bridge consumes AVR targets through @avr_pigweed_port, therefore the
@@ -55,70 +90,15 @@ use_repo(
     "avr_gcc_darwin_arm64",
     "avr_gcc_host_tools",
 )
-register_toolchains("@avr//cc/toolchain:all")
-
-http_archive(
-    name = "etl",
-    build_file_content = """
-load("@rules_cc//cc:defs.bzl", "cc_library")
-cc_library(
-    name = "etl",
-    hdrs = glob(["include/**/*.h", "arduino/**/*.h"]),
-    includes = ["include", "arduino"],
-    defines = ["ETL_NO_STL", "ETL_FORCE_STD_INITIALIZER_LIST"],
-    visibility = ["//visibility:public"],
-)
-""",
-    integrity = "sha256-s+elVEeV7I9KGyq0b26I/beL5aB3OPAIzhHdN+0UtuQ=",
-    strip_prefix = "etl-20.49.0",
-    urls = ["https://github.com/ETLCPP/etl/archive/refs/tags/20.49.0.tar.gz"],
+register_toolchains(
+    "@avr//cc/toolchain:avr_toolchain_linux_x86",
+    "@avr//cc/toolchain:avr_toolchain_linux_arm64",
+    "@avr//cc/toolchain:avr_toolchain_darwin_arm64",
 )
 
-http_archive(
-    name = "nanopb_c",
-    build_file_content = """
-load("@rules_cc//cc:defs.bzl", "cc_library")
-cc_library(
-    name = "nanopb_c",
-    srcs = ["pb_common.c", "pb_decode.c", "pb_encode.c"],
-    hdrs = ["pb.h", "pb_common.h", "pb_decode.h", "pb_encode.h"],
-    includes = ["."],
-    visibility = ["//visibility:public"],
-)
-""",
-    integrity = "sha256-DT0JDGI31QJt4pJhBaW/ylBfbq6v8B1bAQSGGy0eIgk=",
-    strip_prefix = "nanopb-nanopb-0.4.9.1",
-    urls = ["https://github.com/nanopb/nanopb/archive/refs/tags/nanopb-0.4.9.1.tar.gz"],
-)
 
-http_archive(
-    name = "wolfssl",
-    build_file_content = """
-load("@rules_cc//cc:defs.bzl", "cc_library")
-cc_library(
-    name = "wolfssl",
-    srcs = [
-        "src/wolfcrypt/src/sha256.c",
-        "src/wolfcrypt/src/hmac.c",
-        "src/wolfcrypt/src/kdf.c",
-        "src/wolfcrypt/src/chacha.c",
-        "src/wolfcrypt/src/poly1305.c",
-        "src/wolfcrypt/src/chacha20_poly1305.c",
-        "src/wolfcrypt/src/hash.c",
-        "src/wolfcrypt/src/misc.c",
-    ],
-    hdrs = glob(["src/**/*.h"], exclude = ["src/user_settings.h"]),
-    includes = ["src"],
-    defines = ["WOLFSSL_USER_SETTINGS"],
-    deps = ["@@//mcubridge-library-arduino:wolfssl_user_settings"],
-    visibility = ["//visibility:public"],
-)
-""",
-    patch_cmds = ["rm -f src/user_settings.h"],
-    sha256 = "a3199eb282afdff6ed7ee438a175842a8c425a4264022019153e430def20ef96",
-    strip_prefix = "wolfssl-5.8.4",
-    urls = ["https://downloads.arduino.cc/libraries/github.com/wolfSSL/wolfssl-5.8.4.zip"],
-)
+
+
 
 oci = use_extension("@rules_oci//oci:extensions.bzl", "oci")
 oci.pull(
@@ -135,4 +115,10 @@ use_repo(
     "debian_bookworm_slim",
     "debian_bookworm_slim_linux_amd64",
     "debian_bookworm_slim_linux_arm64",
+)
+
+# SAMD21 is ARM Cortex-M0+. Use Pigweed upstream's hermetic Clang toolchain,
+# independently of the AVR port.
+register_toolchains(
+    "@pigweed//pw_toolchain/arm_clang:arm_clang_cc_toolchain_cortex-m0plus",
 )

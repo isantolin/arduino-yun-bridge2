@@ -5,45 +5,36 @@
 #ifndef BRIDGE_HAL_H
 #define BRIDGE_HAL_H
 
-#ifndef ETL_FORCE_STD_INITIALIZER_LIST
-#define ETL_FORCE_STD_INITIALIZER_LIST
-#endif
+#include <chrono>
 
 #include <Arduino.h>
 #undef min
 #undef max
 #undef abs
 #undef round
-#if defined(ARDUINO_ARCH_AVR) || defined(__AVR__)
-#include <PigweedAVR.h>
-#else
 #include <pw_bytes/span.h>
 #include <pw_status/status.h>
-#endif
-#include <etl/string_view.h>
+#include <string_view>
 #include <pw_chrono/system_clock.h>
-#include <pw_digital_io_avr/digital_io.h>
 #include <stdint.h>
 
-#include "protocol/mcu_wire.pb.h"
+#include "protocol/mcu_wire.nanopb.h"
 
 namespace bridge::hal {
 
 /**
  * @brief Monotonic millisecond timestamp sourced from pw::chrono::SystemClock.
  */
+// Microsecond counter for RPC timestamps and execution-time metrics.
+uint32_t nowMicros();
+void delayMilliseconds(uint32_t milliseconds);
+// PWM remains a HAL-owned peripheral until Pigweed exposes an upstream facade.
+void writePwm(uint8_t pin, uint8_t duty);
+
 inline uint32_t nowMillis() {
-  const int64_t ticks =
-      pw::chrono::SystemClock::now().time_since_epoch().count();
-  constexpr int64_t kNum = pw::chrono::SystemClock::period::num;
-  constexpr int64_t kDen = pw::chrono::SystemClock::period::den;
-  if constexpr (kNum * 1000 == kDen) {
-    return static_cast<uint32_t>(ticks);
-  } else if constexpr (kDen >= kNum * 1000 && (kDen % (kNum * 1000)) == 0) {
-    return static_cast<uint32_t>(ticks / (kDen / (kNum * 1000)));
-  } else {
-    return static_cast<uint32_t>((ticks * kNum * 1000) / kDen);
-  }
+  const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+      pw::chrono::SystemClock::now().time_since_epoch());
+  return static_cast<uint32_t>(elapsed.count());
 }
 
 /**
@@ -51,13 +42,14 @@ inline uint32_t nowMillis() {
  */
 void forceSafeState();
 
-/**
- * @brief Portable memory fence to prevent compiler reordering in critical
- * paths.
- */
-inline __attribute__((always_inline)) void memory_fence() {
-  asm volatile("" ::: "memory");
-}
+void installPanicHook(void (*hook)(int));
+using LogSink = void (*)(uint8_t level, const uint8_t* data, size_t size);
+void setLogSink(LogSink sink);
+
+uint8_t digitalPinCount();
+bool isValidDigitalPin(uint32_t pin);
+bool isValidDigitalOutputPin(uint32_t pin);
+
 
 /**
  * @brief Kick/reset the hardware watchdog timer.
@@ -90,7 +82,7 @@ bool hasSD();
 /**
  * @brief Remove a file from the SD card.
  */
-pw::Status removeFile(etl::string_view path);
+pw::Status removeFile(std::string_view path);
 
 /**
  * @brief Populate MCU capabilities directly into the Protobuf message.
@@ -140,8 +132,6 @@ struct StackWatermark {
 /**
  * @brief Measure runtime stack high-water usage and total stack budget.
  *
- * On SAMD21, measures the unpainted suffix of the 0xA5 pattern painted between
- * `__bss_end__` and the stack pointer at `initStackCanary()`.
  * On ESP32-S3, queries FreeRTOS `uxTaskGetStackHighWaterMark(nullptr)` against
  * `getArduinoLoopTaskStackSize()`.
  * Returns `{0, 0}` on targets that rely on external cycle-accurate SP tracking.
@@ -149,8 +139,8 @@ struct StackWatermark {
 StackWatermark getStackWatermark();
 
 /**
- * @brief Run Power-On Self-Tests (SRAM March Test, Memory
- * Sentinel & Crypto KATs).
+ * @brief Run Power-On Self-Tests (bounded SRAM scratch probe, stack checks,
+ * and optional cryptographic KATs).
  * @return true if all self-tests pass, false otherwise.
  */
 bool run_power_on_self_tests();
@@ -180,23 +170,5 @@ uint64_t linkBootEpoch();
 [[noreturn]] void enterBootloader();
 
 }  // namespace bridge::hal
-
-// [SIL-2] Atomic Block Abstraction
-#if defined(ARDUINO_ARCH_AVR)
-#include <util/atomic.h>
-#define BRIDGE_ATOMIC_BLOCK ATOMIC_BLOCK(ATOMIC_RESTORESTATE)
-#else
-struct BridgeAtomicGuard {
-  BridgeAtomicGuard() {
-    noInterrupts();
-    asm volatile("" ::: "memory");
-  }
-  ~BridgeAtomicGuard() {
-    asm volatile("" ::: "memory");
-    interrupts();
-  }
-};
-#define BRIDGE_ATOMIC_BLOCK if (BridgeAtomicGuard _guard{}; true)
-#endif
 
 #endif  // BRIDGE_HAL_H

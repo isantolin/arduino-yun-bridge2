@@ -498,12 +498,26 @@ def test_constants_completeness() -> None:
     assert protocol.PROTOCOL_VERSION == 2
 
 
+def test_retired_eeprom_transfer_contract_is_absent() -> None:
+    """ADR-0009: EEPROM application storage is not a protocol or authorization surface."""
+    service_names = {service.name for service in protocol.PW_SERVICES}
+    assert not any(name.rsplit(".", 1)[-1] == "EepromService" for name in service_names)
+    assert not hasattr(cloud_gateway_pb2, "EepromSyncRequest")
+    authorization_fields = config_schema_pb2.TopicAuthorization.DESCRIPTOR.fields_by_name
+    assert "eeprom_read" not in authorization_fields
+    assert "eeprom_write" not in authorization_fields
+    for message in config_schema_pb2.DESCRIPTOR.message_types_by_name.values():
+        assert "eeprom_transfer_resource_id" not in message.fields_by_name
+        assert "eeprom_resource_max_bytes" not in message.fields_by_name
+
+
 def test_proto_dispatch_handlers_ssot() -> None:
     """SIL-2: Verify dispatch tables and action routes are derived from .proto SSOT."""
     import operator
     from mcubridge.services.runtime import BridgeService
 
-    # ADR-0007 adds EepromService read/write and FileSystemService upload; ADR-0008 retires FileSystemService/Write.
+    # ADR-0007 defines cloud authorization and FileSystemService upload.
+    # ADR-0008 retires FileSystemService/Write; ADR-0009 removes EepromService.
     assert len(BridgeService.LOCAL_RPC_HANDLERS) == 20
     assert "rpc.pb.FileSystemService/Write" not in BridgeService.LOCAL_RPC_HANDLERS
     for name, handler_path in BridgeService.LOCAL_RPC_HANDLERS.items():

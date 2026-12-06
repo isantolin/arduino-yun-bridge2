@@ -24,8 +24,8 @@ cc_library(
     name = "gateway_core",
     hdrs = ["src/gateway_core.h"],
     includes = ["src"],
-    linkopts = ["-lssl", "-lcrypto"],
     deps = [
+        "@wolfssl//:wolfssl_tls",
         "@pigweed//pw_assert:check",
         "@pigweed//pw_bytes",
         "@pigweed//pw_result",
@@ -59,11 +59,7 @@ cc_binary(
         "-Wextra",
         "-Wpedantic",
     ],
-    linkopts = [
-        "-lssl",
-        "-lcrypto",
-        "-lpthread",
-    ],
+    linkopts = ["-lpthread"],
     deps = [
         ":gateway_core",
         ":pw_rpc_config",

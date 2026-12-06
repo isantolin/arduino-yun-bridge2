@@ -290,4 +290,3 @@ def test_validate_config_keeps_empty_cloud_authorization_denied(
         if getattr(runtime_config.topic_authorization, f.name)
     ]
     assert granted == []
-    assert runtime_config.topic_authorization.eeprom_write is False

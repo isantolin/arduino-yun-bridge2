@@ -106,10 +106,10 @@ class _TlsRpcPeer:
                 wait_write = False
                 with self._ssl_lock:
                     if self._closed:
-                        # A disconnected peer cannot receive more frames. Drop
-                        # them and let Pigweed's transfer retry/timeout path
-                        # complete the operation instead of orphaning its
-                        # background _handle_chunk task with a send exception.
+                        # pw_transfer's Python retry timer does not convert
+                        # exceptions from its send callback into a transfer
+                        # result. Let the bounded retry policy expire instead
+                        # of terminating the timer task and stranding write().
                         return
                     try:
                         sent = self._sock.send(view)
@@ -118,6 +118,9 @@ class _TlsRpcPeer:
                     except (ssl.SSLWantWriteError, BlockingIOError):
                         wait_write = True
                     except OSError:
+                        # The transport is gone; dropping this frame lets
+                        # pw_transfer observe the missing response and finish
+                        # through its normal retry-exhaustion path.
                         return
                     else:
                         if sent == 0:
@@ -319,11 +322,6 @@ class Certificates:
         return cert, key
 
 
-# ADR-0005/0007: MCU EEPROM resource ID and size (EEPROM minus the boot epoch).
-EEPROM_RESOURCE_ID = 0x4D454741
-EEPROM_RESOURCE_BYTES = 4080
-
-
 class GatewayProcess:
     def __init__(self, root: Path, certs: Certificates) -> None:
         self._certs = certs
@@ -333,14 +331,12 @@ class GatewayProcess:
         probe.close()
         self.log_path = root / "gateway.log"
         self.log_file = self.log_path.open("w+", encoding="utf-8")
-        # ADR-0007: dispatch is deny-by-default. operator-01 may Ping any
-        # device and read the EEPROM of device-01; every other client/operation
-        # pair is rejected.
+        # Dispatch is deny-by-default. operator-01 may Ping any device;
+        # every other client/operation pair is rejected.
         self.acl_path = root / "gateway.acl"
         self.acl_path.write_text(
             "# client device operation\n"
             "operator-01 * rpc.pb.SystemService/Ping  # probe\n"
-            "operator-01 device-01 rpc.pb.EepromService/Read\n"
             "operator-01 device-01 mcubridge.gateway.GatewayControl/GetTelemetry\n",
             encoding="utf-8",
         )
@@ -830,67 +826,6 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             self.gateway.wait_for("client=operator-01 event=session_closed")
             self.gateway.wait_for("device=device-01 event=session_closed")
 
-    def test_staged_fetch_device_uploads_during_dispatch(self) -> None:
-        """ADR-0007: EepromService/Read hands the device's upload to the client.
-
-        The daemon answers the dispatch only after writing eeprom.bin to its
-        device session, so the gateway must serve that transfer while the
-        client's Dispatch call is still waiting for the device response.
-        """
-        client_peer = _TlsRpcPeer(
-            self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key),
-            default_unary_timeout_s=10.0,
-        )
-        eeprom_image = bytes((i * 7) & 0xFF for i in range(EEPROM_RESOURCE_BYTES))
-        device_errors: list[BaseException] = []
-        dev_peer_ref: list[_TlsRpcPeer] = []
-        dev_transfer_ref: list[PwTransferManager] = []
-
-        def serve_edge_dispatch(pkt: Any) -> None:
-            try:
-                dev_transfer_ref[0].write(EEPROM_RESOURCE_ID, eeprom_image)
-                edge_resp = gateway_control_pb2.EdgeDispatchResponse(status_code=200)
-                resp_pkt = pw_rpc.packets.encode_response(pkt, response=edge_resp, status=pw_status.Status.OK)
-                dev_peer_ref[0].send_packet(resp_pkt)
-            except BaseException as exc:  # noqa: BLE001 - surfaced by the assertion below
-                device_errors.append(exc)
-
-        dev_peer = _TlsRpcPeer(
-            self.gateway.connect(self.certs.valid_cert, self.certs.valid_key),
-            default_unary_timeout_s=10.0,
-            on_server_packet=lambda pkt: threading.Thread(target=serve_edge_dispatch, args=(pkt,), daemon=True).start(),
-        )
-        dev_peer_ref.append(dev_peer)
-        dev_transfer_ref.append(
-            PwTransferManager(dev_peer.rpc_client.channel(1).rpcs.pw.transfer.Transfer, default_response_timeout_s=5.0)
-        )
-
-        self.gateway.wait_for("device=device-01 event=session_open")
-        self.gateway.wait_for("client=operator-01 event=session_open")
-
-        try:
-            dispatch_method = client_peer.rpc_client.channel(1).rpcs.mcubridge.gateway.GatewayControl.Dispatch
-            req = gateway_control_pb2.DispatchRequest(
-                target_device_id="device-01",
-                operation="rpc.pb.EepromService/Read",
-                timeout_ms=8000,
-            )
-            res = dispatch_method(req)
-            assert not device_errors
-            assert not client_peer.errors
-            assert not dev_peer.errors
-            assert res.status == pw_status.Status.OK
-            assert res.response.status_code == 200
-            client_transfer = PwTransferManager(
-                client_peer.rpc_client.channel(1).rpcs.pw.transfer.Transfer, default_response_timeout_s=5.0
-            )
-            assert client_transfer.read(EEPROM_RESOURCE_ID) == eeprom_image
-        finally:
-            client_peer.close()
-            dev_peer.close()
-            self.gateway.wait_for("client=operator-01 event=session_closed")
-            self.gateway.wait_for("device=device-01 event=session_closed")
-
     def test_gateway_transfer_bounded_file_read_and_write(self) -> None:
         client_peer = _TlsRpcPeer(self.gateway.connect(self.certs.client_role_cert, self.certs.client_role_key))
         self.gateway.wait_for("client=operator-01 event=session_open")
@@ -910,13 +845,11 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             assert staging_file.read_bytes() == payload
             assert (self.gateway.staging_dir.stat().st_mode & 0o777) == 0o700
 
-            # The EEPROM staging resource accepts exactly the MCU resource size.
-            eeprom_image = bytes(range(256)) * 15 + bytes(240)
-            assert len(eeprom_image) == EEPROM_RESOURCE_BYTES
-            transfer_manager.write(EEPROM_RESOURCE_ID, eeprom_image)
-            assert transfer_manager.read(EEPROM_RESOURCE_ID) == eeprom_image
+            # The retired EEPROM resource ID is no longer registered for either direction.
             with pytest.raises(PwTransferError):
-                transfer_manager.write(EEPROM_RESOURCE_ID, eeprom_image + b"\x00")
+                transfer_manager.read(0x4D454741)
+            with pytest.raises(PwTransferError):
+                transfer_manager.write(0x4D454741, b"retired")
             assert not client_peer.errors
         finally:
             client_peer.close()
@@ -952,7 +885,9 @@ class GatewayTlsIdentityTests(unittest.TestCase):
         transfer_manager = PwTransferManager(
             client_peer.rpc_client.channel(1).rpcs.pw.transfer.Transfer,
             default_response_timeout_s=1.0,
+            initial_response_timeout_s=1.0,
             max_retries=2,
+            max_lifetime_retries=2,
         )
         transfer_errors: list[BaseException] = []
         client_closed = False
@@ -1053,9 +988,6 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             large_payload = bytes(i & 0xFF for i in range(8 * 1024))
             transfer_manager.write(2, large_payload)
             assert transfer_manager.read(2) == large_payload
-            eeprom_image = bytes(range(256)) * 15 + bytes(240)
-            transfer_manager.write(EEPROM_RESOURCE_ID, eeprom_image)
-            assert transfer_manager.read(EEPROM_RESOURCE_ID) == eeprom_image
             assert not dev_peer.errors
         finally:
             dev_peer.close()
@@ -1181,8 +1113,6 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             transfer_payload = b"gateway transfer metrics"
             transfer_manager.write(2, transfer_payload)
             assert transfer_manager.read(2) == transfer_payload
-            with pytest.raises(PwTransferError):
-                transfer_manager.write(EEPROM_RESOURCE_ID, b"e" * (EEPROM_RESOURCE_BYTES + 1))
 
             active_metrics = self._fetch_metrics(client_peer)
             transfer_duration_ms = active_metrics["gateway"]["pw_transfer_server_duration_ms"]
@@ -1198,9 +1128,9 @@ class GatewayTlsIdentityTests(unittest.TestCase):
                 "telemetry_reports_total": 1,
                 "client_rejections_total": 1,
                 "acl_denials_total": 1,
-                "pw_transfer_server_starts": 3,
+                "pw_transfer_server_starts": 2,
                 "pw_transfer_server_completions": 2,
-                "pw_transfer_server_failures": 1,
+                "pw_transfer_server_failures": 0,
                 "pw_transfer_server_aborts": 0,
                 "pw_transfer_server_active": 0,
                 "pw_transfer_server_duration_ms": transfer_duration_ms,

@@ -45,14 +45,14 @@ Este documento unifica y reemplaza documentación histórica y dispersa.
                       │  - Pigweed (pw_hdlc, pw_rpc, pw_log, pw_chrono)        │
                       │  - SIL-2 Zero-Heap, static Nanopb (pb_decode_noinit)   │
                       │  - Server-Stream Telemetry Push (Bridge.sendPinEvent)  │
-                      │  - Handshake HMAC-auth & Deterministic etl::fsm        │
+                      │  - Handshake HMAC-auth & typed BridgeFsm        │
                       └────────────────────────────────────────────────────────┘
 
 Notas:
 - Central Server Gateway: opera como punto único de observabilidad, ingesta de telemetría y plano de control RPC northbound para toda la flota de dispositivos de borde (ADR-0003: binario standalone C++ `mcubridge-gateway-cpp`). Aloja `mcubridge.gateway.GatewayControl` (`Dispatch`, `Health`, `GetTelemetry`) para clientes externos tipados; `GetTelemetry` exige una regla ACL específica por cliente/dispositivo y sirve snapshots con TTL de 10 minutos, límite de 128 dispositivos y 2048 bytes por blob y `mcubridge.gateway.DeviceTelemetry` para ingesta de telemetría. Enruta llamadas al daemon de destino mediante `target_device_id` en `DispatchRequest`.
 - Edge Node (McuBridge): nodo liviano en modo "Pure Telemetry Push"; no expone puertos HTTP locales ni sockets abiertos sin autenticación. Mantiene una sesión HDLC/TLS saliente hacia el Gateway, reporta telemetría vía `DeviceTelemetry.ReportTelemetry` y aloja el servicio servidor `mcubridge.gateway.EdgeControl` (`Dispatch`) para ejecutar RPCs delegados (`operation="rpc.pb.<Service>/<Method>"`).
 - Local IPC en OpenWrt: comunicación local en el MPU a través de OpenWrt UBUS nativo (`ubus call mcubridge ...`) consumido por scripts del sistema, interfaces CGI y LuCI Web UI.
-- Serial HDLC + `pw_rpc`: multiplexa sobre un único enlace físico 3 canales lógicos HDLC (`HDLC_ADDRESS_RPC = 1` para `pw_rpc`, `HDLC_ADDRESS_LOG = 2` para logs tokenizados `pw_tokenizer` y `HDLC_ADDRESS_CONSOLE = 3` para el stream transparente de consola), incluyendo server-streaming en tiempo real (`rpc.pb.GpioService/SubscribePins` vía `Bridge.sendPinEvent`). El antiguo `rpc.pb.FileSystemService/Read` Nanopb fue eliminado. En ATmega2560, `Bridge.begin()` registra un handler upstream `pw_transfer` sobre los 4.096 bytes de EEPROM interna como recurso binario fijo `0x4D454741`. No es un filesystem: no hay rutas, nombres ni directorios. Las escrituras usan `EEPROM.update`, ventana de un byte y no son transaccionales. Para el filesystem local de OpenWrt Linux, el canal/proxy `pw_transfer` opera mediante `pw::transfer::TransferService` en el Gateway C++ (`BoundedFileTransferHandler` en recurso 2 `staging.bin`) y el cliente `PwTransferManager` en el daemon del MPU coordinado por `rpc.pb.FileTransferService` (`PushToLinux` / `FetchFromLinux`), garantizando transferencia en streaming acotada, validación de ruta `_get_safe_path` y control de cuota `write_with_quota`.
+- Serial HDLC + `pw_rpc`: multiplexa sobre un único enlace físico 3 canales lógicos HDLC (`HDLC_ADDRESS_RPC = 1` para `pw_rpc`, `HDLC_ADDRESS_LOG = 2` para logs tokenizados `pw_tokenizer` y `HDLC_ADDRESS_CONSOLE = 3` para el stream transparente de consola), incluyendo server-streaming en tiempo real (`rpc.pb.GpioService/SubscribePins` vía `Bridge.sendPinEvent`). El antiguo `rpc.pb.FileSystemService/Read` Nanopb fue eliminado. En ATmega2560, `Bridge.begin()` no registra almacenamiento EEPROM de aplicación en `pw_transfer`; los últimos 16 bytes siguen reservados al boot epoch privado de ADR-0005. Para el filesystem local de OpenWrt Linux, el canal/proxy `pw_transfer` opera mediante `pw::transfer::TransferService` en el Gateway C++ (`BoundedFileTransferHandler` en recurso 2 `staging.bin`) y el cliente `PwTransferManager` en el daemon del MPU coordinado por `rpc.pb.FileTransferService` (`PushToLinux` / `FetchFromLinux`), garantizando transferencia en streaming acotada, validación de ruta `_get_safe_path` y control de cuota `write_with_quota`.
 - Pigweed RPC sobre HDLC/TLS: comunicación tipada asíncrona entre los daemons de borde, el Gateway central (`mcubridge-gateway-cpp`) y los clientes externos, reemplazando completamente stacks HTTP/2 o gRPC pesados con serialización `pw_protobuf` y stubs `pw_rpc`.
 ```
 
@@ -64,19 +64,19 @@ La **fuente de verdad machine-readable** del protocolo vive modularizada en `too
 Todos los servicios y payloads del protocolo se definen en los schemas bajo `tools/protocol/` y se transportan dentro de sobres **`pw.rpc.internal.RpcPacket`** sobre tramas **`pw_hdlc`**.
 
 - **Python (daemon y clientes):** utiliza las clases tipadas nativas generadas por `google.protobuf` (`mcu_wire_pb2.py`, `config_schema_pb2.py`, `cloud_gateway_pb2.py`) y los módulos oficiales de Google Pigweed (`pw_hdlc`, `pw_rpc.packets`, `pw_rpc.descriptors.Services`, `pw_tokenizer.Detokenizer`, `pw_metric.metric_parser`), orquestados por `PW_SERVICES` y las tablas modulares de `protocol.py`. El daemon consulta `pw.metric.proto.MetricService/Get` del MCU y adjunta muestras tipadas al snapshot `DaemonMetrics`.
-- **C++ (MCU):** usa Nanopb (`mcu_wire.pb.h` / `config_schema.pb.h`) junto con los stubs generados por `tools/protocol/protoc_gen_mcu_rpc.py` (`mcu_wire.rpc.pb.h`, `pw_rpc.codegen_nanopb`) para codificar/decodificar payloads sin heap dinámico en runtime (`pb_encode` / `pb_decode_noinit`), manteniendo las restricciones estáticas de tamaño definidas en `mcu_wire.options` y `config_schema.options`.
+- **C++ (MCU):** usa Nanopb (`mcu_wire.nanopb.h` / `config_schema.nanopb.h`) junto con los stubs generados por Bazel target `//tools/protocol:mcu_wire_nanopb_rpc` (`mcu_wire.nanopb_rpc.pb.h`, `pw_rpc.codegen_nanopb`) para codificar/decodificar payloads sin heap dinámico en runtime (`pb_encode` / `pb_decode_noinit`), manteniendo las restricciones estáticas de tamaño definidas en `mcu_wire.options` y `config_schema.options`.
 
 ### Telemetría Pigweed (`pw_metric`, `pw_transfer`)
 
 El daemon consulta `pw.metric.proto.MetricService/Get` del MCU y agrega las muestras a `DaemonMetrics` con valores tipados y rutas jerárquicas. El mismo snapshot incluye contadores de transferencias del daemon: operaciones de lectura/escritura, bytes completados, fallos, cancelaciones y duración acumulada. Los campos de transferencia usan los números 40–46; las muestras MCU conservan los campos 38–39. El Gateway recibe el snapshot serializado en `TelemetryReport.daemon_metrics_blob`, conserva el último reporte por dispositivo en `TelemetrySnapshotStore` (máximo 128 dispositivos, 2048 bytes por blob y TTL de 10 minutos) y expone `GatewayControl.GetTelemetry`. La consulta requiere la regla ACL específica `mcubridge.gateway.GatewayControl/GetTelemetry`, independiente del permiso `Dispatch`; la autorización se verifica antes de consultar el almacenamiento.
 
 ### Despacho de Servicios `pw_rpc` (MCU y MPU)
-- **MCU (`pw::rpc::Server` + `pw::rpc::Client` + `pw::rpc::Channel`):** El firmware registra 6 servicios servidor generados por `protoc_gen_mcu_rpc.py` derivados de `rpc::pb::pw_rpc::nanopb::<Service>::Service<Impl>` (`GpioRpcService`, `SystemRpcService`, `ClockSyncRpcService`, `SpiRpcService`, `FileSystemRpcService`, `MailboxRpcService`) sobre `pw::rpc::Channel` (`BridgeClass::RpcChannelOutput`). `ProcessService` y `DataStoreService` exponen clientes generados `rpc::pb::pw_rpc::nanopb::<Service>::Client` para solicitudes iniciadas por el MCU hacia Linux. Todos los servicios y métodos se identifican en tiempo de compilación mediante hashes FNV-1a de 32 bits (`pw::tokenizer::Hash("rpc.pb.<Service>")` y `pw::tokenizer::Hash("<Method>")`). Además, registra el servicio upstream `pw.metric.proto.MetricService` (`pw_metric`, PWPB) sobre el mismo servidor RPC para exponer métricas estáticas del firmware; no sustituye ni duplica los seis servicios de aplicación.
+- **MCU (`pw::rpc::Server` + `pw::rpc::Client` + `pw::rpc::Channel`):** El firmware registra 6 servicios servidor generados por Bazel target `//tools/protocol:mcu_wire_nanopb_rpc` derivados de `rpc::pb::pw_rpc::nanopb::<Service>::Service<Impl>` (`GpioRpcService`, `SystemRpcService`, `ClockSyncRpcService`, `SpiRpcService`, `FileSystemRpcService`, `MailboxRpcService`) sobre `pw::rpc::Channel` (`BridgeClass::RpcChannelOutput`). `ProcessService` y `DataStoreService` exponen clientes generados `rpc::pb::pw_rpc::nanopb::<Service>::Client` para solicitudes iniciadas por el MCU hacia Linux. Todos los servicios y métodos se identifican en tiempo de compilación mediante hashes FNV-1a de 32 bits (`pw::tokenizer::Hash("rpc.pb.<Service>")` y `pw::tokenizer::Hash("<Method>")`). Además, registra el servicio upstream `pw.metric.proto.MetricService` (`pw_metric`, PWPB) sobre el mismo servidor RPC para exponer métricas estáticas del firmware; no sustituye ni duplica los seis servicios de aplicación.
 - **Contrato de tópicos público**: prefijo por defecto y tokens canónicos que impactan interoperabilidad (`CLOUD_DEFAULT_TOPIC_PREFIX`, `STATUS_REASON_*`).
 - **Catálogo Centralizado de Servicios y Operaciones (`PW_SERVICES` + `OPERATIONS` SSOT)**: En Python, `protocol.py` expone `PW_SERVICES` (`pw_rpc.descriptors.Services`) desde los descriptores de aplicación, `pw_transfer` y `pw_metric.proto.MetricService`; las tablas `OPERATIONS` siguen limitadas a los contratos de aplicación. Los descriptores aportan `service_id`, `method_id`, `request_type`, `response_type` y `cardinality` sin duplicar el catálogo de métodos Pigweed.
 
-### Determinismo C++17 y Zero-Cost Abstractions
-La librería C++ utiliza intensivamente `constexpr` e `if constexpr` (sin STL, `-DETL_NO_STL`) para:
+### Determinismo C++20 y Zero-Cost Abstractions
+La librería C++ combina `constexpr` e `if constexpr` con la biblioteca estándar C++ y las abstracciones de Pigweed. ETL ya no es una dependencia; STL y Pigweed se consolidan según la responsabilidad y las capacidades de cada toolchain para:
 - Evaluación en `constexpr` de identificadores de servicio y método `pw::tokenizer::Hash(...)`.
 - Resolución de capacidades de hardware en tiempo de compilación.
 - Eliminación de ramas de código inalcanzables según la arquitectura.
@@ -104,12 +104,13 @@ python3 tools/protocol/generate.py \
   --py-client mcubridge-client-examples/mcubridge_client/protocol.py
 ```
 
-…se regeneran los bindings de enums/constantes y el catálogo `PW_SERVICES` / `OPERATIONS`. Además, el generador produce artefactos protobuf para ambos lados:
+…se regeneran los bindings de enums/constantes y el catálogo `PW_SERVICES` / `OPERATIONS`. El generador ejecuta los targets canónicos de Bazel: reglas upstream de Pigweed para Nanopb y stubs `pw_rpc`, y la regla upstream de Protobuf para módulos Python y stubs de tipos. Los templates del proyecto siguen produciendo metadatos y constantes específicos del Bridge.
 
-- **Python:** módulos de mensajes `mcu_wire_pb2.py`, `config_schema_pb2.py`, `cloud_gateway_pb2.py`, stubs `.pyi`, descriptores Pigweed RPC y el módulo `protocol.py`.
-- **C++ (nanopb/protobuf):** cabeceras de protocolo `rpc_protocol.h` y `rpc_hw_config.h`, junto con las cabeceras Nanopb `mcu_wire.pb.h`/`.c` y `config_schema.pb.h`/`.c` (estáticas, Zero-Heap, sin asignación dinámica de memoria en runtime). La deserialización utiliza `pb_decode_noinit` (Nanopb 0.4.9.1) para eliminar limpiezas `memset` redundantes en estructuras pre-inicializadas de memoria estática.
+- **Python:** módulos `mcu_wire_pb2.py`, `config_schema_pb2.py`, `cloud_gateway_pb2.py`, `gateway_control_pb2.py`, stubs `.pyi`, descriptores Pigweed RPC y el módulo `protocol.py`.
+- **C++ (Nanopb/Pigweed):** `rpc_protocol.h`, `rpc_hw_config.h`, `mcu_wire.nanopb.h/.c`, `config_schema.nanopb.h/.c` y el stub upstream `mcu_wire.nanopb_rpc.pb.h`. La serialización MCU usa Nanopb y sus opciones estáticas; Bazel firmware y Gateway consumen los outputs directamente desde el árbol de build.
+- **Arduino CLI:** el generador puede copiar temporalmente los mismos outputs Bazel al directorio de la biblioteca para compilar sketches; esas copias son derivadas, ignoradas por Git y no deben editarse ni commitearse.
 
-Todos los artefactos generados deben commitearse en el mismo cambio.
+Buf se conserva para formato y comprobación de compatibilidad del schema; no ejecuta generación de bindings. No se usa un plugin protoc propio ni una segunda ruta manual de Nanopb.
 
 Este documento actúa además como **contrato normativo** de direccionalidad y semántica (ACK/RESP). Si el comportamiento real difiere, se considera un bug: hay que ajustar implementación  + este documento.
 
@@ -145,7 +146,7 @@ El protocolo binario MCU Bridge 2 está diseñado para ser completamente agnóst
 
 ## Seguridad
 
-El enlace serial usa handshake v2 (ADR-0005): el host aporta `nonce_h`, el MCU responde con `nonce_mcu`, y ambos valores participan en la prueba HMAC de respuesta y en la derivación HKDF de las claves de sesión. Los frames RPC, consola y logs quedan protegidos con ChaCha20-Poly1305 cuando `serial_shared_secret` no está vacío. El nonce MCU usa RNG hardware en ESP32 y un boot epoch persistente en AVR/SAMD21; después de borrar EEPROM o reprogramar flash que contenga ese epoch, debe rotarse el secreto.
+El enlace serial usa handshake v2 (ADR-0005): el host aporta `nonce_h`, el MCU responde con `nonce_mcu`, y ambos valores participan en la prueba HMAC de respuesta y en la derivación HKDF de las claves de sesión. Los frames RPC, consola y logs quedan protegidos con ChaCha20-Poly1305 cuando `serial_shared_secret` no está vacío. El nonce MCU usa RNG hardware en ESP32 y un boot epoch persistente en AVR; después de borrar la EEPROM AVR que contiene ese epoch, debe rotarse el secreto. SAMD21 está fuera de la matriz de firmware activa.
 
 `LinkReset` continúa siendo un control plaintext sin autenticación y permite provocar una resincronización no solicitada (denegación de servicio). No es un mecanismo de fallback para los datos protegidos.
 
@@ -169,7 +170,7 @@ El enlace serial usa handshake v2 (ADR-0005): el host aporta `nonce_h`, el MCU r
 
 ## Máquinas de Estados (FSM)
 
-El ecosistema implementa máquinas de estados explícitas en C++ (`etl::fsm`) y Python (`python-statemachine`). Sus propiedades, transiciones no manejadas y recuperación deben verificarse con pruebas; su uso no garantiza ausencia de deadlocks ni certificación SIL-2.
+El firmware MCU implementa `bridge::fsm::BridgeFsm` como una función explícita de transición estado/evento; el daemon Python mantiene sus máquinas `python-statemachine`. Sus propiedades, transiciones no manejadas y recuperación deben verificarse con pruebas; su uso no garantiza ausencia de deadlocks ni certificación SIL-2.
 
 ### 1. Link Handshake FSM (`HandshakeMachine` — Python Daemon)
 
@@ -269,63 +270,34 @@ El protocolo erradica bucles de reintento manuales mediante el uso exclusivo de 
 ### 6. Asynchronous File I/O & Storage Subsystem (`pathlib.Path` + `asyncio.to_thread`)
 
 Las rutas locales se resuelven y validan con `pathlib.Path`; las operaciones de disco potencialmente bloqueantes se delegan fuera del event loop:
-- **Lectura/escritura en el MPU desde la nube**: la sincronización bidireccional de archivos entre la nube y el filesystem de Linux opera mediante `FileTransferService` (`PushToLinux` / `FetchFromLinux`) utilizando el staging de `pw_transfer`, con validación de rutas y cuota en `file_system_root`. La única ruta `mcu/` admitida es `mcu/eeprom`, que lee/escribe el recurso EEPROM fijo a través de `pw_transfer`; otras rutas `mcu/*` se rechazan. Los antiguos métodos unarios `FileRead` / `FileWrite` en la nube han sido reemplazados por este canal de streaming.
+- **Lectura/escritura en el MPU desde la nube**: la sincronización bidireccional de archivos entre la nube y el filesystem de Linux opera mediante `FileTransferService` (`PushToLinux` / `FetchFromLinux`) utilizando el staging de `pw_transfer`, con validación de rutas y cuota en `file_system_root`. Todas las rutas `mcu/*` se rechazan; no existe un almacenamiento de aplicación MCU expuesto por el daemon. Los antiguos métodos unarios `FileRead` / `FileWrite` en la nube han sido reemplazados por este canal de streaming.
 - **Transferencia de archivos del MCU**: debe usar upstream `pw_transfer` con handlers y streams acotados; no existe fallback al antiguo RPC Nanopb.
 - **Operaciones de disco**: `asyncio.to_thread` ejecuta filesystem y `psutil.disk_usage` sin bloquear `asyncio`/`uvloop`.
 - **Validación de rutas**: se comprueba que la ruta resuelta permanezca dentro de `file_system_root`; errores de acceso y filesystem se registran explícitamente.
 
 ---
 
-### 7. ETL FSM (MCU Firmware) — Diseño de estados
+### 7. Bridge MCU FSM — máquina de estados explícita
 
-Máquina de estados estática en el MCU (C++) para la gestión del enlace RPC.
-Implementada con `etl::fsm` y `enum class StateId : uint8_t` para cero conversiones narrowing.
+El firmware implementa la máquina de estados en `mcubridge-library-arduino/src/fsm/bridge_fsm.cpp` mediante `bridge::fsm::BridgeFsm::receive(Event)`. La transición se resuelve con un `switch` explícito sobre el estado actual; no depende de ETL ni de una máquina de estados genérica.
 
 #### Estados
+
 | Estado | ID | Descripción |
 |--------|----|-------------|
-| `STARTUP` | 0 | Estado inicial al arrancar. Esperando primer reset. |
-| `UNSYNCHRONIZED` | 1 | Enlace no establecido. Esperando handshake. |
-| `HANDSHAKE` | 2 | Handshake en progreso (`LinkSync` enviado). |
-| `SYNCHRONIZED` | 3 | Enlace sincronizado y autenticado, listo para operar. |
-| `AWAITING_ACK` | 4 | Frame crítico enviado, esperando confirmación ACK. |
-| `FAULT` | 5 | Fallo crítico (timeout, auth fail). Llama `hal::forceSafeState()`. |
+| `STARTUP` | 0 | Estado inicial antes de iniciar el Bridge. |
+| `UNSYNCHRONIZED` | 1 | Enlace no establecido. |
+| `HANDSHAKE` | 2 | Handshake en curso. |
+| `SYNCHRONIZED` | 3 | Enlace autenticado y operativo. |
+| `FAULT` | 4 | Fallo; la transición ejecuta `hal::forceSafeState()`. |
+| `ENTERING_BOOTLOADER` | 5 | Entrada al bootloader; fuerza estado seguro. |
+| `CHANGING_BAUDRATE` | 6 | Cambio de velocidad durante enlace sincronizado. |
 
-#### Diagrama de Transiciones (MCU)
+#### Eventos
 
-```
-                    ┌─────────────────────┐
-                    │       STARTUP       │◄────────────────────┐
-                    │        (0)          │◄─ EvHandshakeFailed ┤
-                    └──────────┬──────────┘                     │
-                               │ EvReset                        │
-                               ▼                                │
-                    ┌─────────────────────┐                     │
-                    │   UNSYNCHRONIZED    │─── EvTimeout ──► FAULT
-                    │        (1)          │                     │
-                    └──────────┬──────────┘                     │
-                               │ EvHandshakeStart               │
-                               ▼                                │
-                    ┌─────────────────────┐                     │
-                    │     HANDSHAKE       │─── EvTimeout ──────►┤
-                    │        (2)          │                     │
-                    └──────────┬──────────┘                     │
-                               │ EvHandshakeComplete            │
-                               ▼                                │
-               ┌──────────────────────────┐                    │
-   EvAckRcvd ◄─┤      SYNCHRONIZED        │─── EvTimeout ─────►┤
-               │           (3)            │                    │
-               └──────────┬───────────────┘                    │
-                          │ EvSendCritical                      │
-                          ▼                                     │
-               ┌─────────────────────┐                         │
-               │    AWAITING_ACK     │─── EvTimeout ──────────►┘
-               │        (4)          │
-               └─────────────────────┘
+`kHandshakeStart`, `kHandshakeComplete`, `kHandshakeFailed`, `kTimeout`, `kReset`, `kEnterBootloader`, `kBaudrateChange` y `kBaudrateApplied`.
 
-[FAULT (5)] ──► EvReset ──► UNSYNCHRONIZED
-FaultState::on_enter_state() → hal::forceSafeState() [SIL-2]
-```
+Los eventos no contemplados para un estado dejan el estado sin cambios. `FAULT` y `ENTERING_BOOTLOADER` llaman a `bridge::hal::forceSafeState()` al entrar. Esta descripción refleja el código actual; la cobertura de cada par estado/evento y la validación de hardware deben demostrarse con tests separados.
 
 ---
 
@@ -440,7 +412,7 @@ dmesg -n 1
 El enlace binario entre el microcontrolador (MCU) y el procesador Linux (MPU) se basa en **Google Pigweed**:
 - **Capa de enlace (`pw_hdlc`):** Encapsulado HDLC con delimitadores `0x7E`, byte-stuffing (`0x7D`), control UI (`0x03`), secuencia de verificación de trama **CRC-32 IEEE 802.3 (FCS)** y multiplexación nativa por dirección lógica.
 - **Capa de procedimiento remoto (`pw_rpc`):** Transporte de sobres Protobuf `pw.rpc.internal.RpcPacket` (`REQUEST`, `RESPONSE`, `SERVER_STREAM`, `SERVER_ERROR`) direccionados por hashes FNV-1a de 32 bits (`service_id`, `method_id`) y correlacionados por `call_id`.
-- **Serialización de payloads (Protobuf / Nanopb):** Las definiciones viven en `tools/protocol/` (`mcu_wire.proto`, `config_schema.proto`, `cloud_gateway.proto`), generando structs estáticos C++ (`mcu_wire.pb.h`, `config_schema.pb.h`) y descriptores/mensajes Python (`mcu_wire_pb2.py`, `config_schema_pb2.py`, `cloud_gateway_pb2.py`, `protocol.py`).
+- **Serialización de payloads (Protobuf / Nanopb):** Las definiciones viven en `tools/protocol/` (`mcu_wire.proto`, `config_schema.proto`, `cloud_gateway.proto`), generando structs estáticos C++ (`mcu_wire.nanopb.h`, `config_schema.nanopb.h`) y descriptores/mensajes Python (`mcu_wire_pb2.py`, `config_schema_pb2.py`, `cloud_gateway_pb2.py`, `protocol.py`).
 
 ## 1.1 Contrato de direccionalidad, `RpcPacket` y confirmación
 
@@ -498,19 +470,19 @@ El enlace físico comparte **3 canales lógicos HDLC** independientes:
 - **Cifrado de enlace:** Tras un `LinkSync` autenticado, los payloads HDLC de RPC (`1`), logs (`2`) y consola (`3`) se cifran y autentican con ChaCha20-Poly1305. El envelope es `contador[8 bytes BE] || ciphertext || tag[16 bytes]`; el nonce es `00 00 00 00 || contador` y el AAD es `dirección HDLC[1 byte] || contador`.
 - Las claves host→MCU y MCU→host se derivan como dos bloques de 32 bytes mediante HKDF-SHA256 (`IKM=secreto`, `salt=nonce_host || mcu_nonce`, `info="session-key-v2"`). Cada dirección mantiene un contador común a todos los canales protegidos; el receptor rechaza contadores cero o no crecientes.
 - `LinkSync` y su respuesta autenticada ocurren antes de activar AEAD. `LinkReset` también es un control plaintext explícito de recuperación; no habilita tráfico de datos plaintext y puede polarizar una nueva sincronización.
-- **Origen de `mcu_nonce`:** en ESP32, `esp_fill_random()` (RNG hardware). En AVR y SAMD21, que no tienen RNG hardware, `HMAC-SHA256(HKDF(secreto, info="mcu-nonce-v2"), boot_epoch || contador_handshake)[:16]` con ambos contadores de 64 bits big-endian. `boot_epoch` se persiste en dos copias (AVR: últimos 16 bytes de la EEPROM; SAMD21: dos filas NVM vía `FlashStorage`) y se incrementa en cada arranque antes de emitir el primer nonce, de modo que un corte de energía durante la escritura no lo hace retroceder.
+- **Origen de `mcu_nonce`:** en ESP32, `esp_fill_random()` (RNG hardware). En AVR, que no tiene RNG hardware, `HMAC-SHA256(HKDF(secreto, info="mcu-nonce-v2"), boot_epoch || contador_handshake)[:16]` con ambos contadores de 64 bits big-endian. `boot_epoch` se persiste en dos copias (AVR: últimos 16 bytes de la EEPROM) y se incrementa en cada arranque antes de emitir el primer nonce, de modo que un corte de energía durante la escritura no lo hace retroceder.
 - **Anti-replay entre sesiones:** como cada sesión mezcla un `mcu_nonce` que no se repite, repetir un `LinkSync` capturado tras un `LinkReset` produce claves nuevas: los frames capturados no autentican y el MCU no reutiliza clave y nonce. `LinkReset` sigue aceptándose en claro, así que quien tenga acceso al transporte puede forzar resincronizaciones (denegación de servicio), pero no repetir sesiones.
-- **Limitación:** reflashear un sketch SAMD21 reescribe las filas de `FlashStorage` y un chip erase por ISP borra la EEPROM AVR; en ambos casos `boot_epoch` vuelve a empezar y nonces anteriores pueden repetirse. Rotar `serial_shared_secret` después de esas operaciones.
+- **Limitación:** un chip erase por ISP borra la EEPROM AVR y puede reiniciar `boot_epoch`; rotar `serial_shared_secret` después de esa operación.
 - Los peers deben actualizarse juntos: v2 usa etiquetas HKDF nuevas (`session-key-v2`, `handshake-response-v2`, `mcu-nonce-v2`) y no hay negociación ni modo de compatibilidad con v1; una mezcla v1/v2 falla cerrada con `sync_auth_mismatch`.
 
 ### 3.3 Implementación de bibliotecas (Wire Format)
 
 | Componente | Función | Implementación MCU (Arduino/C++) | Implementación Daemon (Python) |
 | :--- | :--- | :--- | :--- |
-| **Autenticación del handshake** | HKDF-SHA256 + HMAC-SHA256 | **Mbed TLS PSA** para HMAC; Mbed TLS 4 para HKDF en AVR/SAMD y **wolfCrypt 5.8.4** en ESP32. | **`cryptography`** para HKDF/HMAC y comparación constante. |
-| **Protección del enlace** | ChaCha20-Poly1305 con claves direccionales y contadores monotónicos por sesión | **Mbed TLS 4** en AVR/SAMD y **wolfCrypt 5.8.4** en ESP32. | **`cryptography`** (`ChaCha20Poly1305`); envuelve/desenvuelve los payloads HDLC. |
+| **Autenticación del handshake** | HKDF-SHA256 + HMAC-SHA256 | **Mbed TLS PSA** para HMAC; Mbed TLS 4 para HKDF en AVR y **wolfCrypt 5.8.4** en ESP32. | **`cryptography`** para HKDF/HMAC y comparación constante. |
+| **Protección del enlace** | ChaCha20-Poly1305 con claves direccionales y contadores monotónicos por sesión | **Mbed TLS 4** en AVR y **wolfCrypt 5.8.4** en ESP32. | **`cryptography`** (`ChaCha20Poly1305`); envuelve/desenvuelve los payloads HDLC. |
 | **HDLC Framing & Multiplexing** | Framing (`0x7E`) + CRC-32 FCS | **Google Pigweed**: `pw::hdlc::WriteUIFrame` / `pw::hdlc::DecoderBuffer`. | **Google Pigweed**: `pw_hdlc.encode` / `pw_hdlc.decode.FrameDecoder`. |
-| **Motor RPC & Despacho** | Enrutamiento de `RpcPacket` | **Google Pigweed**: `pw::rpc::Server`, `pw::rpc::Client`, `pw::rpc::Channel` y `protoc_gen_mcu_rpc.py` (`rpc::pb::pw_rpc::nanopb::<Service>::Service` para 6 servicios servidor registrados y `Client` para `ProcessService` y `DataStoreService`). | **Google Pigweed**: `pw_rpc.packets` + `pw_rpc.descriptors.Services` (`PW_SERVICES`) para los 8 contratos Protobuf. |
+| **Motor RPC & Despacho** | Enrutamiento de `RpcPacket` | **Google Pigweed**: `pw::rpc::Server`, `pw::rpc::Client`, `pw::rpc::Channel` y Bazel target `//tools/protocol:mcu_wire_nanopb_rpc` (`rpc::pb::pw_rpc::nanopb::<Service>::Service` para 6 servicios servidor registrados y `Client` para `ProcessService` y `DataStoreService`). | **Google Pigweed**: `pw_rpc.packets` + `pw_rpc.descriptors.Services` (`PW_SERVICES`) para los 8 contratos Protobuf. |
 | **Logs Tokenizados** | Telemetría diagnóstica cero-RAM | **Google Pigweed**: fachada `pw::log::SetLogSink` (`pw_log` + `pw_tokenizer`). | **Google Pigweed**: `pw_tokenizer.Detokenizer`. |
 | **Reloj Monótono MCU** | Timekeeping atómico determinista | **Google Pigweed**: `pw::chrono::SystemClock::now()` (`pw_chrono`). | Reloj monótono `time.monotonic()`. |
 | **Payload Serialization** | Codificación de mensajes RPC | **Nanopb 0.4.9.1** (`pb_encode` / `pb_decode_noinit`, Zero-Heap). | **Protobuf** (`google.protobuf` / direct `*_pb2.py` modules, orquestado vía `PW_SERVICES`). |
@@ -764,7 +736,7 @@ Notas operativas:
 
 ### 5.6 Sistema de archivos (`rpc.pb.FileSystemService`)
 
-- **Transferencia de contenido**: upstream `pw_transfer` (`pw.transfer.Transfer.Read/Write`) es el único protocolo de transferencia de contenido en AVR Mega 2560, SAMD21 MKR WiFi 1010 y ESP32-S3 Nano ESP32. En Mega 2560 existe un handler de lectura/escritura para la EEPROM interna (4.080 bytes útiles, recurso fijo `0x4D454741`, reservando los últimos 16 bytes para el epoch de ADR-0005); no implementa filesystem. La sincronización Cloud ↔ Linux opera vía `FileTransferService` (`PushToLinux` / `FetchFromLinux`).
+- **Transferencia de contenido**: upstream `pw_transfer` (`pw.transfer.Transfer.Read/Write`) es el único protocolo de transferencia de contenido en AVR Mega 2560 y ESP32-S3 Nano ESP32. No hay handler de almacenamiento EEPROM de aplicación en AVR; el boot epoch de ADR-0005 es privado. La sincronización Cloud ↔ Linux opera vía `FileTransferService` (`PushToLinux` / `FetchFromLinux`).
 - **`rpc.pb.FileSystemService/Upload` (MCU → MPU)**: Payload `FileUpload { path, size }`. El MCU expone los bytes en `FILE_UPLOAD_RESOURCE_ID` (`0x55504C44`) vía `FileSystem.upload(path, data)`; el daemon valida ruta, `file_write_max_bytes` y `file_storage_quota_bytes`, lee el recurso con su cliente `pw_transfer` y completa la llamada con el `pw::Status` resultante. Requiere permiso `file_write`.
 - **`rpc.pb.FileSystemService/Remove` (MCU/Cloud → MPU)**: Payload `FileRemove { path }`. Elimina archivos bajo `file_system_root`. Requiere permiso `file_remove`.
 - **Retiro de `FileSystemService/Write` (ADR-0008)**: el RPC unario transicional `rpc.pb.FileSystemService/Write` y el mensaje `FileWrite` fueron retirados del esquema y firmware; las invocaciones entrantes hacia el método retirado se rechazan (`UNIMPLEMENTED`). La interfaz local OpenWrt UBUS `mcubridge.file_write` permanece disponible solo en el MPU para herramientas locales (`mcubridge-file-push`).
@@ -849,7 +821,7 @@ El servicio despacha operaciones mapeadas a los servicios Pigweed / Nanopb canó
 1. **Control de Pines (GPIO - `rpc.pb.GpioService`):** `SetPinMode`, `DigitalWrite`, `DigitalRead`, `AnalogWrite`, `AnalogRead`, `SubscribePins`.
 2. **Datastore en Memoria (`rpc.pb.DataStoreService`):** `Put`, `Get`.
 3. **Mailbox FIFO (`rpc.pb.MailboxService`):** `Push`, `Read`, `Available`, `Processed`.
-4. **Sistema de Archivos MPU / EEPROM (`rpc.pb.FileSystemService` / `pw_transfer`):** `Write`, `Remove`; recurso EEPROM del MCU mediante `pw_transfer` (no es un filesystem).
+4. **Sistema de Archivos MPU (`rpc.pb.FileSystemService` / `pw_transfer`):** `Upload`, `Remove`; el almacenamiento persistente de archivos reside en el MPU Linux.
 5. **Gestión de Procesos (`rpc.pb.ProcessService`):** `RunAsync`, `Poll`, `Kill`.
 6. **Bus SPI (`rpc.pb.SpiService`):** `Transfer`, `Configure`.
 7. **Introspección y Control de Sistema (`rpc.pb.SystemService`):** `GetVersion`, `GetFreeMemory`, `GetStatus`, `EnterBootloader`.

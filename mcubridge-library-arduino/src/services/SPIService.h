@@ -8,7 +8,7 @@
 #include <pw_span/span.h>
 #include <pw_spi_avr/initiator.h>
 
-#include "protocol/mcu_wire.pb.h"
+#include "protocol/mcu_wire.nanopb.h"
 
 class SPIServiceClass : public bridge::BridgeObserver {
  public:

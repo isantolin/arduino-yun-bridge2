@@ -18,7 +18,7 @@
 #include <pw_chrono/system_clock.h>
 #include <stdint.h>
 
-#include "protocol/mcu_wire.pb.h"
+#include "protocol/mcu_wire.nanopb.h"
 
 namespace bridge::hal {
 

@@ -3,7 +3,6 @@ load("@pigweed//pw_protobuf_compiler:pw_proto_filegroup.bzl", "pw_proto_filegrou
 load("@pigweed//pw_protobuf_compiler:pw_proto_library.bzl", "nanopb_proto_library", "nanopb_rpc_proto_library")
 load("@pigweed//pw_protobuf_compiler:pwpb_proto_library.bzl", "pwpb_proto_library")
 load("@pigweed//pw_protobuf_compiler:pwpb_rpc_proto_library.bzl", "pwpb_rpc_proto_library")
-load("@pigweed//pw_protobuf_compiler:raw_rpc_proto_library.bzl", "raw_rpc_proto_library")
 load("@com_google_protobuf//bazel:py_proto_library.bzl", "py_proto_library")
 
 package(default_visibility = ["//visibility:public"])
@@ -75,8 +74,6 @@ nanopb_rpc_proto_library(
     deps = [":mcu_wire_proto"],
 )
 
-# Pigweed PWPB and raw RPC targets are retained for consumers using those
-# encodings; they share the exact same proto_library source graph.
 pwpb_proto_library(
     name = "gateway_control_pwpb",
     deps = [":gateway_control_proto"],
@@ -86,16 +83,6 @@ pwpb_rpc_proto_library(
     name = "gateway_control_pwpb_rpc",
     pwpb_proto_library_deps = [":gateway_control_pwpb"],
     deps = [":gateway_control_proto"],
-)
-
-pwpb_proto_library(
-    name = "mcu_wire_pwpb",
-    deps = [":mcu_wire_proto"],
-)
-
-raw_rpc_proto_library(
-    name = "mcu_wire_raw_rpc",
-    deps = [":mcu_wire_proto"],
 )
 
 # Use Protobuf's upstream py_proto_library rule. It generates both *_pb2.py

@@ -629,6 +629,7 @@ TEST_F(BridgeEdgePathsFixture, ArchitecturalExtensionsEdgePaths) {
   bridge::hal::fillCapabilities(caps);
   EXPECT_EQ(rpc::PROTOCOL_VERSION, caps.ver);
   EXPECT_TRUE(caps.board_name[0] != '\0');
+  EXPECT_FALSE(caps.eeprom);  // Host simulation has no physical EEPROM.
 
   // Exercise applySafetyPin all states and default
   bridge::hal::applySafetyPin(10, bridge::hal::SafetyPinState::SAFE_PIN_LOW);

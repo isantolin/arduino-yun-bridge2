@@ -3,7 +3,6 @@ load("@pigweed//pw_protobuf_compiler:pw_proto_filegroup.bzl", "pw_proto_filegrou
 load("@pigweed//pw_protobuf_compiler:pw_proto_library.bzl", "nanopb_proto_library", "nanopb_rpc_proto_library")
 load("@pigweed//pw_protobuf_compiler:pwpb_proto_library.bzl", "pwpb_proto_library")
 load("@pigweed//pw_protobuf_compiler:pwpb_rpc_proto_library.bzl", "pwpb_rpc_proto_library")
-load("@com_google_protobuf//bazel:py_proto_library.bzl", "py_proto_library")
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 
 package(default_visibility = ["//visibility:public"])
@@ -86,26 +85,29 @@ pwpb_rpc_proto_library(
     deps = [":gateway_control_proto"],
 )
 
-# Use Protobuf's upstream py_proto_library rule. It generates both *_pb2.py
-# and *_pb2.pyi from the same proto_library graph, without a Buf plugin path.
-py_proto_library(
-    name = "config_schema_py_proto",
-    deps = [":config_schema_proto"],
-)
-
-py_proto_library(
-    name = "mcu_wire_py_proto",
-    deps = [":mcu_wire_proto"],
-)
-
-py_proto_library(
-    name = "cloud_gateway_py_proto",
-    deps = [":cloud_gateway_proto"],
-)
-
-py_proto_library(
-    name = "gateway_control_py_proto",
-    deps = [":gateway_control_proto"],
+# Generate Python *_pb2.py and *_pb2.pyi with protoc 28.3 so the generated
+# stubs match the pinned protobuf==5.28.3 runtime required by pigweed==0.0.24.
+genrule(
+    name = "protocol_py_proto",
+    srcs = [
+        "config_schema.proto",
+        "mcu_wire.proto",
+        "cloud_gateway.proto",
+        "gateway/gateway_control.proto",
+        "@protoc_28_3//:well_known_protos",
+    ],
+    outs = [
+        "config_schema_pb2.py",
+        "config_schema_pb2.pyi",
+        "mcu_wire_pb2.py",
+        "mcu_wire_pb2.pyi",
+        "cloud_gateway_pb2.py",
+        "cloud_gateway_pb2.pyi",
+        "gateway/gateway_control_pb2.py",
+        "gateway/gateway_control_pb2.pyi",
+    ],
+    cmd = "$(location @protoc_28_3//:protoc) -Itools/protocol -I$$(dirname $(location @protoc_28_3//:protoc))/../include --python_out=$(RULEDIR) --pyi_out=$(RULEDIR) $(location config_schema.proto) $(location mcu_wire.proto) $(location cloud_gateway.proto) $(location gateway/gateway_control.proto)",
+    tools = ["@protoc_28_3//:protoc"],
 )
 
 cc_binary(

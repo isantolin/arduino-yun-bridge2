@@ -521,7 +521,7 @@ def _is_github_commit_descendant(repo: str, ancestor_sha: str, commit_sha: str) 
     except (httpx.HTTPError, ValueError, KeyError, tenacity.RetryError) as exc:
         sys.stderr.write(
             f"[WARN] GitHub commit ancestry check failed for {repo} "
-            f"({ancestor_sha[:8]}...{commit_sha[:8]}): {exc}\\n"
+            f"({ancestor_sha[:8]}...{commit_sha[:8]}): {exc}\n"
         )
         return None
 

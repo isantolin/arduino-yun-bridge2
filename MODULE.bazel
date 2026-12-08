@@ -58,6 +58,21 @@ local_path_override(
 
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 git_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:git.bzl", "git_repository")
+
+# Pin protoc 28.3 for Python *_pb2.py/_pb2.pyi generation so gencode matches
+# the 5.28.3 Python runtime required by pigweed==0.0.24.
+http_archive(
+    name = "protoc_28_3",
+    build_file_content = """
+package(default_visibility = ["//visibility:public"])
+exports_files(["bin/protoc"])
+alias(name = "protoc", actual = "bin/protoc")
+filegroup(name = "well_known_protos", srcs = glob(["include/**/*.proto"]))
+""",
+    sha256 = "0ad949f04a6a174da83cdcbdb36dee0a4925272a5b6d83f79a6bf9852076d53f",
+    urls = ["https://github.com/protocolbuffers/protobuf/releases/download/v28.3/protoc-28.3-linux-x86_64.zip"],
+)
+
 # Pin the official Arduino AVR core independently of the Arduino IDE. The
 # Bazel firmware target compiles this exact upstream source revision.
 git_repository(

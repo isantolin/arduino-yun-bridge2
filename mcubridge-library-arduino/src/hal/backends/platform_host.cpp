@@ -35,11 +35,20 @@ bool hasPhysicalEeprom() { return false; }
 
 void watchdogKick() {}
 
-uint32_t getFreeMemory() { return 65535U; }
+uint32_t getFreeMemory() {
+  if (bridge::test::fault::consume(
+          bridge::test::fault::FaultPoint::BRIDGE_LOW_MEMORY)) {
+    return 0U;
+  }
+  return 65535U;
+}
 
 void initStackCanary() {}
 
-bool checkStackBoundary() { return true; }
+bool checkStackBoundary() {
+  return !bridge::test::fault::consume(
+      bridge::test::fault::FaultPoint::BRIDGE_STACK_BOUNDARY_FAIL);
+}
 
 StackWatermark getStackWatermark() { return {0U, 0U}; }
 
@@ -49,6 +58,10 @@ bool runSramScratchProbe() {
   // constant fill, without sweeping or corrupting heap/application state.
   volatile uint8_t march_probe[32];
   constexpr uint8_t patterns[] = {0x00, 0xFF, 0x55, 0xAA};
+  bool corrupt_primary = bridge::test::fault::consume(
+      bridge::test::fault::FaultPoint::BRIDGE_SRAM_PROBE_FAIL);
+  bool corrupt_complement = bridge::test::fault::consume(
+      bridge::test::fault::FaultPoint::BRIDGE_SRAM_COMPLEMENT_FAIL);
 
   for (size_t pattern_index = 0;
        pattern_index < sizeof(patterns);
@@ -60,6 +73,10 @@ bool runSramScratchProbe() {
     for (size_t i = 0; i < sizeof(march_probe); ++i) {
       const uint8_t expected =
           static_cast<uint8_t>(pattern ^ static_cast<uint8_t>(i));
+      if (corrupt_primary && i == 0U) {
+        march_probe[i] = static_cast<uint8_t>(expected ^ 1U);
+        corrupt_primary = false;
+      }
       if (march_probe[i] != expected) return false;
     }
 
@@ -71,6 +88,10 @@ bool runSramScratchProbe() {
     for (size_t i = 0; i < sizeof(march_probe); ++i) {
       const uint8_t expected =
           static_cast<uint8_t>(inverse ^ static_cast<uint8_t>(i));
+      if (corrupt_complement && i == 0U) {
+        march_probe[i] = static_cast<uint8_t>(expected ^ 1U);
+        corrupt_complement = false;
+      }
       if (march_probe[i] != expected) return false;
     }
   }

@@ -277,7 +277,7 @@ No contabilizar código generado como reducción de código manual ni comparar l
 
 La migración a Bazel puro del repositorio `isantolin/avr_pigweed_port` es un workstream de build independiente de la auditoría funcional de Pigweed descrita en este plan. No debe contarse como migración de una biblioteca Pigweed ni como prueba de que la integración MCU/daemon/Gateway está completa.
 
-**Estado verificado en el submódulo fijado por Bridge:** `third_party/avr_pigweed_port` ya no contiene `CMakeLists.txt` ni archivos `.cmake`. El port posee targets Bazel para firmware ATmega2560, probes RPC/Transfer, test runner, SimAVR, exportación Arduino y reportes de memoria. Bzlmod resuelve dependencias fijadas y CI valida la resolución del lockfile generado, aunque este no se versiona. La deuda actual corresponde a consumidores y CI del Bridge, no al build system del port.
+**Estado verificado en el submódulo fijado por Bridge:** `third_party/avr_pigweed_port` ya no contiene `CMakeLists.txt` ni archivos `.cmake`. El port posee targets Bazel para firmware ATmega2560, probes RPC/Transfer, test runner, SimAVR, exportación Arduino y reportes de memoria. Bzlmod resuelve dependencias fijadas y CI valida el grafo con un lockfile generado durante la ejecución. Ese lockfile es un artefacto temporal de Bazel: `MODULE.bazel.lock` se mantiene fuera del control de versiones y nunca forma parte de un commit o PR. La fuente de verdad versionada son `MODULE.bazel`, los overrides y las revisiones inmutables de las dependencias. CI puede archivar el lockfile temporal como artefacto de diagnóstico, pero no debe incorporarlo al repositorio. La deuda actual corresponde a consumidores y CI del Bridge, no al build system del port.
 
 **Pendientes de integración Bridge, en orden:**
 

@@ -300,6 +300,7 @@ cc_binary(
     srcs = [
         "src/BridgeInstance.cpp",
         "tests/bridge_emulator.cpp",
+        "tests/host_serial_stream.h",
     ],
     copts = HOST_COPTS,
     defines = HOST_DEFINES,
@@ -317,6 +318,7 @@ cc_binary(
     srcs = [
         "src/BridgeInstance.cpp",
         "tests/bridge_control_emulator.cpp",
+        "tests/host_serial_stream.h",
     ],
     copts = HOST_COPTS,
     defines = HOST_DEFINES,
@@ -476,6 +478,6 @@ pw_cc_test(
         ":bridge_core",
         "@pigweed//pw_assert:backend_impl",
         "@pigweed//pw_log:backend_impl",
-       "@pigweed//pw_unit_test",
+        "@pigweed//pw_unit_test",
     ],
 )

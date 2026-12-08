@@ -1011,6 +1011,19 @@ TEST_F(BridgeEdgePathsFixture, HostOutputCapabilityFaultsFailClosed) {
   Bridge.clearSafetyPins();
 }
 
+TEST_F(BridgeEdgePathsFixture, AwaitSynchronizationSuccessAndTimeout) {
+  BiStream stream;
+  reset_bridge_core(Bridge, stream);
+  auto& synchronized = TestAccessor::create(Bridge);
+  synchronized.setSynchronized();
+  EXPECT_TRUE(Bridge.awaitSynchronization(0U, 0U));
+  EXPECT_TRUE(Bridge.isSynchronized());
+
+  reset_bridge_core(Bridge, stream);
+  EXPECT_FALSE(Bridge.awaitSynchronization(0U, 0U));
+  EXPECT_FALSE(Bridge.isSynchronized());
+}
+
 TEST_F(BridgeEdgePathsFixture, ForceSafeStateUsesCoreBusPinMap) {
   resetArduinoStubPinStates();
   bridge::hal::forceSafeState();

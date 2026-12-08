@@ -341,9 +341,9 @@ def test_check_external_versions_accepts_submodule_pin_based_on_latest_main(tmp_
     pinned_sha = "2" * 40
     head_path.write_text(pinned_sha, encoding="utf-8")
     (tmp_path / ".gitmodules").write_text(
-        '[submodule "third_party/avr_pigweed_port"]\\n'
-        "\\tpath = third_party/avr_pigweed_port\\n"
-        "\\turl = https://github.com/isantolin/avr_pigweed_port.git\\n",
+        '[submodule "third_party/avr_pigweed_port"]\n'
+        "\tpath = third_party/avr_pigweed_port\n"
+        "\turl = https://github.com/isantolin/avr_pigweed_port.git\n",
         encoding="utf-8",
     )
 

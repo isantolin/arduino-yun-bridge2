@@ -54,9 +54,7 @@ if MISSING_DEPS:
 def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
     """Generate every protocol binding through the canonical Bazel/Pigweed graph."""
     labels = (
-        "//tools/protocol:config_schema_nanopb",
-        "//tools/protocol:mcu_wire_nanopb",
-        "//tools/protocol:mcu_wire_nanopb_rpc",
+        "//tools/protocol:protocol_nanopb_compile_probe",
         "//tools/protocol:config_schema_py_proto",
         "//tools/protocol:mcu_wire_py_proto",
         "//tools/protocol:cloud_gateway_py_proto",
@@ -138,7 +136,7 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
         execution_root = Path(execution_root_result.stdout.strip())
         for line in nanopb_query.stdout.splitlines():
             for token in re.findall(r"(?:\.\./)?bazel-out/[^\s,\[\]()]+", line):
-                relative = token.rstrip(",\\\\")
+                relative = token.rstrip(",\\")
                 name = Path(relative).name
                 if name not in unresolved_nanopb:
                     continue
@@ -198,19 +196,19 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
             name: [f"{path} (file={path.is_file()}, exists={path.exists()})" for path in paths]
             for name, paths in artifact_candidates.items()
         }
-        diagnostics = "\\n".join(str(path) for path in diagnostic_files)
+        diagnostics = "\n".join(str(path) for path in diagnostic_files)
         raise FileNotFoundError(
             "Bazel protocol generation did not produce required artifacts: "
             + ", ".join(str(path) for path in missing)
-            + "\\nBazel output directories inspected:\\n"
-            + "\\n".join(str(path) for path in output_roots)
-            + "\\nBazel files matching the protocol names:\\n"
+            + "\nBazel output directories inspected:\n"
+            + "\n".join(str(path) for path in output_roots)
+            + "\nBazel files matching the protocol names:\n"
             + diagnostics
-            + "\\nNanopb action outputs:\\n"
-            + "\\n".join(nanopb_action_outputs)
-            + "\\nNanopb artifact path candidates:\\n"
+            + "\nNanopb action outputs:\n"
+            + "\n".join(nanopb_action_outputs)
+            + "\nNanopb artifact path candidates:\n"
             + str(candidate_diagnostics)
-            + "\\nNanopb aquery stderr:\\n"
+            + "\nNanopb aquery stderr:\n"
             + (nanopb_query.stderr if nanopb_query is not None else "aquery not run")
         )
     init_file = proto_dir / "gateway" / "__init__.py"

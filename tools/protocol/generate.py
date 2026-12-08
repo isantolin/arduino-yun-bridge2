@@ -55,10 +55,7 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
     """Generate every protocol binding through the canonical Bazel/Pigweed graph."""
     labels = (
         "//tools/protocol:protocol_nanopb_compile_probe",
-        "//tools/protocol:config_schema_py_proto",
-        "//tools/protocol:mcu_wire_py_proto",
-        "//tools/protocol:cloud_gateway_py_proto",
-        "//tools/protocol:gateway_control_py_proto",
+        "//tools/protocol:protocol_py_proto",
     )
     subprocess.run(["bazel", "build", "--remote_download_outputs=all", *labels], check=True, cwd=repo_root)
     subprocess.run(["bazel", "mod", "deps", "--lockfile_mode=error"], check=True, cwd=repo_root)

@@ -107,7 +107,7 @@ def start_qemu_emulator(
     # illegal/unimplemented guest operations even when the firmware never
     # reaches its UART startup banner.
     qemu_log = wdir / "qemu.log"
-    qemu_args = f"{drive_arg} -D {shlex.quote(str(qemu_log))} " "-d guest_errors,unimp"
+    qemu_args = f"{drive_arg} -D {shlex.quote(str(qemu_log))} -d guest_errors,unimp"
 
     # Pass file=None so QemuLauncher boots from MTD flash, paused (-S) until QMP resolves the PTY.
     with prepend_to_path(Path(qemu_bin).parent):

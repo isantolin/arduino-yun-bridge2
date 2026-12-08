@@ -15,7 +15,8 @@ enum class FaultPoint : uint8_t {
   BRIDGE_LOW_MEMORY = 7,
   BRIDGE_SRAM_PROBE_FAIL = 8,
   BRIDGE_SRAM_COMPLEMENT_FAIL = 9,
-  COUNT = 10
+  BRIDGE_OUTPUT_PIN_UNAVAILABLE = 10,
+  COUNT = 11
 };
 
 void reset();

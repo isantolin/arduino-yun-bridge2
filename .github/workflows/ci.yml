@@ -204,13 +204,6 @@ jobs:
         run: |
           bazel mod deps --lockfile_mode=update
           bazel mod deps --lockfile_mode=error
-      - name: Archive resolved per-run Bzlmod lockfile
-        uses: actions/upload-artifact@v7
-        with:
-          name: bazel-module-lockfile-resolved
-          path: MODULE.bazel.lock
-          if-no-files-found: error
-          retention-days: 90
       - name: Download canonical generated protocol sources
         uses: actions/download-artifact@v8
         with:

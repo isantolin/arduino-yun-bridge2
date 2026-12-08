@@ -2,6 +2,27 @@ load("@rules_cc//cc:defs.bzl", "cc_library")
 
 package(default_visibility = ["//visibility:public"])
 
+# toolchains_avr 0.1.2 leaves preprocess-assemble (.S) bound to DUMMY_GCC_TOOL.
+# Assemble wiring_pulse.S explicitly with the active C toolchain compiler.
+genrule(
+    name = "wiring_pulse_asm",
+    srcs = [
+        "cores/arduino/wiring_pulse.S",
+    ] + glob([
+        "cores/arduino/**/*.h",
+        "variants/mega/**/*.h",
+    ]),
+    outs = ["wiring_pulse_asm.o"],
+    cmd = (
+        "$(CC) $(CC_FLAGS) -x assembler-with-cpp " +
+        "-DARDUINO=10819 -DARDUINO_ARCH_AVR -DARDUINO_AVR_MEGA2560 " +
+        "-I$$(dirname $(location cores/arduino/wiring_pulse.S)) " +
+        "-I$$(dirname $(location variants/mega/pins_arduino.h)) " +
+        "-c $(location cores/arduino/wiring_pulse.S) -o $@"
+    ),
+    toolchains = ["@bazel_tools//tools/cpp:current_cc_toolchain"],
+)
+
 # Official ArduinoCore-avr 1.8.8 for the ATmega2560. USB-only sources and the
 # Arduino heap allocator override are excluded from the Bridge firmware.
 cc_library(
@@ -22,7 +43,7 @@ cc_library(
         "cores/arduino/wiring.c",
         "cores/arduino/wiring_analog.c",
         "cores/arduino/wiring_digital.c",
-        "cores/arduino/wiring_pulse.S",
+        ":wiring_pulse_asm",
         "cores/arduino/wiring_pulse.c",
         "cores/arduino/wiring_shift.c",
     ],

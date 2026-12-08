@@ -4,6 +4,8 @@
 
 #include <stdlib.h>
 
+#include <BridgeFaultInjection.h>
+
 #include <algorithm>
 #include <array>
 
@@ -81,6 +83,13 @@ uint64_t linkBootEpoch() { return 0U; }
 
 bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
   if (out.size() != rpc::RPC_HANDSHAKE_NONCE_LENGTH) return false;
+  // Host-only fault injection exercises the firmware's fail-closed handshake
+  // path without changing AVR or ESP32 nonce providers.
+  if (bridge::test::fault::consume(
+          bridge::test::fault::FaultPoint::BRIDGE_NONCE_READ_FAIL)) {
+    rpc::security::secure_zero(out);
+    return false;
+  }
   static uint64_t handshakes = 0U;
   static_assert(rpc::RPC_HANDSHAKE_NONCE_LENGTH == sizeof(uint64_t) * 2U);
   std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> counter_block{};

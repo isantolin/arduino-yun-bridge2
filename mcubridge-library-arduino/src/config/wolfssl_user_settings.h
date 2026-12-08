@@ -46,6 +46,7 @@
 #define NO_OLD_POLY1305 1
 #define NO_ERROR_STRINGS
 #define NO_WOLFSSL_MEMORY
+#define WC_NO_HARDEN
 #define WC_NO_ASYNC
 #define NO_CODING
 #define NO_CERTS

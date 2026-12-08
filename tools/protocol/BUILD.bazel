@@ -85,8 +85,9 @@ pwpb_rpc_proto_library(
     deps = [":gateway_control_proto"],
 )
 
-# Generate Python *_pb2.py and *_pb2.pyi with protoc 28.3 so the generated
-# stubs match the pinned protobuf==5.28.3 runtime required by pigweed==0.0.24.
+# Generate Python *_pb2.py and a FileDescriptorSet with protoc 28.3 so the
+# generated modules match the pinned protobuf==5.28.3 runtime required by
+# pigweed==0.0.24, while mypy-protobuf emits strict .pyi stubs from the set.
 genrule(
     name = "protocol_py_proto",
     srcs = [
@@ -98,15 +99,12 @@ genrule(
     ],
     outs = [
         "config_schema_pb2.py",
-        "config_schema_pb2.pyi",
         "mcu_wire_pb2.py",
-        "mcu_wire_pb2.pyi",
         "cloud_gateway_pb2.py",
-        "cloud_gateway_pb2.pyi",
         "gateway/gateway_control_pb2.py",
-        "gateway/gateway_control_pb2.pyi",
+        "protocol_descriptor_set.pb",
     ],
-    cmd = "$(location @protoc_28_3//:protoc) -Itools/protocol -I$$(dirname $(location @protoc_28_3//:protoc))/../include --python_out=$(RULEDIR) --pyi_out=$(RULEDIR) $(location config_schema.proto) $(location mcu_wire.proto) $(location cloud_gateway.proto) $(location gateway/gateway_control.proto)",
+    cmd = "$(location @protoc_28_3//:protoc) -Itools/protocol -I$$(dirname $(location @protoc_28_3//:protoc))/../include --python_out=$(RULEDIR) --descriptor_set_out=$(RULEDIR)/protocol_descriptor_set.pb --include_imports --include_source_info $(location config_schema.proto) $(location mcu_wire.proto) $(location cloud_gateway.proto) $(location gateway/gateway_control.proto)",
     tools = ["@protoc_28_3//:protoc"],
 )
 

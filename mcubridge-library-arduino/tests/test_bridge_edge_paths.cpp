@@ -337,29 +337,31 @@ TEST_F(BridgeEdgePathsFixture, HdlcTransmitPathGuardsAndEncodesFrames) {
   reset_bridge_core(Bridge, stream);
   auto& ba = TestAccessor::create(Bridge);
   const std::array<uint8_t, 3> payload = {0x11U, 0x22U, 0x33U};
+  const auto payload_view =
+      pw::span<const uint8_t>(payload.data(), payload.size());
 
   // An unauthenticated session writes an ordinary upstream HDLC frame.
-  EXPECT_TRUE(ba.invokeWriteHdlcFrame(1U, payload));
+  EXPECT_TRUE(ba.invokeWriteHdlcFrame(1U, payload_view));
   EXPECT_GT(stream.tx_buf.len, 0U);
 
   // Explicit plaintext responses bypass AEAD even with a shared secret.
   reset_bridge_core(Bridge, stream, 0U, "shared-key");
   auto& authenticated = TestAccessor::create(Bridge);
-  EXPECT_TRUE(authenticated.invokeWriteHdlcFrame(1U, payload, true));
+  EXPECT_TRUE(authenticated.invokeWriteHdlcFrame(1U, payload_view, true));
 
   // The authenticated route fails closed until session keys are available.
-  EXPECT_FALSE(authenticated.invokeWriteHdlcFrame(1U, payload));
+  EXPECT_FALSE(authenticated.invokeWriteHdlcFrame(1U, payload_view));
   authenticated.setSessionKeysReady(true);
-  EXPECT_TRUE(authenticated.invokeWriteHdlcFrame(1U, payload));
+  EXPECT_TRUE(authenticated.invokeWriteHdlcFrame(1U, payload_view));
 
   // Invalid address and exhausted nonce counter are rejected before output.
-  EXPECT_FALSE(authenticated.invokeWriteHdlcFrame(256U, payload));
+  EXPECT_FALSE(authenticated.invokeWriteHdlcFrame(256U, payload_view));
   authenticated.setTxAeadCounter(UINT64_MAX);
-  EXPECT_FALSE(authenticated.invokeWriteHdlcFrame(1U, payload));
+  EXPECT_FALSE(authenticated.invokeWriteHdlcFrame(1U, payload_view));
 
   // A missing transport is rejected before choosing either plaintext or AEAD.
   authenticated.setNullStream();
-  EXPECT_FALSE(authenticated.invokeWriteHdlcFrame(1U, payload, true));
+  EXPECT_FALSE(authenticated.invokeWriteHdlcFrame(1U, payload_view, true));
 }
 
 TEST_F(BridgeEdgePathsFixture, AeadRpcChannelOutputCoversPlainAndEncryptedSends) {
@@ -367,7 +369,9 @@ TEST_F(BridgeEdgePathsFixture, AeadRpcChannelOutputCoversPlainAndEncryptedSends)
   reset_bridge_core(Bridge, stream);
   auto& plain = TestAccessor::create(Bridge);
   const std::array<uint8_t, 3> packet = {0xA1U, 0xB2U, 0xC3U};
-  EXPECT_TRUE(plain.invokeChannelSend(pw::as_bytes(pw::span(packet))).ok());
+  const auto packet_view =
+      pw::span<const uint8_t>(packet.data(), packet.size());
+  EXPECT_TRUE(plain.invokeChannelSend(pw::as_bytes(packet_view)).ok());
   EXPECT_GT(stream.tx_buf.len, 0U);
 
   reset_bridge_core(Bridge, stream, 0U, "shared-key");
@@ -375,7 +379,7 @@ TEST_F(BridgeEdgePathsFixture, AeadRpcChannelOutputCoversPlainAndEncryptedSends)
   authenticated.setSessionKeysReady(true);
   stream.tx_buf.clear();
   EXPECT_TRUE(
-      authenticated.invokeChannelSend(pw::as_bytes(pw::span(packet))).ok());
+      authenticated.invokeChannelSend(pw::as_bytes(packet_view)).ok());
   EXPECT_GT(stream.tx_buf.len, 0U);
 }
 
@@ -386,7 +390,8 @@ TEST_F(BridgeEdgePathsFixture, SerialTaskConsumesDecodedUartInput) {
 
   const std::array<uint8_t, 2> payload = {0x11U, 0x22U};
   std::array<uint8_t, 64> frame = {};
-  const size_t length = TestHdlc::encodeUIFrame(0x99U, payload, frame);
+  const size_t length = TestHdlc::encodeUIFrame(
+      0x99U, pw::span<const uint8_t>(payload.data(), payload.size()), frame);
   ASSERT_GT(length, 0U);
   stream.feed(frame.data(), length);
   EXPECT_EQ(length, static_cast<size_t>(stream.available()));
@@ -423,6 +428,13 @@ TEST_F(BridgeEdgePathsFixture, FsmStartupHandshakeAndBaudrateTransitions) {
   EXPECT_EQ(bridge::fsm::StateId::CHANGING_BAUDRATE, fsm.state());
   fsm.receive(bridge::fsm::Event::kBaudrateApplied);
   EXPECT_EQ(bridge::fsm::StateId::SYNCHRONIZED, fsm.state());
+
+  fsm.receive(bridge::fsm::Event::kEnterBootloader);
+  EXPECT_EQ(bridge::fsm::StateId::ENTERING_BOOTLOADER, fsm.state());
+  fsm.receive(bridge::fsm::Event::kTimeout);
+  EXPECT_EQ(bridge::fsm::StateId::FAULT, fsm.state());
+  fsm.receive(bridge::fsm::Event::kReset);
+  EXPECT_EQ(bridge::fsm::StateId::UNSYNCHRONIZED, fsm.state());
 }
 
 TEST_F(BridgeEdgePathsFixture, MutableHdlcFrameViewAliasesDecoderStorage) {

@@ -373,9 +373,7 @@ def test_check_external_versions_accepts_submodule_pin_based_on_latest_main(tmp_
         fetch_commit=_latest_commit,
         is_commit_descendant=_is_divergent,
     )
-    assert outdated == [
-        (f"{submodule_path} (.gitmodules)", pinned_sha[:8], latest_sha[:8])
-    ]
+    assert outdated == [(f"{submodule_path} (.gitmodules)", pinned_sha[:8], latest_sha[:8])]
 
 
 def test_check_external_versions_reports_native_mechanism_updates(tmp_path: Path) -> None:

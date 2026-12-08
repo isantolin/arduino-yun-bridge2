@@ -62,7 +62,11 @@ markers = [
     "timeout: timeout marker accepted during IDE discovery even when pytest-timeout is absent",
     "xdist_group: mark test to run in an isolated xdist worker group",
 ]
-filterwarnings = ["error", "ignore::pytest.PytestExperimentalApiWarning"]
+filterwarnings = [
+    "error",
+    "ignore::pytest.PytestExperimentalApiWarning",
+    "ignore:DSA is deprecated.*:cryptography.utils.CryptographyDeprecationWarning:asyncssh.*",
+]
 
 [tool.pyright]
 typeCheckingMode = "strict"

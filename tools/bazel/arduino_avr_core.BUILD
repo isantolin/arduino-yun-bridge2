@@ -3,24 +3,36 @@ load("@rules_cc//cc:defs.bzl", "cc_library")
 package(default_visibility = ["//visibility:public"])
 
 # toolchains_avr 0.1.2 leaves preprocess-assemble (.S) bound to DUMMY_GCC_TOOL.
-# Assemble wiring_pulse.S explicitly with the active C toolchain compiler.
+# Stage wiring_pulse.S with a .c extension and pass -x assembler-with-cpp so
+# Bazel routes it through the configured c-compile (avr-gcc) action.
 genrule(
+    name = "wiring_pulse_asm_src",
+    srcs = ["cores/arduino/wiring_pulse.S"],
+    outs = ["wiring_pulse_asm.c"],
+    cmd = "cp $< $@",
+)
+
+cc_library(
     name = "wiring_pulse_asm",
-    srcs = [
-        "cores/arduino/wiring_pulse.S",
-    ] + glob([
+    srcs = [":wiring_pulse_asm_src"],
+    hdrs = glob([
         "cores/arduino/**/*.h",
         "variants/mega/**/*.h",
     ]),
-    outs = ["wiring_pulse_asm.o"],
-    cmd = (
-        "$(CC) $(CC_FLAGS) -x assembler-with-cpp " +
-        "-DARDUINO=10819 -DARDUINO_ARCH_AVR -DARDUINO_AVR_MEGA2560 " +
-        "-I$$(dirname $(location cores/arduino/wiring_pulse.S)) " +
-        "-I$$(dirname $(location variants/mega/pins_arduino.h)) " +
-        "-c $(location cores/arduino/wiring_pulse.S) -o $@"
-    ),
-    toolchains = ["@bazel_tools//tools/cpp:current_cc_toolchain"],
+    includes = [
+        "cores/arduino",
+        "variants/mega",
+    ],
+    defines = [
+        "ARDUINO=10819",
+        "ARDUINO_ARCH_AVR",
+        "ARDUINO_AVR_MEGA2560",
+    ],
+    copts = [
+        "-x",
+        "assembler-with-cpp",
+        "-w",
+    ],
 )
 
 # Official ArduinoCore-avr 1.8.8 for the ATmega2560. USB-only sources and the
@@ -43,7 +55,6 @@ cc_library(
         "cores/arduino/wiring.c",
         "cores/arduino/wiring_analog.c",
         "cores/arduino/wiring_digital.c",
-        ":wiring_pulse_asm",
         "cores/arduino/wiring_pulse.c",
         "cores/arduino/wiring_shift.c",
     ],
@@ -60,6 +71,7 @@ cc_library(
         "ARDUINO_ARCH_AVR",
         "ARDUINO_AVR_MEGA2560",
     ],
+    deps = [":wiring_pulse_asm"],
     copts = ["-w"],
 )
 

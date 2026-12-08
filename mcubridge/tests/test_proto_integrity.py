@@ -490,7 +490,8 @@ def test_codebase_auditor_cli_success(monkeypatch: pytest.MonkeyPatch) -> None:
     result = runner.invoke(app, [])
     error_msg = f"Codebase auditor failed: stdout={result.stdout}, exception={result.exception}"
     assert result.exit_code == 0, error_msg
-    assert "Auditing Protobuf definitions..." in result.stdout
+    if codebase_auditor.shutil.which("buf"):
+        assert "Auditing Protobuf definitions..." in result.stdout
     assert "No violations or shims found!" in result.stdout
 
 
@@ -518,8 +519,10 @@ def test_proto_dispatch_handlers_ssot() -> None:
 
     # ADR-0007 defines cloud authorization and FileSystemService upload.
     # ADR-0008 retires FileSystemService/Write; ADR-0009 removes EepromService.
-    assert len(BridgeService.LOCAL_RPC_HANDLERS) == 20
+    assert len(BridgeService.LOCAL_RPC_HANDLERS) == 18
     assert "rpc.pb.FileSystemService/Write" not in BridgeService.LOCAL_RPC_HANDLERS
+    assert "rpc.pb.EepromService/Read" not in BridgeService.LOCAL_RPC_HANDLERS
+    assert "rpc.pb.EepromService/Write" not in BridgeService.LOCAL_RPC_HANDLERS
     for name, handler_path in BridgeService.LOCAL_RPC_HANDLERS.items():
         assert isinstance(name, str)
         assert name in protocol.BY_NAME

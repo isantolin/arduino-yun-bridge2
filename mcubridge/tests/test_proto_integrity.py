@@ -20,14 +20,14 @@ from tools.audit.codebase_auditor import app, audit_ast_integrity, audit_proto_i
 runner = CliRunner()
 
 
-def test_audit_proto_integrity_clean(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_audit_proto_integrity_clean(mocker: MockerFixture) -> None:
     """SIL-2: Verify canonical mcubridge.proto contains zero dead or abandoned definitions."""
     if not codebase_auditor.shutil.which("buf"):
-        monkeypatch.setattr(codebase_auditor.shutil, "which", lambda cmd: "buf" if cmd == "buf" else None)
-        monkeypatch.setattr(
+        mocker.patch.object(codebase_auditor.shutil, "which", return_value="buf")
+        mocker.patch.object(
             codebase_auditor,
             "run_command",
-            lambda cmd, **_kwargs: subprocess.CompletedProcess(list(cmd), 0, stdout="", stderr=""),
+            return_value=subprocess.CompletedProcess(["buf"], 0, stdout="", stderr=""),
         )
     findings = audit_proto_integrity()
     assert findings == []
@@ -37,7 +37,7 @@ def test_audit_proto_usage_clean() -> None:
     assert audit_proto_usage() == []
 
 
-def test_audit_proto_integrity_catches_buf_violations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_audit_proto_integrity_catches_buf_violations(tmp_path: Path, mocker: MockerFixture) -> None:
     """SIL-2: Verify auditor deterministically catches Protobuf violations using Buf."""
     mock_proto = tmp_path / "invalid.proto"
     content = """syntax = "proto3";
@@ -51,12 +51,12 @@ message InvalidCasing {
     mock_proto.write_text(content, encoding="utf-8")
 
     if not codebase_auditor.shutil.which("buf"):
-        monkeypatch.setattr(codebase_auditor.shutil, "which", lambda cmd: "buf" if cmd == "buf" else None)
-        monkeypatch.setattr(
+        mocker.patch.object(codebase_auditor.shutil, "which", return_value="buf")
+        mocker.patch.object(
             codebase_auditor,
             "run_command",
-            lambda cmd, **_kwargs: subprocess.CompletedProcess(
-                list(cmd),
+            return_value=subprocess.CompletedProcess(
+                ["buf"],
                 1,
                 stdout='invalid.proto:6:10:Field name "BadCamelCaseField" must be lower_snake_case.\n',
                 stderr="",

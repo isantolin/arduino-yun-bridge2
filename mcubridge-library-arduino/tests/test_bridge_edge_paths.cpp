@@ -523,7 +523,8 @@ TEST_F(BridgeEdgePathsFixture, FilesystemSpiFsmEdges) {
 
   bridge::fsm::BridgeFsm fsm;
   fsm.start();
-  fsm.receive(bridge::fsm::EvReset());
+  fsm.receive(bridge::fsm::Event::kReset);
+  EXPECT_EQ(bridge::fsm::StateId::UNSYNCHRONIZED, fsm.state());
   EXPECT_TRUE(Bridge.isSynchronized());
 }
 

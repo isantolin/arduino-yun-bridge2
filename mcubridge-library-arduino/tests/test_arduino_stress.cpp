@@ -84,7 +84,7 @@ TEST(ArduinoStress, BridgeFsmIllegalTransitions) {
   auto& ba = TestAccessor::create(Bridge);
 
   ba.setIdle();
-  ba.trigger(bridge::fsm::EvBaudrateApplied());
+  ba.trigger(bridge::fsm::Event::kBaudrateApplied);
   EXPECT_TRUE(ba.isUnsynchronized());
 }
 

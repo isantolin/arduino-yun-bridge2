@@ -42,12 +42,13 @@ No persistent storage resource is registered automatically on AVR. The EEPROM bo
 
 ```cpp
 #include <array>
+#include <pw_bytes/span.h>
 #include <pw_stream/memory_stream.h>
 #include <pw_transfer/handler.h>
 
 namespace {
 constexpr uint32_t kResourceId = 0x1001;
-std::array<pw::byte, 32> resource_bytes{};
+std::array<pw::ByteSpan::element_type, 32> resource_bytes{};
 pw::stream::MemoryReader resource_reader{
     pw::ConstByteSpan(resource_bytes.data(), resource_bytes.size())};
 pw::transfer::ReadOnlyHandler resource_handler{

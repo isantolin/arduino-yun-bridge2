@@ -91,6 +91,16 @@ TEST_F(BridgeEdgePathsFixture, DispatchValidPayloadHandlersUniqueSeq) {
   feed_rpc_request_msg(ba, kGpioSvc, pw::tokenizer::Hash("SetPinMode"),
                        rpc_pb_PinMode_fields, pin_mode_msg);
 
+  // Valid reads exercise both successful Pigweed GPIO/ADC results.
+  g_arduino_stub_pin_states[13U].value = HIGH;
+  rpc_pb_PinRead pin_read = rpc_pb_PinRead_init_default;
+  pin_read.pin = 13U;
+  feed_rpc_request_msg(ba, kGpioSvc, pw::tokenizer::Hash("DigitalRead"),
+                       rpc_pb_PinRead_fields, pin_read);
+  pin_read.pin = 0U;
+  feed_rpc_request_msg(ba, kGpioSvc, pw::tokenizer::Hash("AnalogRead"),
+                       rpc_pb_PinRead_fields, pin_read);
+
   // 3. DigitalWrite
   rpc_pb_DigitalWrite dwrite_msg = rpc_pb_DigitalWrite_init_default;
   dwrite_msg.pin = 255;
@@ -544,6 +554,26 @@ TEST_F(BridgeEdgePathsFixture, LinkSyncAuthenticationPaths) {
   feed_rpc_request_msg(ba, kSysSvc, pw::tokenizer::Hash("LinkSync"),
                        rpc_pb_LinkSync_fields, sync);
   EXPECT_TRUE(ba.isSynchronized());
+
+  // If the host-side MCU nonce provider fails, the authenticated handshake
+  // fails closed and no session key is left active.
+  reset_bridge_core(Bridge, stream, 0U, "shared-key");
+  auto& nonce_failure = TestAccessor::create(Bridge);
+  rpc_pb_LinkSync nonce_failure_sync = rpc_pb_LinkSync_init_default;
+  memset(nonce_failure_sync.nonce.bytes, 0xCD,
+         rpc::RPC_HANDSHAKE_NONCE_LENGTH);
+  nonce_failure_sync.nonce.size = rpc::RPC_HANDSHAKE_NONCE_LENGTH;
+  nonce_failure.computeHandshakeTag(nonce_failure_sync.nonce.bytes,
+                                    nonce_failure_sync.nonce.size,
+                                    nonce_failure_sync.tag.bytes);
+  nonce_failure_sync.tag.size = rpc::RPC_HANDSHAKE_TAG_LENGTH;
+  bridge::test::fault::enable(
+      bridge::test::fault::FaultPoint::BRIDGE_NONCE_READ_FAIL);
+  feed_rpc_request_msg(nonce_failure, kSysSvc,
+                       pw::tokenizer::Hash("LinkSync"),
+                       rpc_pb_LinkSync_fields, nonce_failure_sync);
+  EXPECT_FALSE(nonce_failure.isSynchronized());
+  EXPECT_FALSE(nonce_failure.isSessionKeysReady());
 
   // An empty tag is never accepted when a shared secret is configured.
   ba.clearSynchronized();

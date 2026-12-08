@@ -34,8 +34,7 @@ build:avr --cxxopt=-fno-rtti
 build:avr --cxxopt=-fno-threadsafe-statics
 build:avr --cxxopt=-fno-use-cxa-atexit
 build:avr --copt=-DPB_CONVERT_DOUBLE_FLOAT=1
-build:avr --cxxopt=-DPW_RPC_ENCODING_BUFFER_SIZE_BYTES=256
-build:avr --cxxopt=-DPW_RPC_DYNAMIC_ALLOCATION=0
+build:avr --@pigweed//pw_rpc:config_override=//mcubridge-library-arduino:pw_rpc_config
 build:avr --@pigweed//pw_assert:backend=@avr_pigweed_port//pw_assert_avr:pw_assert_avr
 build:avr --@pigweed//pw_assert:check_backend=@avr_pigweed_port//pw_assert_avr:pw_assert_avr
 build:avr --@pigweed//pw_assert:backend_impl=@avr_pigweed_port//pw_assert_avr:pw_assert_avr

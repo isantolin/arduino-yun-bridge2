@@ -75,10 +75,7 @@ def test_incremental_build_invalidates_changed_inputs_and_missing_outputs(tmp_pa
     assert not missing_output
 
 
-
-def test_bazel_protocol_outputs_are_staged_for_arduino_cli(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_bazel_protocol_outputs_are_staged_for_arduino_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     proto_dir = tmp_path / "tools" / "protocol"
     proto_dir.mkdir(parents=True)
     generated_root = tmp_path / "bazel-out"

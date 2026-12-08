@@ -25,7 +25,9 @@ from typing import Annotated, Any, Final, cast
 
 import black
 import typer
+from google.protobuf.compiler import plugin_pb2
 from google.protobuf.descriptor import FieldDescriptor
+from google.protobuf.descriptor_pb2 import FileDescriptorSet
 from google.protobuf.json_format import MessageToDict
 from jinja2 import Environment, FileSystemLoader
 from packaging.version import Version
@@ -49,6 +51,31 @@ if MISSING_DEPS:
     for dep in MISSING_DEPS:
         sys.stderr.write(f"  - {dep} (Python)\n")
     sys.exit(1)
+
+
+def _generate_mypy_stubs(descriptor_set_path: Path, proto_dir: Path) -> None:
+    """Generate mypy-protobuf .pyi stubs from a Bazel-produced FileDescriptorSet."""
+    fds = FileDescriptorSet.FromString(descriptor_set_path.read_bytes())
+    req = plugin_pb2.CodeGeneratorRequest(
+        file_to_generate=[
+            "config_schema.proto",
+            "mcu_wire.proto",
+            "cloud_gateway.proto",
+            "gateway/gateway_control.proto",
+        ],
+        proto_file=fds.file,
+    )
+    proc = subprocess.run(
+        [sys.executable, "-m", "mypy_protobuf.main"],
+        input=req.SerializeToString(),
+        capture_output=True,
+        check=True,
+    )
+    resp = plugin_pb2.CodeGeneratorResponse.FromString(proc.stdout)
+    for gen_file in resp.file:
+        out_path = proto_dir / gen_file.name
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(gen_file.content, encoding="utf-8")
 
 
 def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
@@ -86,6 +113,7 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
         "cloud_gateway_pb2.pyi",
         "gateway_control_pb2.py",
         "gateway_control_pb2.pyi",
+        "protocol_descriptor_set.pb",
     }
     discovered: dict[str, Path] = {}
     diagnostic_files: list[Path] = []
@@ -169,6 +197,10 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
         destination.parent.mkdir(parents=True, exist_ok=True)
         if source.resolve() != destination.resolve():
             shutil.copy2(source, destination)
+
+    descriptor_set_path = discovered.get("protocol_descriptor_set.pb")
+    if descriptor_set_path is not None:
+        _generate_mypy_stubs(descriptor_set_path, proto_dir)
 
     required = (
         "config_schema.pb.h", "config_schema.pb.c",

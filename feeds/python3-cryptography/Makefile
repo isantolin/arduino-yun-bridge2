@@ -1,11 +1,11 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=python3-cryptography
-PKG_VERSION:=50.0.2
+PKG_VERSION:=51.0.1
 PKG_RELEASE:=1
 
 PYPI_NAME:=cryptography
-PKG_HASH:=7b46165bb56eb4704e2eaaf86f3c940d19154535d9b0ca7d6d590b04060e00d5
+PKG_HASH:=1f763c5bcb70bd3edcf94ba085ea576de3e1f8ca77703b7c06838a67762d7483
 
 # Se agregaron rust/host y python3-maturin/host
 PKG_BUILD_DEPENDS:=libffi/host rust/host

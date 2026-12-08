@@ -1341,6 +1341,11 @@ TEST_F(BridgeEdgePathsFixture, TestSupportBufferAndRpcCodecBoundaryPaths) {
   EXPECT_FALSE(extract_next_valid_hdlc_frame(input, cursor, decoder,
                                              decoded_frame));
   ASSERT_TRUE(input.append(frame.data(), frame_size));
+  // A malformed byte is skipped before the valid frame is returned.
+  input.clear();
+  const uint8_t malformed_hdlc_byte = 0x01U;
+  ASSERT_TRUE(input.push(malformed_hdlc_byte));
+  ASSERT_TRUE(input.append(frame.data(), frame_size));
   cursor = 0U;
   EXPECT_TRUE(extract_next_valid_hdlc_frame(input, cursor, decoder,
                                             decoded_frame));
@@ -1359,9 +1364,6 @@ TEST_F(BridgeEdgePathsFixture, TestSupportBufferAndRpcCodecBoundaryPaths) {
                     1U, pw::rpc::internal::pwpb::PacketType::REQUEST, 1U, 2U,
                     pw::span<const uint8_t>(), tiny_frame));
   std::array<uint8_t, 64U> hdlc_buffer{};
-  EXPECT_EQ(0U, build_hdlc_rpc_frame(
-                    1U, pw::rpc::internal::pwpb::PacketType::REQUEST, 1U, 2U,
-                    pw::span<const uint8_t>(), tiny_frame));
   EXPECT_GT(build_hdlc_rpc_frame(
                 1U, pw::rpc::internal::pwpb::PacketType::REQUEST, 1U, 2U,
                 pw::span<const uint8_t>(), hdlc_buffer),
@@ -1403,6 +1405,28 @@ TEST_F(BridgeEdgePathsFixture, TestSupportBufferAndRpcCodecBoundaryPaths) {
   ASSERT_TRUE(stream.tx_buf.append(frame.data(), request_frame));
   EXPECT_FALSE(decode_tx_response(stream, rpc_pb_PinMode_fields,
                                   decoded_message));
+
+  // A valid Pigweed RESPONSE reaches Nanopb decoding and updates the output.
+  stream.tx_buf.clear();
+  rpc_pb_PinMode expected_response = rpc_pb_PinMode_init_default;
+  expected_response.pin = 9U;
+  expected_response.mode = rpc_pb_PinModeType_PIN_OUTPUT;
+  std::array<uint8_t, 64U> response_payload{};
+  pb_ostream_t response_stream = pb_ostream_from_buffer(
+      response_payload.data(), response_payload.size());
+  ASSERT_TRUE(pb_encode(&response_stream, rpc_pb_PinMode_fields,
+                        &expected_response));
+  const size_t response_frame = build_hdlc_rpc_frame(
+      1U, pw::rpc::internal::pwpb::PacketType::RESPONSE, 1U, 2U,
+      pw::span<const uint8_t>(response_payload.data(),
+                              response_stream.bytes_written),
+      frame, 1U);
+  ASSERT_GT(response_frame, 0U);
+  ASSERT_TRUE(stream.tx_buf.append(frame.data(), response_frame));
+  EXPECT_TRUE(decode_tx_response(stream, rpc_pb_PinMode_fields,
+                                 decoded_message));
+  EXPECT_EQ(expected_response.pin, decoded_message.pin);
+  EXPECT_EQ(expected_response.mode, decoded_message.mode);
 
   // The test accessor's optional/shared-secret and bounded-subscription paths.
   std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> nonce{};

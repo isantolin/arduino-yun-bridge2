@@ -48,7 +48,7 @@
 #include <pw_tokenizer/tokenize.h>
 
 #include <pw_stream_avr/arduino_stream.h>
-#include <wolfssl.h>
+#include <wolfssl/wolfcrypt/settings.h>
 
 
 // clang-format off

@@ -970,6 +970,42 @@ TEST_F(BridgeEdgePathsFixture, ArchitecturalExtensionsEdgePaths) {
   ba.setSynchronized();
 }
 
+TEST_F(BridgeEdgePathsFixture, HostOutputCapabilityFaultsFailClosed) {
+  // Simulate a board where a numerically valid GPIO cannot be driven as an
+  // output. The host HAL must fall back to input-pullup instead of asserting
+  // output mode or leaving the pin in an unknown state.
+  resetArduinoStubPinStates();
+  bridge::test::fault::enable(
+      bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE);
+  bridge::hal::forceSafeState();
+  EXPECT_EQ(INPUT_PULLUP, g_arduino_stub_pin_states[2U].mode);
+  EXPECT_TRUE(bridge::hal::isValidDigitalOutputPin(2U));
+
+  // The per-pin safety API must fail closed when an output capability check
+  // fails; it must not configure the pin or write an output level.
+  bridge::test::fault::reset();
+  resetArduinoStubPinStates();
+  bridge::test::fault::enable(
+      bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE);
+  bridge::hal::applySafetyPin(
+      9U, bridge::hal::SafetyPinState::SAFE_PIN_HIGH);
+  EXPECT_EQ(0xFF, g_arduino_stub_pin_states[9U].mode);
+  EXPECT_EQ(0xFF, g_arduino_stub_pin_states[9U].value);
+
+  // Safety-pin registration accepts a byte-sized identifier, but entering
+  // safe state must ignore a pin outside the detected board's digital range.
+  bridge::test::fault::reset();
+  BiStream stream;
+  reset_bridge_core(Bridge, stream);
+  Bridge.clearSafetyPins();
+  Bridge.registerSafetyPin(
+      bridge::hal::digitalPinCount(),
+      BridgeClass::SafetyPinState::SAFE_PIN_LOW);
+  Bridge.enterSafeState();
+  EXPECT_FALSE(Bridge.isSynchronized());
+  Bridge.clearSafetyPins();
+}
+
 TEST_F(BridgeEdgePathsFixture, ForceSafeStateUsesCoreBusPinMap) {
   resetArduinoStubPinStates();
   bridge::hal::forceSafeState();

@@ -17,6 +17,7 @@
 #include "BridgeFaultInjection.h"
 #include "BridgeTestInterface.h"
 #include "fsm/bridge_fsm.h"
+#include "hal/hal_internal.h"
 #include "services/Console.h"
 #include "services/DataStore.h"
 #include "services/FileSystem.h"
@@ -653,6 +654,35 @@ TEST_F(BridgeEdgePathsFixture, FaultInjectionHarnessPaths) {
   ba_flow.setSerialTaskXoffSent(true);
   flow.avail = bridge::config::FLOW_CONTROL_XON_THRESHOLD - 1;
   ba_flow.invokeSerialTask();
+}
+
+TEST_F(BridgeEdgePathsFixture, PowerOnSelfTestsFailClosedForStackAndSramFaults) {
+  // A failed stack-boundary check prevents the SRAM probe from running.
+  bridge::test::fault::reset();
+  bridge::test::fault::enable(
+      bridge::test::fault::FaultPoint::BRIDGE_STACK_BOUNDARY_FAIL);
+  EXPECT_FALSE(bridge::hal::internal::run_power_on_self_tests_impl());
+
+  // A valid canary and boundary are insufficient when free stack margin is
+  // below the required threshold.
+  bridge::test::fault::reset();
+  bridge::test::fault::enable(
+      bridge::test::fault::FaultPoint::BRIDGE_LOW_MEMORY);
+  EXPECT_FALSE(bridge::hal::internal::run_power_on_self_tests_impl());
+
+  // Exercise both the primary and complementary SRAM read-back mismatch paths.
+  bridge::test::fault::reset();
+  bridge::test::fault::enable(
+      bridge::test::fault::FaultPoint::BRIDGE_SRAM_PROBE_FAIL);
+  EXPECT_FALSE(bridge::hal::internal::run_power_on_self_tests_impl());
+
+  bridge::test::fault::reset();
+  bridge::test::fault::enable(
+      bridge::test::fault::FaultPoint::BRIDGE_SRAM_COMPLEMENT_FAIL);
+  EXPECT_FALSE(bridge::hal::internal::run_power_on_self_tests_impl());
+
+  bridge::test::fault::reset();
+  EXPECT_TRUE(bridge::hal::internal::run_power_on_self_tests_impl());
 }
 
 TEST_F(BridgeEdgePathsFixture, ArchitecturalExtensionsEdgePaths) {

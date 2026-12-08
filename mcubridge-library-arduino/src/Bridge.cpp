@@ -795,12 +795,17 @@ void BridgeClass::_serialTask() {
   }
 
   const int avail = _stream->available();
-  if (!_hasFlag(FLAG_SERIAL_XOFF) &&
-      avail > bridge::config::FLOW_CONTROL_XOFF_THRESHOLD) {
+  // Arduino Stream::available() is signed. Keep its native type and convert
+  // the fixed uint16 thresholds explicitly; negative sentinel values must not
+  // become large unsigned queue depths.
+  const int xoff_threshold =
+      static_cast<int>(bridge::config::FLOW_CONTROL_XOFF_THRESHOLD);
+  const int xon_threshold =
+      static_cast<int>(bridge::config::FLOW_CONTROL_XON_THRESHOLD);
+  if (!_hasFlag(FLAG_SERIAL_XOFF) && avail > xoff_threshold) {
     _setFlag(FLAG_SERIAL_XOFF, true);
     _sendFlowControl(true);
-  } else if (_hasFlag(FLAG_SERIAL_XOFF) &&
-             avail < bridge::config::FLOW_CONTROL_XON_THRESHOLD) {
+  } else if (_hasFlag(FLAG_SERIAL_XOFF) && avail < xon_threshold) {
     _setFlag(FLAG_SERIAL_XOFF, false);
     _sendFlowControl(false);
   }

@@ -106,9 +106,7 @@ def test_find_qemu_binary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     assert qemu_runner.find_qemu_binary() is None
 
 
-def test_start_qemu_emulator_enables_guest_diagnostics(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_start_qemu_emulator_enables_guest_diagnostics(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: dict[str, Any] = {}
 
     class FakeEmulator:
@@ -130,13 +128,12 @@ def test_start_qemu_emulator_enables_guest_diagnostics(
     flash_image.write_bytes(b"flash")
     monkeypatch.setattr(qemu_runner, "Emulator", FakeEmulator)
     monkeypatch.setattr(qemu_runner, "find_qemu_binary", _mock_find_qemu)
+
     def mock_build_drive_arg(_image: Path, wdir: Path | None = None) -> str:
         _ = (_image, wdir)
         return "-drive file=firmware_flash.bin,if=mtd,format=raw"
 
-    monkeypatch.setattr(
-        qemu_runner, "build_esp32s3_drive_arg", mock_build_drive_arg
-    )
+    monkeypatch.setattr(qemu_runner, "build_esp32s3_drive_arg", mock_build_drive_arg)
 
     emulator, pty_path = qemu_runner.start_qemu_emulator(tmp_path, flash_image)
 

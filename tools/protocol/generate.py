@@ -131,9 +131,7 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
     # execution/download settings), even though the build completed successfully.
     nanopb_query: subprocess.CompletedProcess[str] | None = None
     unresolved_nanopb = {
-        name
-        for name in generated_names - discovered.keys()
-        if name.endswith((".pb.h", ".pb.c", ".rpc.pb.h"))
+        name for name in generated_names - discovered.keys() if name.endswith((".pb.h", ".pb.c", ".rpc.pb.h"))
     }
     artifact_candidates: dict[str, list[Path]] = {}
     if unresolved_nanopb:
@@ -142,9 +140,11 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
                 "bazel",
                 "aquery",
                 "--output=text",
-                "deps(//tools/protocol:config_schema_nanopb) + "
-                "deps(//tools/protocol:mcu_wire_nanopb) + "
-                "deps(//tools/protocol:mcu_wire_nanopb_rpc)",
+                (
+                    "deps(//tools/protocol:config_schema_nanopb) + "
+                    "deps(//tools/protocol:mcu_wire_nanopb) + "
+                    "deps(//tools/protocol:mcu_wire_nanopb_rpc)"
+                ),
             ],
             check=False,
             capture_output=True,
@@ -222,9 +222,7 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
     missing = [proto_dir / name for name in required if not (proto_dir / name).is_file()]
     if missing:
         nanopb_action_outputs = (
-            [line for line in nanopb_query.stdout.splitlines() if ".pb." in line]
-            if nanopb_query is not None
-            else []
+            [line for line in nanopb_query.stdout.splitlines() if ".pb." in line] if nanopb_query is not None else []
         )
         candidate_diagnostics = {
             name: [f"{path} (file={path.is_file()}, exists={path.exists()})" for path in paths]
@@ -782,14 +780,16 @@ def _generation_input_paths(args: Any, proto_path: Path, repo_root: Path) -> lis
         repo_root / "MODULE.bazel",
         *template_paths,
     ]
-    for extra_input in (
-        repo_root / "MODULE.bazel.lock",
-        repo_root / ".bazelrc",
-        repo_root / ".bazelversion",
-        repo_root / "VERSION",
-    ):
-        if extra_input.is_file():
-            input_paths.append(extra_input)
+    input_paths.extend(
+        extra_input
+        for extra_input in (
+            repo_root / "MODULE.bazel.lock",
+            repo_root / ".bazelrc",
+            repo_root / ".bazelversion",
+            repo_root / "VERSION",
+        )
+        if extra_input.is_file()
+    )
 
     unique_paths = list(dict.fromkeys(path.resolve() for path in input_paths))
     missing = [path for path in unique_paths if not path.is_file()]

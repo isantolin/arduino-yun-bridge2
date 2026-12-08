@@ -48,7 +48,14 @@
 #include <pw_tokenizer/tokenize.h>
 
 #include <pw_stream_avr/arduino_stream.h>
+#if defined(__xtensa__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wcpp"
+#endif
 #include <wolfssl/wolfcrypt/settings.h>
+#if defined(__xtensa__)
+#pragma GCC diagnostic pop
+#endif
 
 
 // clang-format off

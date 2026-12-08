@@ -29,7 +29,11 @@ uint8_t rpcArch() { return rpc::RPC_ARCH_SAMD; }
 
 bool isValidDigitalPin(uint32_t pin) { return pin < digitalPinCount(); }
 
-bool isValidDigitalOutputPin(uint32_t pin) { return isValidDigitalPin(pin); }
+bool isValidDigitalOutputPin(uint32_t pin) {
+  return isValidDigitalPin(pin) &&
+         !bridge::test::fault::consume(
+             bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE);
+}
 
 bool hasPhysicalEeprom() { return false; }
 

@@ -98,6 +98,10 @@ TEST_F(BridgeEdgePathsFixture, DispatchValidPayloadHandlersUniqueSeq) {
   pin_read.pin = 13U;
   feed_rpc_request_msg(ba, kGpioSvc, pw::tokenizer::Hash("DigitalRead"),
                        rpc_pb_PinRead_fields, pin_read);
+  // Exercise the inactive result as well as the active path above.
+  g_arduino_stub_pin_states[13U].value = LOW;
+  feed_rpc_request_msg(ba, kGpioSvc, pw::tokenizer::Hash("DigitalRead"),
+                       rpc_pb_PinRead_fields, pin_read);
   pin_read.pin = 0U;
   feed_rpc_request_msg(ba, kGpioSvc, pw::tokenizer::Hash("AnalogRead"),
                        rpc_pb_PinRead_fields, pin_read);

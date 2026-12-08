@@ -1397,7 +1397,7 @@ TEST_F(BridgeEdgePathsFixture, TestSupportBufferAndRpcCodecBoundaryPaths) {
   ByteBuffer<64U> input;
   size_t cursor = 0U;
   pw::hdlc::DecoderBuffer<1024> decoder;
-  pw::hdlc::Frame decoded_frame;
+  std::optional<pw::hdlc::Frame> decoded_frame;
   EXPECT_FALSE(extract_next_valid_hdlc_frame(input, cursor, decoder,
                                              decoded_frame));
   ASSERT_TRUE(input.append(frame.data(), frame_size));
@@ -1441,8 +1441,8 @@ TEST_F(BridgeEdgePathsFixture, TestSupportBufferAndRpcCodecBoundaryPaths) {
   rpc_pb_PinMode pin_mode = rpc_pb_PinMode_init_default;
   pin_mode.pin = 7U;
   pin_mode.mode = rpc_pb_PinModeType_PIN_OUTPUT;
-  EXPECT_EQ(0U, send_rpc_request<rpc_pb_PinMode, 1U>(
-                    ba, 1U, 2U, rpc_pb_PinMode_fields, pin_mode));
+  EXPECT_EQ(0U, (send_rpc_request<rpc_pb_PinMode, 1U>(
+                    ba, 1U, 2U, rpc_pb_PinMode_fields, pin_mode)));
   invoke_rpc_response<rpc_pb_PinMode, 1U>(
       ba, 1U, 2U, rpc_pb_PinMode_fields, pin_mode);
 

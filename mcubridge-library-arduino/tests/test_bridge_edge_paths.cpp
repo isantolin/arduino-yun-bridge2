@@ -362,6 +362,69 @@ TEST_F(BridgeEdgePathsFixture, HdlcTransmitPathGuardsAndEncodesFrames) {
   EXPECT_FALSE(authenticated.invokeWriteHdlcFrame(1U, payload, true));
 }
 
+TEST_F(BridgeEdgePathsFixture, AeadRpcChannelOutputCoversPlainAndEncryptedSends) {
+  BiStream stream;
+  reset_bridge_core(Bridge, stream);
+  auto& plain = TestAccessor::create(Bridge);
+  const std::array<uint8_t, 3> packet = {0xA1U, 0xB2U, 0xC3U};
+  EXPECT_TRUE(plain.invokeChannelSend(pw::as_bytes(pw::span(packet))).ok());
+  EXPECT_GT(stream.tx_buf.len, 0U);
+
+  reset_bridge_core(Bridge, stream, 0U, "shared-key");
+  auto& authenticated = TestAccessor::create(Bridge);
+  authenticated.setSessionKeysReady(true);
+  stream.tx_buf.clear();
+  EXPECT_TRUE(
+      authenticated.invokeChannelSend(pw::as_bytes(pw::span(packet))).ok());
+  EXPECT_GT(stream.tx_buf.len, 0U);
+}
+
+TEST_F(BridgeEdgePathsFixture, SerialTaskConsumesDecodedUartInput) {
+  BiStream stream;
+  reset_bridge_core(Bridge, stream);
+  auto& ba = TestAccessor::create(Bridge);
+
+  const std::array<uint8_t, 2> payload = {0x11U, 0x22U};
+  std::array<uint8_t, 64> frame = {};
+  const size_t length = TestHdlc::encodeUIFrame(0x99U, payload, frame);
+  ASSERT_GT(length, 0U);
+  stream.feed(frame.data(), length);
+  EXPECT_EQ(length, static_cast<size_t>(stream.available()));
+
+  ba.invokeSerialTask();
+  EXPECT_EQ(0, stream.available());
+}
+
+TEST_F(BridgeEdgePathsFixture, FsmStartupHandshakeAndBaudrateTransitions) {
+  bridge::fsm::BridgeFsm fsm;
+
+  // Events received before start are ignored.
+  fsm.receive(bridge::fsm::Event::kTimeout);
+  EXPECT_EQ(bridge::fsm::StateId::STARTUP, fsm.state());
+
+  fsm.start();
+  fsm.receive(bridge::fsm::Event::kEnterBootloader);
+  EXPECT_EQ(bridge::fsm::StateId::STARTUP, fsm.state());
+  fsm.receive(bridge::fsm::Event::kHandshakeFailed);
+  EXPECT_EQ(bridge::fsm::StateId::STARTUP, fsm.state());
+  fsm.receive(bridge::fsm::Event::kReset);
+  EXPECT_EQ(bridge::fsm::StateId::UNSYNCHRONIZED, fsm.state());
+
+  fsm.receive(bridge::fsm::Event::kHandshakeStart);
+  EXPECT_EQ(bridge::fsm::StateId::HANDSHAKE, fsm.state());
+  fsm.receive(bridge::fsm::Event::kHandshakeFailed);
+  EXPECT_EQ(bridge::fsm::StateId::STARTUP, fsm.state());
+  fsm.receive(bridge::fsm::Event::kReset);
+  fsm.receive(bridge::fsm::Event::kHandshakeStart);
+  fsm.receive(bridge::fsm::Event::kHandshakeComplete);
+  EXPECT_EQ(bridge::fsm::StateId::SYNCHRONIZED, fsm.state());
+
+  fsm.receive(bridge::fsm::Event::kBaudrateChange);
+  EXPECT_EQ(bridge::fsm::StateId::CHANGING_BAUDRATE, fsm.state());
+  fsm.receive(bridge::fsm::Event::kBaudrateApplied);
+  EXPECT_EQ(bridge::fsm::StateId::SYNCHRONIZED, fsm.state());
+}
+
 TEST_F(BridgeEdgePathsFixture, MutableHdlcFrameViewAliasesDecoderStorage) {
   BiStream stream;
   reset_bridge_core(Bridge, stream);

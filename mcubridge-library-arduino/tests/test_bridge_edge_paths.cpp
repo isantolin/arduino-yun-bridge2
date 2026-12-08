@@ -332,6 +332,36 @@ TEST_F(BridgeEdgePathsFixture, PacketReceivedSecurityPaths) {
 // The Frame API deliberately exposes const data. The Bridge owns the
 // decoder's mutable storage and can safely recover a mutable view of this
 // frame's payload without copying it or casting away const.
+TEST_F(BridgeEdgePathsFixture, HdlcTransmitPathGuardsAndEncodesFrames) {
+  BiStream stream;
+  reset_bridge_core(Bridge, stream);
+  auto& ba = TestAccessor::create(Bridge);
+  const std::array<uint8_t, 3> payload = {0x11U, 0x22U, 0x33U};
+
+  // An unauthenticated session writes an ordinary upstream HDLC frame.
+  EXPECT_TRUE(ba.invokeWriteHdlcFrame(1U, payload));
+  EXPECT_GT(stream.tx_buf.len, 0U);
+
+  // Explicit plaintext responses bypass AEAD even with a shared secret.
+  reset_bridge_core(Bridge, stream, 0U, "shared-key");
+  auto& authenticated = TestAccessor::create(Bridge);
+  EXPECT_TRUE(authenticated.invokeWriteHdlcFrame(1U, payload, true));
+
+  // The authenticated route fails closed until session keys are available.
+  EXPECT_FALSE(authenticated.invokeWriteHdlcFrame(1U, payload));
+  authenticated.setSessionKeysReady(true);
+  EXPECT_TRUE(authenticated.invokeWriteHdlcFrame(1U, payload));
+
+  // Invalid address and exhausted nonce counter are rejected before output.
+  EXPECT_FALSE(authenticated.invokeWriteHdlcFrame(256U, payload));
+  authenticated.setTxAeadCounter(UINT64_MAX);
+  EXPECT_FALSE(authenticated.invokeWriteHdlcFrame(1U, payload));
+
+  // A missing transport is rejected before choosing either plaintext or AEAD.
+  authenticated.setNullStream();
+  EXPECT_FALSE(authenticated.invokeWriteHdlcFrame(1U, payload, true));
+}
+
 TEST_F(BridgeEdgePathsFixture, MutableHdlcFrameViewAliasesDecoderStorage) {
   BiStream stream;
   reset_bridge_core(Bridge, stream);

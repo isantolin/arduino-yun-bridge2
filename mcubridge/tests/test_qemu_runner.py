@@ -364,6 +364,20 @@ def test_run_qemu_emulation_full_lifecycle(tmp_path: Path, monkeypatch: pytest.M
     assert exec_log.exists()
     assert "Adding SPI flash device" in exec_log.read_text(encoding="utf-8")
 
+    # CI invokes the single-image runner without a log_dir argument. The
+    # configured metrics directory must still receive the failure diagnostics.
+    metrics_dir = tmp_path / "metrics"
+    monkeypatch.setenv("QEMU_METRICS_DIR", str(metrics_dir))
+    assert qemu_runner.run_qemu_emulation(
+        flash_image=fake_img,
+        test_scripts=[],
+        timeout_seconds=5.0,
+        log_dir=None,
+    )
+    metrics_log = metrics_dir / "qemu_execution.log"
+    assert metrics_log.exists()
+    assert "Adding SPI flash device" in metrics_log.read_text(encoding="utf-8")
+
     # Failure to start pw_emu QEMU returns False cleanly.
     def mock_start_error(*_args: Any, **_kwargs: Any) -> tuple[Any, str]:
         raise PwEmuError("qmp handshake failed")

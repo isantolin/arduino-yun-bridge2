@@ -209,6 +209,7 @@ cc_library(
     ] + select({
         ":samd21_target": [],
         ":host_target": [
+            "@avr_pigweed_port//pw_log_avr:pw_log_avr",
             "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr",
             "@avr_pigweed_port//pw_analog_avr:pw_analog_avr",
             "@avr_pigweed_port//pw_spi_avr:pw_spi_avr",
@@ -418,6 +419,7 @@ cc_binary(
     ],
     copts = ESP32_FIRMWARE_COPTS,
     deps = [
+        ":bridge_control_sketch",
         ":bridge_lib",
         "@avr_pigweed_port//:esp32s3_arduino_core",
         "@avr_pigweed_port//:esp32s3_sdkconfig",

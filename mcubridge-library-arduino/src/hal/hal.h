@@ -5,13 +5,16 @@
 #ifndef BRIDGE_HAL_H
 #define BRIDGE_HAL_H
 
-#include <chrono>
-
+// Arduino.h exports function-like min/max/abs/round macros. Remove them before
+// including the C++ standard headers so they cannot corrupt std::chrono
+// declarations when a translation unit included Arduino.h first.
 #include <Arduino.h>
 #undef min
 #undef max
 #undef abs
 #undef round
+
+#include <chrono>
 #include <pw_bytes/span.h>
 #include <pw_status/status.h>
 #include <string_view>

@@ -134,6 +134,17 @@ class TestAccessor : public BridgeClass {
   void clearSynchronized() { _fsm.receive(bridge::fsm::Event::kReset); }
   void clearSharedSecret() { _shared_secret.clear(); }
 
+  bool invokeWriteHdlcFrame(uint64_t address,
+                          pw::span<const uint8_t> data,
+                          bool plaintext = false) {
+    return _writeHdlcFrame(address, data, plaintext);
+  }
+
+  bool invokeWriteEncryptedHdlcFrame(uint64_t address,
+                                     pw::span<const uint8_t> data) {
+    return _writeEncryptedHdlcFrame(address, data);
+  }
+
   void setNullStream() { _stream = nullptr; }
   void setLastRxMs(uint32_t ms) { _last_rx_ms = ms; }
   void invokeSubscriptionTask() { _subscriptionTask(); }

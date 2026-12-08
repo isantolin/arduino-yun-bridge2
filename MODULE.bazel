@@ -5,6 +5,15 @@ module(
 
 bazel_dep(name = "avr_pigweed_port", version = "0.1.0")
 bazel_dep(name = "toolchains_avr", version = "0.1.2", repo_name = "avr")
+
+# The AVR GCC archive contains LTO objects; use GCC's plugin-aware archiver
+# rather than plain avr-ar so Bazel static libraries retain their symbol index.
+single_version_override(
+    module_name = "toolchains_avr",
+    version = "0.1.2",
+    patches = ["//third_party/avr_pigweed_port/patches:toolchains_avr-gcc-ar.patch"],
+    patch_strip = 1,
+)
 bazel_dep(name = "avr_libstdcpp", version = "0.1.0")
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "protobuf", version = "36.2", repo_name = "com_google_protobuf")

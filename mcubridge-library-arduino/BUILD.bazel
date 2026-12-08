@@ -348,6 +348,7 @@ cc_binary(
 cc_library(
     name = "pw_transfer_compile_probe",
     srcs = ["tests/pw_transfer_compile/pw_transfer_compile.cpp"],
+    textual_hdrs = ["tests/pw_transfer_compile/pw_transfer_compile.ino"],
     copts = AVR_FIRMWARE_COPTS,
     deps = [
         ":bridge_lib",
@@ -444,6 +445,7 @@ HOST_TEST_SUITES = [
 pw_cc_test(
     name = "test_bridge_core",
     size = "small",
+    linkstatic = True,
     srcs = ["tests/test_bridge_core.cpp"],
     copts = TEST_COPTS,
     defines = HOST_DEFINES,
@@ -462,6 +464,7 @@ pw_cc_test(
     pw_cc_test(
         name = suite,
         size = "small",
+        linkstatic = True,
         srcs = ["tests/{}.cpp".format(suite)],
         copts = TEST_COPTS,
         defines = HOST_DEFINES,
@@ -480,6 +483,7 @@ pw_cc_test(
 pw_cc_test(
     name = "test_hal_weak_defaults",
     size = "small",
+    linkstatic = True,
     srcs = ["tests/test_hal_weak_defaults.cpp"],
     copts = TEST_COPTS,
     defines = HOST_DEFINES,

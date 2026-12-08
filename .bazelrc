@@ -18,8 +18,6 @@ build --@pigweed//pw_assert:backend_impl=@pigweed//pw_assert_basic:impl
 # Reuse the canonical Arduino host platform so backend selection has one
 # owner for both CI builds and generated compile commands.
 build:arduino_host --platforms=//:arduino_host_platform
-build:arduino_host --@pigweed//pw_log:backend=@avr_pigweed_port//pw_log_avr:pw_log_avr
-build:arduino_host --@pigweed//pw_log:backend_impl=@avr_pigweed_port//pw_log_avr:pw_log_avr_impl
 
 # AVR firmware is implemented by the external AVR port. Keep the root
 # configuration explicit so `bazel build --config=avr @avr_pigweed_port//...`

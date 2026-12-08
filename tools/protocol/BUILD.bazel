@@ -3,7 +3,7 @@ load("@pigweed//pw_protobuf_compiler:pw_proto_filegroup.bzl", "pw_proto_filegrou
 load("@pigweed//pw_protobuf_compiler:pw_proto_library.bzl", "nanopb_proto_library", "nanopb_rpc_proto_library")
 load("@pigweed//pw_protobuf_compiler:pwpb_proto_library.bzl", "pwpb_proto_library")
 load("@pigweed//pw_protobuf_compiler:pwpb_rpc_proto_library.bzl", "pwpb_rpc_proto_library")
-load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -106,6 +106,35 @@ genrule(
     ],
     cmd = "$(location @protoc_28_3//:protoc) -Itools/protocol -I$$(dirname $(location @protoc_28_3//:protoc))/../include --python_out=$(RULEDIR) --descriptor_set_out=$(RULEDIR)/protocol_descriptor_set.pb --include_imports --include_source_info $(location config_schema.proto) $(location mcu_wire.proto) $(location cloud_gateway.proto) $(location gateway/gateway_control.proto)",
     tools = ["@protoc_28_3//:protoc"],
+)
+
+
+# Expose generated Nanopb headers under the Arduino-compatible `protocol/`
+# include prefix without requiring pre-staged copies in the source tree.
+genrule(
+    name = "protocol_header_shims",
+    outs = [
+        "protocol/config_schema.pb.h",
+        "protocol/mcu_wire.pb.h",
+        "protocol/mcu_wire.rpc.pb.h",
+    ],
+    cmd = """
+mkdir -p $(RULEDIR)/protocol
+printf '#include "config_schema.pb.h"\n' > $(RULEDIR)/protocol/config_schema.pb.h
+printf '#include "mcu_wire.pb.h"\n' > $(RULEDIR)/protocol/mcu_wire.pb.h
+printf '#include "mcu_wire.rpc.pb.h"\n' > $(RULEDIR)/protocol/mcu_wire.rpc.pb.h
+""",
+)
+
+cc_library(
+    name = "protocol_headers",
+    hdrs = [":protocol_header_shims"],
+    includes = ["."],
+    deps = [
+        ":config_schema_nanopb",
+        ":mcu_wire_nanopb",
+        ":mcu_wire_nanopb_rpc",
+    ],
 )
 
 cc_binary(

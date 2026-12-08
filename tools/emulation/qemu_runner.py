@@ -132,6 +132,14 @@ def run_qemu_emulation(
         logger.warning("qemu-system-xtensa executable not found")
         return False
 
+    # The CI single-image entrypoint uses --firmware and therefore does not
+    # provide run_hardware_matrix's summary_dir. Preserve daemon/QEMU output
+    # in the configured metrics directory on failures as well as successes.
+    if log_dir is None:
+        metrics_dir = os.environ.get("QEMU_METRICS_DIR")
+        if metrics_dir:
+            log_dir = Path(metrics_dir)
+
     def _drain_boot_log(pty_path: str) -> None:
         boot_output = drain_pty_nonblocking(pty_path, timeout=1.0)[-4096:]
         try:

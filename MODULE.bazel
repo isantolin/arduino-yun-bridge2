@@ -11,7 +11,7 @@ bazel_dep(name = "toolchains_avr", version = "0.1.2", repo_name = "avr")
 single_version_override(
     module_name = "toolchains_avr",
     version = "0.1.2",
-    patches = ["//third_party/avr_pigweed_port/patches:toolchains_avr-gcc-ar.patch"],
+    patches = ["//third_party/avr_pigweed_port/tools/bazel/patches:toolchains_avr-gcc-ar.patch"],
     patch_strip = 1,
 )
 bazel_dep(name = "avr_libstdcpp", version = "0.1.0")

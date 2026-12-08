@@ -439,7 +439,7 @@ cc_binary(
     srcs = [
         "src/BridgeInstance.cpp",
         "src/BridgeControlFirmware.cpp",
-        "@avr_pigweed_port//:esp32s3_arduino_main",
+        "@avr_pigweed_port//:esp32s3_arduino_main_qemu",
     ],
     copts = ESP32_FIRMWARE_COPTS,
     defines = ["BRIDGE_QEMU_UART0=1"],

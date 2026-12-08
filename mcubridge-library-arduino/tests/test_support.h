@@ -15,6 +15,7 @@
 #endif
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <string_view>
 #include <pw_rpc/internal/packet.h>
 #include <pw_span/span.h>
@@ -156,7 +157,8 @@ struct TestHdlc {
 template <size_t N>
 inline bool extract_next_valid_hdlc_frame(
     const ByteBuffer<N>& buffer, size_t& cursor,
-    pw::hdlc::DecoderBuffer<1024>& decoder, pw::hdlc::Frame& out_frame) {
+    pw::hdlc::DecoderBuffer<1024>& decoder,
+    std::optional<pw::hdlc::Frame>& out_frame) {
   while (cursor < buffer.len) {
     auto res = decoder.Process(
         static_cast<pw::ByteSpan::element_type>(buffer.data[cursor++]));

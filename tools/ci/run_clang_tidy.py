@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shlex
@@ -102,7 +103,9 @@ def _add_nanopb_include(entry: dict[str, Any], include_dir: Path) -> None:
         entry["command"] = shlex.join([*command, "-I", str(include_dir)])
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.parse_args(argv)
     requested_clang_tidy = os.environ.get("CLANG_TIDY", "clang-tidy-21")
     clang_tidy = shutil.which(requested_clang_tidy) or shutil.which("clang-tidy")
     if clang_tidy is None:

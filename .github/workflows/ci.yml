@@ -71,9 +71,6 @@ jobs:
             mcubridge/scripts/defaults.sh
             tools/protocol/.mcubridge.proto.hash
           )
-          if [ -f MODULE.bazel.lock ]; then
-            protocol_paths+=(MODULE.bazel.lock)
-          fi
           tar --exclude='__pycache__' --exclude='*.pyc' \
             -czf build/protocol-generated.tar.gz "${protocol_paths[@]}"
       - name: Upload canonical generated protocol sources

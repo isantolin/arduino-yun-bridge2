@@ -168,9 +168,11 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
                 candidates = (
                     execution_root / relative,
                     repo_root / relative,
-                    repo_root / "bazel-bin" / relative.split("/bin/", 1)[-1]
-                    if "/bin/" in relative
-                    else execution_root / relative,
+                    (
+                        repo_root / "bazel-bin" / relative.split("/bin/", 1)[-1]
+                        if "/bin/" in relative
+                        else execution_root / relative
+                    ),
                 )
                 artifact_candidates.setdefault(name, []).extend(candidates)
                 for candidate in candidates:
@@ -203,21 +205,24 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
         _generate_mypy_stubs(descriptor_set_path, proto_dir)
 
     required = (
-        "config_schema.pb.h", "config_schema.pb.c",
-        "mcu_wire.pb.h", "mcu_wire.pb.c", "mcu_wire.rpc.pb.h",
-        "config_schema_pb2.py", "config_schema_pb2.pyi",
-        "mcu_wire_pb2.py", "mcu_wire_pb2.pyi",
-        "cloud_gateway_pb2.py", "cloud_gateway_pb2.pyi",
-        "gateway/gateway_control_pb2.py", "gateway/gateway_control_pb2.pyi",
+        "config_schema.pb.h",
+        "config_schema.pb.c",
+        "mcu_wire.pb.h",
+        "mcu_wire.pb.c",
+        "mcu_wire.rpc.pb.h",
+        "config_schema_pb2.py",
+        "config_schema_pb2.pyi",
+        "mcu_wire_pb2.py",
+        "mcu_wire_pb2.pyi",
+        "cloud_gateway_pb2.py",
+        "cloud_gateway_pb2.pyi",
+        "gateway/gateway_control_pb2.py",
+        "gateway/gateway_control_pb2.pyi",
     )
     missing = [proto_dir / name for name in required if not (proto_dir / name).is_file()]
     if missing:
         nanopb_action_outputs = (
-            [
-                line
-                for line in nanopb_query.stdout.splitlines()
-                if ".pb." in line
-            ]
+            [line for line in nanopb_query.stdout.splitlines() if ".pb." in line]
             if nanopb_query is not None
             else []
         )

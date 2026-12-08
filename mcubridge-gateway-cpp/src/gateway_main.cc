@@ -1340,8 +1340,9 @@ pw::Result<TlsContext> CreateTlsContext(const std::string& certificate,
   wolfSSL_CTX_set_session_cache_mode(context.get(), WOLFSSL_SESS_CACHE_OFF);
   wolfSSL_CTX_set_options(context.get(),
                       WOLFSSL_OP_NO_RENEGOTIATION | WOLFSSL_OP_NO_TICKET);
-  wolfSSL_CTX_set_mode(context.get(), WOLFSSL_MODE_ENABLE_PARTIAL_WRITE |
-                                      WOLFSSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
+  wolfSSL_CTX_set_mode(context.get(),
+                       static_cast<long>(WOLFSSL_MODE_ENABLE_PARTIAL_WRITE) |
+                           static_cast<long>(WOLFSSL_MODE_ACCEPT_MOVING_WRITE_BUFFER));
   wolfSSL_CTX_set_verify(context.get(),
                      WOLFSSL_VERIFY_PEER | WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT,
                      nullptr);

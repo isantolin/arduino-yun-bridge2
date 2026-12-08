@@ -120,9 +120,9 @@ genrule(
     ],
     cmd = """
 mkdir -p $(RULEDIR)/protocol
-printf '#include "config_schema.pb.h"\n' > $(RULEDIR)/protocol/config_schema.pb.h
-printf '#include "mcu_wire.pb.h"\n' > $(RULEDIR)/protocol/mcu_wire.pb.h
-printf '#include "mcu_wire.rpc.pb.h"\n' > $(RULEDIR)/protocol/mcu_wire.rpc.pb.h
+printf '#include <config_schema.pb.h>\n' > $(RULEDIR)/protocol/config_schema.pb.h
+printf '#include <mcu_wire.pb.h>\n' > $(RULEDIR)/protocol/mcu_wire.pb.h
+printf '#include <mcu_wire.rpc.pb.h>\n' > $(RULEDIR)/protocol/mcu_wire.rpc.pb.h
 """,
 )
 

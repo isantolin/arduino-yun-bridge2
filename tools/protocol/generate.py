@@ -714,10 +714,17 @@ def expected_generation_outputs(args: Any, *, repo_root: Path = REPO_ROOT) -> li
         )
 
     explicit_output_dirs = {path.parent for path in explicit_outputs}
+    luci_root = repo_root / "luci-app-mcubridge"
     outputs.extend(
         target
         for _, _, target, _, _ in _template_target_specs(args, repo_root)
-        if target and (target.parent.exists() or target in explicit_outputs or target.parent in explicit_output_dirs)
+        if target
+        and (
+            target.parent.exists()
+            or (luci_root.is_dir() and target.is_relative_to(luci_root))
+            or target in explicit_outputs
+            or target.parent in explicit_output_dirs
+        )
     )
     return list(dict.fromkeys(outputs))
 
@@ -925,9 +932,11 @@ def main(
         "client": context | {"constants": context["client_constants"]},
     }
     explicit_outputs = (args.cpp, args.py, args.py_client)
+    luci_root = REPO_ROOT / "luci-app-mcubridge"
     for template_name, context_name, target_path, executable, is_py in _template_target_specs(args, REPO_ROOT):
         if target_path and (
             target_path.parent.exists()
+            or (luci_root.is_dir() and target_path.is_relative_to(luci_root))
             or target_path in explicit_outputs
             or target_path.parent in {path.parent for path in explicit_outputs if path}
         ):

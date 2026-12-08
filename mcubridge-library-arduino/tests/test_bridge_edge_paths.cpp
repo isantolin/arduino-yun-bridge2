@@ -1304,6 +1304,122 @@ void capture_edge_status(pw::Status s, pw::span<const uint8_t>) {
 }
 }  // namespace
 
+TEST_F(BridgeEdgePathsFixture, TestSupportBufferAndRpcCodecBoundaryPaths) {
+  // Fixed-capacity buffer success, exhaustion, null-source, and invalid-cursor
+  // branches are exercised directly instead of depending on incidental use.
+  ByteBuffer<4> buffer;
+  EXPECT_EQ(0U, buffer.remaining());
+  EXPECT_EQ(-1, buffer.read_byte());
+  EXPECT_EQ(-1, buffer.peek_byte());
+  EXPECT_FALSE(buffer.append(nullptr, 1U));
+
+  const std::array<uint8_t, 4U> bytes = {1U, 2U, 3U, 4U};
+  EXPECT_TRUE(buffer.append(bytes.data(), bytes.size()));
+  EXPECT_FALSE(buffer.append(bytes.data(), 1U));
+  EXPECT_EQ(4U, buffer.remaining());
+  EXPECT_EQ(1, buffer.peek_byte());
+  EXPECT_EQ(1, buffer.read_byte());
+  EXPECT_EQ(3U, buffer.remaining());
+  buffer.pos = buffer.len + 1U;
+  EXPECT_EQ(0U, buffer.remaining());
+  EXPECT_EQ(-1, buffer.peek_byte());
+  EXPECT_EQ(-1, buffer.read_byte());
+
+  // Exercise the Pigweed HDLC writer's bounded-output failure and success.
+  std::array<uint8_t, 2U> tiny_frame{};
+  EXPECT_EQ(0U, TestHdlc::encodeUIFrame(
+                    1U, pw::span<const uint8_t>(bytes), tiny_frame));
+  std::array<uint8_t, 64U> frame{};
+  const size_t frame_size = TestHdlc::encodeUIFrame(
+      1U, pw::span<const uint8_t>(bytes), frame);
+  ASSERT_GT(frame_size, 0U);
+
+  ByteBuffer<64U> input;
+  size_t cursor = 0U;
+  pw::hdlc::DecoderBuffer<1024> decoder;
+  pw::hdlc::Frame decoded_frame;
+  EXPECT_FALSE(extract_next_valid_hdlc_frame(input, cursor, decoder,
+                                             decoded_frame));
+  ASSERT_TRUE(input.append(frame.data(), frame_size));
+  cursor = 0U;
+  EXPECT_TRUE(extract_next_valid_hdlc_frame(input, cursor, decoder,
+                                            decoded_frame));
+
+  // Packet and frame encoders report bounded-buffer failures as length zero.
+  std::array<uint8_t, 64U> packet_buffer{};
+  EXPECT_EQ(0U, build_rpc_packet(
+                    pw::rpc::internal::pwpb::PacketType::REQUEST, 1U, 2U,
+                    pw::span<const uint8_t>(), packet_buffer.data(), 0U));
+  EXPECT_GT(build_rpc_packet(
+                pw::rpc::internal::pwpb::PacketType::REQUEST, 1U, 2U,
+                pw::span<const uint8_t>(), packet_buffer.data(),
+                packet_buffer.size()),
+            0U);
+  EXPECT_EQ(0U, build_hdlc_rpc_frame(
+                    1U, pw::rpc::internal::pwpb::PacketType::REQUEST, 1U, 2U,
+                    pw::span<const uint8_t>(), tiny_frame));
+  EXPECT_EQ(0U, build_hdlc_rpc_frame(
+                    1U, pw::rpc::internal::pwpb::PacketType::REQUEST, 1U, 2U,
+                    pw::span<const uint8_t>(), std::array<uint8_t, 64U>{}));
+
+  // A payload larger than the helper's fixed packet scratch cannot be encoded.
+  BiStream stream;
+  reset_bridge_core(Bridge, stream);
+  auto& ba = TestAccessor::create(Bridge);
+  std::array<uint8_t, 600U> oversized_payload{};
+  EXPECT_EQ(0U, send_hdlc_rpc(
+                    ba, 1U, 2U, oversized_payload,
+                    pw::rpc::internal::pwpb::PacketType::REQUEST));
+
+  rpc_pb_PinMode pin_mode = rpc_pb_PinMode_init_default;
+  pin_mode.pin = 7U;
+  pin_mode.mode = rpc_pb_PinModeType_PIN_OUTPUT;
+  EXPECT_EQ(0U, send_rpc_request<rpc_pb_PinMode, 1U>(
+                    ba, 1U, 2U, rpc_pb_PinMode_fields, pin_mode));
+  invoke_rpc_response<rpc_pb_PinMode, 1U>(
+      ba, 1U, 2U, rpc_pb_PinMode_fields, pin_mode);
+
+  // The decoder must skip both non-RPC payloads and valid non-response RPCs.
+  stream.tx_buf.clear();
+  const std::array<uint8_t, 2U> not_rpc = {0xFFU, 0xFEU};
+  const size_t invalid_packet_frame =
+      TestHdlc::encodeUIFrame(1U, pw::span<const uint8_t>(not_rpc), frame);
+  ASSERT_GT(invalid_packet_frame, 0U);
+  ASSERT_TRUE(stream.tx_buf.append(frame.data(), invalid_packet_frame));
+  rpc_pb_PinMode decoded_message = rpc_pb_PinMode_init_default;
+  EXPECT_FALSE(decode_tx_response(stream, rpc_pb_PinMode_fields,
+                                  decoded_message));
+
+  stream.tx_buf.clear();
+  const size_t request_frame = build_hdlc_rpc_frame(
+      1U, pw::rpc::internal::pwpb::PacketType::REQUEST, 1U, 2U,
+      pw::span<const uint8_t>(), frame);
+  ASSERT_GT(request_frame, 0U);
+  ASSERT_TRUE(stream.tx_buf.append(frame.data(), request_frame));
+  EXPECT_FALSE(decode_tx_response(stream, rpc_pb_PinMode_fields,
+                                  decoded_message));
+
+  // The test accessor's optional/shared-secret and bounded-subscription paths.
+  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> nonce{};
+  std::array<uint8_t, rpc::RPC_HANDSHAKE_TAG_LENGTH> tag{};
+  ba.computeHandshakeTag(nonce.data(), nonce.size(), tag.data());
+  const std::array<uint8_t, 8U> secret = {'t', 'e', 's', 't', '-', 'k', 'e', 'y'};
+  ba.setSharedSecret(secret);
+  ba.computeHandshakeTag(nonce.data(), nonce.size() - 1U, tag.data());
+  ba.computeHandshakeTag(nonce.data(), nonce.size(), tag.data());
+  ba.setSubscriptionActive(999U, true);
+  ba.setSubscriptionLastValue(999U, 1U);
+  ba.setSubscriptionLastReportMs(999U, 1U);
+  EXPECT_EQ(-1, ba.subscriptionLastValueForPin(255U));
+  ba.setIdle();
+
+  // Channel zero is normalized to Pigweed's default channel before processing.
+  pw::rpc::internal::Packet response(
+      pw::rpc::internal::pwpb::PacketType::RESPONSE, 0U, 1U, 2U, 1U,
+      pw::as_bytes(pw::span<const uint8_t>()));
+  ba.invokeRpcResponse(response);
+}
+
 // A subscribed input that rises must be reported and become the new baseline.
 TEST_F(BridgeEdgePathsFixture, PinSubscriptionReportsRisingEdge) {
   BiStream stream;

@@ -21,12 +21,19 @@
 #include <array>
 #include <pw_assert/assert.h>
 #include <pw_span/span.h>
+#if defined(__xtensa__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wcpp"
+#endif
+#include <wolfssl/wolfcrypt/settings.h>
 #include <wolfssl/wolfcrypt/chacha20_poly1305.h>
 #include <wolfssl/wolfcrypt/hmac.h>
 #include <wolfssl/wolfcrypt/kdf.h>
 #include <wolfssl/wolfcrypt/misc.h>
-#include <wolfssl/wolfcrypt/settings.h>
 #include <wolfssl/wolfcrypt/sha256.h>
+#if defined(__xtensa__)
+#pragma GCC diagnostic pop
+#endif
 
 #include "config/bridge_config.h"
 #include "protocol/rpc_protocol.h"

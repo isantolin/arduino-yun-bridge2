@@ -4,6 +4,7 @@ load("@pigweed//pw_protobuf_compiler:pw_proto_library.bzl", "nanopb_proto_librar
 load("@pigweed//pw_protobuf_compiler:pwpb_proto_library.bzl", "pwpb_proto_library")
 load("@pigweed//pw_protobuf_compiler:pwpb_rpc_proto_library.bzl", "pwpb_rpc_proto_library")
 load("@com_google_protobuf//bazel:py_proto_library.bzl", "py_proto_library")
+load("@rules_cc//cc:defs.bzl", "cc_binary")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -105,4 +106,17 @@ py_proto_library(
 py_proto_library(
     name = "gateway_control_py_proto",
     deps = [":gateway_control_proto"],
+)
+
+cc_binary(
+    name = "protocol_nanopb_compile_probe",
+    srcs = ["nanopb_compile_probe.cc"],
+    tags = ["manual"],
+    deps = [
+        ":config_schema_nanopb",
+        ":mcu_wire_nanopb",
+        ":mcu_wire_nanopb_rpc",
+        "@pigweed//pw_assert:backend_impl",
+        "@pigweed//pw_log:backend_impl",
+    ],
 )

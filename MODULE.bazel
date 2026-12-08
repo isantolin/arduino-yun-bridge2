@@ -14,6 +14,11 @@ bazel_dep(name = "rules_cc", version = "0.2.29")
 bazel_dep(name = "rules_oci", version = "2.2.0")
 bazel_dep(name = "rules_pkg", version = "1.0.1")
 
+# Hermetic Python runtime aligned with avr_pigweed_port (esptool_deps targets 3.12).
+python = use_extension("@rules_python//python/extensions:python.bzl", "python")
+python.defaults(python_version = "3.12")
+python.toolchain(python_version = "3.12")
+
 # Pigweed is a single canonical Bzlmod dependency shared with the AVR
 # port. The Bridge root applies the port-owned patches from the checked-out
 # port submodule; no Pigweed source or patch mirror is maintained here.

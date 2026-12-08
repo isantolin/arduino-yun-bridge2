@@ -22,6 +22,62 @@ TEST(FsmMutualAuth, FsmInitialState) {
   EXPECT_TRUE(ba.isUnsynchronized());
 }
 
+TEST(FsmMutualAuth, IgnoresEventsUntilStartedAndUnhandledEvents) {
+  bridge::fsm::BridgeFsm fsm;
+
+  // Events received before start are ignored.
+  EXPECT_FALSE(fsm.is_started());
+  fsm.receive(bridge::fsm::Event::kReset);
+  EXPECT_EQ(bridge::fsm::StateId::STARTUP, fsm.state());
+
+  fsm.start();
+  EXPECT_TRUE(fsm.is_started());
+
+  // STARTUP ignores events that are not reset/failure/timeout.
+  fsm.receive(bridge::fsm::Event::kHandshakeStart);
+  EXPECT_EQ(bridge::fsm::StateId::STARTUP, fsm.state());
+  fsm.receive(bridge::fsm::Event::kTimeout);
+  EXPECT_EQ(bridge::fsm::StateId::FAULT, fsm.state());
+
+  // FAULT ignores everything except reset.
+  fsm.receive(bridge::fsm::Event::kHandshakeStart);
+  EXPECT_EQ(bridge::fsm::StateId::FAULT, fsm.state());
+  fsm.receive(bridge::fsm::Event::kReset);
+  EXPECT_EQ(bridge::fsm::StateId::UNSYNCHRONIZED, fsm.state());
+
+  // UNSYNCHRONIZED ignores events that cannot begin a handshake.
+  fsm.receive(bridge::fsm::Event::kBaudrateApplied);
+  EXPECT_EQ(bridge::fsm::StateId::UNSYNCHRONIZED, fsm.state());
+  fsm.receive(bridge::fsm::Event::kHandshakeStart);
+  EXPECT_EQ(bridge::fsm::StateId::HANDSHAKE, fsm.state());
+
+  // HANDSHAKE ignores events other than completion, reset, failure or timeout.
+  fsm.receive(bridge::fsm::Event::kBaudrateApplied);
+  EXPECT_EQ(bridge::fsm::StateId::HANDSHAKE, fsm.state());
+  fsm.receive(bridge::fsm::Event::kHandshakeComplete);
+  EXPECT_EQ(bridge::fsm::StateId::SYNCHRONIZED, fsm.state());
+
+  // SYNCHRONIZED ignores duplicate completion events.
+  fsm.receive(bridge::fsm::Event::kHandshakeComplete);
+  EXPECT_EQ(bridge::fsm::StateId::SYNCHRONIZED, fsm.state());
+  fsm.receive(bridge::fsm::Event::kBaudrateChange);
+  EXPECT_EQ(bridge::fsm::StateId::CHANGING_BAUDRATE, fsm.state());
+
+  // CHANGING_BAUDRATE ignores events outside its completion/reset/failure/
+  // timeout set and returns to synchronized only on baudrate application.
+  fsm.receive(bridge::fsm::Event::kEnterBootloader);
+  EXPECT_EQ(bridge::fsm::StateId::CHANGING_BAUDRATE, fsm.state());
+  fsm.receive(bridge::fsm::Event::kBaudrateApplied);
+  EXPECT_EQ(bridge::fsm::StateId::SYNCHRONIZED, fsm.state());
+
+  fsm.receive(bridge::fsm::Event::kEnterBootloader);
+  EXPECT_EQ(bridge::fsm::StateId::ENTERING_BOOTLOADER, fsm.state());
+  fsm.receive(bridge::fsm::Event::kHandshakeStart);
+  EXPECT_EQ(bridge::fsm::StateId::ENTERING_BOOTLOADER, fsm.state());
+  fsm.receive(bridge::fsm::Event::kTimeout);
+  EXPECT_EQ(bridge::fsm::StateId::FAULT, fsm.state());
+}
+
 TEST(FsmMutualAuth, MutualAuthSuccess) {
   BiStream stream;
   reset_bridge_core(Bridge, stream);

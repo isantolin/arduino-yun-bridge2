@@ -1358,9 +1358,14 @@ TEST_F(BridgeEdgePathsFixture, TestSupportBufferAndRpcCodecBoundaryPaths) {
   EXPECT_EQ(0U, build_hdlc_rpc_frame(
                     1U, pw::rpc::internal::pwpb::PacketType::REQUEST, 1U, 2U,
                     pw::span<const uint8_t>(), tiny_frame));
+  std::array<uint8_t, 64U> hdlc_buffer{};
   EXPECT_EQ(0U, build_hdlc_rpc_frame(
                     1U, pw::rpc::internal::pwpb::PacketType::REQUEST, 1U, 2U,
-                    pw::span<const uint8_t>(), std::array<uint8_t, 64U>{}));
+                    pw::span<const uint8_t>(), tiny_frame));
+  EXPECT_GT(build_hdlc_rpc_frame(
+                1U, pw::rpc::internal::pwpb::PacketType::REQUEST, 1U, 2U,
+                pw::span<const uint8_t>(), hdlc_buffer),
+            0U);
 
   // A payload larger than the helper's fixed packet scratch cannot be encoded.
   BiStream stream;

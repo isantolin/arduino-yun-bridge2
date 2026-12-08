@@ -333,6 +333,51 @@ def test_nanopb_toolchain_versions_match_pigweed_compatibility_set() -> None:
         assert nanopb_requirement in path.read_text(encoding="utf-8"), str(path)
 
 
+def test_check_external_versions_accepts_submodule_pin_based_on_latest_main(tmp_path: Path) -> None:
+    submodule_path = "third_party/avr_pigweed_port"
+    head_path = tmp_path / ".git" / "modules" / submodule_path / "HEAD"
+    head_path.parent.mkdir(parents=True)
+    latest_sha = "1" * 40
+    pinned_sha = "2" * 40
+    head_path.write_text(pinned_sha, encoding="utf-8")
+    (tmp_path / ".gitmodules").write_text(
+        '[submodule "third_party/avr_pigweed_port"]\\n'
+        "\\tpath = third_party/avr_pigweed_port\\n"
+        "\\turl = https://github.com/isantolin/avr_pigweed_port.git\\n",
+        encoding="utf-8",
+    )
+
+    def _latest_commit(repository: str) -> str:
+        assert repository == "isantolin/avr_pigweed_port"
+        return latest_sha
+
+    def _contains_latest_main(repository: str, ancestor: str, commit: str) -> bool:
+        assert repository == "isantolin/avr_pigweed_port"
+        assert ancestor == latest_sha
+        assert commit == pinned_sha
+        return True
+
+    current = sync_runtime_deps.check_external_versions(
+        tmp_path,
+        fetch_commit=_latest_commit,
+        is_commit_descendant=_contains_latest_main,
+    )
+    assert not current
+
+    def _is_divergent(repository: str, ancestor: str, commit: str) -> bool:
+        _ = (repository, ancestor, commit)
+        return False
+
+    outdated = sync_runtime_deps.check_external_versions(
+        tmp_path,
+        fetch_commit=_latest_commit,
+        is_commit_descendant=_is_divergent,
+    )
+    assert outdated == [
+        (f"{submodule_path} (.gitmodules)", pinned_sha[:8], latest_sha[:8])
+    ]
+
+
 def test_check_external_versions_reports_native_mechanism_updates(tmp_path: Path) -> None:
     (tmp_path / "requirements").mkdir(parents=True)
     (tmp_path / "requirements" / "runtime.toml").write_text(

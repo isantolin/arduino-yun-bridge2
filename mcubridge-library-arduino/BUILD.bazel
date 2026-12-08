@@ -431,6 +431,30 @@ cc_binary(
     target_compatible_with = ["@avr_pigweed_port//platforms:esp32s3"],
 )
 
+# QEMU models the ESP32-S3 UART0 PTY, not the board's USB CDC/JTAG device.
+# Compile a separate test-only firmware entrypoint bound to Serial0; keep the
+# production Nano ESP32 target above on the board's normal Serial selection.
+cc_binary(
+    name = "bridge_firmware_nano_esp32_qemu",
+    srcs = [
+        "src/BridgeInstance.cpp",
+        "src/BridgeControlFirmware.cpp",
+        "@avr_pigweed_port//:esp32s3_arduino_main",
+    ],
+    copts = ESP32_FIRMWARE_COPTS,
+    defines = ["BRIDGE_QEMU_UART0=1"],
+    deps = [
+        ":bridge_control_sketch",
+        ":bridge_lib",
+        "@avr_pigweed_port//:esp32s3_arduino_core",
+    ],
+    additional_linker_inputs = [
+        "@avr_pigweed_port//:esp32s3_sdk_static_libraries",
+        "@avr_pigweed_port//:esp32s3_sdk_linker_inputs",
+    ],
+    target_compatible_with = ["@avr_pigweed_port//platforms:esp32s3"],
+)
+
 HOST_TEST_SUITES = [
     "test_integrated",
     "test_bridge_components",

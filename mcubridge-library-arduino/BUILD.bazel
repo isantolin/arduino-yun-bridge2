@@ -4,6 +4,14 @@ load("@avr//cc:defs.bzl", "avr_cc_binary")
 
 package(default_visibility = ["//visibility:public"])
 
+cc_library(
+    name = "pw_rpc_config",
+    defines = [
+        "PW_RPC_ENCODING_BUFFER_SIZE_BYTES=256",
+        "PW_RPC_DYNAMIC_ALLOCATION=0",
+    ],
+)
+
 config_setting(
     name = "samd21_target",
     constraint_values = ["//platforms:samd21_mcu"],

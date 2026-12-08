@@ -106,6 +106,51 @@ def test_find_qemu_binary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     assert qemu_runner.find_qemu_binary() is None
 
 
+def test_start_qemu_emulator_enables_guest_diagnostics(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: dict[str, Any] = {}
+
+    class FakeEmulator:
+        def __init__(self, wdir: Path, *, config_path: Path) -> None:
+            calls["wdir"] = wdir
+            calls["config_path"] = config_path
+
+        def start(self, **kwargs: Any) -> None:
+            calls["start"] = kwargs
+
+        def get_channel_path(self, channel: str) -> str:
+            calls["channel"] = channel
+            return "/dev/pts/42"
+
+        def cont(self) -> None:
+            calls["continued"] = True
+
+    flash_image = tmp_path / "firmware_flash.bin"
+    flash_image.write_bytes(b"flash")
+    monkeypatch.setattr(qemu_runner, "Emulator", FakeEmulator)
+    monkeypatch.setattr(qemu_runner, "find_qemu_binary", _mock_find_qemu)
+    monkeypatch.setattr(
+        qemu_runner,
+        "build_esp32s3_drive_arg",
+        lambda _image, wdir=None: "-drive file=firmware_flash.bin,if=mtd,format=raw",
+    )
+
+    emulator, pty_path = qemu_runner.start_qemu_emulator(tmp_path, flash_image)
+
+    assert isinstance(emulator, FakeEmulator)
+    assert pty_path == "/dev/pts/42"
+    assert calls["channel"] == "uart0"
+    assert calls["continued"] is True
+    start_args = calls["start"]
+    assert start_args["target"] == "esp32s3"
+    assert start_args["file"] is None
+    assert start_args["pause"] is True
+    assert "-D" in start_args["args"]
+    assert str(tmp_path / "qemu.log") in start_args["args"]
+    assert "-d guest_errors,unimp" in start_args["args"]
+
+
 def _mock_qemu_success(
     flash_image: Path,
     test_scripts: list[Path],

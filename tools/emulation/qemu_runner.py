@@ -6,6 +6,7 @@ from __future__ import annotations
 import functools
 import os
 import shutil
+import shlex
 import subprocess
 from pathlib import Path
 from typing import Annotated
@@ -101,9 +102,19 @@ def start_qemu_emulator(
     drive_arg = build_esp32s3_drive_arg(flash_image, wdir=wdir)
     emu = Emulator(wdir, config_path=PW_EMU_CONFIG_PATH)
     logger.info("Starting QEMU via pw_emu", target=target, flash_image=str(flash_image), uart_channel=QEMU_UART_CHANNEL)
+    # Preserve QEMU's guest-side diagnostics in the same temporary workspace
+    # that pw_emu later copies into the CI execution artifact. This captures
+    # illegal/unimplemented guest operations even when the firmware never
+    # reaches its UART startup banner.
+    qemu_log = wdir / "qemu.log"
+    qemu_args = (
+        f"{drive_arg} -D {shlex.quote(str(qemu_log))} "
+        "-d guest_errors,unimp"
+    )
+
     # Pass file=None so QemuLauncher boots from MTD flash, paused (-S) until QMP resolves the PTY.
     with prepend_to_path(Path(qemu_bin).parent):
-        emu.start(target=target, file=None, pause=True, args=drive_arg)
+        emu.start(target=target, file=None, pause=True, args=qemu_args)
 
     try:
         pty_path = emu.get_channel_path(QEMU_UART_CHANNEL)

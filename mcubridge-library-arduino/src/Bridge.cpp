@@ -536,72 +536,31 @@ BridgeClass::~BridgeClass() {
 pw::Status BridgeClass::AeadRpcChannelOutput::Send(pw::ConstByteSpan packet) {
   if (bridge_._stream == nullptr) return pw::Status::Unavailable();
 
-  const auto send_packet = [this](pw::ConstByteSpan payload) {
-    const pw::Status status = pw::hdlc::RpcChannelOutput::Send(payload);
+  if (bridge_._rpc_plaintext_response || bridge_._shared_secret.empty()) {
+    const pw::Status status = pw::hdlc::RpcChannelOutput::Send(packet);
     if (status.ok()) g_metric_tx_frames.Increment();
     return status;
-  };
-
-  if (bridge_._rpc_plaintext_response || bridge_._shared_secret.empty()) {
-    return send_packet(packet);
   }
 
   constexpr size_t kAeadOverhead =
       rpc::RPC_AEAD_COUNTER_SIZE + rpc::RPC_AEAD_TAG_SIZE;
   if (!bridge_._session_keys_ready) return pw::Status::Unavailable();
-  if (packet.size() >
-          bridge_._rpc_tx_storage.size() - kAeadOverhead ||
+  if (packet.size() > bridge::config::RX_BUFFER_SIZE - kAeadOverhead ||
       bridge_._tx_aead_counter == UINT64_MAX) {
     return pw::Status::ResourceExhausted();
   }
 
-  static_assert(rpc::RPC_AEAD_NONCE_SIZE == 4U + rpc::RPC_AEAD_COUNTER_SIZE);
-  static_assert(rpc::RPC_AEAD_COUNTER_SIZE == sizeof(uint64_t));
-  std::array<uint8_t, rpc::RPC_AEAD_NONCE_SIZE> nonce{};
-  std::array<uint8_t, 1U + rpc::RPC_AEAD_COUNTER_SIZE> aad{};
-  const uint64_t counter = ++bridge_._tx_aead_counter;
-  aad[0] = static_cast<uint8_t>(rpc::RPC_HDLC_ADDRESS_RPC);
-  pw::bytes::CopyInOrder(pw::endian::big, counter, nonce.data() + 4U);
-  std::copy_n(nonce.data() + 4U, rpc::RPC_AEAD_COUNTER_SIZE,
-              aad.data() + 1U);
-
-  size_t envelope_offset = rpc::RPC_AEAD_COUNTER_SIZE;
-  std::copy_n(nonce.data() + 4U, rpc::RPC_AEAD_COUNTER_SIZE,
-              bridge_._rpc_tx_storage.data());
+  // Stream AEAD chunks directly into Pigweed's upstream HDLC encoder. The
+  // wire envelope remains counter || ciphertext || tag, but no full-frame
+  // ciphertext copy is retained in BridgeClass SRAM.
   const auto plaintext = pw::span<const uint8_t>(
       reinterpret_cast<const uint8_t*>(packet.data()), packet.size());
-  const rpc::security::AeadOutputSink sink(
-      [this, &envelope_offset](pw::span<const uint8_t> chunk) {
-        if (chunk.size() >
-            bridge_._rpc_tx_storage.size() - envelope_offset) {
-          return false;
-        }
-        std::copy(chunk.begin(), chunk.end(),
-                  bridge_._rpc_tx_storage.begin() + envelope_offset);
-        envelope_offset += chunk.size();
-        return true;
-      });
-  const bool encrypted = rpc::security::aead_encrypt_chunked(
-      pw::span<const uint8_t>(
-          bridge_._session_aead_keys.data() + rpc::RPC_AEAD_KEY_SIZE,
-          rpc::RPC_AEAD_KEY_SIZE),
-      pw::span<const uint8_t>(nonce.data(), nonce.size()),
-      pw::span<const uint8_t>(aad.data(), aad.size()), plaintext, sink);
-
-  pw::Status status = pw::Status::Unavailable();
-  const size_t envelope_size = packet.size() + kAeadOverhead;
-  if (encrypted && envelope_offset == envelope_size) {
-    const auto wire_packet = pw::as_bytes(pw::span<const uint8_t>(
-        bridge_._rpc_tx_storage.data(), envelope_size));
-    status = send_packet(wire_packet);
+  if (!bridge_._writeEncryptedHdlcFrame(rpc::RPC_HDLC_ADDRESS_RPC,
+                                         plaintext)) {
+    return pw::Status::Unavailable();
   }
-
-  rpc::security::secure_zero(
-      pw::span<uint8_t>(bridge_._rpc_tx_storage.data(),
-                        bridge_._rpc_tx_storage.size()));
-  rpc::security::secure_zero(pw::span<uint8_t>(nonce.data(), nonce.size()));
-  rpc::security::secure_zero(pw::span<uint8_t>(aad.data(), aad.size()));
-  return status;
+  g_metric_tx_frames.Increment();
+  return pw::OkStatus();
 }
 
 void BridgeClass::setStream(Stream& stream) {

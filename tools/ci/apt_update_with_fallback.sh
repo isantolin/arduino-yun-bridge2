@@ -215,6 +215,11 @@ EOF
 
 apt_run_cycle() {
   local status=0
+  # Bootstrap the canonical source file before the first update so transient
+  # archive failures can still use the existing validated mirror fallback.
+  if ! run_priv test -f "$SOURCES_FILE"; then
+    ensure_ubuntu_archive_sources || return 1
+  fi
   apt_update || status=$?
   if (( status != 0 )); then
     return "$status"

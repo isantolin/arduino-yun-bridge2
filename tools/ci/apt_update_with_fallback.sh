@@ -213,10 +213,6 @@ Components: main restricted universe multiverse
 Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 EOF
   fi
-  if ! ubuntu_archive_indexes_available; then
-    echo "::error::Ubuntu archive indexes are still unavailable after restoring the signed source definition."
-    return 1
-  fi
 }
 
 apt_run_cycle() {

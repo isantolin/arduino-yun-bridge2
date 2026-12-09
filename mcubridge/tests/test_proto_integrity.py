@@ -625,19 +625,29 @@ def test_mcu_wire_options_and_telemetry_contract_ssot() -> None:
     options_text = (repo_root / "tools/protocol/mcu_wire.options").read_text(encoding="utf-8")
     parsed_limits: dict[tuple[str, str], int] = {}
     parsed_counts: dict[tuple[str, str], int] = {}
+    parsed_callbacks: set[tuple[str, str]] = set()
     for line in options_text.splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
-        match = re.match(r"^rpc\.pb\.(\w+)\.(\w+)\s+max_(size|count):(\d+)$", stripped)
+        match = re.match(
+            r"^rpc\.pb\.(\w+)\.(\w+)\s+(?:max_(size|count):(\d+)|type:(FT_CALLBACK))$",
+            stripped,
+        )
         assert match is not None, f"Unexpected mcu_wire.options entry: {stripped}"
-        msg_name, field_name, option_kind, value_str = match.groups()
-        value = int(value_str)
-        assert value > 0, f"{option_kind} must be positive for {msg_name}.{field_name}"
+        msg_name, field_name, option_kind, value_str, callback_type = match.groups()
         msg_desc = mcu_wire_pb2.DESCRIPTOR.message_types_by_name.get(msg_name)
         assert msg_desc is not None, f"mcu_wire.options references unknown message: {msg_name}"
         field_desc = msg_desc.fields_by_name.get(field_name)
         assert field_desc is not None, f"mcu_wire.options references unknown field: {msg_name}.{field_name}"
+        if callback_type is not None:
+            assert (msg_name, field_name) == ("DatastorePut", "value")
+            assert field_desc.type == FieldDescriptor.TYPE_BYTES
+            parsed_callbacks.add((msg_name, field_name))
+            continue
+
+        value = int(value_str)
+        assert value > 0, f"{option_kind} must be positive for {msg_name}.{field_name}"
         if option_kind == "size":
             assert field_desc.type in (
                 FieldDescriptor.TYPE_BYTES,
@@ -649,6 +659,8 @@ def test_mcu_wire_options_and_telemetry_contract_ssot() -> None:
                 field_desc.label == FieldDescriptor.LABEL_REPEATED
             ), f"mcu_wire.options max_count applied to non-repeated field: {msg_name}.{field_name}"
             parsed_counts[(msg_name, field_name)] = value
+
+    assert parsed_callbacks == {("DatastorePut", "value")}
 
     assert parsed_limits[("LinkSync", "nonce")] == protocol.HANDSHAKE_NONCE_LENGTH
     assert parsed_limits[("LinkSync", "tag")] == protocol.HANDSHAKE_TAG_LENGTH

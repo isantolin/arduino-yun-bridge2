@@ -59,6 +59,10 @@ AVR_FIRMWARE_LINKOPTS = [
 ]
 
 ESP32_FIRMWARE_COPTS = [
+    # The SDK response files can overwrite board identity macros. Force-include
+    # the canonical Nano ESP32 definitions from the Port's exported tools path.
+    "-include",
+    "nano_esp32_build_config.h",
     "-Wall",
     "-Wextra",
     "-Werror",

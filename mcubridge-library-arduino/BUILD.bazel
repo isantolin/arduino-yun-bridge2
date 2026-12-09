@@ -100,6 +100,21 @@ cc_library(
     includes = ["wolfssl_cfg"],
 )
 
+# Re-export the Port-owned board header through a generated local C++ header
+# so Bazel propagates its include directory to every sandboxed source compile.
+genrule(
+    name = "nano_esp32_build_config_hdr",
+    srcs = ["@avr_pigweed_port//tools/bazel:nano_esp32_build_config.h"],
+    outs = ["nano_esp32_build_config.h"],
+    cmd = "cp $< $@",
+)
+
+cc_library(
+    name = "nano_esp32_build_config",
+    hdrs = [":nano_esp32_build_config_hdr"],
+    includes = ["."],
+)
+
 # Export the Port-owned Nano ESP32 board identity header through a Bazel C++
 # dependency so -include resolves in every sandboxed translation unit.
 genrule(

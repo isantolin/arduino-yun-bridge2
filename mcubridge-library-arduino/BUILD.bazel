@@ -390,6 +390,7 @@ avr_cc_binary(
         "@avr_pigweed_port//:avr_tokenizer_linker_script",
         "@avr_pigweed_port//pw_chrono_avr:pw_chrono_avr_system_clock",
         "@avr_pigweed_port//pw_metric_avr:pw_metric_avr",
+        "@pigweed//pw_assert:backend_impl",
         "@pigweed//pw_assert:assert_backend_impl",
         "@pigweed//pw_assert:check_backend_impl",
         "@pigweed//pw_build:default_link_extra_lib",

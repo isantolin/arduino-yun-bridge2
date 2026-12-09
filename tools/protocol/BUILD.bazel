@@ -134,6 +134,8 @@ cc_library(
         ":config_schema_nanopb",
         ":mcu_wire_nanopb",
         ":mcu_wire_nanopb_rpc",
+        # Export the same Nanopb runtime used by the generated bindings.
+        "@nanopb//:nanopb",
     ],
 )
 

@@ -381,9 +381,8 @@ class BridgeClass {
     uint16_t last_value{0};
     uint32_t last_report_ms{0};
   };
-#if defined(ARDUINO_ARCH_AVR)
-  static_assert(sizeof(PinSubscription) == 12U);
-#endif
+static_assert(sizeof(PinSubscription) == 12U,
+                "PinSubscription layout must remain compact");
   pw::Vector<SafetyPinEntry, bridge::config::MAX_SAFETY_PINS> _safety_pins;
   pw::Vector<PinSubscription, bridge::config::MAX_PIN_SUBSCRIPTIONS>
       _pin_subscriptions;

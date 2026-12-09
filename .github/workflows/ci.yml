@@ -333,11 +333,15 @@ jobs:
           set -euo pipefail
           production_output="$(bazel cquery --config=esp32s3_target --output=files //:bridge_nano_esp32_flash_image)"
           qemu_output="$(bazel cquery --config=esp32s3_target --output=files //:bridge_nano_esp32_qemu_flash_image)"
+          qemu_elf_output="$(bazel cquery --config=esp32s3_target --output=files //mcubridge-library-arduino:bridge_firmware_nano_esp32_qemu)"
           test -n "$production_output" && test -s "$production_output"
           test -n "$qemu_output" && test -s "$qemu_output"
+          test -n "$qemu_elf_output" && test -s "$qemu_elf_output"
+          .toolchains/xtensa-esp-elf/bin/xtensa-esp-elf-readelf -h "$qemu_elf_output" >/dev/null
           mkdir -p build/esp32s3
           install -m 0644 "$production_output" build/esp32s3/firmware_flash.bin
           install -m 0644 "$qemu_output" build/esp32s3/qemu_firmware_flash.bin
+          install -m 0644 "$qemu_elf_output" build/esp32s3/qemu_firmware.elf
       - name: Upload Bazel ESP32-S3 Bridge firmware
         uses: actions/upload-artifact@v7
         with:
@@ -349,7 +353,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: bazel-esp32s3-qemu-bridge-firmware
-          path: build/esp32s3/qemu_firmware_flash.bin
+          path: |
+            build/esp32s3/qemu_firmware_flash.bin
+            build/esp32s3/qemu_firmware.elf
           if-no-files-found: error
           retention-days: 1
 

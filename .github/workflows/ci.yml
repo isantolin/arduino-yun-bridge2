@@ -223,6 +223,25 @@ jobs:
           //mcubridge-library-arduino:bridge_firmware_mega2560
           //mcubridge-library-arduino:pw_transfer_compile_probe
           @avr_pigweed_port//:avr_stdlib_probe_mega2560
+      - name: Export AVR linker memory map for SRAM attribution
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p arduino-logs/bazel
+          map_file="bazel-bin/mcubridge-library-arduino/bridge_firmware_mega2560_bin.map"
+          if [ -s "$map_file" ]; then
+            cp "$map_file" arduino-logs/bazel/bridge_firmware_mega2560_bin.map
+          else
+            echo "::warning::AVR linker map was not produced"
+          fi
+      - name: Upload AVR linker memory map
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bazel-avr-linker-map
+          path: arduino-logs/bazel/bridge_firmware_mega2560_bin.map
+          if-no-files-found: warn
+          retention-days: 3
       - name: Export ELF resource, tokenizer, and stack reports
         run: >-
           tox -e bazel-firmware-reports --

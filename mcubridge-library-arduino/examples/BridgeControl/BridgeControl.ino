@@ -23,6 +23,14 @@
 #endif
 
 void setup() {
+#if defined(BRIDGE_QEMU_UART0)
+  // QEMU drains this pre-daemon marker before attaching the serial daemon.
+  // It distinguishes a guest that never reaches Arduino setup() from a
+  // Bridge startup/POST failure without injecting diagnostics into the
+  // authenticated protocol stream.
+  Serial0.begin(rpc::RPC_DEFAULT_BAUDRATE);
+  Serial0.println("BRIDGE_QEMU_SETUP_ENTERED");
+#endif
   pinMode(LED_BUILTIN, OUTPUT);
   digitalWrite(LED_BUILTIN, LOW);
 
@@ -31,6 +39,11 @@ void setup() {
   // enviado aquí corromperá el stream HDLC y bloqueará la sincronización.
 
   Bridge.begin(rpc::RPC_DEFAULT_BAUDRATE, BRIDGE_SERIAL_SHARED_SECRET);
+#if defined(BRIDGE_QEMU_UART0)
+  if (!Bridge.isPostPassed()) {
+    Serial0.println("BRIDGE_QEMU_POST_OR_BEGIN_FAILED");
+  }
+#endif
 
   Bridge.onStatus(BridgeClass::StatusHandler(
       [](pw::Status status, pw::span<const uint8_t> payload) {

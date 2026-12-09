@@ -150,7 +150,7 @@ def test_start_qemu_emulator_enables_guest_diagnostics(tmp_path: Path, monkeypat
     assert "-m 8M" in start_args["args"]
     assert "-global driver=ssi_psram,property=is_octal,value=true" in start_args["args"]
     assert "-global driver=esp32s3.gpio,property=strap_mode,value=0x04" in start_args["args"]
-    assert "-d guest_errors,unimp" in start_args["args"]
+    assert "-d in_asm,cpu_reset,guest_errors,unimp" in start_args["args"]
 
 
 def _mock_qemu_success(

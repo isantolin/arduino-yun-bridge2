@@ -115,7 +115,9 @@ def start_qemu_emulator(
         f"{drive_arg} -m 8M "
         "-global driver=ssi_psram,property=is_octal,value=true "
         "-global driver=esp32s3.gpio,property=strap_mode,value=0x04 "
-        f"-D {shlex.quote(str(qemu_log))} -d guest_errors,unimp"
+        # Include target assembly and reset-state diagnostics so a boot-time
+        # Xtensa exception can be traced to the guest instruction that preceded it.
+        f"-D {shlex.quote(str(qemu_log))} -d in_asm,cpu_reset,guest_errors,unimp"
     )
 
     # Pass file=None so QemuLauncher boots from MTD flash, paused (-S) until QMP resolves the PTY.

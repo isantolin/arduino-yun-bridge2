@@ -1376,4 +1376,15 @@ TEST(BridgeComponents, GpioHalAndSafetyModeCoverage) {
   Bridge.enterSafeState();
   EXPECT_FALSE(Bridge.isSynchronized());
   Bridge.clearSafetyPins();
+
+  // A valid digital pin may become unavailable as an output between
+  // registration and safe-state application. The HAL must reject that
+  // output transition rather than configuring an unsafe pin.
+  Bridge.registerSafetyPin(4U, BridgeClass::SafetyPinState::SAFE_PIN_LOW);
+  bridge::test::fault::enable(
+      bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE);
+  Bridge.enterSafeState();
+  EXPECT_FALSE(bridge::test::fault::is_enabled(
+      bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE));
+  Bridge.clearSafetyPins();
 }

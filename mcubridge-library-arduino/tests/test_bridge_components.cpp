@@ -86,7 +86,40 @@ TEST(BridgeComponents, DatastoreApi) {
     dummy_val[i] = static_cast<uint8_t>(i);
   }
   DataStore.set("test_k", pw::span<const uint8_t>(dummy_val));
-  EXPECT_GT(stream.tx_buf.len, 0U);
+
+  pw::hdlc::DecoderBuffer<1024> decoder;
+  std::optional<pw::hdlc::Frame> frame;
+  size_t cursor = 0U;
+  bool encoded_value_found = false;
+  const std::array<uint8_t, rpc::MAX_PAYLOAD_SIZE + 2U> expected_value = [] {
+    std::array<uint8_t, rpc::MAX_PAYLOAD_SIZE + 2U> encoded{};
+    encoded[0] = 0x12U;  // DatastorePut.value: bytes field, field number 2.
+    encoded[1] = static_cast<uint8_t>(rpc::MAX_PAYLOAD_SIZE);
+    for (size_t i = 0; i < rpc::MAX_PAYLOAD_SIZE; ++i) {
+      encoded[i + 2U] = static_cast<uint8_t>(i);
+    }
+    return encoded;
+  }();
+
+  while (extract_next_valid_hdlc_frame(stream.tx_buf, cursor, decoder, frame)) {
+    if (!frame || frame->address() != rpc::RPC_HDLC_ADDRESS_RPC) continue;
+    const auto packet = pw::rpc::internal::Packet::FromBuffer(frame->data());
+    if (!packet.ok() ||
+        packet.value().service_id() !=
+            pw::tokenizer::Hash("rpc.pb.DataStoreService") ||
+        packet.value().method_id() != pw::tokenizer::Hash("Put")) {
+      continue;
+    }
+    const auto payload = packet.value().payload();
+    const auto* payload_begin =
+        reinterpret_cast<const uint8_t*>(payload.data());
+    const auto* payload_end = payload_begin + payload.size();
+    encoded_value_found =
+        std::search(payload_begin, payload_end, expected_value.begin(),
+                    expected_value.end()) != payload_end;
+    break;
+  }
+  EXPECT_TRUE(encoded_value_found);
 #endif
   EXPECT_TRUE(Bridge.isSynchronized());
 }
@@ -220,22 +253,37 @@ TEST(BridgeComponents, PackedPinRuntimeModesPreserveOutputState) {
   // boundaries as well as values contained in a single byte.
   constexpr uint8_t kPins[] = {2U, 5U, 10U, 13U};
   for (const uint8_t pin : kPins) {
-    rpc_pb_DigitalWrite write = rpc_pb_DigitalWrite_init_default;
-    write.pin = pin;
-    write.value = 1U;
-    ASSERT_TRUE(BridgeClass::_handleDigitalWrite(write).ok());
-
-    rpc_pb_PinMode output = rpc_pb_PinMode_init_default;
-    output.pin = pin;
-    output.mode = rpc_pb_PinModeType_PIN_OUTPUT;
-    ASSERT_TRUE(BridgeClass::_handleSetPinMode(output).ok());
-    EXPECT_EQ(OUTPUT, g_arduino_stub_pin_states[pin].mode);
+    rpc_pb_PinMode mode = rpc_pb_PinMode_init_default;
+    mode.pin = pin;
+    mode.mode = rpc_pb_PinModeType_PIN_INPUT_PULLUP;
+    ASSERT_TRUE(BridgeClass::_handleSetPinMode(mode).ok());
+    mode.mode = rpc_pb_PinModeType_PIN_OUTPUT;
+    ASSERT_TRUE(BridgeClass::_handleSetPinMode(mode).ok());
     EXPECT_EQ(HIGH, g_arduino_stub_pin_states[pin].value);
 
+    rpc_pb_DigitalWrite write = rpc_pb_DigitalWrite_init_default;
+    write.pin = pin;
     write.value = 0U;
     ASSERT_TRUE(BridgeClass::_handleDigitalWrite(write).ok());
-    ASSERT_TRUE(BridgeClass::_handleSetPinMode(output).ok());
+    ASSERT_TRUE(BridgeClass::_handleSetPinMode(mode).ok());
     EXPECT_EQ(LOW, g_arduino_stub_pin_states[pin].value);
+
+    write.value = 1U;
+    ASSERT_TRUE(BridgeClass::_handleDigitalWrite(write).ok());
+    ASSERT_TRUE(BridgeClass::_handleSetPinMode(mode).ok());
+    EXPECT_EQ(HIGH, g_arduino_stub_pin_states[pin].value);
+
+    rpc_pb_AnalogWrite pwm = rpc_pb_AnalogWrite_init_default;
+    pwm.pin = pin;
+    pwm.value = 0U;
+    ASSERT_TRUE(BridgeClass::_handleAnalogWrite(pwm).ok());
+    ASSERT_TRUE(BridgeClass::_handleSetPinMode(mode).ok());
+    EXPECT_EQ(LOW, g_arduino_stub_pin_states[pin].value);
+
+    pwm.value = 128U;
+    ASSERT_TRUE(BridgeClass::_handleAnalogWrite(pwm).ok());
+    ASSERT_TRUE(BridgeClass::_handleSetPinMode(mode).ok());
+    EXPECT_EQ(HIGH, g_arduino_stub_pin_states[pin].value);
   }
 }
 

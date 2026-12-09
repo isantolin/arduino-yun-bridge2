@@ -1,26 +1,33 @@
 name: Setup Ccache
-description: Cache native C/C++ compilation results across CI runs.
+description: Cache native C/C++ compilation results across CI runs. Ccache is optional; CI remains functional when the runner image has no usable APT sources.
 
 runs:
   using: composite
   steps:
     - name: Install ccache
+      id: install
       shell: bash
       run: |
         if ! command -v ccache >/dev/null 2>&1; then
-          sudo apt-get update
-          sudo apt-get install -y ccache
+          if ! sudo apt-get update || ! sudo apt-get install -y ccache; then
+            echo "::warning::ccache is unavailable (runner package repositories do not provide it); continuing without the optional compiler cache."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
         fi
         ccache --set-config=max_size=1G
         ccache --set-config=compiler_check=content
         echo "CCACHE_DIR=$HOME/.cache/ccache" >> "$GITHUB_ENV"
         echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+        echo "available=true" >> "$GITHUB_OUTPUT"
     - name: Identify native compilers
       id: compiler
+      if: steps.install.outputs.available == 'true'
       shell: bash
       run: |
         echo "version=$(gcc -dumpfullversion -dumpversion)-$(g++ -dumpfullversion -dumpversion)" >> "$GITHUB_OUTPUT"
     - name: Restore native compilation cache
+      if: steps.install.outputs.available == 'true'
       uses: actions/cache@v6
       with:
         path: ~/.cache/ccache
@@ -28,6 +35,7 @@ runs:
         restore-keys: |
           ccache-${{ runner.os }}-${{ runner.arch }}-gcc-
     - name: Enable compiler wrappers
+      if: steps.install.outputs.available == 'true'
       shell: bash
       run: |
         mkdir -p "$RUNNER_TEMP/ccache-bin"

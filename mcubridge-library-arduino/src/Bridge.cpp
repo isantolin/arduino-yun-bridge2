@@ -144,8 +144,54 @@ enum class PinRuntimeMode : uint8_t {
   kPwmHigh,
 };
 
-std::array<PinRuntimeMode, NUM_DIGITAL_PINS + NUM_ANALOG_INPUTS>
-    g_pin_runtime_modes{};
+class PackedPinRuntimeModes {
+ public:
+  static constexpr size_t kPinCount = NUM_DIGITAL_PINS;
+  static constexpr size_t kBitsPerPin = 3U;
+  static constexpr size_t kStorageBytes =
+      (kPinCount * kBitsPerPin + 7U) / 8U;
+
+  void clear() { storage_.fill(0U); }
+
+  PinRuntimeMode get(uint8_t pin) const {
+    const size_t bit_index = static_cast<size_t>(pin) * kBitsPerPin;
+    const size_t byte_index = bit_index / 8U;
+    const uint8_t shift = static_cast<uint8_t>(bit_index % 8U);
+    uint16_t pair = storage_[byte_index];
+    if (shift > 5U) {
+      pair |= static_cast<uint16_t>(storage_[byte_index + 1U]) << 8U;
+    }
+    return static_cast<PinRuntimeMode>((pair >> shift) & 0x07U);
+  }
+
+  void set(uint8_t pin, PinRuntimeMode mode) {
+    const size_t bit_index = static_cast<size_t>(pin) * kBitsPerPin;
+    const size_t byte_index = bit_index / 8U;
+    const uint8_t shift = static_cast<uint8_t>(bit_index % 8U);
+    uint16_t pair = storage_[byte_index];
+    if (shift > 5U) {
+      pair |= static_cast<uint16_t>(storage_[byte_index + 1U]) << 8U;
+    }
+    const uint16_t mask = static_cast<uint16_t>(0x07U << shift);
+    const uint16_t value =
+        static_cast<uint16_t>(static_cast<uint8_t>(mode) & 0x07U) << shift;
+    pair = static_cast<uint16_t>((pair & static_cast<uint16_t>(~mask)) |
+                                 value);
+    storage_[byte_index] = static_cast<uint8_t>(pair & 0xFFU);
+    if (shift > 5U) {
+      storage_[byte_index + 1U] = static_cast<uint8_t>(pair >> 8U);
+    }
+  }
+
+ private:
+  std::array<uint8_t, kStorageBytes> storage_{};
+};
+
+static_assert(static_cast<uint8_t>(PinRuntimeMode::kPwmHigh) < 8U);
+static_assert(sizeof(PackedPinRuntimeModes) ==
+              (NUM_DIGITAL_PINS * 3U + 7U) / 8U);
+
+PackedPinRuntimeModes g_pin_runtime_modes{};
 
 bool isValidDigitalPin(uint32_t pin) {
 return bridge::hal::isValidDigitalPin(pin);
@@ -159,21 +205,21 @@ void resetPinRuntimeModesToSafeState() {
   for (uint16_t index = 0; index < bridge::hal::digitalPinCount(); ++index) {
     const uint8_t pin = static_cast<uint8_t>(index);
     if (pin == PIN_SPI_SS) {
-      g_pin_runtime_modes[pin] = PinRuntimeMode::kOutputHigh;
+      g_pin_runtime_modes.set(pin, PinRuntimeMode::kOutputHigh);
     } else if (pin == PIN_SPI_SCK || pin == PIN_SPI_MOSI) {
-      g_pin_runtime_modes[pin] = PinRuntimeMode::kOutputLow;
+      g_pin_runtime_modes.set(pin, PinRuntimeMode::kOutputLow);
     } else if (pin == PIN_SPI_MISO) {
-      g_pin_runtime_modes[pin] = PinRuntimeMode::kInput;
+      g_pin_runtime_modes.set(pin, PinRuntimeMode::kInput);
     } else if (pin == PIN_WIRE_SDA || pin == PIN_WIRE_SCL) {
-      g_pin_runtime_modes[pin] = PinRuntimeMode::kInputPullup;
+      g_pin_runtime_modes.set(pin, PinRuntimeMode::kInputPullup);
     } else if (pin < 2U) {
       // HAL deliberately leaves the supervisor UART pins unchanged.
       continue;
     } else if constexpr (bridge::config::SAFE_START_PINS_ENABLED) {
 if (!bridge::hal::isValidDigitalOutputPin(pin)) continue;
-      g_pin_runtime_modes[pin] = PinRuntimeMode::kOutputLow;
+      g_pin_runtime_modes.set(pin, PinRuntimeMode::kOutputLow);
     } else {
-      g_pin_runtime_modes[pin] = PinRuntimeMode::kInputPullup;
+      g_pin_runtime_modes.set(pin, PinRuntimeMode::kInputPullup);
     }
   }
 }
@@ -186,17 +232,17 @@ if ((state == bridge::hal::SafetyPinState::SAFE_PIN_LOW ||
       !isValidDigitalOutputPin(pin)) return;
   switch (state) {
     case bridge::hal::SafetyPinState::SAFE_PIN_LOW:
-      g_pin_runtime_modes[pin] = PinRuntimeMode::kOutputLow;
+      g_pin_runtime_modes.set(pin, PinRuntimeMode::kOutputLow);
       break;
     case bridge::hal::SafetyPinState::SAFE_PIN_HIGH:
-      g_pin_runtime_modes[pin] = PinRuntimeMode::kOutputHigh;
+      g_pin_runtime_modes.set(pin, PinRuntimeMode::kOutputHigh);
       break;
     case bridge::hal::SafetyPinState::SAFE_PIN_INPUT_PULLUP:
-      g_pin_runtime_modes[pin] = PinRuntimeMode::kInputPullup;
+      g_pin_runtime_modes.set(pin, PinRuntimeMode::kInputPullup);
       break;
     case bridge::hal::SafetyPinState::SAFE_PIN_INPUT:
     default:
-      g_pin_runtime_modes[pin] = PinRuntimeMode::kInput;
+      g_pin_runtime_modes.set(pin, PinRuntimeMode::kInput);
       break;
   }
 }
@@ -583,8 +629,7 @@ void BridgeClass::_initializeRuntime() {
   _handshake_timer.Cancel();
   _pending_baudrate = 0U;
 
-  std::fill(g_pin_runtime_modes.begin(), g_pin_runtime_modes.end(),
-            PinRuntimeMode::kInput);
+  g_pin_runtime_modes.clear();
   _initObservers();
   _state_flags = 0U;
   _clearLinkSession();
@@ -1126,17 +1171,17 @@ pw::Status BridgeClass::_handleSetPinMode(const rpc_pb_PinMode& m) {
   switch (m.mode) {
     case rpc_pb_PinModeType_PIN_INPUT: {
       pw::digital_io::ArduinoDigitalIn input(pin, false);
-      g_pin_runtime_modes[pin] = PinRuntimeMode::kInput;
+      g_pin_runtime_modes.set(pin, PinRuntimeMode::kInput);
       return input.Enable();
     }
     case rpc_pb_PinModeType_PIN_INPUT_PULLUP: {
       pw::digital_io::ArduinoDigitalIn input(pin, true);
-      g_pin_runtime_modes[pin] = PinRuntimeMode::kInputPullup;
+      g_pin_runtime_modes.set(pin, PinRuntimeMode::kInputPullup);
       return input.Enable();
     }
     case rpc_pb_PinModeType_PIN_OUTPUT: {
 if (!isValidDigitalOutputPin(m.pin)) return pw::Status::InvalidArgument();
-      const PinRuntimeMode previous_mode = g_pin_runtime_modes[pin];
+      const PinRuntimeMode previous_mode = g_pin_runtime_modes.get(pin);
       const bool initial_active =
           previous_mode == PinRuntimeMode::kInputPullup ||
           previous_mode == PinRuntimeMode::kOutputHigh ||
@@ -1144,8 +1189,8 @@ if (!isValidDigitalOutputPin(m.pin)) return pw::Status::InvalidArgument();
       pw::digital_io::ArduinoDigitalOut output(
           pin, initial_active ? pw::digital_io::State::kActive
                               : pw::digital_io::State::kInactive);
-      g_pin_runtime_modes[pin] = initial_active ? PinRuntimeMode::kOutputHigh
-                                                : PinRuntimeMode::kOutputLow;
+      g_pin_runtime_modes.set(pin, initial_active ? PinRuntimeMode::kOutputHigh
+                                                : PinRuntimeMode::kOutputLow);
       return output.Enable();
     }
     default:
@@ -1160,8 +1205,7 @@ pw::Status BridgeClass::_handleDigitalWrite(const rpc_pb_DigitalWrite& m) {
   pw::digital_io::ArduinoDigitalOut output(
       pin, active ? pw::digital_io::State::kActive
                   : pw::digital_io::State::kInactive);
-  g_pin_runtime_modes[pin] =
-      active ? PinRuntimeMode::kOutputHigh : PinRuntimeMode::kOutputLow;
+  g_pin_runtime_modes.set(pin, active ? PinRuntimeMode::kOutputHigh : PinRuntimeMode::kOutputLow);
   return output.Enable();
 }
 
@@ -1174,8 +1218,7 @@ pw::Status BridgeClass::_handleAnalogWrite(const rpc_pb_AnalogWrite& m) {
   // Pigweed pw_analog models ADC inputs only; Arduino PWM remains the
   // platform-owned output peripheral until an upstream PWM API exists.
   bridge::hal::writePwm(pin, duty);
-  g_pin_runtime_modes[pin] =
-      duty == 0U ? PinRuntimeMode::kPwmLow : PinRuntimeMode::kPwmHigh;
+  g_pin_runtime_modes.set(pin, duty == 0U ? PinRuntimeMode::kPwmLow : PinRuntimeMode::kPwmHigh);
   return pw::OkStatus();
 }
 
@@ -1208,7 +1251,7 @@ void BridgeClass::_handlePinSubscribe(
         return;
       }
       _pin_subscriptions.push_back(
-          {static_cast<uint8_t>(m.pin), 0, 0, 0, 0, 0, false});
+          {static_cast<uint8_t>(m.pin), 0, 0, 0, 0, 0});
       it = _pin_subscriptions.end() - 1;
     }
 
@@ -1218,22 +1261,18 @@ void BridgeClass::_handlePinSubscribe(
       pw::digital_io::ArduinoDigitalIn input(
           pin, m.mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP);
       (void)input.Enable();
-      g_pin_runtime_modes[pin] = m.mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP
+      g_pin_runtime_modes.set(pin, m.mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP
                                      ? PinRuntimeMode::kInputPullup
-                                     : PinRuntimeMode::kInput;
+                                     : PinRuntimeMode::kInput);
     }
     it->mode = static_cast<uint8_t>(m.mode);
     it->interval_ms = static_cast<uint16_t>(m.interval_ms);
     it->hysteresis = static_cast<uint16_t>(m.hysteresis);
-    it->active = true;
     it->last_report_ms = 0;
   }
 
   _pin_stream_writer.emplace(std::move(writer));
-  const bool any_active = std::any_of(
-      _pin_subscriptions.begin(), _pin_subscriptions.end(),
-      [](const PinSubscription& sub) { return sub.active; });
-  if (!any_active) {
+  if (_pin_subscriptions.empty()) {
     (void)_pin_stream_writer->Finish(pw::OkStatus());
   }
 }
@@ -1320,7 +1359,7 @@ void BridgeClass::_subscriptionTask() {
   if (!isSynchronized()) return;
   const uint32_t now = bridge::hal::nowMillis();
   for (PinSubscription& sub : _pin_subscriptions) {
-    if (!sub.active || now - sub.last_report_ms < sub.interval_ms) continue;
+    if (now - sub.last_report_ms < sub.interval_ms) continue;
     uint16_t val = 0U;
     if (sub.mode == rpc_pb_PinModeType_PIN_INPUT ||
         sub.mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP) {

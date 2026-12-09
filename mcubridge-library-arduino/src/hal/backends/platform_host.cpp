@@ -54,7 +54,13 @@ bool checkStackBoundary() {
       bridge::test::fault::FaultPoint::BRIDGE_STACK_BOUNDARY_FAIL);
 }
 
-StackWatermark getStackWatermark() { return {0U, 0U}; }
+StackWatermark getStackWatermark() {
+  if (bridge::test::fault::consume(
+          bridge::test::fault::FaultPoint::BRIDGE_STACK_WATERMARK_AVAILABLE)) {
+    return {64U, 256U};
+  }
+  return {0U, 0U};
+}
 
 bool runSramScratchProbe() {
   // Bounded stack scratch probe: volatile accesses force real SRAM writes and

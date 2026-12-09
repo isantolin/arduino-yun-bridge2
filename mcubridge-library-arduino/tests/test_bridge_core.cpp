@@ -970,6 +970,49 @@ TEST_F(BridgeCoreFixture, BridgePwMetricServiceGetAndWalk) {
   // unavailable sentinel.
   EXPECT_EQ(static_cast<uint32_t>(-1), get_metrics.stack_used_bytes);
 
+  // Return a real host-side watermark once to cover the available-watermark
+  // branch in refreshMemoryMetrics without changing production HAL behavior.
+  bridge::test::fault::enable(
+      bridge::test::fault::FaultPoint::BRIDGE_STACK_WATERMARK_AVAILABLE);
+  stream.tx_buf.clear();
+  EXPECT_GT(
+      send_hdlc_rpc(ba, pw::tokenizer::Hash("pw.metric.proto.MetricService"),
+                    pw::tokenizer::Hash("Get")),
+      0U);
+
+  DecodedBridgeMetrics available_stack_metrics{};
+  size_t available_stack_stream_packets = 0U;
+  bool available_stack_finish_ok = false;
+  pw::hdlc::DecoderBuffer<1024> available_stack_decoder;
+  for (size_t i = 0; i < stream.tx_buf.len; ++i) {
+    auto frame_res = available_stack_decoder.Process(
+        static_cast<pw::ByteSpan::element_type>(stream.tx_buf.data[i]));
+    if (!frame_res.ok()) continue;
+    const auto& frame = frame_res.value();
+    if (frame.address() != rpc::RPC_HDLC_ADDRESS_RPC) continue;
+    auto pkt_res = pw::rpc::internal::Packet::FromBuffer(frame.data());
+    ASSERT_TRUE(pkt_res.ok());
+    const auto& pkt = pkt_res.value();
+    if (pkt.type() == pw::rpc::internal::pwpb::PacketType::SERVER_STREAM) {
+      ++available_stack_stream_packets;
+      decode_metrics_container(
+          pkt.payload(),
+          static_cast<uint32_t>(
+              pw::metric::proto::pwpb::MetricResponse::Fields::kMetrics),
+          available_stack_metrics);
+    } else if (pkt.type() == pw::rpc::internal::pwpb::PacketType::RESPONSE) {
+      EXPECT_TRUE(pkt.status().ok());
+      available_stack_finish_ok = true;
+    }
+  }
+
+  EXPECT_GE(available_stack_stream_packets, 2U);
+  EXPECT_TRUE(available_stack_finish_ok);
+  EXPECT_EQ(0x3FU, available_stack_metrics.seen_mask);
+  EXPECT_EQ(64U, available_stack_metrics.stack_used_bytes);
+  EXPECT_FALSE(bridge::test::fault::is_enabled(
+      bridge::test::fault::FaultPoint::BRIDGE_STACK_WATERMARK_AVAILABLE));
+
   // 2. Invoke pw.metric.proto.MetricService/Walk (paginated unary).
   stream.tx_buf.clear();
   EXPECT_GT(

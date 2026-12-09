@@ -250,8 +250,7 @@ jobs:
             echo "Recovered linker map from: $map_file"
             wc -c "arduino-logs/bazel/$map_name"
           else
-            echo "::error::AVR linker map was not recoverable from the retained Bazel sandbox"
-            exit 1
+            echo "::warning::AVR linker map was not recoverable; SRAM link failure remains reported by the firmware build step"
           fi
       - name: Upload AVR linker memory map
         if: always()

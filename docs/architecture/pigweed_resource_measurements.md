@@ -102,3 +102,40 @@ The Pigweed `bridge.stack_used_bytes` metric is always present for a stable cros
 
 No measured values are hard-coded in this document. The JSON artifacts from
 the final CI head are the source of truth for the actual build.
+
+
+## AVR Mega 2560 memory optimizations (Bridge PR #177)
+
+The following changes preserve firmware services and wire behavior while reducing
+state storage and transient stack pressure:
+
+- Pin runtime modes are packed at three bits per digital pin. Six runtime states
+  fit in three bits; the storage is now
+  `ceil(NUM_DIGITAL_PINS * 3 / 8)` bytes. On the Mega 2560, with 70 digital pin
+  indices, this changes the table from 86 bytes (70 digital + 16 analog slots)
+  to 27 bytes: 59 bytes less static SRAM. All accesses still validate or iterate
+  the digital-pin range.
+- `PinSubscription` no longer stores an `active` boolean. The vector contains
+  only active subscriptions and a disable request erases the entry. The Mega
+  AVR layout is asserted at 12 bytes per entry instead of 13, saving 8 bytes at
+  the configured eight-entry limit.
+- Nanopb encodes `DatastorePut.value` using an upstream callback over the
+  caller's bounded span. Its existing 64-byte truncation limit is preserved;
+  the fixed 64-byte array is no longer embedded in the local Nanopb request.
+  The callback context remains valid because `pw_rpc` encodes the unary request
+  synchronously during `Put()`.
+- `ProcessRunAsync.command` is assembled directly into Nanopb's final command
+  field. This removes the temporary `pw::InlineString<64>` while retaining the
+  original 64-byte assembled-input check and 60-byte Nanopb field truncation.
+
+RX decoder storage and `pw_transfer` encode storage intentionally remain
+separate. An inbound RPC packet is processed while its bytes still occupy the
+HDLC decoder buffer; processing can synchronously trigger a transfer response
+that uses the transfer encoder. Sharing those buffers would risk corrupting the
+in-flight request.
+
+These figures are compile-time storage deltas, not the final firmware's
+measured SRAM total or stack peak. The exact ELF map, GCC stack-usage records,
+and SimAVR runtime high-water artifact from the new PR head remain the source
+of truth for final before/after numbers. No service, payload limit, test suite,
+security primitive, or persistent boot-epoch behavior is removed.

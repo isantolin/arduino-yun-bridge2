@@ -299,14 +299,16 @@ TEST(BridgeComponents, PinSubscriptionRemovalReleasesStream) {
   subscription.enabled = true;
   EXPECT_GT(send_rpc_request(ba, pw::tokenizer::Hash("rpc.pb.GpioService"),
                              pw::tokenizer::Hash("SubscribePins"),
-                             rpc_pb_PinSubscribeRequest_fields, subscription),
+                             rpc_pb_PinSubscribeRequest_fields, subscription,
+                             1U),
             0U);
   EXPECT_TRUE(Bridge.sendPinEvent(13U, 1U));
 
   subscription.enabled = false;
   EXPECT_GT(send_rpc_request(ba, pw::tokenizer::Hash("rpc.pb.GpioService"),
                              pw::tokenizer::Hash("SubscribePins"),
-                             rpc_pb_PinSubscribeRequest_fields, subscription),
+                             rpc_pb_PinSubscribeRequest_fields, subscription,
+                             2U),
             0U);
   EXPECT_FALSE(Bridge.sendPinEvent(13U, 1U));
 }

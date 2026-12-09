@@ -223,7 +223,7 @@ jobs:
           cache-suffix: bazel-avr-firmware
       - name: Build production Bridge firmware and pw_transfer probe with Bazel
         run: >-
-          bazel build --config=avr
+          bazel build --sandbox_debug --verbose_failures --config=avr
           //mcubridge-library-arduino:bridge_firmware_mega2560
           //mcubridge-library-arduino:pw_transfer_compile_probe
           @avr_pigweed_port//:avr_stdlib_probe_mega2560
@@ -232,11 +232,26 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p arduino-logs/bazel
-          map_file="bazel-bin/mcubridge-library-arduino/bridge_firmware_mega2560_bin.map"
-          if [ -s "$map_file" ]; then
-            cp "$map_file" arduino-logs/bazel/bridge_firmware_mega2560_bin.map
+          map_name="bridge_firmware_mega2560_bin.map"
+          map_file=""
+          for candidate in \
+            "bazel-bin/mcubridge-library-arduino/$map_name" \
+            "bazel-out/k8-fastbuild/bin/mcubridge-library-arduino/$map_name"; do
+            if [ -s "$candidate" ]; then
+              map_file="$candidate"
+              break
+            fi
+          done
+          if [ -z "$map_file" ]; then
+            map_file="$(find "$HOME/.cache/bazel" -type f -name "$map_name" -mmin -30 -print 2>/dev/null | head -n 1 || true)"
+          fi
+          if [ -n "$map_file" ] && [ -s "$map_file" ]; then
+            cp "$map_file" "arduino-logs/bazel/$map_name"
+            echo "Recovered linker map from: $map_file"
+            wc -c "arduino-logs/bazel/$map_name"
           else
-            echo "::warning::AVR linker map was not produced"
+            echo "::error::AVR linker map was not recoverable from the retained Bazel sandbox"
+            exit 1
           fi
       - name: Upload AVR linker memory map
         if: always()

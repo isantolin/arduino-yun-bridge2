@@ -196,10 +196,9 @@ ensure_ubuntu_archive_sources() {
     echo "::error::Cannot determine Ubuntu VERSION_CODENAME; refusing to guess APT suites."
     return 1
   fi
-  source_file="/etc/apt/sources.list.d/mcubridge-ubuntu.sources"
-  if ! run_priv test -f "$source_file"; then
-    echo "::warning::No Ubuntu package indexes were loaded; restoring signed Ubuntu archive sources for $codename."
-    cat <<EOF | run_priv tee "$source_file" >/dev/null
+  source_file="$SOURCES_FILE"
+  echo "::warning::No Ubuntu package indexes were loaded; restoring signed Ubuntu archive sources for $codename."
+  cat <<EOF | run_priv tee "$source_file" >/dev/null
 Types: deb
 URIs: http://archive.ubuntu.com/ubuntu
 Suites: $codename $codename-updates $codename-backports

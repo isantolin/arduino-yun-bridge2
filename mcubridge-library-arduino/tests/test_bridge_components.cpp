@@ -543,6 +543,24 @@ TEST(BridgeComponents, ProcessEdges) {
       ProcessType::ProcessRunHandler(&capture_async_handler));
   Process.runAsync(huge_cmd, {}, ProcessType::ProcessRunHandler{});
 
+  // Exercise the short-circuit branches in the argument validation loop:
+  // an already-oversized command breaks before checking its argument, while
+  // an exactly-full command reaches the total_length >= limit condition.
+  std::array<std::string_view, 1> one_arg = {std::string_view("x")};
+  s_captured_pid = 0;
+  Process.runAsync(
+      std::string_view(huge_cmd, rpc::MAX_PAYLOAD_SIZE + 1U),
+      pw::span<const std::string_view>(one_arg.data(), one_arg.size()),
+      ProcessType::ProcessRunHandler(&capture_async_handler));
+  EXPECT_EQ(-1, s_captured_pid);
+
+  s_captured_pid = 0;
+  Process.runAsync(
+      std::string_view(huge_cmd, rpc::MAX_PAYLOAD_SIZE),
+      pw::span<const std::string_view>(one_arg.data(), one_arg.size()),
+      ProcessType::ProcessRunHandler(&capture_async_handler));
+  EXPECT_EQ(-1, s_captured_pid);
+
   // 12. Non-empty args that fit into command_buffer (covers line 40 false
   // branch)
   std::string_view valid_args[1] = {std::string_view("-la")};

@@ -81,8 +81,12 @@ TEST(BridgeComponents, DatastoreApi) {
   BiStream stream;
   reset_bridge_comp(stream);
 #if BRIDGE_ENABLE_DATASTORE
-  uint8_t dummy_val[] = {1, 2, 3};
-  DataStore.set("test_k", pw::span<const uint8_t>(dummy_val, 3));
+  std::array<uint8_t, rpc::MAX_PAYLOAD_SIZE> dummy_val{};
+  for (size_t i = 0; i < dummy_val.size(); ++i) {
+    dummy_val[i] = static_cast<uint8_t>(i);
+  }
+  DataStore.set("test_k", pw::span<const uint8_t>(dummy_val));
+  EXPECT_GT(stream.tx_buf.len, 0U);
 #endif
   EXPECT_TRUE(Bridge.isSynchronized());
 }
@@ -206,6 +210,57 @@ TEST(BridgeComponents, SendPinEventApi) {
   new (&Bridge) bridge::test::TestAccessor(stream);
   const bool unsync_result = Bridge.sendPinEvent(13, 1023);
   EXPECT_FALSE(unsync_result);
+}
+
+TEST(BridgeComponents, PackedPinRuntimeModesPreserveOutputState) {
+  BiStream stream;
+  reset_bridge_comp(stream);
+
+  // These pin indices exercise packed three-bit values that cross byte
+  // boundaries as well as values contained in a single byte.
+  constexpr uint8_t kPins[] = {2U, 5U, 10U, 13U};
+  for (const uint8_t pin : kPins) {
+    rpc_pb_DigitalWrite write = rpc_pb_DigitalWrite_init_default;
+    write.pin = pin;
+    write.value = 1U;
+    ASSERT_TRUE(BridgeClass::_handleDigitalWrite(write).ok());
+
+    rpc_pb_PinMode output = rpc_pb_PinMode_init_default;
+    output.pin = pin;
+    output.mode = rpc_pb_PinModeType_PIN_OUTPUT;
+    ASSERT_TRUE(BridgeClass::_handleSetPinMode(output).ok());
+    EXPECT_EQ(OUTPUT, g_arduino_stub_pin_states[pin].mode);
+    EXPECT_EQ(HIGH, g_arduino_stub_pin_states[pin].value);
+
+    write.value = 0U;
+    ASSERT_TRUE(BridgeClass::_handleDigitalWrite(write).ok());
+    ASSERT_TRUE(BridgeClass::_handleSetPinMode(output).ok());
+    EXPECT_EQ(LOW, g_arduino_stub_pin_states[pin].value);
+  }
+}
+
+TEST(BridgeComponents, PinSubscriptionRemovalReleasesStream) {
+  BiStream stream;
+  reset_bridge_comp(stream);
+  auto& ba = TestAccessor::create(Bridge);
+
+  rpc_pb_PinSubscribeRequest subscription =
+      rpc_pb_PinSubscribeRequest_init_default;
+  subscription.pin = 13U;
+  subscription.mode = rpc_pb_PinModeType_PIN_INPUT;
+  subscription.enabled = true;
+  EXPECT_GT(send_rpc_request(ba, pw::tokenizer::Hash("rpc.pb.GpioService"),
+                             pw::tokenizer::Hash("SubscribePins"),
+                             rpc_pb_PinSubscribeRequest_fields, subscription),
+            0U);
+  EXPECT_TRUE(Bridge.sendPinEvent(13U, 1U));
+
+  subscription.enabled = false;
+  EXPECT_GT(send_rpc_request(ba, pw::tokenizer::Hash("rpc.pb.GpioService"),
+                             pw::tokenizer::Hash("SubscribePins"),
+                             rpc_pb_PinSubscribeRequest_fields, subscription),
+            0U);
+  EXPECT_FALSE(Bridge.sendPinEvent(13U, 1U));
 }
 
 TEST(BridgeComponents, SpiDataModesMapToNativeSettings) {

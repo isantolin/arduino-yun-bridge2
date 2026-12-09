@@ -330,7 +330,12 @@ def test_start_qemu_emulator_uses_mtd_drive_pty_and_resumes(
         "esp32s3",
         None,
         True,
-        f"-drive file={flash_img.resolve()},if=mtd,format=raw -m 8M -global driver=ssi_psram,property=is_octal,value=true -global driver=esp32s3.gpio,property=strap_mode,value=0x04 -D {wdir / 'qemu.log'} -d guest_errors,unimp",
+        (
+            f"-drive file={flash_img.resolve()},if=mtd,format=raw -m 8M "
+            "-global driver=ssi_psram,property=is_octal,value=true "
+            "-global driver=esp32s3.gpio,property=strap_mode,value=0x04 "
+            f"-D {wdir / 'qemu.log'} -d guest_errors,unimp"
+        ),
     )
     assert recorded["channel"] == "uart0"
     assert recorded["cont_calls"] == 1

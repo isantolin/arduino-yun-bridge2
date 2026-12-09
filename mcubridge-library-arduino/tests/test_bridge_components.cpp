@@ -1387,4 +1387,12 @@ TEST(BridgeComponents, GpioHalAndSafetyModeCoverage) {
   EXPECT_FALSE(bridge::test::fault::is_enabled(
       bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE));
   Bridge.clearSafetyPins();
+
+  Bridge.registerSafetyPin(5U, BridgeClass::SafetyPinState::SAFE_PIN_HIGH);
+  bridge::test::fault::enable(
+      bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE);
+  Bridge.enterSafeState();
+  EXPECT_FALSE(bridge::test::fault::is_enabled(
+      bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE));
+  Bridge.clearSafetyPins();
 }

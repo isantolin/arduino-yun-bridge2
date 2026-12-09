@@ -121,7 +121,9 @@ TEST(BridgeComponents, DatastoreApi) {
     encoded_value_found =
         std::search(payload_begin, payload_end, expected_value.begin(),
                     expected_value.end()) != payload_end;
-    break;
+    // An empty DataStore value is a valid Put request and is emitted first.
+    // Keep scanning subsequent Put packets for the non-empty payload.
+    if (encoded_value_found) break;
   }
   EXPECT_TRUE(encoded_value_found);
 #endif

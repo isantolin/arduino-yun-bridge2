@@ -311,6 +311,9 @@ class BridgeClass {
                 "pw_transfer encode buffer must exceed its chunk buffer");
   std::array<pw::ByteSpan::element_type, kTransferChunkBufferSize>
       _transfer_chunk_storage{};
+  // Keep transfer encoding storage separate from HDLC RX storage. Processing
+  // an inbound RPC packet can synchronously emit a pw_transfer reply while the
+  // received frame still occupies the decoder buffer.
   std::array<pw::ByteSpan::element_type, kTransferEncodeBufferSize>
       _transfer_encode_storage{};
   pw::transfer::Thread<1, 1> _transfer_thread;
@@ -369,6 +372,7 @@ class BridgeClass {
   uint8_t _state_flags{0};
   uint32_t _wcet_max_micros = 0;
 
+  // The vector contains active subscriptions only; disabling one erases it.
   struct PinSubscription {
     uint8_t pin{0};
     uint8_t mode{0};
@@ -376,8 +380,10 @@ class BridgeClass {
     uint16_t hysteresis{0};
     uint16_t last_value{0};
     uint32_t last_report_ms{0};
-    bool active{false};
   };
+#if defined(ARDUINO_ARCH_AVR)
+  static_assert(sizeof(PinSubscription) == 12U);
+#endif
   pw::Vector<SafetyPinEntry, bridge::config::MAX_SAFETY_PINS> _safety_pins;
   pw::Vector<PinSubscription, bridge::config::MAX_PIN_SUBSCRIPTIONS>
       _pin_subscriptions;

@@ -53,6 +53,8 @@ AVR_FIRMWARE_COPTS = [
 
 AVR_FIRMWARE_LINKOPTS = [
     "-Wl,--gc-sections",
+    "-Wl,--print-memory-usage",
+    "-Wl,-Map=$(BINDIR)/mcubridge-library-arduino/bridge_firmware_mega2560_bin.map,--cref",
     "-flto",
 ]
 

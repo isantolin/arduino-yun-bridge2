@@ -180,11 +180,61 @@ apt_install() {
   run_priv env DEBIAN_FRONTEND=noninteractive apt-get "${APT_OPTIONS[@]}" install --no-download -y "$@"
 }
 
+ubuntu_archive_indexes_available() {
+  local sites
+  sites="$(apt-get indextargets --format='$(SITE)' 2>/dev/null || true)"
+  grep -Eqi '(^|//)(archive|security)\\.ubuntu\\.com|mirror\\+file:' <<<"$sites"
+}
+
+ensure_ubuntu_archive_sources() {
+  local codename source_file
+  # Some ubuntu-26.04 hosted-runner images intermittently start without the
+  # deb822 Ubuntu archive source, leaving only packages.microsoft.com enabled.
+  # apt-get update then exits successfully but cannot resolve Ubuntu packages.
+  codename="$(. /etc/os-release && printf '%s' "${VERSION_CODENAME:-}")"
+  if [[ -z "$codename" ]]; then
+    echo "::error::Cannot determine Ubuntu VERSION_CODENAME; refusing to guess APT suites."
+    return 1
+  fi
+  source_file="/etc/apt/sources.list.d/mcubridge-ubuntu.sources"
+  if ! run_priv test -f "$source_file"; then
+    echo "::warning::No Ubuntu package indexes were loaded; restoring signed Ubuntu archive sources for $codename."
+    cat <<EOF | run_priv tee "$source_file" >/dev/null
+Types: deb
+URIs: http://archive.ubuntu.com/ubuntu
+Suites: $codename $codename-updates $codename-backports
+Components: main restricted universe multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+Types: deb
+URIs: http://security.ubuntu.com/ubuntu
+Suites: $codename-security
+Components: main restricted universe multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+EOF
+  fi
+  if ! ubuntu_archive_indexes_available; then
+    echo "::error::Ubuntu archive indexes are still unavailable after restoring the signed source definition."
+    return 1
+  fi
+}
+
 apt_run_cycle() {
   local status=0
   apt_update || status=$?
   if (( status != 0 )); then
     return "$status"
+  fi
+  if ! ubuntu_archive_indexes_available; then
+    ensure_ubuntu_archive_sources || return 1
+    apt_update || status=$?
+    if (( status != 0 )); then
+      return "$status"
+    fi
+    if ! ubuntu_archive_indexes_available; then
+      echo "::error::APT update completed without loading Ubuntu archive indexes."
+      return 1
+    fi
   fi
   if (( ${#INSTALL_ARGS[@]} > 0 )); then
     apt_install "${INSTALL_ARGS[@]}" || status=$?

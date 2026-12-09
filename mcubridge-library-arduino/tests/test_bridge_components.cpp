@@ -130,6 +130,27 @@ TEST(BridgeComponents, DatastoreApi) {
   EXPECT_TRUE(Bridge.isSynchronized());
 }
 
+TEST(BridgeComponents, LinkSyncRejectsMalformedHandshakeDimensions) {
+  BiStream stream;
+  reset_bridge_comp(stream);
+
+  rpc_pb_LinkSync response = rpc_pb_LinkSync_init_default;
+  rpc_pb_LinkSync request = rpc_pb_LinkSync_init_default;
+
+  // Reject a nonce with the wrong wire length before attempting authentication.
+  request.nonce.size = rpc::RPC_HANDSHAKE_NONCE_LENGTH - 1U;
+  Bridge._handleLinkSync(request, response);
+  EXPECT_FALSE(Bridge.isSynchronized());
+
+  // A correctly sized nonce with an unexpected tag length is also invalid
+  // when this test bridge is configured without a shared secret.
+  request = rpc_pb_LinkSync_init_default;
+  request.nonce.size = rpc::RPC_HANDSHAKE_NONCE_LENGTH;
+  request.tag.size = 1U;
+  Bridge._handleLinkSync(request, response);
+  EXPECT_FALSE(Bridge.isSynchronized());
+}
+
 static bool message_callback_called = false;
 static uint8_t last_message_data[64] = {0};
 static size_t last_message_len = 0;

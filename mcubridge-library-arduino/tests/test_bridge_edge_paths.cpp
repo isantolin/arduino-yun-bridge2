@@ -1932,3 +1932,25 @@ TEST_F(BridgeEdgePathsFixture,
                 pw::rpc::internal::pwpb::PacketType::RESPONSE);
   EXPECT_FALSE(auth_ba.isTxEnabled());
 }
+
+
+TEST_F(BridgeEdgePathsFixture, ByteBufferRejectsInvalidAppendAndHandlesEmptyReads) {
+  ByteBuffer<4> buffer;
+  const std::array<uint8_t, 5> bytes = {1U, 2U, 3U, 4U, 5U};
+
+  EXPECT_FALSE(buffer.append(nullptr, 1U));
+  EXPECT_FALSE(buffer.append(bytes.data(), bytes.size()));
+  EXPECT_TRUE(buffer.append(bytes.data(), 4U));
+  EXPECT_FALSE(buffer.append(bytes.data(), 1U));
+
+  EXPECT_EQ(1, buffer.read_byte());
+  EXPECT_EQ(2, buffer.peek_byte());
+  EXPECT_EQ(3U, buffer.remaining());
+
+  EXPECT_EQ(2, buffer.read_byte());
+  EXPECT_EQ(3, buffer.read_byte());
+  EXPECT_EQ(4, buffer.read_byte());
+  EXPECT_EQ(-1, buffer.read_byte());
+  EXPECT_EQ(-1, buffer.peek_byte());
+  EXPECT_EQ(0U, buffer.remaining());
+}

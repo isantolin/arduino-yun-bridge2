@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <pw_span/span.h>
-#include <pw_string/string.h>
 
 #include "Bridge.h"
 
@@ -24,18 +23,17 @@ void ProcessClass::runAsync(std::string_view cmd,
     return;
   }
 
-  pw::InlineString<rpc::MAX_PAYLOAD_SIZE> command_buffer;
-  bool ok = (cmd.size() <= command_buffer.max_size());
-  if (ok) {
-    command_buffer.append(cmd.data(), cmd.size());
-    ok = std::all_of(args.begin(), args.end(), [&](const auto& arg) {
-      if (1U + arg.size() > command_buffer.max_size() - command_buffer.size()) {
-        return false;
-      }
-      command_buffer.push_back(' ');
-      command_buffer.append(arg.data(), arg.size());
-      return true;
-    });
+  rpc_pb_ProcessRunAsync p = rpc_pb_ProcessRunAsync_init_default;
+  size_t total_length = cmd.size();
+  bool ok = total_length <= rpc::MAX_PAYLOAD_SIZE;
+  for (const auto& arg : args) {
+    if (!ok) break;
+    if (total_length >= rpc::MAX_PAYLOAD_SIZE ||
+        arg.size() > rpc::MAX_PAYLOAD_SIZE - total_length - 1U) {
+      ok = false;
+      break;
+    }
+    total_length += 1U + arg.size();
   }
 
   if (!ok) {
@@ -44,10 +42,25 @@ void ProcessClass::runAsync(std::string_view cmd,
     return;
   }
 
-  rpc_pb_ProcessRunAsync p = rpc_pb_ProcessRunAsync_init_default;
-  bridge::pb::copy_string(
-      p.command, sizeof(p.command),
-      std::string_view(command_buffer.data(), command_buffer.size()));
+  // Assemble directly in Nanopb's final field, avoiding a second command
+  // buffer on the stack. Preserve the 64-byte input limit and the 60-byte
+  // encoded-field truncation behavior.
+  constexpr size_t kCommandFieldCapacity = sizeof(p.command) - 1U;
+  size_t written = 0U;
+  const auto appendPrefix = [&](std::string_view part) {
+    const size_t count =
+        std::min(part.size(), kCommandFieldCapacity - written);
+    if (count != 0U) {
+      std::copy_n(part.data(), count, p.command + written);
+      written += count;
+    }
+  };
+  appendPrefix(cmd);
+  for (const auto& arg : args) {
+    appendPrefix(" ");
+    appendPrefix(arg);
+  }
+  p.command[written] = '\0';
 
   if (!Bridge.isRpcTxReady()) {
     Bridge.emitStatus(pw::Status::Unavailable());

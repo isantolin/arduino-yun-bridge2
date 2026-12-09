@@ -22,7 +22,7 @@ dependencies = [
     "structlog==26.1.0",
     "tenacity==9.2.1",
     "typer==0.29.3",
-    "uvloop==0.23.0",
+    "uvloop==0.24.0",
 ]
 
 [tool.pyrefly.errors]

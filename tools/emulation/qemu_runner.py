@@ -107,7 +107,16 @@ def start_qemu_emulator(
     # illegal/unimplemented guest operations even when the firmware never
     # reaches its UART startup banner.
     qemu_log = wdir / "qemu.log"
-    qemu_args = f"{drive_arg} -D {shlex.quote(str(qemu_log))} -d guest_errors,unimp"
+    # Arduino Nano ESP32 (NORA-W106-10B) has 8 MiB of octal PSRAM.
+    # Espressif QEMU does not add PSRAM by default; without this device the
+    # Nano boot path cannot initialize the board's configured OPI PSRAM.
+    # Select SPI-flash boot explicitly as well, matching the target's strap.
+    qemu_args = (
+        f"{drive_arg} -m 8M "
+        "-global driver=ssi_psram,property=is_octal,value=true "
+        "-global driver=esp32s3.gpio,property=strap_mode,value=0x04 "
+        f"-D {shlex.quote(str(qemu_log))} -d guest_errors,unimp"
+    )
 
     # Pass file=None so QemuLauncher boots from MTD flash, paused (-S) until QMP resolves the PTY.
     with prepend_to_path(Path(qemu_bin).parent):

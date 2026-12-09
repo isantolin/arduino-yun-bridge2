@@ -1,11 +1,31 @@
 #include <string_view>
 #include "services/DataStore.h"
 
+#include <algorithm>
+#include <pb_encode.h>
 #include <pw_span/span.h>
 
 #include "Bridge.h"
 
 #if BRIDGE_ENABLE_DATASTORE
+
+namespace {
+
+struct DataStoreValueContext {
+  const uint8_t* data;
+  size_t size;
+};
+
+bool encodeDataStoreValue(pb_ostream_t* stream, const pb_field_t* field,
+                          void* const* arg) {
+  const auto* context =
+      static_cast<const DataStoreValueContext*>(*arg);
+  if (context == nullptr || context->size == 0U) return true;
+  return pb_encode_tag_for_field(stream, field) &&
+         pb_encode_string(stream, context->data, context->size);
+}
+
+}  // namespace
 
 void DataStoreClass::set(std::string_view key, pw::span<const uint8_t> value) {
   if (!Bridge.isRpcTxReady()) {
@@ -14,8 +34,14 @@ void DataStoreClass::set(std::string_view key, pw::span<const uint8_t> value) {
   }
   rpc_pb_DatastorePut p = rpc_pb_DatastorePut_init_default;
   bridge::pb::copy_string(p.key, sizeof(p.key), key);
-  bridge::pb::copy_bytes(p.value, value);
 
+  // Nanopb's static 64-byte array would duplicate the caller's value on the
+  // AVR stack. The RPC client encodes the request synchronously in Put(), so
+  // this bounded view remains valid for the complete callback invocation.
+  DataStoreValueContext context{
+      value.data(), std::min(value.size(), static_cast<size_t>(rpc::MAX_PAYLOAD_SIZE))};
+  p.value.funcs.encode = &encodeDataStoreValue;
+  p.value.arg = &context;
   (void)Bridge.dataStoreClient().Put(p);
 }
 

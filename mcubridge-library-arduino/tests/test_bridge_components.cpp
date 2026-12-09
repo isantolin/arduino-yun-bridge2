@@ -1365,6 +1365,26 @@ TEST(BridgeComponents, GpioHalAndSafetyModeCoverage) {
   send_rpc_request(ba, kGpioSvc, pw::tokenizer::Hash("SubscribePins"),
                    rpc_pb_PinSubscribeRequest_fields, bad_sub);
 
+  // The HAL must reject an output-only safety mode when the platform
+  // reports that the pin is no longer available for output.
+  bridge::test::fault::enable(
+      bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE);
+  bridge::hal::applySafetyPin(8U,
+                              bridge::hal::SafetyPinState::SAFE_PIN_LOW);
+  EXPECT_FALSE(bridge::test::fault::is_enabled(
+      bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE));
+
+  // Exercise the RPC output-mode rejection independently of safe-state
+  // application; the fault is consumed by the HAL capability query.
+  bridge::test::fault::enable(
+      bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE);
+  pm.pin = 8U;
+  pm.mode = rpc_pb_PinModeType_PIN_OUTPUT;
+  send_rpc_request(ba, kGpioSvc, pw::tokenizer::Hash("SetPinMode"),
+                   rpc_pb_PinMode_fields, pm);
+  EXPECT_FALSE(bridge::test::fault::is_enabled(
+      bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE));
+
   // Exercise enterSafeState with all SafetyPinState variants.
   Bridge.clearSafetyPins();
   Bridge.registerSafetyPin(4U, BridgeClass::SafetyPinState::SAFE_PIN_LOW);

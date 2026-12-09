@@ -115,20 +115,6 @@ cc_library(
     includes = ["."],
 )
 
-# Export the Port-owned Nano ESP32 board identity header through a Bazel C++
-# dependency so -include resolves in every sandboxed translation unit.
-genrule(
-    name = "nano_esp32_build_config_hdr",
-    srcs = ["@avr_pigweed_port//tools/bazel:nano_esp32_build_config.h"],
-    outs = ["nano_esp32_build_config.h"],
-    cmd = "cp $< $@",
-)
-
-cc_library(
-    name = "nano_esp32_build_config",
-    hdrs = [":nano_esp32_build_config_hdr"],
-    includes = ["."],
-)
 
 # Production firmware library without global Bridge instantiation so unit tests
 # (TestAccessor via bridge_core) and native emulators share one compilation graph.

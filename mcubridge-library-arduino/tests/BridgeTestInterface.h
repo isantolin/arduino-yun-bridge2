@@ -169,9 +169,9 @@ class TestAccessor : public BridgeClass {
     return -1;
   }
   void setSubscriptionActive(size_t idx, bool active) {
-    if (idx < _pin_subscriptions.size()) {
-      _pin_subscriptions[idx].active = active;
-    }
+    if (active || idx >= _pin_subscriptions.size()) return;
+    _pin_subscriptions.erase(_pin_subscriptions.begin() +
+                             static_cast<ptrdiff_t>(idx));
   }
 
   void setIdle() {

@@ -2,7 +2,7 @@
 #include "services/DataStore.h"
 
 #include <algorithm>
-#include <pb_encode.h>
+#include "pb_encode.h"
 #include <pw_span/span.h>
 
 #include "Bridge.h"

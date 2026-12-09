@@ -941,8 +941,8 @@ TEST_F(BridgeEdgePathsFixture, ArchitecturalExtensionsEdgePaths) {
   ba.invokeSubscriptionTask();  // diff < hysteresis with non-zero
                                 // last_report_ms
 
-  ba.setSubscriptionActive(0, false);
-  ba.invokeSubscriptionTask();  // !sub.active
+  ba.setSubscriptionActive(0, false);  // Erase the subscription.
+  ba.invokeSubscriptionTask();  // No active vector entry remains.
 
   // Disable subscription
   sub_req.enabled = false;

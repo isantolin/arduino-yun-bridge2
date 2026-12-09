@@ -53,6 +53,10 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+      - name: Resolve and verify the pinned Bzlmod graph
+        run: |
+          bazel mod deps --lockfile_mode=update
+          bazel mod deps --lockfile_mode=error
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "false"
@@ -296,6 +300,10 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+      - name: Resolve and verify the pinned Bzlmod graph
+        run: |
+          bazel mod deps --lockfile_mode=update
+          bazel mod deps --lockfile_mode=error
       - name: Compile and link Bridge firmware with the canonical port-owned toolchain
         run: >-
           bazel build --verbose_failures --config=esp32s3_target
@@ -470,6 +478,10 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+      - name: Resolve and verify the pinned Bzlmod graph
+        run: |
+          bazel mod deps --lockfile_mode=update
+          bazel mod deps --lockfile_mode=error
       - name: Compile upstream Pigweed portable APIs for ARMv6-M
         run: |
           set -euo pipefail
@@ -502,6 +514,10 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+      - name: Resolve and verify the pinned Bzlmod graph
+        run: |
+          bazel mod deps --lockfile_mode=update
+          bazel mod deps --lockfile_mode=error
       - uses: ./.github/actions/setup-ccache
       - uses: ./.github/actions/setup-arduino-cache
         with:
@@ -570,6 +586,10 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+      - name: Resolve and verify the pinned Bzlmod graph
+        run: |
+          bazel mod deps --lockfile_mode=update
+          bazel mod deps --lockfile_mode=error
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -1062,6 +1082,10 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+      - name: Resolve and verify the pinned Bzlmod graph
+        run: |
+          bazel mod deps --lockfile_mode=update
+          bazel mod deps --lockfile_mode=error
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:

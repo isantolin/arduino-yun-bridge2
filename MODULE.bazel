@@ -52,7 +52,7 @@ git_override(
 git_override(
     module_name = "avr_pigweed_port",
     remote = "https://github.com/isantolin/avr_pigweed_port.git",
-    commit = "c7d3bb8959d53a4a140b4be5525e8fac9cd36cac",
+    commit = "da7021bfd69d8ba5c7b677ff5638bbafbffad7db",
 )
 
 # Use the same upstream Nanopb source revision as the AVR port. This replaces

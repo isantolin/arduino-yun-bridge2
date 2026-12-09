@@ -81,6 +81,10 @@ TEST(BridgeComponents, DatastoreApi) {
   BiStream stream;
   reset_bridge_comp(stream);
 #if BRIDGE_ENABLE_DATASTORE
+  // Empty values exercise Nanopb's zero-length callback path without emitting
+  // a bytes field; this is a valid DataStore value, not a skipped request.
+  DataStore.set("empty", pw::span<const uint8_t>());
+
   std::array<uint8_t, rpc::MAX_PAYLOAD_SIZE> dummy_val{};
   for (size_t i = 0; i < dummy_val.size(); ++i) {
     dummy_val[i] = static_cast<uint8_t>(i);

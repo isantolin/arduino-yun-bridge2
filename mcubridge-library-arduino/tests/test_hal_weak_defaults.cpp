@@ -1,4 +1,7 @@
+#include <BridgeFaultInjection.h>
+
 #include "hal/hal.h"
+#include "hal/hal_platform.h"
 #include "protocol/mcu_wire.pb.h"
 #include "pw_unit_test/framework.h"
 
@@ -30,4 +33,19 @@ TEST(HalWeakDefaults, WithoutMock) {
 
   g_host_has_sd = original_sd;
   g_host_fs_enabled = original_fs;
+}
+
+TEST(HalSramProbe, DetectsPrimaryAndComplementCorruption) {
+  using bridge::test::fault::FaultPoint;
+  bridge::test::fault::reset();
+  bridge::test::fault::enable(FaultPoint::BRIDGE_SRAM_PROBE_FAIL);
+  EXPECT_FALSE(bridge::hal::platform::runSramScratchProbe());
+
+  bridge::test::fault::reset();
+  bridge::test::fault::enable(FaultPoint::BRIDGE_SRAM_COMPLEMENT_FAIL);
+  EXPECT_FALSE(bridge::hal::platform::runSramScratchProbe());
+
+  bridge::test::fault::reset();
+  EXPECT_TRUE(bridge::hal::platform::runSramScratchProbe());
+  bridge::test::fault::reset();
 }

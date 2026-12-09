@@ -291,9 +291,8 @@ class BridgeClass {
   // BridgeClass for in-place AEAD decryption and plaintext zeroization.
   std::array<pw::ByteSpan::element_type, bridge::config::RX_BUFFER_SIZE>
       _hdlc_rx_storage{};
-  // Persistent bounded envelope: encryption happens before Pigweed's upstream
-  // RpcChannelOutput performs HDLC framing. Avoids a frame-sized AVR stack copy.
-  std::array<uint8_t, bridge::config::RX_BUFFER_SIZE> _rpc_tx_storage{};
+  // Encrypted RPC output is streamed through Pigweed's HDLC encoder; no
+  // frame-sized ciphertext staging buffer is needed in SRAM.
   pw::hdlc::Decoder _hdlc_decoder;
   AeadRpcChannelOutput _aead_rpc_channel_output;
   pw::rpc::Channel _rpc_channel;

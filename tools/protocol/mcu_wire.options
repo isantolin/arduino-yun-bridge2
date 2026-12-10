@@ -1,7 +1,8 @@
 # [SIL-2] Static limits for Zero-Heap operation
 rpc.pb.ConsoleWrite.data                      max_size:64
 rpc.pb.DatastorePut.key                       max_size:32
-rpc.pb.DatastorePut.value                     max_size:64
+# The MCU encodes the bounded DataStore span directly without a 64-byte stack copy.
+rpc.pb.DatastorePut.value                     type:FT_CALLBACK
 rpc.pb.DatastoreGet.key                       max_size:32
 rpc.pb.DatastoreGetResponse.value             max_size:64
 rpc.pb.MailboxPush.data                       max_size:64

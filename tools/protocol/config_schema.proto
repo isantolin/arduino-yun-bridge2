@@ -61,8 +61,6 @@ option (rpc.pb.constants) = {
   max_datastore_value_size: 255
   default_pin_interval_ms: 50
   min_pin_interval_ms: 10
-  eeprom_transfer_resource_id: 0x4D454741
-  eeprom_resource_max_bytes: 4080
   file_upload_resource_id: 0x55504C44
   default_pin_hysteresis: 1
   default_clock_sync_interval_seconds: 30
@@ -521,22 +519,9 @@ message Constants {
     (py_type) = "int",
     (client_constant) = true
   ];
-  // ADR-0007: AVR EEPROM pw_transfer resource reachable from the cloud.
-  uint32 eeprom_transfer_resource_id = 93 [
-    (cpp_name) = "RPC_EEPROM_TRANSFER_RESOURCE_ID",
-    (cpp_type) = "uint32_t",
-    (py_name) = "EEPROM_TRANSFER_RESOURCE_ID",
-    (py_type) = "int",
-    (client_constant) = true
-  ];
-  // ATmega2560 EEPROM (4096 B) minus the ADR-0005 boot-epoch reservation.
-  uint32 eeprom_resource_max_bytes = 94 [
-    (cpp_name) = "RPC_EEPROM_RESOURCE_MAX_BYTES",
-    (cpp_type) = "size_t",
-    (py_name) = "EEPROM_RESOURCE_MAX_BYTES",
-    (py_type) = "int",
-    (client_constant) = true
-  ];
+  // Retired by ADR-0009. Keep these published identifiers unavailable for reuse.
+  reserved 93, 94;
+  reserved "eeprom_transfer_resource_id", "eeprom_resource_max_bytes";
   // ADR-0007 (E6): read-only MCU resource ("UPLD") for MCU -> Linux uploads.
   uint32 file_upload_resource_id = 95 [
     (cpp_name) = "RPC_FILE_UPLOAD_RESOURCE_ID",
@@ -745,9 +730,9 @@ message TopicAuthorization {
   bool spi_config = 23;
   bool clock_sync = 24;
   bool gpio_subscribe = 25;
-  // ADR-0007: cloud access to the AVR EEPROM pw_transfer resource.
-  bool eeprom_read = 26;
-  bool eeprom_write = 27;
+  // Retired by ADR-0009. EEPROM application storage is no longer cloud-addressable.
+  reserved 26, 27;
+  reserved "eeprom_read", "eeprom_write";
 }
 
 message RuntimeConfig {

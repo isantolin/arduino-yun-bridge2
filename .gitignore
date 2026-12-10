@@ -159,6 +159,9 @@ mcubridge-library-arduino/tests/.Unity.install.lock
 gh_logs/1_Compile APKs for OpenWrt 25.12.6.txt
 gh_logs/Compile APKs for OpenWrt 25.12.6/system.txt
 
+# Bazel-generated dependency graph lockfile is transient CI output, never source.
+/MODULE.bazel.lock
 bazel-*
 .compile_commands/
-MODULE.bazel.lock
+/.toolchains/
+/qemu-logs/

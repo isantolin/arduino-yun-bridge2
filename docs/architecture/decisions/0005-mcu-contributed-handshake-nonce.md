@@ -30,7 +30,7 @@ Verified per-platform sources (installed cores):
 |---|---|---|
 | ESP32 (Nano ESP32, core 4.0.0) | Yes: `esp_fill_random()` (`esp_random.h`) | NVS (not needed) |
 | SAMD21 (MKR WiFi 1010) | **No** (TRNG exists only on SAMD51) | No EEPROM; flash only |
-| AVR (Mega 2560) | **No** | 4 KiB EEPROM, today fully exposed as `pw_transfer` resource `0x4D454741` |
+| AVR (Mega 2560) | **No** | 4 KiB EEPROM; only the final 16-byte boot-epoch reservation is used by link security. No application storage is exposed through `pw_transfer` (ADR-0009). |
 
 ## Decision
 
@@ -52,7 +52,7 @@ Verified per-platform sources (installed cores):
 
 ## Maintainer decisions
 
-- **D5a: AVR EEPROM reservation — accepted.** The last 16 bytes of the EEPROM are reserved (`LINK_EPOCH_EEPROM_RESERVED_BYTES`). The `pw_transfer` EEPROM resource `0x4D454741` shrinks from 4096 to 4080 bytes on the Mega; `pw_transfer_compile.ino` asserts the new size. This interacts with D1 (whether the EEPROM is reachable at all).
+- **D5a: AVR EEPROM reservation — accepted.** The last 16 bytes of the EEPROM are reserved (`LINK_EPOCH_EEPROM_RESERVED_BYTES`) for the persistent boot epoch. The remaining application EEPROM is not exposed through `pw_transfer`; the former resource `0x4D454741` was retired by ADR-0009. This keeps the nonce-freshness state private to link security.
 - **D5b: SAMD21 boot counter source — option (a) accepted.** `FlashStorage` 1.0.0 (`cmaglie/FlashStorage`, LGPL-2.1) is approved as a new dependency, pinned by archive SHA-256 in `requirements/runtime.toml` and generated into `install.sh`. Rejected options:
   - **(b)** The ATECC608 TRNG on the MKR WiFi 1010 (`ArduinoECCX08`): also a new dependency, and board-specific.
   - **(c)** Dropping SAMD21 support for authenticated links.

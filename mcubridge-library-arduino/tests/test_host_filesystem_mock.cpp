@@ -1,8 +1,6 @@
-#ifndef ETL_FORCE_STD_INITIALIZER_LIST
-#define ETL_FORCE_STD_INITIALIZER_LIST
-#endif
 
-#include <etl/string.h>
+#include <string_view>
+#include <string>
 #include <unistd.h>
 
 #include "hal/hal.h"
@@ -18,11 +16,11 @@ constexpr char kHostFilesystemRoot[] = "/tmp/mcubridge-host-fs";
 constexpr size_t kHostFilesystemRootLength = sizeof(kHostFilesystemRoot) - 1U;
 constexpr size_t kHostFilesystemPathCapacity =
     kHostFilesystemRootLength + sizeof(rpc_pb_FileRemove{}.path) + 2U;
-using PathString = etl::string<kHostFilesystemPathCapacity>;
+using PathString = std::string;
 
-static bool resolve_to_full_path(etl::string_view path, PathString& full_path) {
+static bool resolve_to_full_path(std::string_view path, PathString& full_path) {
   if (path.empty() || path.front() == '/' ||
-      path.find("..") != etl::string_view::npos)
+      path.find("..") != std::string_view::npos)
     return false;
   full_path.assign(kHostFilesystemRoot);
   full_path.append("/");
@@ -32,7 +30,7 @@ static bool resolve_to_full_path(etl::string_view path, PathString& full_path) {
 
 bool hasSD() { return g_host_fs_enabled && g_host_has_sd; }
 
-pw::Status removeFile(etl::string_view path) {
+pw::Status removeFile(std::string_view path) {
   if (!g_host_fs_enabled) return pw::Status::Unimplemented();
   PathString full_path;
   if (!resolve_to_full_path(path, full_path))

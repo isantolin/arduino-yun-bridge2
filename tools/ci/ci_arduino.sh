@@ -21,7 +21,6 @@ fi
 
 # Update core index and install cores only if not already installed by CI workflow
 if [ ! -d "$HOME/.arduino15/packages/arduino/hardware/avr" ] || \
-   [ ! -d "$HOME/.arduino15/packages/arduino/hardware/samd" ] || \
    [ ! -d "$HOME/.arduino15/packages/esp32/hardware/esp32" ]; then
     echo "Updating core index..."
     if ! arduino-cli core update-index; then
@@ -30,8 +29,8 @@ if [ ! -d "$HOME/.arduino15/packages/arduino/hardware/avr" ] || \
         curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"
     fi
 
-    echo "Installing Arduino AVR and SAMD cores and the Espressif ESP32 core..."
-    arduino-cli core install arduino:avr arduino:samd || {
+    echo "Installing Arduino AVR and the Espressif ESP32 core..."
+    arduino-cli core install arduino:avr || {
         echo "Failed to install required Arduino board cores" >&2
         exit 1
     }
@@ -44,18 +43,52 @@ if [ ! -d "$USER_LIB_DIR/WiFiNINA" ]; then
     arduino-cli lib install WiFiNINA || { echo "Failed to install WiFiNINA"; exit 1; }
 fi
 
-# Install dependencies if not already generated/installed by CI workflow
-if [ ! -f "./mcubridge-library-arduino/src/protocol/rpc_protocol.h" ] || \
-   [ ! -f "./build/pigweed_generated/include/pw_rpc/internal/packet.pwpb.h" ] || \
-   [ ! -f "./build/pigweed_generated/include/pw_metric_proto/metric_service.pwpb.h" ]; then
-    echo "Generating protocol bindings..."
+# Reuse protocol outputs only when the complete Bazel-generated artifact set
+# is present. A single surviving header must not mask a partial generation.
+PROTOCOL_REQUIRED_FILES=(
+    "./mcubridge-library-arduino/src/protocol/rpc_protocol.h"
+    "./mcubridge-library-arduino/src/protocol/rpc_hw_config.h"
+    "./mcubridge-library-arduino/src/protocol/config_schema.pb.h"
+    "./mcubridge-library-arduino/src/protocol/config_schema.pb.c"
+    "./mcubridge-library-arduino/src/protocol/mcu_wire.pb.h"
+    "./mcubridge-library-arduino/src/protocol/mcu_wire.pb.c"
+    "./mcubridge-library-arduino/src/protocol/mcu_wire.rpc.pb.h"
+    "./mcubridge/mcubridge/protocol/protocol.py"
+    "./mcubridge/mcubridge/protocol/config_schema_pb2.py"
+    "./mcubridge/mcubridge/protocol/config_schema_pb2.pyi"
+    "./mcubridge/mcubridge/protocol/mcu_wire_pb2.py"
+    "./mcubridge/mcubridge/protocol/mcu_wire_pb2.pyi"
+    "./mcubridge/mcubridge/protocol/cloud_gateway_pb2.py"
+    "./mcubridge/mcubridge/protocol/cloud_gateway_pb2.pyi"
+    "./mcubridge/mcubridge/protocol/gateway/gateway_control_pb2.py"
+    "./mcubridge/mcubridge/protocol/gateway/gateway_control_pb2.pyi"
+    "./mcubridge/mcubridge/protocol/gateway/__init__.py"
+    "./mcubridge-client-examples/mcubridge_client/protocol.py"
+    "./mcubridge-client-examples/mcubridge_client/config_schema_pb2.py"
+    "./mcubridge-client-examples/mcubridge_client/config_schema_pb2.pyi"
+    "./mcubridge-client-examples/mcubridge_client/mcu_wire_pb2.py"
+    "./mcubridge-client-examples/mcubridge_client/mcu_wire_pb2.pyi"
+    "./mcubridge-client-examples/mcubridge_client/cloud_gateway_pb2.py"
+    "./mcubridge-client-examples/mcubridge_client/cloud_gateway_pb2.pyi"
+    "./mcubridge-client-examples/mcubridge_client/gateway/gateway_control_pb2.py"
+    "./mcubridge-client-examples/mcubridge_client/gateway/gateway_control_pb2.pyi"
+    "./mcubridge-client-examples/mcubridge_client/gateway/__init__.py"
+)
+PROTOCOL_GENERATION_REQUIRED=0
+for required_file in "${PROTOCOL_REQUIRED_FILES[@]}"; do
+    if [ ! -f "$required_file" ]; then
+        echo "[ci_arduino] Missing generated protocol artifact: $required_file"
+        PROTOCOL_GENERATION_REQUIRED=1
+    fi
+done
+if [ "$PROTOCOL_GENERATION_REQUIRED" -eq 1 ]; then
+    echo "Generating canonical Bazel protocol bindings..."
     generate_protocol_bindings
 fi
 
-# Always refresh the generated Arduino exports from the pinned source tree.
-# install.sh invokes export_arduino_library.py, which generates both
-# pw_rpc/internal/packet.pwpb.h and pw_transfer/{transfer.pwpb.h,transfer.raw_rpc.pb.h}
-# directly via protoc without needing a CMake build.
+# Always refresh the generated Arduino exports from the AVR port's Bazel targets.
+# The export includes upstream Pigweed RPC and cooperative pw_transfer bindings;
+# Bridge protocol generation must not invoke a second, manual protoc pipeline.
 echo "[ci_arduino] Refreshing Arduino libraries from the pinned source tree..."
 ./mcubridge-library-arduino/tools/install.sh "$USER_LIB_DIR"
 
@@ -64,8 +97,10 @@ echo "[ci_arduino] Refreshing Arduino libraries from the pinned source tree..."
 # (Cooperative pw_transfer and pw_log headers are verified below by
 # stage_cooperative_pw_transfer in tools/ci/arduino_toolchains.sh.)
 for required_header in \
-    "$PWD/mcubridge-library-arduino/src/pb.h" \
-    "$USER_LIB_DIR/McuBridge/src/pb.h"; do
+    "$USER_LIB_DIR/Nanopb/src/pb.h" \
+    "$USER_LIB_DIR/PigweedAVR/src/PigweedAVR.h" \
+    "$USER_LIB_DIR/McuBridge/src/Bridge.h" \
+    "$USER_LIB_DIR/McuBridge/src/protocol/mcu_wire.pb.h"; do
     if [ ! -f "$required_header" ]; then
         echo "[ci_arduino] ERROR: incomplete generated Arduino library; missing $required_header" >&2
         exit 1
@@ -79,7 +114,7 @@ LIB_PATH="$PWD/mcubridge-library-arduino"
 if command -v python3 >/dev/null 2>&1 && python3 -c "import tools.boards" >/dev/null 2>&1; then
     TARGET_BOARDS=($(python3 -m tools.boards fqbns))
 else
-    TARGET_BOARDS=("arduino:avr:mega" "arduino:samd:mkrwifi1010" "esp32:esp32:nano_nora")
+    TARGET_BOARDS=("arduino:avr:mega" "esp32:esp32:nano_nora")
 fi
 EXAMPLES_DIR="$LIB_PATH/examples"
 BUILD_OUTPUT_DIR="${1:-}"
@@ -107,10 +142,10 @@ MAX_JOBS=${MAX_JOBS:-4}
 
 # Temp dir for build logs
 _LOG_DIR=$(mktemp -d)
-trap 'rm -rf "$_LOG_DIR"' EXIT
+trap 'chmod -R u+w "$_LOG_DIR" 2>/dev/null || true; rm -rf "$_LOG_DIR"' EXIT
 
-# Stage cooperative pw_transfer once for all 32-bit board workers so SAMD21
-# and ESP32-S3 compile against the exact cooperative headers/sources exported
+# Stage cooperative pw_transfer for the ESP32-S3 worker using the exact
+# cooperative headers/sources exported
 # by install.sh without sharing AVR-only headers from PigweedAVR/src.
 stage_cooperative_pw_transfer "${_LOG_DIR}/pw_transfer" "$USER_LIB_DIR" || exit 1
 
@@ -135,19 +170,7 @@ compile_sketch() {
     local AVR_PROPS=()
     local AVR_STDCPP_INC=""
     local ARCH_INC=""
-    if [[ "$FQBN" == arduino:samd:* ]]; then
-        samd_toolchain_props || return 1
-        AVR_PROPS+=("${SAMD_TOOLCHAIN_PROPS[@]}")
-        local PW_LIB_ARCHIVE_SAMD="${_LOG_DIR}/libpigweed_samd.a"
-        if [ ! -f "$PW_LIB_ARCHIVE_SAMD" ]; then
-            build_pigweed_archive_samd "$PW_LIB_ARCHIVE_SAMD" "${LIB_PATH}/src" "$USER_LIB_DIR" || return 1
-        fi
-        LINK_FLAGS=(
-            "--build-property" "compiler.c.elf.extra_flags=-Wl,--whole-archive,${PW_LIB_ARCHIVE_SAMD},--no-whole-archive -Wl,-T,${PW_TOKENIZER_CUSTOM_LD}"
-        )
-        COMMON_FLAGS+=" -Wno-psabi $PW_COOPERATIVE_DEFS"
-        ARCH_INC="$PW_SAMD_INC"
-    elif [[ "$FQBN" == esp32:esp32:* ]]; then
+    if [[ "$FQBN" == esp32:esp32:* ]]; then
         local PW_LIB_ARCHIVE_ESP32="${_LOG_DIR}/libpigweed_esp32.a"
         if [ ! -f "$PW_LIB_ARCHIVE_ESP32" ]; then
             build_pigweed_archive_esp32 "$PW_LIB_ARCHIVE_ESP32" "${LIB_PATH}/src" "$USER_LIB_DIR" || return 1
@@ -158,14 +181,18 @@ compile_sketch() {
         COMMON_FLAGS+=" $PW_COOPERATIVE_DEFS"
         ARCH_INC="$PW_ESP32_INC"
     elif [[ "$FQBN" == arduino:avr:* ]]; then
-        COMMON_FLAGS+=" -flto -Wno-lto-type-mismatch -D__cpp_lib_endian=201907L -DETL_FORCE_STD_INITIALIZER_LIST"
+        local PW_LIB_ARCHIVE_AVR="${_LOG_DIR}/libpigweed_avr.a"
+        if [ ! -f "$PW_LIB_ARCHIVE_AVR" ]; then
+            build_pigweed_archive_avr "$PW_LIB_ARCHIVE_AVR" "${LIB_PATH}/src" "$USER_LIB_DIR" || return 1
+        fi
+        COMMON_FLAGS+=" -flto -Wno-lto-type-mismatch -D__cpp_lib_endian=201907L"
         avr_toolchain_props "$USER_LIB_DIR"
         LINK_FLAGS=(
-            "--build-property" "compiler.c.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,-T,${PW_TOKENIZER_DEFAULT_LD}"
-            "--build-property" "compiler.cpp.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,-T,${PW_TOKENIZER_DEFAULT_LD}"
-            "--build-property" "compiler.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,-T,${PW_TOKENIZER_DEFAULT_LD}"
+            "--build-property" "compiler.c.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,--whole-archive,${PW_LIB_ARCHIVE_AVR},--no-whole-archive -Wl,-T,${PW_TOKENIZER_DEFAULT_LD}"
+            "--build-property" "compiler.cpp.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,--whole-archive,${PW_LIB_ARCHIVE_AVR},--no-whole-archive -Wl,-T,${PW_TOKENIZER_DEFAULT_LD}"
+            "--build-property" "compiler.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,--whole-archive,${PW_LIB_ARCHIVE_AVR},--no-whole-archive -Wl,-T,${PW_TOKENIZER_DEFAULT_LD}"
         )
-        ARCH_INC="$AVR_STDCPP_INC"
+        ARCH_INC="$AVR_STDCPP_INC $PW_AVR_INC"
     fi
     local BUILD_FLAGS=(
         "--fqbn" "$FQBN"
@@ -173,8 +200,8 @@ compile_sketch() {
         "--libraries" "$USER_LIB_DIR"
         "--warnings" "default"
         "${AVR_PROPS[@]}"
-        "--build-property" "compiler.cpp.extra_flags=-std=gnu++17 -fno-exceptions $COMMON_FLAGS -DETL_NO_STL $ARCH_INC -I$USER_LIB_DIR/Embedded_Template_Library/include"
-        "--build-property" "compiler.c.extra_flags=-std=gnu11 $COMMON_FLAGS $ARCH_INC -I$USER_LIB_DIR/Embedded_Template_Library/include"
+        "--build-property" "compiler.cpp.extra_flags=-std=gnu++20 -fno-exceptions $COMMON_FLAGS $ARCH_INC"
+        "--build-property" "compiler.c.extra_flags=-std=gnu11 $COMMON_FLAGS $ARCH_INC"
     )
     BUILD_FLAGS+=("${LINK_FLAGS[@]}")
     BUILD_FLAGS+=("${EXTRA_PROPS[@]}")
@@ -230,7 +257,15 @@ CRITICAL_FAIL=0
 
 SKETCHES=()
 while IFS= read -r s; do
-    [ -n "$s" ] && SKETCHES+=("$s")
+    [ -n "$s" ] || continue
+    # BridgeControl is compiled and linked from the canonical Bazel firmware
+    # targets for Mega2560 and Nano ESP32. Do not rebuild the same production
+    # firmware through Arduino CLI in the examples matrix.
+    if [[ "$s" == "$EXAMPLES_DIR/BridgeControl/BridgeControl.ino" ]]; then
+        echo "[ci_arduino] Skipping BridgeControl: production firmware is built by Bazel."
+        continue
+    fi
+    SKETCHES+=("$s")
 done < <(find "$EXAMPLES_DIR" -name "*.ino" | sort)
 
 compile_board() {

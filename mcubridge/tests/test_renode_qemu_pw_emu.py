@@ -277,6 +277,50 @@ def test_build_esp32s3_drive_arg_handles_standard_and_spaced_paths(tmp_path: Pat
     assert expected_link.resolve() == spaced_img.resolve()
 
 
+def test_capture_boot_uart_output_persists_pre_daemon_banner(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    expected = b"BRIDGE_QEMU_SETUP_ENTERED\r\n"
+
+    def fake_drain_pty_nonblocking(_pty: Path | str, timeout: float = 0.1) -> bytes:
+        del _pty, timeout
+        return expected
+
+    monkeypatch.setattr(qemu_runner, "drain_pty_nonblocking", fake_drain_pty_nonblocking)
+
+    output = qemu_runner.capture_boot_uart_output("/dev/pts/88", tmp_path)
+
+    assert output == expected
+    assert (tmp_path / "boot_uart0.bin").read_bytes() == expected
+    assert (tmp_path / "boot_uart0.txt").read_text(encoding="utf-8") == expected.decode("utf-8").replace("\r\n", "\n")
+
+
+def test_capture_boot_uart_output_waits_for_setup_marker_and_caps_buffer(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chunks = iter(
+        [
+            b"ESP-ROM:esp32s3\r\n",
+            b"X" * 17000,
+            b"",
+            b"BRIDGE_QEMU_SETUP_ENTERED\r\n",
+        ]
+    )
+
+    def fake_drain(_pty: Path | str, timeout: float = 0.1) -> bytes:
+        del _pty, timeout
+        return next(chunks, b"")
+
+    monkeypatch.setattr(qemu_runner, "drain_pty_nonblocking", fake_drain)
+
+    output = qemu_runner.capture_boot_uart_output("/dev/pts/88", tmp_path, wait_seconds=1.0)
+
+    assert output.endswith(b"BRIDGE_QEMU_SETUP_ENTERED\r\n")
+    assert len(output) == 4096
+
+
 def test_start_qemu_emulator_uses_mtd_drive_pty_and_resumes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -330,7 +374,12 @@ def test_start_qemu_emulator_uses_mtd_drive_pty_and_resumes(
         "esp32s3",
         None,
         True,
-        f"-drive file={flash_img.resolve()},if=mtd,format=raw",
+        (
+            f"-drive file={flash_img.resolve()},if=mtd,format=raw -m 8M "
+            "-global driver=ssi_psram,property=is_octal,value=true "
+            "-global driver=esp32s3.gpio,property=strap_mode,value=0x04 "
+            f"-D {wdir / 'qemu.log'} -d cpu_reset,guest_errors,unimp"
+        ),
     )
     assert recorded["channel"] == "uart0"
     assert recorded["cont_calls"] == 1

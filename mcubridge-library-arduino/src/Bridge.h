@@ -6,17 +6,9 @@
 #ifndef BRIDGE_H
 #define BRIDGE_H
 
-#ifndef ETL_FORCE_STD_INITIALIZER_LIST
-#define ETL_FORCE_STD_INITIALIZER_LIST
-#endif
-
 #include <Arduino.h>
 #include <stddef.h>
 #include <stdint.h>
-
-#if defined(ARDUINO_ARCH_AVR)
-#include <avr/wdt.h>
-#endif
 
 #ifdef min
 #undef min
@@ -31,19 +23,15 @@
 #undef round
 #endif
 
-#if defined(ARDUINO_ARCH_AVR) || defined(__AVR__)
-#include <PigweedAVR.h>
-#include <pw_containers/intrusive_forward_list.h>
-#include <pw_containers/vector.h>
-#include <pw_string/util.h>
-#else
 #include <pw_bytes/span.h>
+#include <pw_chrono/system_clock.h>
+#include <pw_chrono/system_timer.h>
 #include <pw_containers/intrusive_forward_list.h>
 #include <pw_containers/vector.h>
+#include <pw_function/function.h>
 #include <pw_hdlc/decoder.h>
-#include <pw_hdlc/encoder.h>
+#include <pw_hdlc/rpc_channel.h>
 #include <pw_log/log.h>
-#include <pw_log_avr/log_avr.h>
 #include <pw_metric/global.h>
 #include <pw_metric/metric.h>
 #include <pw_metric/metric_service_pwpb.h>
@@ -51,37 +39,30 @@
 #include <pw_status/status.h>
 #include <pw_stream/memory_stream.h>
 #include <pw_stream/stream.h>
+#include <pw_stream_avr/arduino_stream.h>
 #include <pw_string/util.h>
 #include <pw_tokenizer/hash.h>
 #include <pw_tokenizer/tokenize.h>
+
+#include <algorithm>
+#include <array>
+#include <optional>
+#if defined(__xtensa__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wcpp"
 #endif
-
-#include <pw_analog_avr/analog_input.h>
-#include <pw_function/function.h>
-#include <pw_chrono/system_clock.h>
-#include <pw_chrono/system_timer.h>
-#include <pw_chrono_avr/system_timer.h>
-#include <pw_digital_io_avr/digital_io.h>
-#include <pw_spi_avr/initiator.h>
+#if defined(ARDUINO) && !defined(MCUBRIDGE_BAZEL_BUILD)
+#include <pb.h>
 #include <wolfssl.h>
-
-#include "hal/arduino_stream.h"
+#else
+#include <wolfssl/wolfcrypt/settings.h>
+#endif
+#if defined(__xtensa__)
+#pragma GCC diagnostic pop
+#endif
 
 // clang-format off
-#if defined(ARDUINO_BOARD)
-#pragma push_macro("ARDUINO_BOARD")
-#undef ARDUINO_BOARD
-#include <Embedded_Template_Library.h>
-#pragma pop_macro("ARDUINO_BOARD")
-#else
-#include <Embedded_Template_Library.h>
-#endif
-
-#include <etl/algorithm.h>
-#include <etl/array.h>
-#include <etl/debounce.h>
-#include <etl/delegate.h>
-#include <etl/string_view.h>
+#include <string_view>
 // clang-format on
 
 #include <pw_rpc/channel.h>
@@ -124,7 +105,7 @@ class BridgeObserver : public pw::IntrusiveForwardList<BridgeObserver>::Item {
 };
 
 namespace pb {
-inline void copy_string(char* dst, size_t dst_cap, etl::string_view src) {
+inline void copy_string(char* dst, size_t dst_cap, std::string_view src) {
   if (dst_cap == 0) return;
   if (src.data() == nullptr || src.empty()) {
     dst[0] = '\0';
@@ -136,15 +117,15 @@ inline void copy_string(char* dst, size_t dst_cap, etl::string_view src) {
 
 template <typename PbBytesField>
 inline void copy_bytes(PbBytesField& dst, pw::span<const uint8_t> src) {
-  const size_t len = etl::min(src.size(), sizeof(dst.bytes));
-  etl::copy_n(src.data(), len, dst.bytes);
+  const size_t len = std::min(src.size(), sizeof(dst.bytes));
+  std::copy_n(src.data(), len, dst.bytes);
   dst.size = static_cast<pb_size_t>(len);
 }
 
 template <typename PbBytesField>
 inline void copy_bytes(PbBytesField& dst, const uint8_t* src, size_t size) {
-  const size_t len = etl::min(size, sizeof(dst.bytes));
-  etl::copy_n(src, len, dst.bytes);
+  const size_t len = std::min(size, sizeof(dst.bytes));
+  std::copy_n(src, len, dst.bytes);
   dst.size = static_cast<pb_size_t>(len);
 }
 }  // namespace pb
@@ -153,10 +134,12 @@ inline void copy_bytes(PbBytesField& dst, const uint8_t* src, size_t size) {
 
 class BridgeClass {
  public:
-  class RpcChannelOutput final : public pw::rpc::ChannelOutput {
+  class AeadRpcChannelOutput final : public pw::hdlc::RpcChannelOutput {
    public:
-    explicit RpcChannelOutput(BridgeClass& bridge)
-        : pw::rpc::ChannelOutput("mcu-serial"), bridge_(bridge) {}
+    explicit AeadRpcChannelOutput(BridgeClass& bridge)
+        : pw::hdlc::RpcChannelOutput(bridge._arduino_stream,
+                                     rpc::RPC_HDLC_ADDRESS_RPC, "mcu-serial"),
+          bridge_(bridge) {}
 
     size_t MaximumTransmissionUnit() override {
       return bridge::config::RX_BUFFER_SIZE - rpc::RPC_AEAD_COUNTER_SIZE -
@@ -202,25 +185,29 @@ class BridgeClass {
   uint32_t getWatchdogTimeout() const { return _watchdog_timeout_ms; }
 
   using StatusHandler =
-      etl::delegate<void(pw::Status, pw::span<const uint8_t>)>;
-  void onStatus(StatusHandler h) { _status_handler = h; }
+      pw::InlineFunction<void(pw::Status, pw::span<const uint8_t>),
+                         2U * sizeof(void*)>;
+  void onStatus(StatusHandler&& handler) {
+    _status_handler = static_cast<decltype(handler)&&>(handler);
+  }
 
   void emitStatus(pw::Status s, pw::span<const uint8_t> p = {}) {
-    if (_status_handler.is_valid()) {
+    if (_status_handler != nullptr) {
       _status_handler(s, p);
     }
   }
 
-  void emitStatus(pw::Status s, etl::string_view p) {
+  void emitStatus(pw::Status s, std::string_view p) {
     emitStatus(s, pw::span<const uint8_t>(
                       reinterpret_cast<const uint8_t*>(p.data()), p.size()));
   }
 
   [[nodiscard]] bool sendPinEvent(uint8_t pin, uint16_t value);
 
-  template <uint16_t ValidCount = 1>
-  [[nodiscard]] bool sendDebouncedPinEvent(
-      uint8_t pin, bool raw_state, etl::debounce<ValidCount>& debouncer) {
+  template <uint16_t ValidCount = 1, typename Debouncer>
+  [[nodiscard]] bool sendDebouncedPinEvent(uint8_t pin, bool raw_state,
+                                           Debouncer& debouncer) {
+    (void)ValidCount;
     if (debouncer.add(raw_state)) {
       return sendPinEvent(pin, debouncer.is_set() ? 1U : 0U);
     }
@@ -301,13 +288,15 @@ class BridgeClass {
 
   Stream* _stream = nullptr;
   HardwareSerial* _hardware_serial = nullptr;
-  bridge::stream::ArduinoStream _arduino_stream;
+  avr_port::ArduinoStream _arduino_stream;
   // Match DecoderBuffer's storage size while retaining mutable ownership in
   // BridgeClass for in-place AEAD decryption and plaintext zeroization.
-  etl::array<pw::ByteSpan::element_type, bridge::config::RX_BUFFER_SIZE>
+  std::array<pw::ByteSpan::element_type, bridge::config::RX_BUFFER_SIZE>
       _hdlc_rx_storage{};
+  // Encrypted RPC output is streamed through Pigweed's HDLC encoder; no
+  // frame-sized ciphertext staging buffer is needed in SRAM.
   pw::hdlc::Decoder _hdlc_decoder;
-  RpcChannelOutput _rpc_channel_output;
+  AeadRpcChannelOutput _aead_rpc_channel_output;
   pw::rpc::Channel _rpc_channel;
   pw::rpc::Client _rpc_client;
   pw::rpc::Server _rpc_server;
@@ -322,9 +311,12 @@ class BridgeClass {
                 "RX buffer must hold a maximum encrypted RPC packet");
   static_assert(kTransferEncodeBufferSize > kTransferChunkBufferSize,
                 "pw_transfer encode buffer must exceed its chunk buffer");
-  etl::array<pw::ByteSpan::element_type, kTransferChunkBufferSize>
+  std::array<pw::ByteSpan::element_type, kTransferChunkBufferSize>
       _transfer_chunk_storage{};
-  etl::array<pw::ByteSpan::element_type, kTransferEncodeBufferSize>
+  // Keep transfer encoding storage separate from HDLC RX storage. Processing
+  // an inbound RPC packet can synchronously emit a pw_transfer reply while the
+  // received frame still occupies the decoder buffer.
+  std::array<pw::ByteSpan::element_type, kTransferEncodeBufferSize>
       _transfer_encode_storage{};
   pw::transfer::Thread<1, 1> _transfer_thread;
   pw::transfer::TransferService _transfer_service;
@@ -334,7 +326,8 @@ class BridgeClass {
   pw::chrono::SystemTimer _baudrate_timer;
   pw::chrono::SystemTimer _bootloader_timer;
   pw::chrono::SystemTimer _handshake_timer;
-  pw::rpc::NanopbServerWriter<rpc_pb_PinUpdateEvent> _pin_stream_writer{};
+  std::optional<pw::rpc::NanopbServerWriter<rpc_pb_PinUpdateEvent>>
+      _pin_stream_writer;
   bool _rpc_services_registered{false};
   bool _rpc_plaintext_response{false};
 
@@ -344,7 +337,7 @@ class BridgeClass {
 
   pw::Vector<uint8_t, 64> _shared_secret;
   // Contiguous RX||TX session keys let HKDF write directly into final storage.
-  etl::array<uint8_t, rpc::RPC_AEAD_KEY_SIZE * 2U> _session_aead_keys{};
+  std::array<uint8_t, rpc::RPC_AEAD_KEY_SIZE * 2U> _session_aead_keys{};
   uint64_t _tx_aead_counter{0};
   uint64_t _rx_aead_counter{0};
   bool _session_keys_ready{false};
@@ -381,6 +374,7 @@ class BridgeClass {
   uint8_t _state_flags{0};
   uint32_t _wcet_max_micros = 0;
 
+  // The vector contains active subscriptions only; disabling one erases it.
   struct PinSubscription {
     uint8_t pin{0};
     uint8_t mode{0};
@@ -388,8 +382,9 @@ class BridgeClass {
     uint16_t hysteresis{0};
     uint16_t last_value{0};
     uint32_t last_report_ms{0};
-    bool active{false};
   };
+  static_assert(sizeof(PinSubscription) == 12U,
+                "PinSubscription layout must remain compact");
   pw::Vector<SafetyPinEntry, bridge::config::MAX_SAFETY_PINS> _safety_pins;
   pw::Vector<PinSubscription, bridge::config::MAX_PIN_SUBSCRIPTIONS>
       _pin_subscriptions;

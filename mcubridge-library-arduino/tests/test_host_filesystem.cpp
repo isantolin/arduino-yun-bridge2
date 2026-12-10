@@ -1,11 +1,9 @@
 #define BRIDGE_ENABLE_TEST_INTERFACE 1
 
-#ifndef ETL_FORCE_STD_INITIALIZER_LIST
-#define ETL_FORCE_STD_INITIALIZER_LIST
-#endif
+#include <string_view>
 #include <errno.h>
-#include <etl/array.h>
-#include <etl/string.h>
+#include <array>
+#include <string>
 #include <pw_transfer/internal/chunk.h>
 #include <stdio.h>
 #include <string.h>
@@ -29,7 +27,7 @@ bool create_host_test_file(const char* name, pw::span<const uint8_t> data) {
   if (::mkdir("/tmp/mcubridge-host-fs", 0755) != 0 && errno != EEXIST) {
     return false;
   }
-  etl::string<128> path("/tmp/mcubridge-host-fs/");
+  std::string path("/tmp/mcubridge-host-fs/");
   path.append(name);
   FILE* f = fopen(path.c_str(), "wb");
   if (f == nullptr) return false;
@@ -39,7 +37,7 @@ bool create_host_test_file(const char* name, pw::span<const uint8_t> data) {
 }
 
 TEST(HostFilesystem, HalRemoveFileRoundtrip) {
-  const etl::array<uint8_t, 8> payload = {'m', 'c', 'u', '-',
+  const std::array<uint8_t, 8> payload = {'m', 'c', 'u', '-',
                                           'd', 'a', 't', 'a'};
   EXPECT_TRUE(create_host_test_file(
       "test_hal.bin", pw::span<const uint8_t>(payload.data(), payload.size())));
@@ -61,7 +59,7 @@ TEST(HostFilesystem, FilesystemApiRemove) {
 TEST(HostFilesystem, FilesystemOnRemove) {
   BiStream stream;
   reset_bridge_core(Bridge, stream);
-  const etl::array<uint8_t, 2> dummy = {1, 2};
+  const std::array<uint8_t, 2> dummy = {1, 2};
   EXPECT_TRUE(create_host_test_file(
       "on_rem.bin", pw::span<const uint8_t>(dummy.data(), dummy.size())));
   rpc_pb_FileRemove msg = rpc_pb_FileRemove_init_default;
@@ -104,7 +102,7 @@ bool find_tx_packet(const BiStream& stream,
                     pw::rpc::internal::pwpb::PacketType type,
                     uint32_t service_id, uint32_t method_id,
                     pw::rpc::internal::Packet& out_packet,
-                    etl::array<uint8_t, 512>& payload_backing) {
+                    std::array<uint8_t, 512>& payload_backing) {
   pw::hdlc::DecoderBuffer<1024> decoder;
   for (size_t i = 0; i < stream.tx_buf.len; ++i) {
     auto frame = decoder.Process(
@@ -117,7 +115,7 @@ bool find_tx_packet(const BiStream& stream,
       continue;
     }
     const auto p = pkt.value().payload();
-    const size_t copy_len = etl::min(p.size(), payload_backing.size());
+    const size_t copy_len = std::min(p.size(), payload_backing.size());
     for (size_t j = 0; j < copy_len; ++j) {
       payload_backing[j] = static_cast<uint8_t>(p[j]);
     }
@@ -149,7 +147,7 @@ void send_transfer_read_chunk(TestAccessor& ba, uint32_t resource_id,
   if (type != pw::transfer::internal::Chunk::Type::kStart) {
     chunk.set_offset(4U);
   }
-  etl::array<pw::ByteSpan::element_type, 64> encoded_buf{};
+  std::array<pw::ByteSpan::element_type, 64> encoded_buf{};
   auto encoded =
       chunk.Encode(pw::ByteSpan(encoded_buf.data(), encoded_buf.size()));
   if (!encoded.ok()) {
@@ -178,7 +176,7 @@ TEST(HostFilesystem, FilesystemUploadValidationAndUnavailable) {
   auto& ba = TestAccessor::create(Bridge);
   ba.setSynchronized();
 
-  const etl::array<uint8_t, 4> payload = {'t', 'e', 's', 't'};
+  const std::array<uint8_t, 4> payload = {'t', 'e', 's', 't'};
   EXPECT_FALSE(FileSystem.uploadPending());
 
   // Empty path and empty data are rejected without starting an upload.
@@ -187,10 +185,10 @@ TEST(HostFilesystem, FilesystemUploadValidationAndUnavailable) {
   EXPECT_FALSE(FileSystem.upload("valid.bin", pw::span<const uint8_t>()));
 
   // Path equal to or longer than the protobuf char buffer (leaving no NUL).
-  etl::array<char, sizeof(rpc_pb_FileUpload{}.path)> long_path{};
+  std::array<char, sizeof(rpc_pb_FileUpload{}.path)> long_path{};
   long_path.fill('a');
   EXPECT_FALSE(FileSystem.upload(
-      etl::string_view(long_path.data(), long_path.size()),
+      std::string_view(long_path.data(), long_path.size()),
       pw::span<const uint8_t>(payload.data(), payload.size())));
 
   // Oversized buffer (> UINT32_MAX) on 64-bit hosts is rejected before access.
@@ -203,7 +201,7 @@ TEST(HostFilesystem, FilesystemUploadValidationAndUnavailable) {
   // Unavailable RPC TX emits UNAVAILABLE and returns false.
   g_fs_last_status = pw::OkStatus();
   g_fs_status_count = 0;
-  Bridge.onStatus(BridgeClass::StatusHandler::create<capture_fs_status>());
+  Bridge.onStatus(BridgeClass::StatusHandler(&capture_fs_status));
   ba.setTxEnabled(false);
   EXPECT_FALSE(FileSystem.upload(
       "offline.bin", pw::span<const uint8_t>(payload.data(), payload.size())));
@@ -228,7 +226,7 @@ TEST(HostFilesystem, FilesystemUploadTransferReadArmedAndDisarmed) {
   Bridge.process();
 
   pw::rpc::internal::Packet chunk_pkt;
-  etl::array<uint8_t, 512> chunk_payload{};
+  std::array<uint8_t, 512> chunk_payload{};
   EXPECT_TRUE(
       find_tx_packet(stream, pw::rpc::internal::pwpb::PacketType::SERVER_STREAM,
                      pw::tokenizer::Hash("pw.transfer.Transfer"),
@@ -243,7 +241,7 @@ TEST(HostFilesystem, FilesystemUploadTransferReadArmedAndDisarmed) {
             static_cast<int>(parsed_err.value().status().value().code()));
 
   // 2. Armed upload + concurrent rejection + real pw_transfer read + OK finish.
-  const etl::array<uint8_t, 10> upload_data = {'m', 'c', 'u', '-', 'u',
+  const std::array<uint8_t, 10> upload_data = {'m', 'c', 'u', '-', 'u',
                                                'p', 'l', 'o', 'a', 'd'};
   stream.tx_buf.clear();
   EXPECT_TRUE(FileSystem.upload(
@@ -258,7 +256,7 @@ TEST(HostFilesystem, FilesystemUploadTransferReadArmedAndDisarmed) {
 
   // Verify the outgoing FileSystemService.Upload RPC request payload.
   pw::rpc::internal::Packet upload_req;
-  etl::array<uint8_t, 512> upload_req_payload{};
+  std::array<uint8_t, 512> upload_req_payload{};
   EXPECT_TRUE(find_tx_packet(
       stream, pw::rpc::internal::pwpb::PacketType::REQUEST,
       pw::tokenizer::Hash("rpc.pb.FileSystemService"),
@@ -277,7 +275,7 @@ TEST(HostFilesystem, FilesystemUploadTransferReadArmedAndDisarmed) {
   Bridge.process();
 
   pw::rpc::internal::Packet data_pkt;
-  etl::array<uint8_t, 512> data_pkt_payload{};
+  std::array<uint8_t, 512> data_pkt_payload{};
   EXPECT_TRUE(
       find_tx_packet(stream, pw::rpc::internal::pwpb::PacketType::SERVER_STREAM,
                      pw::tokenizer::Hash("pw.transfer.Transfer"),
@@ -303,7 +301,7 @@ TEST(HostFilesystem, FilesystemUploadTransferReadArmedAndDisarmed) {
       pw::transfer::internal::Chunk::Type::kParametersRetransmit, 10U);
   Bridge.process();
   pw::rpc::internal::Packet late_pkt;
-  etl::array<uint8_t, 512> late_payload{};
+  std::array<uint8_t, 512> late_payload{};
   EXPECT_TRUE(
       find_tx_packet(stream, pw::rpc::internal::pwpb::PacketType::SERVER_STREAM,
                      pw::tokenizer::Hash("pw.transfer.Transfer"),
@@ -320,14 +318,14 @@ TEST(HostFilesystem, FilesystemUploadErrorResetAndUnimplementedServerRpc) {
   auto& ba = TestAccessor::create(Bridge);
   ba.setSynchronized();
 
-  const etl::array<uint8_t, 4> payload = {0xAAU, 0xBBU, 0xCCU, 0xDDU};
+  const std::array<uint8_t, 4> payload = {0xAAU, 0xBBU, 0xCCU, 0xDDU};
   stream.tx_buf.clear();
   EXPECT_TRUE(FileSystem.upload(
       "err.bin", pw::span<const uint8_t>(payload.data(), payload.size())));
   EXPECT_TRUE(FileSystem.uploadPending());
 
   pw::rpc::internal::Packet upload_req;
-  etl::array<uint8_t, 512> upload_req_payload{};
+  std::array<uint8_t, 512> upload_req_payload{};
   EXPECT_TRUE(find_tx_packet(
       stream, pw::rpc::internal::pwpb::PacketType::REQUEST,
       pw::tokenizer::Hash("rpc.pb.FileSystemService"),
@@ -359,7 +357,7 @@ TEST(HostFilesystem, FilesystemUploadErrorResetAndUnimplementedServerRpc) {
                                pw::tokenizer::Hash("Upload"),
                                rpc_pb_FileUpload_fields, inbound, 77U) > 0);
   pw::rpc::internal::Packet resp_pkt;
-  etl::array<uint8_t, 512> resp_payload{};
+  std::array<uint8_t, 512> resp_payload{};
   EXPECT_TRUE(
       find_tx_packet(stream, pw::rpc::internal::pwpb::PacketType::RESPONSE,
                      pw::tokenizer::Hash("rpc.pb.FileSystemService"),
@@ -373,7 +371,7 @@ TEST(HostFilesystem, FilesystemUploadErrorResetAndUnimplementedServerRpc) {
                             pw::rpc::internal::pwpb::PacketType::REQUEST,
                             78U) > 0);
   pw::rpc::internal::Packet err_pkt;
-  etl::array<uint8_t, 512> err_payload{};
+  std::array<uint8_t, 512> err_payload{};
   EXPECT_TRUE(
       find_tx_packet(stream, pw::rpc::internal::pwpb::PacketType::SERVER_ERROR,
                      pw::tokenizer::Hash("rpc.pb.FileSystemService"),
@@ -411,7 +409,7 @@ TEST(HostFilesystem, TransferHandlerAndBridgeLifecycleRegression) {
 
   g_fs_last_status = pw::OkStatus();
   g_fs_status_count = 0;
-  Bridge.onStatus(BridgeClass::StatusHandler::create<capture_fs_status>());
+  Bridge.onStatus(BridgeClass::StatusHandler(&capture_fs_status));
   // Enqueue 3 non-initial chunks without polling -> overflows the 2-slot
   // cooperative event queue (ProcessServerChunk enqueues directly).
   send_transfer_read_chunk(
@@ -451,7 +449,7 @@ TEST(HostFilesystem, SystemServiceXoffXonRpcHandlers) {
                                pw::tokenizer::Hash("Xoff"),
                                rpc_pb_SubscribeRequest_fields, req, 31U) > 0);
   pw::rpc::internal::Packet xoff_resp;
-  etl::array<uint8_t, 512> resp_payload{};
+  std::array<uint8_t, 512> resp_payload{};
   EXPECT_TRUE(
       find_tx_packet(stream, pw::rpc::internal::pwpb::PacketType::RESPONSE,
                      pw::tokenizer::Hash("rpc.pb.SystemService"),

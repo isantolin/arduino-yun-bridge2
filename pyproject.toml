@@ -10,7 +10,7 @@ requires-python = ">=3.13"
 dependencies = [
     "annotated-doc==0.0.7",
     "anyio==4.16.0",
-    "cryptography==50.0.2",
+    "cryptography==51.0.1",
     "lmdb==3.0.0",
     "parse==1.22.4",
     "pigweed==0.0.24",
@@ -22,7 +22,7 @@ dependencies = [
     "structlog==26.1.0",
     "tenacity==9.2.1",
     "typer==0.29.3",
-    "uvloop==0.23.0",
+    "uvloop==0.24.0",
 ]
 
 [tool.pyrefly.errors]
@@ -62,7 +62,11 @@ markers = [
     "timeout: timeout marker accepted during IDE discovery even when pytest-timeout is absent",
     "xdist_group: mark test to run in an isolated xdist worker group",
 ]
-filterwarnings = ["error", "ignore::pytest.PytestExperimentalApiWarning"]
+filterwarnings = [
+    "error",
+    "ignore::pytest.PytestExperimentalApiWarning",
+    "ignore:DSA is deprecated.*:cryptography.utils.CryptographyDeprecationWarning:asyncssh.*",
+]
 
 [tool.pyright]
 typeCheckingMode = "strict"
@@ -96,6 +100,8 @@ exclude = [
     "third_party",
     "tools/protocol/templates",
     ".tox",
+    ".toolchains",
+    ".compile_commands",
     ".venv",
     ".venv_debug",
     "**/__pycache__",
@@ -129,6 +135,8 @@ exclude = '''
 /(
     \.git
   | \.tox
+  | \.toolchains
+  | \.compile_commands
   | \.venv
   | \.venv_debug
   | \.tmp_tests
@@ -157,6 +165,8 @@ exclude = [
     "typings",
     "tools/protocol/templates",
     ".tmp_tests",
+    ".toolchains",
+    ".compile_commands",
     "third_party",
 ]
 
@@ -235,6 +245,8 @@ exclude = [
     "*_grpc.py",
     "openwrt-sdk",
     ".tox",
+    ".toolchains",
+    ".compile_commands",
     ".tmp_tests",
     "third_party",
 ]
@@ -254,6 +266,8 @@ project-excludes = [
     "**/third_party/**",
     "tools/protocol/templates",
     ".tox",
+    ".toolchains",
+    ".compile_commands",
     ".venv",
     ".venv_debug",
     "**/__pycache__",

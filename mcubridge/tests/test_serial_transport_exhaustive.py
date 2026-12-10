@@ -67,10 +67,10 @@ async def test_pw_transfer_client_is_shared_and_nonblocking(
 
     monkeypatch.setattr("mcubridge.transport.serial.PwTransferManager", FakeTransferManager)
 
-    data = await transport.transfer_read(0x4D454741, offset=7)
-    await transport.transfer_write(0x4D454741, b"data", offset=9)
+    data = await transport.transfer_read(0x1001, offset=7)
+    await transport.transfer_write(0x1001, b"data", offset=9)
 
-    assert data == b"1296385857:7"
+    assert data == b"4097:7"
     assert len(instances) == 1
     manager = instances[0]
     assert isinstance(manager, FakeTransferManager)
@@ -81,7 +81,7 @@ async def test_pw_transfer_client_is_shared_and_nonblocking(
         "max_retries": 3,
         "max_lifetime_retries": 60,
     }
-    assert manager.last_write == (0x4D454741, b"data", 9)
+    assert manager.last_write == (0x1001, b"data", 9)
 
 
 async def test_pw_transfer_cancellation_keeps_role_lock_until_worker_finishes(
@@ -110,10 +110,10 @@ async def test_pw_transfer_cancellation_keeps_role_lock_until_worker_finishes(
 
     monkeypatch.setattr("mcubridge.transport.serial.PwTransferManager", BlockingTransferManager)
 
-    first = asyncio.create_task(transport.transfer_read(0x4D454741))
+    first = asyncio.create_task(transport.transfer_read(0x1001))
     assert await asyncio.to_thread(worker_started.wait, 1.0)
     first.cancel()
-    second = asyncio.create_task(transport.transfer_write(0x4D454741, b"next"))
+    second = asyncio.create_task(transport.transfer_write(0x1001, b"next"))
     await asyncio.sleep(0.05)
     first.cancel()  # A repeated cancellation must not release the transfer-role lock.
     await asyncio.sleep(0.05)
@@ -124,7 +124,7 @@ async def test_pw_transfer_cancellation_keeps_role_lock_until_worker_finishes(
     with pytest.raises(asyncio.CancelledError):
         await first
     await second
-    assert writes == [(0x4D454741, b"next")]
+    assert writes == [(0x1001, b"next")]
 
 
 async def test_pw_transfer_cancellation_absorbs_worker_error_and_reraises_cancel(
@@ -148,7 +148,7 @@ async def test_pw_transfer_cancellation_absorbs_worker_error_and_reraises_cancel
 
     monkeypatch.setattr("mcubridge.transport.serial.PwTransferManager", FailingTransferManager)
 
-    task = asyncio.create_task(transport.transfer_read(0x4D454741))
+    task = asyncio.create_task(transport.transfer_read(0x1001))
     assert await asyncio.to_thread(worker_started.wait, 1.0)
     task.cancel()
     await asyncio.sleep(0.01)
@@ -178,7 +178,7 @@ async def test_pw_transfer_session_reset_waits_for_worker_and_recreates_manager(
 
     monkeypatch.setattr("mcubridge.transport.serial.PwTransferManager", BlockingTransferManager)
 
-    transfer = asyncio.create_task(transport.transfer_read(0x4D454741))
+    transfer = asyncio.create_task(transport.transfer_read(0x1001))
     assert await asyncio.to_thread(worker_started.wait, 1.0)
     reset_method_name = "_reset_transfer_session"
     reset_transfer_session = getattr(transport, reset_method_name)
@@ -193,7 +193,7 @@ async def test_pw_transfer_session_reset_waits_for_worker_and_recreates_manager(
     await reset
     assert getattr(transport, manager_attribute) is None
 
-    assert await transport.transfer_read(0x4D454741) == b"complete"
+    assert await transport.transfer_read(0x1001) == b"complete"
     assert len(instances) == 2
     assert instances[0] is not instances[1]
 
@@ -205,7 +205,7 @@ async def test_pw_transfer_rejects_disconnected_link(
     mock_serial.is_open = False
 
     with pytest.raises(ConnectionError, match="disconnected"):
-        await transport.transfer_read(0x4D454741)
+        await transport.transfer_read(0x1001)
 
 
 def test_switch_local_baudrate_failure(mock_serial_setup: tuple[SerialTransport, RuntimeState, MagicMock]) -> None:

@@ -1,8 +1,7 @@
 #include <fcntl.h>
 #include <getopt.h>
 #include <netdb.h>
-#include <openssl/ssl.h>
-#include <openssl/x509v3.h>
+#include <wolfssl/ssl.h>
 #include <poll.h>
 #include <signal.h>
 #include <sys/socket.h>
@@ -146,7 +145,7 @@ void HandleSignal(int) { g_stopping.store(true); }
 
 class TlsSocket {
  public:
-  TlsSocket(SSL* ssl, int fd) : ssl_(ssl), fd_(fd) {
+  TlsSocket(WOLFSSL* ssl, int fd) : ssl_(ssl), fd_(fd) {
     PW_CHECK_NOTNULL(ssl);
     PW_CHECK_INT_GE(fd_, 0);
   }
@@ -165,22 +164,22 @@ class TlsSocket {
     while (!stopping.load()) {
       size_t bytes_read = 0;
       int result;
-      int ssl_error = SSL_ERROR_NONE;
+      int ssl_error = WOLFSSL_ERROR_NONE;
       {
         pw::ScopedLocker<pw::sync::Mutex> lock(ssl_mutex_);
-        result = SSL_read_ex(ssl_, destination.data(), destination.size(),
+        result = wolfSSL_read_ex(ssl_, destination.data(), destination.size(),
                              &bytes_read);
-        if (result != 1) ssl_error = SSL_get_error(ssl_, result);
+        if (result != 1) ssl_error = wolfSSL_get_error(ssl_, result);
       }
       if (result == 1) {
         if (bytes_read == 0) return pw::Status::OutOfRange();
         return bytes_read;
       }
-      if (ssl_error == SSL_ERROR_WANT_READ) {
+      if (ssl_error == WOLFSSL_ERROR_WANT_READ) {
         PW_TRY(Wait(POLLIN, stopping));
-      } else if (ssl_error == SSL_ERROR_WANT_WRITE) {
+      } else if (ssl_error == WOLFSSL_ERROR_WANT_WRITE) {
         PW_TRY(Wait(POLLOUT, stopping));
-      } else if (ssl_error == SSL_ERROR_ZERO_RETURN) {
+      } else if (ssl_error == WOLFSSL_ERROR_ZERO_RETURN) {
         return pw::Status::OutOfRange();
       } else {
         return pw::Status::Internal();
@@ -194,19 +193,19 @@ class TlsSocket {
     while (offset < source.size() && !stopping.load()) {
       size_t written = 0;
       int result;
-      int ssl_error = SSL_ERROR_NONE;
+      int ssl_error = WOLFSSL_ERROR_NONE;
       {
         pw::ScopedLocker<pw::sync::Mutex> lock(ssl_mutex_);
-        result = SSL_write_ex(ssl_, source.data() + offset,
+        result = wolfSSL_write_ex(ssl_, source.data() + offset,
                               source.size() - offset, &written);
-        if (result != 1) ssl_error = SSL_get_error(ssl_, result);
+        if (result != 1) ssl_error = wolfSSL_get_error(ssl_, result);
       }
       if (result == 1) {
         if (written == 0) return pw::Status::Internal();
         offset += written;
-      } else if (ssl_error == SSL_ERROR_WANT_READ) {
+      } else if (ssl_error == WOLFSSL_ERROR_WANT_READ) {
         PW_TRY(Wait(POLLIN, stopping));
-      } else if (ssl_error == SSL_ERROR_WANT_WRITE) {
+      } else if (ssl_error == WOLFSSL_ERROR_WANT_WRITE) {
         PW_TRY(Wait(POLLOUT, stopping));
       } else {
         return pw::Status::Internal();
@@ -219,8 +218,8 @@ class TlsSocket {
     {
       pw::ScopedLocker<pw::sync::Mutex> lock(ssl_mutex_);
       if (ssl_ != nullptr) {
-        SSL_shutdown(ssl_);
-        SSL_free(ssl_);
+        wolfSSL_shutdown(ssl_);
+        wolfSSL_free(ssl_);
         ssl_ = nullptr;
       }
     }
@@ -230,7 +229,7 @@ class TlsSocket {
  private:
   bool HasPending() PW_LOCKS_EXCLUDED(ssl_mutex_) {
     pw::ScopedLocker<pw::sync::Mutex> lock(ssl_mutex_);
-    return SSL_pending(ssl_) > 0;
+    return wolfSSL_pending(ssl_) > 0;
   }
   pw::Status Wait(short events, const std::atomic<bool>& stopping)
       PW_LOCKS_EXCLUDED(ssl_mutex_) {
@@ -249,7 +248,7 @@ class TlsSocket {
     return pw::Status::Cancelled();
   }
   pw::sync::Mutex ssl_mutex_;
-  SSL* ssl_ PW_GUARDED_BY(ssl_mutex_);
+  WOLFSSL* ssl_ PW_GUARDED_BY(ssl_mutex_);
   const int fd_;
 };
 
@@ -457,7 +456,7 @@ void LogHandlerRegistrationFailure(std::string_view role,
 
 class GatewayTransportSession : public SessionControl {
  public:
-  GatewayTransportSession(SSL* ssl, int fd, std::string_view peer_role,
+  GatewayTransportSession(WOLFSSL* ssl, int fd, std::string_view peer_role,
                           std::string peer_id,
                           std::filesystem::path staging_dir,
                           bool log_tx_frames, GatewayMetrics& metrics)
@@ -485,9 +484,6 @@ class GatewayTransportSession : public SessionControl {
         file_transfer_handler_(kFileTransferResource, staging_dir_,
                                std::string(kFileStagingName),
                                kFileStagingMaxBytes),
-        eeprom_transfer_handler_(kEepromTransferResource, staging_dir_,
-                                 std::string(kEepromStagingName),
-                                 kEepromResourceBytes),
         decoder_(pw::ByteSpan(decoder_storage_)) {}
   GatewayTransportSession(const GatewayTransportSession&) = delete;
   GatewayTransportSession& operator=(const GatewayTransportSession&) = delete;
@@ -559,7 +555,7 @@ class GatewayTransportSession : public SessionControl {
     RegisterRpcServices();
     services_registered_.store(true);
     const bool handlers_registered = RegisterRequiredTransferHandlers(
-        3U,
+        2U,
         [this](size_t index) {
           switch (index) {
             case 0U:
@@ -568,9 +564,6 @@ class GatewayTransportSession : public SessionControl {
             case 1U:
               return RegisterTransferHandler(file_transfer_handler_,
                                               file_handler_registered_);
-            case 2U:
-              return RegisterTransferHandler(eeprom_transfer_handler_,
-                                              eeprom_handler_registered_);
             default:
               return false;
           }
@@ -633,10 +626,6 @@ class GatewayTransportSession : public SessionControl {
     if (file_handler_registered_.load()) {
       transfer_service_.UnregisterHandler(file_transfer_handler_);
       file_handler_registered_.store(false);
-    }
-    if (eeprom_handler_registered_.load()) {
-      transfer_service_.UnregisterHandler(eeprom_transfer_handler_);
-      eeprom_handler_registered_.store(false);
     }
   }
 
@@ -727,7 +716,6 @@ class GatewayTransportSession : public SessionControl {
   std::array<std::byte, 64 * 1024> transfer_buffer_{};
   BufferTransferHandler default_transfer_handler_;
   BoundedFileTransferHandler file_transfer_handler_;
-  BoundedFileTransferHandler eeprom_transfer_handler_;
   std::array<std::byte, kHdlcDecodeBytes> decoder_storage_{};
   pw::hdlc::Decoder decoder_;
   std::atomic<bool> stopping_{false};
@@ -736,7 +724,6 @@ class GatewayTransportSession : public SessionControl {
   bool transfer_active_ = false;
   std::atomic<bool> default_handler_registered_{false};
   std::atomic<bool> file_handler_registered_{false};
-  std::atomic<bool> eeprom_handler_registered_{false};
   std::atomic<bool> transfer_terminated_{false};
   std::atomic<bool> services_registered_{false};
   std::atomic<bool> services_unregistered_{false};
@@ -747,7 +734,7 @@ class GatewaySession final
     : public GatewayTransportSession,
       public std::enable_shared_from_this<GatewaySession> {
  public:
-  GatewaySession(SSL* ssl, int fd, std::string device_id,
+  GatewaySession(WOLFSSL* ssl, int fd, std::string device_id,
                  DeviceSessionRegistry& registry, GatewayMetrics& metrics,
                  TelemetrySnapshotStore& snapshots)
       : GatewayTransportSession(ssl, fd, "device", device_id,
@@ -1079,17 +1066,17 @@ class GatewayControlService final
       std::string_view filename;
       bool to_device;
     };
-    static constexpr std::array<StagedOperation, 4> kStagedOperations{{
+    static constexpr std::array<StagedOperation, 2> kStagedOperations{{
         {"rpc.pb.FileTransferService/PushToLinux", kFileStagingName, true},
         {"rpc.pb.FileTransferService/FetchFromLinux", kFileStagingName, false},
-        // ADR-0007: the EEPROM image travels through eeprom.bin.
-        {"rpc.pb.EepromService/Write", kEepromStagingName, true},
-        {"rpc.pb.EepromService/Read", kEepromStagingName, false},
     }};
-    const StagedOperation* staged = nullptr;
-    for (const auto& candidate : kStagedOperations) {
-      if (candidate.operation == op) staged = &candidate;
-    }
+    const auto staged_it = std::find_if(
+        kStagedOperations.begin(), kStagedOperations.end(),
+        [op](const StagedOperation& candidate) {
+          return candidate.operation == op;
+        });
+    const StagedOperation* staged =
+        staged_it == kStagedOperations.end() ? nullptr : &*staged_it;
 
     GatewaySession& target = *session;
     const auto dispatch_and_log = [&]() -> pw::Status {
@@ -1137,7 +1124,7 @@ class GatewayControlService final
 
 class GatewayClientSession final : public GatewayTransportSession {
  public:
-  GatewayClientSession(SSL* ssl, int fd, std::string client_id,
+  GatewayClientSession(WOLFSSL* ssl, int fd, std::string client_id,
                        DeviceSessionRegistry& devices,
                        ClientSessionRegistry& clients, const GatewayAcl& acl,
                        GatewayMetrics& metrics,
@@ -1199,7 +1186,7 @@ class GatewayClientSession final : public GatewayTransportSession {
 };
 
 struct SessionTask {
-  SessionTask(int client_fd, SSL_CTX* tls_context,
+  SessionTask(int client_fd, WOLFSSL_CTX* tls_context,
               DeviceSessionRegistry& device_registry,
               ClientSessionRegistry& client_registry, const GatewayAcl& acl,
               GatewayMetrics& metrics,
@@ -1241,25 +1228,23 @@ struct SessionTask {
       pw::ScopedLocker<pw::sync::Mutex> lock(mutex);
       client_fd = fd;
     }
-    SSL* ssl = SSL_new(context);
+    WOLFSSL* ssl = wolfSSL_new(context);
     if (ssl == nullptr) {
       metrics_ref.client_rejections_total.Increment();
       CloseFd();
       done.store(true);
       return;
     }
-    SSL_set_fd(ssl, client_fd);
+    wolfSSL_set_fd(ssl, client_fd);
     timeval handshake_timeout{5, 0};
     setsockopt(client_fd, SOL_SOCKET, SO_RCVTIMEO, &handshake_timeout,
                sizeof(handshake_timeout));
     setsockopt(client_fd, SOL_SOCKET, SO_SNDTIMEO, &handshake_timeout,
                sizeof(handshake_timeout));
-    SSL_set_mode(ssl, SSL_MODE_ENABLE_PARTIAL_WRITE |
-                          SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
-    if (SSL_accept(ssl) != 1) {
+    if (wolfSSL_accept(ssl) != 1) {
       metrics_ref.client_rejections_total.Increment();
       PW_LOG_WARN("event=client_rejected reason=tls_handshake_failed");
-      SSL_free(ssl);
+      wolfSSL_free(ssl);
       CloseFd();
       done.store(true);
       return;
@@ -1268,8 +1253,8 @@ struct SessionTask {
     if (!identity.ok()) {
       metrics_ref.client_rejections_total.Increment();
       PW_LOG_WARN("event=client_rejected reason=missing_or_invalid_uri_san");
-      SSL_shutdown(ssl);
-      SSL_free(ssl);
+      wolfSSL_shutdown(ssl);
+      wolfSSL_free(ssl);
       CloseFd();
       done.store(true);
       return;
@@ -1293,7 +1278,7 @@ struct SessionTask {
     done.store(true);
   }
 
-  SSL_CTX* context{nullptr};
+  WOLFSSL_CTX* context{nullptr};
   DeviceSessionRegistry& devices;
   ClientSessionRegistry& clients;
   const GatewayAcl& acl_ref;
@@ -1307,41 +1292,59 @@ struct SessionTask {
 };
 
 struct TlsContextDeleter {
-  void operator()(SSL_CTX* context) const { SSL_CTX_free(context); }
+  void operator()(WOLFSSL_CTX* context) const { wolfSSL_CTX_free(context); }
 };
-using TlsContext = std::unique_ptr<SSL_CTX, TlsContextDeleter>;
+
+struct WolfSslRuntime {
+  bool initialized = wolfSSL_Init() == WOLFSSL_SUCCESS;
+  ~WolfSslRuntime() {
+    if (initialized) (void)wolfSSL_Cleanup();
+  }
+};
+using TlsContext = std::unique_ptr<WOLFSSL_CTX, TlsContextDeleter>;
 
 pw::Result<TlsContext> CreateTlsContext(const std::string& certificate,
                                         const std::string& private_key,
                                         const std::string& client_ca,
                                         pw::StringBuilder& error) {
-  TlsContext context(SSL_CTX_new(TLS_server_method()));
+  TlsContext context(wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
   if (!context) {
     error.clear();
-    error << "SSL_CTX_new failed";
+    error << "wolfSSL_CTX_new failed";
     return pw::Status::Internal();
   }
-  if (SSL_CTX_set_min_proto_version(context.get(), TLS1_3_VERSION) != 1 ||
-      SSL_CTX_use_certificate_chain_file(context.get(), certificate.c_str()) !=
-          1 ||
-      SSL_CTX_use_PrivateKey_file(context.get(), private_key.c_str(),
-                                  SSL_FILETYPE_PEM) != 1 ||
-      SSL_CTX_check_private_key(context.get()) != 1 ||
-      SSL_CTX_load_verify_locations(context.get(), client_ca.c_str(),
-                                    nullptr) != 1 ||
-      SSL_CTX_set_purpose(context.get(), X509_PURPOSE_SSL_CLIENT) != 1) {
+  const auto configuration_error = [&error](const char* stage) {
     error.clear();
-    error << "TLS certificate configuration failed";
+    error << "TLS certificate configuration failed: " << stage;
     return pw::Status::InvalidArgument();
+  };
+  // wolfTLSv1_3_server_method() already constrains this context to TLS 1.3.
+  // Do not call wolfSSL_CTX_set_min_proto_version(): the pinned wolfSSL build
+  // does not implement that OpenSSL compatibility setter consistently.
+  if (wolfSSL_CTX_use_certificate_chain_file(context.get(), certificate.c_str()) !=
+      WOLFSSL_SUCCESS) {
+    return configuration_error("server certificate chain");
   }
-  SSL_CTX_set_verify_depth(context.get(), 4);
-  SSL_CTX_set_session_cache_mode(context.get(), SSL_SESS_CACHE_OFF);
-  SSL_CTX_set_options(context.get(),
-                      SSL_OP_NO_RENEGOTIATION | SSL_OP_NO_TICKET);
-  SSL_CTX_set_mode(context.get(), SSL_MODE_ENABLE_PARTIAL_WRITE |
-                                      SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
-  SSL_CTX_set_verify(context.get(),
-                     SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT,
+  if (wolfSSL_CTX_use_PrivateKey_file(context.get(), private_key.c_str(),
+                                      WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS) {
+    return configuration_error("server private key");
+  }
+  if (wolfSSL_CTX_check_private_key(context.get()) != WOLFSSL_SUCCESS) {
+    return configuration_error("server certificate/private key mismatch");
+  }
+  if (wolfSSL_CTX_load_verify_locations(context.get(), client_ca.c_str(),
+                                        nullptr) != WOLFSSL_SUCCESS) {
+    return configuration_error("client CA bundle");
+  }
+  wolfSSL_CTX_set_verify_depth(context.get(), 4);
+  wolfSSL_CTX_set_session_cache_mode(context.get(), WOLFSSL_SESS_CACHE_OFF);
+  wolfSSL_CTX_set_options(context.get(),
+                      WOLFSSL_OP_NO_RENEGOTIATION | WOLFSSL_OP_NO_TICKET);
+  wolfSSL_CTX_set_mode(context.get(),
+                       static_cast<long>(WOLFSSL_MODE_ENABLE_PARTIAL_WRITE) |
+                           static_cast<long>(WOLFSSL_MODE_ACCEPT_MOVING_WRITE_BUFFER));
+  wolfSSL_CTX_set_verify(context.get(),
+                     WOLFSSL_VERIFY_PEER | WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT,
                      nullptr);
   return context;
 }
@@ -1503,6 +1506,11 @@ int main(int argc, char** argv) {
       cli.client_ca.empty()) {
     std::cerr << kUsage;
     return 2;
+  }
+  WolfSslRuntime wolfssl_runtime;
+  if (!wolfssl_runtime.initialized) {
+    PW_LOG_CRITICAL("fatal=wolfSSL initialization failed");
+    return 1;
   }
   const std::string& bind_address = cli.bind_address;
   const std::string& port = cli.port;

@@ -1,19 +1,21 @@
-#ifndef ETL_FORCE_STD_INITIALIZER_LIST
-#define ETL_FORCE_STD_INITIALIZER_LIST
-#endif
 
 #include <SPI.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
+#include <memory>
+#include <string_view>
+#include <utility>
+
 #include "pw_unit_test/framework.h"
 
 #define BRIDGE_ENABLE_TEST_INTERFACE 1
 #include <BridgeFaultInjection.h>
-#include <etl/algorithm.h>
-#include <etl/array.h>
 #include <pw_span/span.h>
+
+#include <algorithm>
+#include <array>
 
 #include "Bridge.h"
 #include "BridgeTestInterface.h"
@@ -81,10 +83,74 @@ TEST(BridgeComponents, DatastoreApi) {
   BiStream stream;
   reset_bridge_comp(stream);
 #if BRIDGE_ENABLE_DATASTORE
-  uint8_t dummy_val[] = {1, 2, 3};
-  DataStore.set("test_k", pw::span<const uint8_t>(dummy_val, 3));
+  // Empty values exercise Nanopb's zero-length callback path without emitting
+  // a bytes field; this is a valid DataStore value, not a skipped request.
+  DataStore.set("empty", pw::span<const uint8_t>());
+
+  std::array<uint8_t, rpc::MAX_PAYLOAD_SIZE> dummy_val{};
+  for (size_t i = 0; i < dummy_val.size(); ++i) {
+    dummy_val[i] = static_cast<uint8_t>(i);
+  }
+  DataStore.set("test_k", pw::span<const uint8_t>(dummy_val));
+
+  pw::hdlc::DecoderBuffer<1024> decoder;
+  std::optional<pw::hdlc::Frame> frame;
+  size_t cursor = 0U;
+  bool encoded_value_found = false;
+  const std::array<uint8_t, rpc::MAX_PAYLOAD_SIZE + 2U> expected_value = [] {
+    std::array<uint8_t, rpc::MAX_PAYLOAD_SIZE + 2U> encoded{};
+    encoded[0] = 0x12U;  // DatastorePut.value: bytes field, field number 2.
+    encoded[1] = static_cast<uint8_t>(rpc::MAX_PAYLOAD_SIZE);
+    for (size_t i = 0; i < rpc::MAX_PAYLOAD_SIZE; ++i) {
+      encoded[i + 2U] = static_cast<uint8_t>(i);
+    }
+    return encoded;
+  }();
+
+  while (extract_next_valid_hdlc_frame(stream.tx_buf, cursor, decoder, frame)) {
+    if (!frame || frame->address() != rpc::RPC_HDLC_ADDRESS_RPC) continue;
+    const auto packet = pw::rpc::internal::Packet::FromBuffer(frame->data());
+    if (!packet.ok() ||
+        packet.value().service_id() !=
+            pw::tokenizer::Hash("rpc.pb.DataStoreService") ||
+        packet.value().method_id() != pw::tokenizer::Hash("Put")) {
+      continue;
+    }
+    const auto payload = packet.value().payload();
+    const auto* payload_begin =
+        reinterpret_cast<const uint8_t*>(payload.data());
+    const auto* payload_end = payload_begin + payload.size();
+    encoded_value_found =
+        std::search(payload_begin, payload_end, expected_value.begin(),
+                    expected_value.end()) != payload_end;
+    // An empty DataStore value is a valid Put request and is emitted first.
+    // Keep scanning subsequent Put packets for the non-empty payload.
+    if (encoded_value_found) break;
+  }
+  EXPECT_TRUE(encoded_value_found);
 #endif
   EXPECT_TRUE(Bridge.isSynchronized());
+}
+
+TEST(BridgeComponents, LinkSyncRejectsMalformedHandshakeDimensions) {
+  BiStream stream;
+  reset_bridge_comp(stream);
+
+  rpc_pb_LinkSync response = rpc_pb_LinkSync_init_default;
+  rpc_pb_LinkSync request = rpc_pb_LinkSync_init_default;
+
+  // Reject a nonce with the wrong wire length before attempting authentication.
+  request.nonce.size = rpc::RPC_HANDSHAKE_NONCE_LENGTH - 1U;
+  Bridge._handleLinkSync(request, response);
+  EXPECT_FALSE(Bridge.isSynchronized());
+
+  // A correctly sized nonce with an unexpected tag length is also invalid
+  // when this test bridge is configured without a shared secret.
+  request = rpc_pb_LinkSync_init_default;
+  request.nonce.size = rpc::RPC_HANDSHAKE_NONCE_LENGTH;
+  request.tag.size = 1U;
+  Bridge._handleLinkSync(request, response);
+  EXPECT_FALSE(Bridge.isSynchronized());
 }
 
 static bool message_callback_called = false;
@@ -92,9 +158,9 @@ static uint8_t last_message_data[64] = {0};
 static size_t last_message_len = 0;
 static void my_message_callback(pw::span<const uint8_t> data) {
   message_callback_called = true;
-  last_message_len = etl::min(data.size(), sizeof(last_message_data));
+  last_message_len = std::min(data.size(), sizeof(last_message_data));
   if (last_message_len > 0) {
-    etl::copy_n(data.data(), last_message_len, last_message_data);
+    std::copy_n(data.data(), last_message_len, last_message_data);
   }
 }
 
@@ -117,9 +183,9 @@ TEST(BridgeComponents, MailboxApi) {
   last_available_count = 0;
 
   Mailbox.registerMessageCallback(
-      MailboxType::MessageCallback::create<my_message_callback>());
+      MailboxType::MessageCallback(&my_message_callback));
   Mailbox.registerAvailableCallback(
-      MailboxType::AvailableCallback::create<my_available_callback>());
+      MailboxType::AvailableCallback(&my_available_callback));
 
   // 2. Test sending commands
   uint8_t raw_payload[] = {0xAA, 0xBB, 0xCC};
@@ -208,9 +274,77 @@ TEST(BridgeComponents, SendPinEventApi) {
   EXPECT_FALSE(unsync_result);
 }
 
+TEST(BridgeComponents, PackedPinRuntimeModesPreserveOutputState) {
+  BiStream stream;
+  reset_bridge_comp(stream);
+
+  // These pin indices exercise packed three-bit values that cross byte
+  // boundaries as well as values contained in a single byte.
+  constexpr uint8_t kPins[] = {2U, 5U, 10U, 13U};
+  for (const uint8_t pin : kPins) {
+    rpc_pb_PinMode mode = rpc_pb_PinMode_init_default;
+    mode.pin = pin;
+    mode.mode = rpc_pb_PinModeType_PIN_INPUT_PULLUP;
+    ASSERT_TRUE(BridgeClass::_handleSetPinMode(mode).ok());
+    mode.mode = rpc_pb_PinModeType_PIN_OUTPUT;
+    ASSERT_TRUE(BridgeClass::_handleSetPinMode(mode).ok());
+    EXPECT_EQ(HIGH, g_arduino_stub_pin_states[pin].value);
+
+    rpc_pb_DigitalWrite write = rpc_pb_DigitalWrite_init_default;
+    write.pin = pin;
+    write.value = 0U;
+    ASSERT_TRUE(BridgeClass::_handleDigitalWrite(write).ok());
+    ASSERT_TRUE(BridgeClass::_handleSetPinMode(mode).ok());
+    EXPECT_EQ(LOW, g_arduino_stub_pin_states[pin].value);
+
+    write.value = 1U;
+    ASSERT_TRUE(BridgeClass::_handleDigitalWrite(write).ok());
+    ASSERT_TRUE(BridgeClass::_handleSetPinMode(mode).ok());
+    EXPECT_EQ(HIGH, g_arduino_stub_pin_states[pin].value);
+
+    rpc_pb_AnalogWrite pwm = rpc_pb_AnalogWrite_init_default;
+    pwm.pin = pin;
+    pwm.value = 0U;
+    ASSERT_TRUE(BridgeClass::_handleAnalogWrite(pwm).ok());
+    ASSERT_TRUE(BridgeClass::_handleSetPinMode(mode).ok());
+    EXPECT_EQ(LOW, g_arduino_stub_pin_states[pin].value);
+
+    pwm.value = 128U;
+    ASSERT_TRUE(BridgeClass::_handleAnalogWrite(pwm).ok());
+    ASSERT_TRUE(BridgeClass::_handleSetPinMode(mode).ok());
+    EXPECT_EQ(HIGH, g_arduino_stub_pin_states[pin].value);
+  }
+}
+
+TEST(BridgeComponents, PinSubscriptionRemovalReleasesStream) {
+  BiStream stream;
+  reset_bridge_comp(stream);
+  auto& ba = TestAccessor::create(Bridge);
+
+  rpc_pb_PinSubscribeRequest subscription =
+      rpc_pb_PinSubscribeRequest_init_default;
+  subscription.pin = 13U;
+  subscription.mode = rpc_pb_PinModeType_PIN_INPUT;
+  subscription.enabled = true;
+  EXPECT_GT(
+      send_rpc_request(ba, pw::tokenizer::Hash("rpc.pb.GpioService"),
+                       pw::tokenizer::Hash("SubscribePins"),
+                       rpc_pb_PinSubscribeRequest_fields, subscription, 1U),
+      0U);
+  EXPECT_TRUE(Bridge.sendPinEvent(13U, 1U));
+
+  subscription.enabled = false;
+  EXPECT_GT(
+      send_rpc_request(ba, pw::tokenizer::Hash("rpc.pb.GpioService"),
+                       pw::tokenizer::Hash("SubscribePins"),
+                       rpc_pb_PinSubscribeRequest_fields, subscription, 2U),
+      0U);
+  EXPECT_FALSE(Bridge.sendPinEvent(13U, 1U));
+}
+
 TEST(BridgeComponents, SpiDataModesMapToNativeSettings) {
   SPIService.begin();
-  etl::array<uint8_t, 1> payload = {0xA5};
+  std::array<uint8_t, 1> payload = {0xA5};
   rpc_pb_SpiConfig config = rpc_pb_SpiConfig_init_default;
   config.frequency = 1000000;
   config.bit_order = rpc_pb_SpiBitOrder_SPI_BIT_ORDER_LSB_FIRST;
@@ -284,12 +418,10 @@ TEST(BridgeComponents, ComponentExtendedOperations) {
   FileSystem.remove("test.txt");
 
   // Process
-  Process.runAsync("ls", pw::span<const etl::string_view>(),
-                   etl::delegate<void(int32_t)>::create<dummy_process_run>());
+  Process.runAsync("ls", pw::span<const std::string_view>(),
+                   ProcessType::ProcessRunHandler(&dummy_process_run));
   Process.kill(1);
-  Process.poll(1, etl::delegate<void(
-                      pw::Status, uint16_t, pw::span<const uint8_t>,
-                      pw::span<const uint8_t>)>::create<dummy_process_poll>());
+  Process.poll(1, ProcessType::ProcessPollHandler(&dummy_process_poll));
 
   rpc_pb_ProcessRunAsyncResponse prar =
       rpc_pb_ProcessRunAsyncResponse_init_default;
@@ -321,22 +453,20 @@ TEST(BridgeComponents, ProcessEdges) {
   auto& ba = TestAccessor::create(Bridge);
 
   // 1. Process poll and kill API
-  Process.poll(
-      123, ProcessType::ProcessPollHandler::create<&capture_poll_handler>());
+  Process.poll(123, ProcessType::ProcessPollHandler(&capture_poll_handler));
   Process.kill(456);
-  Process.runAsync(
-      "ls", {}, etl::delegate<void(int32_t)>::create<&capture_async_handler>());
+  Process.runAsync("ls", {},
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
 
   // 2. Observer notification onLost
   Process.onLost();
 
   // 3. Queue full and trigger full-queue error callback path (-1)
   s_captured_pid = 0;
-  Process.runAsync(
-      "ls", {}, etl::delegate<void(int32_t)>::create<&capture_async_handler>());
-  Process.runAsync(
-      "pwd", {},
-      etl::delegate<void(int32_t)>::create<&capture_async_handler>());
+  Process.runAsync("ls", {},
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
+  Process.runAsync("pwd", {},
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
   EXPECT_EQ(-1, s_captured_pid);
 
   rpc_pb_ProcessRunAsyncResponse p_resp =
@@ -352,44 +482,43 @@ TEST(BridgeComponents, ProcessEdges) {
   Process.reset();
 
   // 5. Oversized arg failure
-  etl::array<char, rpc::MAX_PAYLOAD_SIZE + 1> long_arg_storage = {};
+  std::array<char, rpc::MAX_PAYLOAD_SIZE + 1> long_arg_storage = {};
   long_arg_storage.fill('a');
-  const etl::string_view oversized_arg(long_arg_storage.data(),
+  const std::string_view oversized_arg(long_arg_storage.data(),
                                        rpc::MAX_PAYLOAD_SIZE);
-  etl::array<etl::string_view, 2> overflow_args = {oversized_arg,
-                                                   etl::string_view("y")};
-  Process.runAsync(
-      "x", pw::span<const etl::string_view>(overflow_args.data(), 2),
-      etl::delegate<void(int32_t)>::create<&capture_async_handler>());
+  std::array<std::string_view, 2> overflow_args = {oversized_arg,
+                                                   std::string_view("y")};
+  Process.runAsync("x",
+                   pw::span<const std::string_view>(overflow_args.data(), 2),
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
   EXPECT_EQ(-1, s_captured_pid);
 
   // 6. Prepend-space capacity failure
-  etl::array<char, rpc::MAX_PAYLOAD_SIZE> near_full_cmd = {};
+  std::array<char, rpc::MAX_PAYLOAD_SIZE> near_full_cmd = {};
   near_full_cmd.fill('c');
-  etl::array<etl::string_view, 1> single_arg = {etl::string_view("z")};
+  std::array<std::string_view, 1> single_arg = {std::string_view("z")};
   Process.runAsync(
-      etl::string_view(near_full_cmd.data(), rpc::MAX_PAYLOAD_SIZE - 1U),
-      pw::span<const etl::string_view>(single_arg.data(), 1),
-      etl::delegate<void(int32_t)>::create<&capture_async_handler>());
+      std::string_view(near_full_cmd.data(), rpc::MAX_PAYLOAD_SIZE - 1U),
+      pw::span<const std::string_view>(single_arg.data(), 1),
+      ProcessType::ProcessRunHandler(&capture_async_handler));
   EXPECT_EQ(-1, s_captured_pid);
 
   // 7. Empty command
-  Process.runAsync(
-      "", {}, etl::delegate<void(int32_t)>::create<&capture_async_handler>());
+  Process.runAsync("", {},
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
 
   // 8. Safe state with invalid handler
   Bridge.enterSafeState();
   ProcessType::ProcessRunHandler empty_run_handler;
-  Process.runAsync("ls", {}, empty_run_handler);
+  Process.runAsync(
+      "ls", {}, static_cast<decltype(empty_run_handler)&&>(empty_run_handler));
 
   reset_bridge_comp(stream);
 
   // 9. Poll queue full path and empty response
   Process.reset();
-  Process.poll(
-      10, ProcessType::ProcessPollHandler::create<&capture_poll_handler>());
-  Process.poll(
-      11, ProcessType::ProcessPollHandler::create<&capture_poll_handler>());
+  Process.poll(10, ProcessType::ProcessPollHandler(&capture_poll_handler));
+  Process.poll(11, ProcessType::ProcessPollHandler(&capture_poll_handler));
 
   Process.reset();
   rpc_pb_ProcessRunAsyncResponse pr_empty =
@@ -406,26 +535,42 @@ TEST(BridgeComponents, ProcessEdges) {
 
   // 11. Oversized command string alone without args (cmd.size() > 64)
   char huge_cmd[80];
-  etl::fill_n(huge_cmd, 79, 'q');
+  std::fill_n(huge_cmd, 79, 'q');
   huge_cmd[79] = '\0';
-  Process.runAsync(
-      huge_cmd, {},
-      etl::delegate<void(int32_t)>::create<&capture_async_handler>());
+  Process.runAsync(huge_cmd, {},
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
   Process.runAsync(huge_cmd, {}, ProcessType::ProcessRunHandler{});
+
+  // Exercise the short-circuit branches in the argument validation loop:
+  // an already-oversized command breaks before checking its argument, while
+  // an exactly-full command reaches the total_length >= limit condition.
+  std::array<std::string_view, 1> one_arg = {std::string_view("x")};
+  s_captured_pid = 0;
+  Process.runAsync(
+      std::string_view(huge_cmd, rpc::MAX_PAYLOAD_SIZE + 1U),
+      pw::span<const std::string_view>(one_arg.data(), one_arg.size()),
+      ProcessType::ProcessRunHandler(&capture_async_handler));
+  EXPECT_EQ(-1, s_captured_pid);
+
+  s_captured_pid = 0;
+  Process.runAsync(
+      std::string_view(huge_cmd, rpc::MAX_PAYLOAD_SIZE),
+      pw::span<const std::string_view>(one_arg.data(), one_arg.size()),
+      ProcessType::ProcessRunHandler(&capture_async_handler));
+  EXPECT_EQ(-1, s_captured_pid);
 
   // 12. Non-empty args that fit into command_buffer (covers line 40 false
   // branch)
-  etl::string_view valid_args[1] = {etl::string_view("-la")};
-  Process.runAsync(
-      "ls", pw::span<const etl::string_view>(valid_args, 1),
-      etl::delegate<void(int32_t)>::create<&capture_async_handler>());
+  std::string_view valid_args[1] = {std::string_view("-la")};
+  Process.runAsync("ls", pw::span<const std::string_view>(valid_args, 1),
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
 
   // 13. Send failure with valid and invalid handler (covers line 64)
   Process.reset();
   ba.setSynchronized();
   ba.setTxEnabled(false);
-  Process.runAsync(
-      "ls", {}, etl::delegate<void(int32_t)>::create<&capture_async_handler>());
+  Process.runAsync("ls", {},
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
   Process.runAsync("ls", {}, ProcessType::ProcessRunHandler{});
   ba.setTxEnabled(true);
 
@@ -435,12 +580,11 @@ TEST(BridgeComponents, ProcessEdges) {
       "8c6ecc8216447ee1525c0743737f3a5c0eef0c03a045ab50e5ea95687e826ebe";
   ba.setSharedSecret(pw::span<const uint8_t>(
       reinterpret_cast<const uint8_t*>(secret_str), strlen(secret_str)));
-  etl::array<char, 60> large_cmd_buf;
+  std::array<char, 60> large_cmd_buf;
   large_cmd_buf.fill('x');
   large_cmd_buf[59] = '\0';
-  Process.runAsync(
-      etl::string_view(large_cmd_buf.data(), 59), {},
-      etl::delegate<void(int32_t)>::create<&capture_async_handler>());
+  Process.runAsync(std::string_view(large_cmd_buf.data(), 59), {},
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
   ba.setSessionKeysReady(true);
   Process.kill(1);
   ba.setSessionKeysReady(false);
@@ -470,36 +614,36 @@ TEST(BridgeComponents, ConsoleEdges) {
   // Fill _tx_buffer completely then write with buffer when tx disabled to hit
   // line 43
   auto& ba = TestAccessor::create(Bridge);
-  etl::array<uint8_t, bridge::config::CONSOLE_TX_BUFFER_SIZE> fill = {};
+  std::array<uint8_t, bridge::config::CONSOLE_TX_BUFFER_SIZE> fill = {};
   fill.fill('x');
   Console.write(fill.data(), fill.size());
   ba.setTxEnabled(false);
-  const etl::array<uint8_t, 1> extra = {'y'};
+  const std::array<uint8_t, 1> extra = {'y'};
   EXPECT_EQ(0, Console.write(extra.data(), extra.size()));
   ba.setTxEnabled(true);
 
   // Multi-byte write exceeding available buffer to trigger to_write < size
   uint8_t large_console_buf[100];
-  etl::fill_n(large_console_buf, 100, 'Z');
+  std::fill_n(large_console_buf, 100, 'Z');
   Console.write(large_console_buf, 100);
   Console.write(large_console_buf, 50);
 
   // Full buffer write when send fails (retains data)
   ba.setTxEnabled(false);
-  etl::array<uint8_t, 70> console_chars{};
+  std::array<uint8_t, 70> console_chars{};
   size_t char_idx = 0;
-  etl::generate(console_chars.begin(), console_chars.end(), [&char_idx]() {
+  std::generate(console_chars.begin(), console_chars.end(), [&char_idx]() {
     return static_cast<uint8_t>('A' + (char_idx++ % 26));
   });
-  etl::for_each(console_chars.begin(), console_chars.end(),
+  std::for_each(console_chars.begin(), console_chars.end(),
                 [](uint8_t c) { Console.write(c); });
   ba.setTxEnabled(true);
   Console.onLost();
 }
 
-static void dummy_ds_edge_handler(etl::string_view, pw::span<const uint8_t>) {}
+static void dummy_ds_edge_handler(std::string_view, pw::span<const uint8_t>) {}
 static bool s_ds_edge_called = false;
-static void dummy_ds_valid_handler(etl::string_view, pw::span<const uint8_t>) {
+static void dummy_ds_valid_handler(std::string_view, pw::span<const uint8_t>) {
   s_ds_edge_called = true;
 }
 
@@ -510,23 +654,21 @@ TEST(BridgeComponents, DatastoreEdges) {
   ba.setSynchronized();
 
   // Empty key/val
-  DataStore.set(etl::string_view(), pw::span<const uint8_t>());
+  DataStore.set(std::string_view(), pw::span<const uint8_t>());
   rpc_pb_DatastoreGetResponse ds_resp =
       rpc_pb_DatastoreGetResponse_init_default;
   DataStore._onResponse(ds_resp);
 
   // Pending gets full
-  auto dummy_handler =
-      DataStoreClass::GetHandler::create<&dummy_ds_edge_handler>();
-  etl::array<int, 10> get_steps{};
-  etl::for_each(get_steps.begin(), get_steps.end(),
-                [&](int) { DataStore.get("k", dummy_handler); });
+  std::array<int, 10> get_steps{};
+  std::for_each(get_steps.begin(), get_steps.end(), [&](int) {
+    DataStore.get("k", DataStoreClass::GetHandler(&dummy_ds_edge_handler));
+  });
 
   // Valid handler with response
   DataStore.onLost();
   s_ds_edge_called = false;
-  DataStore.get("k_valid",
-                DataStoreClass::GetHandler::create<&dummy_ds_valid_handler>());
+  DataStore.get("k_valid", DataStoreClass::GetHandler(&dummy_ds_valid_handler));
   rpc_pb_DatastoreGetResponse ds_resp_val =
       rpc_pb_DatastoreGetResponse_init_default;
   ds_resp_val.value.size = 2;
@@ -538,7 +680,8 @@ TEST(BridgeComponents, DatastoreEdges) {
   // Invalid handler with synchronized bridge so handler gets pushed
   DataStore.onLost();
   DataStoreClass::GetHandler invalid_handler;
-  DataStore.get("k2", invalid_handler);
+  DataStore.get("k2",
+                static_cast<decltype(invalid_handler)&&>(invalid_handler));
   DataStore._onResponse(ds_resp);
 
   // Empty queue response
@@ -548,8 +691,15 @@ TEST(BridgeComponents, DatastoreEdges) {
   // Send fail branches
   ba.clearSharedSecret();
   ba.setTxEnabled(false);
+  static pw::Status s_ds_put_error_status = pw::OkStatus();
+  s_ds_put_error_status = pw::OkStatus();
+  Bridge.onStatus([](pw::Status status, pw::span<const uint8_t>) {
+    s_ds_put_error_status = status;
+  });
   uint8_t payload_bytes[] = {'h', 'e', 'l', 'l', 'o'};
   DataStore.set("key2", pw::span<const uint8_t>(payload_bytes, 3));
+  EXPECT_EQ(pw::Status::Unavailable(), s_ds_put_error_status);
+  Bridge.onStatus({});
   ba.setTxEnabled(true);
 
   DataStore.onLost();
@@ -561,8 +711,8 @@ TEST(BridgeComponents, FilesystemEdges) {
   auto& ba = TestAccessor::create(Bridge);
 
   EXPECT_FALSE(
-      FileSystem.upload(etl::string_view(), pw::span<const uint8_t>()));
-  FileSystem.remove(etl::string_view());
+      FileSystem.upload(std::string_view(), pw::span<const uint8_t>()));
+  FileSystem.remove(std::string_view());
 
   ba.setTxEnabled(false);
   const uint8_t payload[] = {0x01U, 0x02U};
@@ -589,7 +739,7 @@ TEST(BridgeComponents, SpiEdges) {
   EXPECT_TRUE(SPIService.setConfig(sc).ok());
 
   // 2. Normal transfer, empty transfer, uninitialized transfer
-  etl::array<uint8_t, 4> buf = {1, 2, 3, 4};
+  std::array<uint8_t, 4> buf = {1, 2, 3, 4};
   EXPECT_TRUE(SPIService.transfer(pw::span<uint8_t>(buf)).ok());
   EXPECT_TRUE(SPIService.transfer(pw::span<uint8_t>()).ok());
 
@@ -636,8 +786,8 @@ TEST(BridgeComponents, MailboxEdges) {
   mb_msg.data.bytes[0] = 1;
   mb_msg.data.bytes[1] = 2;
   mb_msg.data.bytes[2] = 3;
-  constexpr etl::array<uint8_t, 5> push_attempts{};
-  etl::for_each(push_attempts.begin(), push_attempts.end(), [&mb_msg](uint8_t) {
+  constexpr std::array<uint8_t, 5> push_attempts{};
+  std::for_each(push_attempts.begin(), push_attempts.end(), [&mb_msg](uint8_t) {
     MailboxClass::_enqueue(
         pw::span<const uint8_t>(mb_msg.data.bytes, mb_msg.data.size));
   });
@@ -647,7 +797,7 @@ TEST(BridgeComponents, MailboxEdges) {
       rpc_pb_MailboxAvailableResponse_init_default;
   av_resp.count = 2;
   Mailbox.registerAvailableCallback(
-      MailboxClass::AvailableCallback::create<&mb_avail_cb>());
+      MailboxClass::AvailableCallback(&mb_avail_cb));
   Mailbox._onAvailableResponse(av_resp);
   EXPECT_EQ(2, s_mb_avail);
   Mailbox.registerAvailableCallback(MailboxClass::AvailableCallback{});
@@ -659,8 +809,7 @@ TEST(BridgeComponents, MailboxEdges) {
 
   // Process with registered message callback
   s_mb_msg_called = false;
-  Mailbox.registerMessageCallback(
-      MailboxClass::MessageCallback::create<&mb_msg_cb>());
+  Mailbox.registerMessageCallback(MailboxClass::MessageCallback(&mb_msg_cb));
   Mailbox.process();
   EXPECT_TRUE(s_mb_msg_called);
   Mailbox.registerMessageCallback(MailboxClass::MessageCallback{});
@@ -677,7 +826,7 @@ TEST(BridgeComponents, MailboxEdges) {
 
   // Exercise _serialTask() full HDLC frame decode and kResponse / kServerStream
   // / kClientError
-  etl::array<uint8_t, 64> hdlc_buf;
+  std::array<uint8_t, 64> hdlc_buf;
   size_t sz = build_hdlc_rpc_frame(
       1, pw::rpc::internal::pwpb::PacketType::REQUEST,
       pw::tokenizer::Hash("rpc.pb.SystemService"),
@@ -762,6 +911,8 @@ void r22_run_handler_1(int32_t pid) {
 }
 
 int32_t s_r22_run_pid_2 = 0;
+int s_r22_move_only_run_result = 0;
+int s_r22_move_only_poll_result = 0;
 size_t s_r22_run_calls_2 = 0U;
 void r22_run_handler_2(int32_t pid) {
   s_r22_run_pid_2 = pid;
@@ -788,13 +939,13 @@ void r22_poll_handler_2(pw::Status status, uint16_t, pw::span<const uint8_t>,
 
 size_t s_r22_ds_calls_1 = 0U;
 uint8_t s_r22_ds_first_byte_1 = 0U;
-void r22_ds_handler_1(etl::string_view, pw::span<const uint8_t> val) {
+void r22_ds_handler_1(std::string_view, pw::span<const uint8_t> val) {
   ++s_r22_ds_calls_1;
   s_r22_ds_first_byte_1 = val.empty() ? 0U : val[0];
 }
 
 size_t s_r22_ds_calls_2 = 0U;
-void r22_ds_handler_2(etl::string_view, pw::span<const uint8_t>) {
+void r22_ds_handler_2(std::string_view, pw::span<const uint8_t>) {
   ++s_r22_ds_calls_2;
 }
 
@@ -835,7 +986,7 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
 
   s_rpc_status_calls = 0U;
   s_rpc_last_status = pw::OkStatus();
-  Bridge.onStatus(BridgeClass::StatusHandler::create<capture_rpc_status>());
+  Bridge.onStatus(BridgeClass::StatusHandler(&capture_rpc_status));
   Process.reset();
 
   // 1. Overlapping runAsync (valid handler and invalid handler) must NOT
@@ -845,9 +996,9 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   s_r22_run_calls_2 = 0U;
   s_r22_run_pid_2 = 0;
   Process.runAsync("first", {},
-                   ProcessType::ProcessRunHandler::create<r22_run_handler_1>());
+                   ProcessType::ProcessRunHandler(&r22_run_handler_1));
   Process.runAsync("second", {},
-                   ProcessType::ProcessRunHandler::create<r22_run_handler_2>());
+                   ProcessType::ProcessRunHandler(&r22_run_handler_2));
   EXPECT_EQ(1U, s_r22_run_calls_2);
   EXPECT_EQ(-1, s_r22_run_pid_2);
   EXPECT_EQ(static_cast<int>(pw::Status::ResourceExhausted().code()),
@@ -871,7 +1022,7 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   s_r22_run_calls_1 = 0U;
   s_r22_run_pid_1 = 0;
   Process.runAsync("denied", {},
-                   ProcessType::ProcessRunHandler::create<r22_run_handler_1>());
+                   ProcessType::ProcessRunHandler(&r22_run_handler_1));
   rpc_pb_ProcessRunAsyncResponse err_resp =
       rpc_pb_ProcessRunAsyncResponse_init_default;
   err_resp.pid = 0U;
@@ -888,7 +1039,7 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   s_rpc_status_calls = 0U;
   s_r22_run_calls_1 = 0U;
   Process.runAsync("server_err", {},
-                   ProcessType::ProcessRunHandler::create<r22_run_handler_1>());
+                   ProcessType::ProcessRunHandler(&r22_run_handler_1));
   invoke_rpc_server_error(ba, kProcSvc, kRunMeth, pw::Status::Unavailable());
   EXPECT_EQ(1U, s_rpc_status_calls);
   EXPECT_EQ(static_cast<int>(pw::Status::Unavailable().code()),
@@ -900,13 +1051,23 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   Process.runAsync("no_cb", {}, ProcessType::ProcessRunHandler{});
   invoke_rpc_server_error(ba, kProcSvc, kRunMeth, pw::Status::Internal());
 
+  // A non-copyable closure must survive storage and be moved out on
+  // SERVER_ERROR.
+  s_r22_move_only_run_result = 0;
+  auto move_only_run = [state =
+                            std::make_unique<int>(55)](int32_t pid) mutable {
+    s_r22_move_only_run_result = *state + pid;
+  };
+  Process.runAsync("move_only", {},
+                   ProcessType::ProcessRunHandler(std::move(move_only_run)));
+  invoke_rpc_server_error(ba, kProcSvc, kRunMeth, pw::Status::Unavailable());
+  EXPECT_EQ(54, s_r22_move_only_run_result);
+
   // 4. Overlapping poll must NOT clobber active poll; original still completes.
   s_r22_poll_calls_1 = 0U;
   s_r22_poll_calls_2 = 0U;
-  Process.poll(77,
-               ProcessType::ProcessPollHandler::create<r22_poll_handler_1>());
-  Process.poll(78,
-               ProcessType::ProcessPollHandler::create<r22_poll_handler_2>());
+  Process.poll(77, ProcessType::ProcessPollHandler(&r22_poll_handler_1));
+  Process.poll(78, ProcessType::ProcessPollHandler(&r22_poll_handler_2));
   EXPECT_EQ(1U, s_r22_poll_calls_2);
   EXPECT_EQ(static_cast<int>(pw::Status::ResourceExhausted().code()),
             static_cast<int>(s_r22_poll_status_2.code()));
@@ -928,8 +1089,7 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   // 5. Non-OK RESPONSE status and SERVER_ERROR on poll propagate status.
   s_rpc_status_calls = 0U;
   s_r22_poll_calls_1 = 0U;
-  Process.poll(77,
-               ProcessType::ProcessPollHandler::create<r22_poll_handler_1>());
+  Process.poll(77, ProcessType::ProcessPollHandler(&r22_poll_handler_1));
   rpc_pb_ProcessPollResponse poll_err_resp =
       rpc_pb_ProcessPollResponse_init_default;
   invoke_rpc_response_with_status(ba, kProcSvc, kPollMeth,
@@ -944,8 +1104,7 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
 
   s_rpc_status_calls = 0U;
   s_r22_poll_calls_1 = 0U;
-  Process.poll(77,
-               ProcessType::ProcessPollHandler::create<r22_poll_handler_1>());
+  Process.poll(77, ProcessType::ProcessPollHandler(&r22_poll_handler_1));
   invoke_rpc_server_error(ba, kProcSvc, kPollMeth, pw::Status::Internal());
   EXPECT_EQ(1U, s_rpc_status_calls);
   EXPECT_EQ(static_cast<int>(pw::Status::Internal().code()),
@@ -953,6 +1112,18 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   EXPECT_EQ(1U, s_r22_poll_calls_1);
   EXPECT_EQ(static_cast<int>(pw::Status::Internal().code()),
             static_cast<int>(s_r22_poll_status_1.code()));
+
+  s_r22_move_only_poll_result = 0;
+  auto move_only_poll = [state = std::make_unique<int>(90)](
+                            pw::Status status, uint16_t,
+                            pw::span<const uint8_t>,
+                            pw::span<const uint8_t>) mutable {
+    s_r22_move_only_poll_result = *state + static_cast<int>(status.code());
+  };
+  Process.poll(88, ProcessType::ProcessPollHandler(std::move(move_only_poll)));
+  invoke_rpc_server_error(ba, kProcSvc, kPollMeth, pw::Status::Internal());
+  EXPECT_EQ(90 + static_cast<int>(pw::Status::Internal().code()),
+            s_r22_move_only_poll_result);
 
   // Cover poll on_error and !isRpcTxReady with invalid handler.
   Process.poll(77, ProcessType::ProcessPollHandler{});
@@ -975,7 +1146,7 @@ TEST(BridgeComponents, DatastoreRpcCorrelationAndStatusPropagation) {
 
   s_rpc_status_calls = 0U;
   s_rpc_last_status = pw::OkStatus();
-  Bridge.onStatus(BridgeClass::StatusHandler::create<capture_rpc_status>());
+  Bridge.onStatus(BridgeClass::StatusHandler(&capture_rpc_status));
   DataStore.onLost();
 
   // 1. Overlapping DataStore.get rejects 2nd with ResourceExhausted without
@@ -983,8 +1154,8 @@ TEST(BridgeComponents, DatastoreRpcCorrelationAndStatusPropagation) {
   s_r22_ds_calls_1 = 0U;
   s_r22_ds_first_byte_1 = 0U;
   s_r22_ds_calls_2 = 0U;
-  DataStore.get("k1", DataStoreClass::GetHandler::create<r22_ds_handler_1>());
-  DataStore.get("k2", DataStoreClass::GetHandler::create<r22_ds_handler_2>());
+  DataStore.get("k1", DataStoreClass::GetHandler(&r22_ds_handler_1));
+  DataStore.get("k2", DataStoreClass::GetHandler(&r22_ds_handler_2));
   EXPECT_EQ(0U, s_r22_ds_calls_2);
   EXPECT_EQ(static_cast<int>(pw::Status::ResourceExhausted().code()),
             static_cast<int>(s_rpc_last_status.code()));
@@ -1003,8 +1174,7 @@ TEST(BridgeComponents, DatastoreRpcCorrelationAndStatusPropagation) {
   // slot.
   s_rpc_status_calls = 0U;
   s_r22_ds_calls_1 = 0U;
-  DataStore.get("missing",
-                DataStoreClass::GetHandler::create<r22_ds_handler_1>());
+  DataStore.get("missing", DataStoreClass::GetHandler(&r22_ds_handler_1));
   rpc_pb_DatastoreGetResponse empty_resp =
       rpc_pb_DatastoreGetResponse_init_default;
   invoke_rpc_response_with_status(ba, kDsSvc, kGetMeth,
@@ -1017,8 +1187,7 @@ TEST(BridgeComponents, DatastoreRpcCorrelationAndStatusPropagation) {
 
   // 3. SERVER_ERROR invokes on_error, emits status, frees slot for next call.
   s_rpc_status_calls = 0U;
-  DataStore.get("denied",
-                DataStoreClass::GetHandler::create<r22_ds_handler_1>());
+  DataStore.get("denied", DataStoreClass::GetHandler(&r22_ds_handler_1));
   invoke_rpc_server_error(ba, kDsSvc, kGetMeth, pw::Status::PermissionDenied());
   EXPECT_EQ(1U, s_rpc_status_calls);
   EXPECT_EQ(static_cast<int>(pw::Status::PermissionDenied().code()),
@@ -1026,8 +1195,7 @@ TEST(BridgeComponents, DatastoreRpcCorrelationAndStatusPropagation) {
   EXPECT_EQ(0U, s_r22_ds_calls_1);
 
   // Subsequent get succeeds after error cleanup.
-  DataStore.get("after_err",
-                DataStoreClass::GetHandler::create<r22_ds_handler_1>());
+  DataStore.get("after_err", DataStoreClass::GetHandler(&r22_ds_handler_1));
   ok_resp.value.bytes[0] = 0xCDU;
   invoke_rpc_response_with_status(ba, kDsSvc, kGetMeth,
                                   rpc_pb_DatastoreGetResponse_fields, ok_resp,
@@ -1052,16 +1220,16 @@ TEST(BridgeComponents, MailboxRpcCorrelationAndStatusPropagation) {
 
   s_rpc_status_calls = 0U;
   s_rpc_last_status = pw::OkStatus();
-  Bridge.onStatus(BridgeClass::StatusHandler::create<capture_rpc_status>());
+  Bridge.onStatus(BridgeClass::StatusHandler(&capture_rpc_status));
   Mailbox.onLost();
 
   message_callback_called = false;
   available_callback_called = false;
   last_available_count = 99U;
   Mailbox.registerMessageCallback(
-      MailboxType::MessageCallback::create<my_message_callback>());
+      MailboxType::MessageCallback(&my_message_callback));
   Mailbox.registerAvailableCallback(
-      MailboxType::AvailableCallback::create<my_available_callback>());
+      MailboxType::AvailableCallback(&my_available_callback));
 
   // 1. Overlapping requestRead returns false and emits ResourceExhausted.
   EXPECT_TRUE(Mailbox.requestRead());
@@ -1121,7 +1289,7 @@ TEST(BridgeComponents, MailboxRpcCorrelationAndStatusPropagation) {
   EXPECT_EQ(1U, s_rpc_status_calls);
 
   // 3. Push OK response, non-OK response, and SERVER_ERROR paths.
-  const etl::array<uint8_t, 2> push_bytes = {0x01U, 0x02U};
+  const std::array<uint8_t, 2> push_bytes = {0x01U, 0x02U};
   rpc_pb_Empty empty_msg = rpc_pb_Empty_init_default;
   s_rpc_status_calls = 0U;
   Mailbox.push(push_bytes);
@@ -1207,6 +1375,25 @@ TEST(BridgeComponents, GpioHalAndSafetyModeCoverage) {
   send_rpc_request(ba, kGpioSvc, pw::tokenizer::Hash("SubscribePins"),
                    rpc_pb_PinSubscribeRequest_fields, bad_sub);
 
+  // The HAL must reject an output-only safety mode when the platform
+  // reports that the pin is no longer available for output.
+  bridge::test::fault::enable(
+      bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE);
+  bridge::hal::applySafetyPin(8U, bridge::hal::SafetyPinState::SAFE_PIN_LOW);
+  EXPECT_FALSE(bridge::test::fault::is_enabled(
+      bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE));
+
+  // Exercise the RPC output-mode rejection independently of safe-state
+  // application; the fault is consumed by the HAL capability query.
+  bridge::test::fault::enable(
+      bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE);
+  pm.pin = 8U;
+  pm.mode = rpc_pb_PinModeType_PIN_OUTPUT;
+  send_rpc_request(ba, kGpioSvc, pw::tokenizer::Hash("SetPinMode"),
+                   rpc_pb_PinMode_fields, pm);
+  EXPECT_FALSE(bridge::test::fault::is_enabled(
+      bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE));
+
   // Exercise enterSafeState with all SafetyPinState variants.
   Bridge.clearSafetyPins();
   Bridge.registerSafetyPin(4U, BridgeClass::SafetyPinState::SAFE_PIN_LOW);
@@ -1217,5 +1404,24 @@ TEST(BridgeComponents, GpioHalAndSafetyModeCoverage) {
   Bridge.registerSafetyPin(255U, BridgeClass::SafetyPinState::SAFE_PIN_LOW);
   Bridge.enterSafeState();
   EXPECT_FALSE(Bridge.isSynchronized());
+  Bridge.clearSafetyPins();
+
+  // A valid digital pin may become unavailable as an output between
+  // registration and safe-state application. The HAL must reject that
+  // output transition rather than configuring an unsafe pin.
+  Bridge.registerSafetyPin(4U, BridgeClass::SafetyPinState::SAFE_PIN_LOW);
+  bridge::test::fault::enable(
+      bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE);
+  Bridge.enterSafeState();
+  EXPECT_FALSE(bridge::test::fault::is_enabled(
+      bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE));
+  Bridge.clearSafetyPins();
+
+  Bridge.registerSafetyPin(5U, BridgeClass::SafetyPinState::SAFE_PIN_HIGH);
+  bridge::test::fault::enable(
+      bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE);
+  Bridge.enterSafeState();
+  EXPECT_FALSE(bridge::test::fault::is_enabled(
+      bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE));
   Bridge.clearSafetyPins();
 }

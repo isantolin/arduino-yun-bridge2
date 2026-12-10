@@ -29,7 +29,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent.parent
 if str(ROOT / "mcubridge") not in sys.path:
     sys.path.insert(0, str(ROOT / "mcubridge"))
-IGNORED_CONFIG_DIRS = {".tox", ".git", "openwrt-sdk", "typings", ".tmp_tests"}
+IGNORED_CONFIG_DIRS = {".tox", ".git", "openwrt-sdk", "typings", ".tmp_tests", ".toolchains"}
 FORBIDDEN_SUPPRESSIONS = frozenset(
     {
         "ignore_errors",
@@ -151,6 +151,7 @@ def audit_ast_integrity() -> list[str]:
     findings: list[str] = []
     ignored_parts = {
         ".git",
+        ".toolchains",
         ".tox",
         ".tmp_tests",
         ".venv",
@@ -362,6 +363,7 @@ def audit_proto_integrity(proto_path: Path | None = None) -> list[str]:
 _PROTO_USAGE_SUFFIXES = {".py", ".pyi", ".h", ".hpp", ".cpp", ".cc", ".c", ".ino", ".js", ".uc", ".sh", ".j2"}
 _PROTO_USAGE_IGNORED = {
     ".git",
+    ".toolchains",
     ".tox",
     ".tmp_tests",
     ".venv",
@@ -376,6 +378,11 @@ _PROTO_USAGE_IGNORED = {
 _PROTO_GENERATED_NAMES = {
     "config_schema.json",
     "defaults.sh",
+    "config_schema.nanopb.c",
+    "config_schema.nanopb.h",
+    "mcu_wire.nanopb.c",
+    "mcu_wire.nanopb.h",
+    "mcu_wire.nanopb_rpc.pb.h",
     "config_schema.pb.c",
     "config_schema.pb.h",
     "mcu_wire.pb.c",
@@ -384,7 +391,19 @@ _PROTO_GENERATED_NAMES = {
     "rpc_hw_config.h",
     "rpc_protocol.h",
 }
-_PROTO_GENERATED_SUFFIXES = ("_pb2.py", "_pb2.pyi", "_grpc.py", ".pb.h", ".pb.c", ".pwpb.h", ".rpc.pb.h")
+_PROTO_GENERATED_SUFFIXES = (
+    "_pb2.py",
+    "_pb2.pyi",
+    "_grpc.py",
+    ".nanopb.h",
+    ".nanopb.c",
+    ".nanopb_rpc.pb.h",
+    ".pwpb.h",
+    ".raw_rpc.pb.h",
+    ".pb.h",
+    ".pb.c",
+    ".rpc.pb.h",
+)
 _PROD_PROTO_REL_ROOTS: tuple[tuple[str, ...], ...] = (
     ("mcubridge", "mcubridge"),
     ("mcubridge", "scripts"),

@@ -10,13 +10,10 @@ implementation. The bridge uses the generated Nanopb service classes and
 Python's `pw_rpc.descriptors.Services` rather than a parallel service/method
 registry.
 
-`pw_transfer` is also upstream. The repository is already pinned to
-`third_party/avr_pigweed_port` commit
-`3d783389807c13271a46c29c5b9505d5d20ca9db` (AVR Port PR #31 merge). This
-revision includes the decoupled cooperative timer poller header; its 1BITS
-and 4BITS CI passed. This PR
-does not add further `pw_emu` integration; it only consumes the existing
-stack instrumentation for resource measurements.
+`pw_transfer` is also upstream. The repository pins
+`third_party/avr_pigweed_port` to commit
+`a7bd16b568922de0ae3d68420390459e1288f295`, providing the decoupled cooperative
+timer poller and stack watermark instrumentation consumed by resource reports.
 
 The cooperative polling adaptation is
 a platform adaptation of Pigweed's `TransferThread`, not a second transfer
@@ -28,8 +25,9 @@ across AVR Mega 2560, SAMD21 MKR WiFi 1010, and ESP32-S3 Nano ESP32.
 
 Application-specific code remains necessary at real system boundaries:
 
-- `EepromStream` maps a fixed-size Pigweed stream to the AVR EEPROM and protects
-  the reserved boot-epoch bytes.
+- Private AVR EEPROM boot-epoch persistence protects the reserved anti-replay
+  bytes (`LINK_EPOCH_EEPROM_RESERVED_BYTES`) without exposing EEPROM as an
+  application transfer resource.
 - The upload resource exposes an application-owned buffer with a bounded
   lifetime.
 - Linux transfer handlers map Pigweed resources to bounded staging files and
@@ -102,3 +100,40 @@ The Pigweed `bridge.stack_used_bytes` metric is always present for a stable cros
 
 No measured values are hard-coded in this document. The JSON artifacts from
 the final CI head are the source of truth for the actual build.
+
+
+## AVR Mega 2560 memory optimizations (Bridge PR #177)
+
+The following changes preserve firmware services and wire behavior while reducing
+state storage and transient stack pressure:
+
+- Pin runtime modes are packed at three bits per digital pin. Six runtime states
+  fit in three bits; the storage is now
+  `ceil(NUM_DIGITAL_PINS * 3 / 8)` bytes. On the Mega 2560, with 70 digital pin
+  indices, this changes the table from 86 bytes (70 digital + 16 analog slots)
+  to 27 bytes: 59 bytes less static SRAM. All accesses still validate or iterate
+  the digital-pin range.
+- `PinSubscription` no longer stores an `active` boolean. The vector contains
+  only active subscriptions and a disable request erases the entry. The Mega
+  AVR layout is asserted at 12 bytes per entry instead of 13, saving 8 bytes at
+  the configured eight-entry limit.
+- Nanopb encodes `DatastorePut.value` using an upstream callback over the
+  caller's bounded span. Its existing 64-byte truncation limit is preserved;
+  the fixed 64-byte array is no longer embedded in the local Nanopb request.
+  The callback context remains valid because `pw_rpc` encodes the unary request
+  synchronously during `Put()`.
+- `ProcessRunAsync.command` is assembled directly into Nanopb's final command
+  field. This removes the temporary `pw::InlineString<64>` while retaining the
+  original 64-byte assembled-input check and 60-byte Nanopb field truncation.
+
+RX decoder storage and `pw_transfer` encode storage intentionally remain
+separate. An inbound RPC packet is processed while its bytes still occupy the
+HDLC decoder buffer; processing can synchronously trigger a transfer response
+that uses the transfer encoder. Sharing those buffers would risk corrupting the
+in-flight request.
+
+These figures are compile-time storage deltas, not the final firmware's
+measured SRAM total or stack peak. The exact ELF map, GCC stack-usage records,
+and SimAVR runtime high-water artifact from the new PR head remain the source
+of truth for final before/after numbers. No service, payload limit, test suite,
+security primitive, or persistent boot-epoch behavior is removed.

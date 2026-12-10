@@ -36,7 +36,6 @@ from tools.emulation.test_fleet_mesh_hardware_e2e import (
     ensure_firmware_compiled,
     get_node_version_with_reconnect,
     spawn_daemon_for_node,
-    verify_eeprom_interruption_recovery,
     wait_for_firmware_uart_ready,
     verify_mesh_interoperability,
     wait_for_node_ready,
@@ -96,8 +95,8 @@ async def verify_physical_rpc_stress(node: NodeRuntime, iterations: int = 20) ->
     return True
 
 
-def run_physical_mega(port: str, *, timeout_seconds: float, upload: bool, allow_eeprom_overwrite: bool) -> bool:
-    """Run authenticated serial, daemon, RPC, transfer, EEPROM and metric checks on a real Mega."""
+def run_physical_mega(port: str, *, timeout_seconds: float, upload: bool) -> bool:
+    """Run authenticated serial, daemon, RPC, file-transfer and metric checks on a real Mega."""
     base_dir = Path(tempfile.mkdtemp(prefix="mcubridge_mega_physical_"))
     status_file = base_dir / "status.json"
     output_dir = repo_root / "build" / str(BOARD_MEGA.emulator) / BOARD_MEGA.slug
@@ -108,11 +107,6 @@ def run_physical_mega(port: str, *, timeout_seconds: float, upload: bool, allow_
     success = False
 
     try:
-        if not allow_eeprom_overwrite:
-            raise RuntimeError(
-                "EEPROM test overwrites the full 4,080-byte application resource; "
-                "pass --allow-eeprom-overwrite to proceed"
-            )
         if not Path(port).exists():
             raise RuntimeError(f"Serial port does not exist: {port}")
 
@@ -148,15 +142,12 @@ def run_physical_mega(port: str, *, timeout_seconds: float, upload: bool, allow_
             raise RuntimeError("Physical Mega pw_log marker was not received and detokenized by the daemon")
 
         if asyncio.run(verify_mesh_interoperability((node,))):
-            logger.info("Physical Mega RPC, EEPROM round-trip and MCU file-upload checks passed")
+            logger.info("Physical Mega RPC and MCU file-upload checks passed")
         else:
             raise RuntimeError("Physical Mega service or pw_transfer acceptance checks failed")
 
         if not asyncio.run(verify_physical_rpc_stress(node)):
             raise RuntimeError("Physical Mega repeated UART/HDLC RPC stress failed")
-
-        if not asyncio.run(verify_eeprom_interruption_recovery(node, state)):
-            raise RuntimeError("Physical Mega pw_transfer disconnect/reconnect EEPROM recovery failed")
 
         if not status_file.is_file() or not audit_post_execution_status(status_file):
             raise RuntimeError("Physical Mega post-run status audit failed")
@@ -198,19 +189,12 @@ def main(
         DEFAULT_TIMEOUT_SECONDS
     ),
     no_upload: Annotated[bool, typer.Option("--no-upload", help="Test firmware already flashed on the Mega")] = False,
-    allow_eeprom_overwrite: Annotated[
-        bool,
-        typer.Option(
-            "--allow-eeprom-overwrite", help="Explicitly permit overwriting the full 4,080-byte EEPROM test resource"
-        ),
-    ] = False,
 ) -> None:
     """Compile/flash MeshFullServices and exercise the physical board."""
     if not run_physical_mega(
         port,
         timeout_seconds=timeout,
         upload=not no_upload,
-        allow_eeprom_overwrite=allow_eeprom_overwrite,
     ):
         raise typer.Exit(code=1)
 

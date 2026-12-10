@@ -1,0 +1,23 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+package(default_visibility = ["//mcubridge-library-arduino:__pkg__"])
+
+# Linker-wrapped QEMU hardware stubs for ESP32-S3 emulation only. Keep these
+# isolated from production Nano ESP32 firmware targets.
+cc_library(
+    name = "esp32_qemu_stubs",
+    srcs = ["esp32_qemu_stubs.c"],
+    copts = ["-Os"],
+    linkopts = [
+        "-Wl,--wrap=double_tap_init",
+        "-Wl,--wrap=double_tap_mark",
+        "-Wl,--wrap=double_tap_invalidate",
+        "-Wl,--wrap=double_tap_check_match",
+        "-Wl,--wrap=analogWrite",
+        "-Wl,--wrap=analogRead",
+        "-Wl,--wrap=adc_hal_self_calibration",
+        "-Wl,--wrap=psramInit",
+    ],
+    target_compatible_with = ["@avr_pigweed_port//platforms:esp32s3"],
+    alwayslink = True,
+)

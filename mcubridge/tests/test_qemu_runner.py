@@ -106,6 +106,53 @@ def test_find_qemu_binary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     assert qemu_runner.find_qemu_binary() is None
 
 
+def test_start_qemu_emulator_enables_guest_diagnostics(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: dict[str, Any] = {}
+
+    class FakeEmulator:
+        def __init__(self, wdir: Path, *, config_path: Path) -> None:
+            calls["wdir"] = wdir
+            calls["config_path"] = config_path
+
+        def start(self, **kwargs: Any) -> None:
+            calls["start"] = kwargs
+
+        def get_channel_path(self, channel: str) -> str:
+            calls["channel"] = channel
+            return "/dev/pts/42"
+
+        def cont(self) -> None:
+            calls["continued"] = True
+
+    flash_image = tmp_path / "firmware_flash.bin"
+    flash_image.write_bytes(b"flash")
+    monkeypatch.setattr(qemu_runner, "Emulator", FakeEmulator)
+    monkeypatch.setattr(qemu_runner, "find_qemu_binary", _mock_find_qemu)
+
+    def mock_build_drive_arg(_image: Path, wdir: Path | None = None) -> str:
+        _ = (_image, wdir)
+        return "-drive file=firmware_flash.bin,if=mtd,format=raw"
+
+    monkeypatch.setattr(qemu_runner, "build_esp32s3_drive_arg", mock_build_drive_arg)
+
+    emulator, pty_path = qemu_runner.start_qemu_emulator(tmp_path, flash_image)
+
+    assert isinstance(emulator, FakeEmulator)
+    assert pty_path == "/dev/pts/42"
+    assert calls["channel"] == "uart0"
+    assert calls["continued"] is True
+    start_args = calls["start"]
+    assert start_args["target"] == "esp32s3"
+    assert start_args["file"] is None
+    assert start_args["pause"] is True
+    assert "-D" in start_args["args"]
+    assert str(tmp_path / "qemu.log") in start_args["args"]
+    assert "-m 8M" in start_args["args"]
+    assert "-global driver=ssi_psram,property=is_octal,value=true" in start_args["args"]
+    assert "-global driver=esp32s3.gpio,property=strap_mode,value=0x04" in start_args["args"]
+    assert "-d cpu_reset,guest_errors,unimp" in start_args["args"]
+
+
 def _mock_qemu_success(
     flash_image: Path,
     test_scripts: list[Path],
@@ -290,9 +337,11 @@ def test_run_qemu_emulation_full_lifecycle(tmp_path: Path, monkeypatch: pytest.M
         _ = (host, port, timeout, interval)
         return True
 
+    drain_chunks = iter([b"ESP-ROM:esp32s3-20210327\r\n", b"BRIDGE_QEMU_SETUP_ENTERED\r\n"])
+
     def mock_drain_pty(pty_path: Path | str, timeout: float = 0.1) -> bytes:
         _ = (pty_path, timeout)
-        return b"ESP-ROM:esp32s3-20210327\r\n"
+        return next(drain_chunks, b"")
 
     def mock_setup_uci(slave: str, **kwargs: Any) -> tuple[Path, Path, dict[str, str]]:
         _ = (slave, kwargs)
@@ -363,6 +412,20 @@ def test_run_qemu_emulation_full_lifecycle(tmp_path: Path, monkeypatch: pytest.M
     exec_log = log_dir / "qemu_execution.log"
     assert exec_log.exists()
     assert "Adding SPI flash device" in exec_log.read_text(encoding="utf-8")
+
+    # CI invokes the single-image runner without a log_dir argument. The
+    # configured metrics directory must still receive the failure diagnostics.
+    metrics_dir = tmp_path / "metrics"
+    monkeypatch.setenv("QEMU_METRICS_DIR", str(metrics_dir))
+    assert qemu_runner.run_qemu_emulation(
+        flash_image=fake_img,
+        test_scripts=[],
+        timeout_seconds=5.0,
+        log_dir=None,
+    )
+    metrics_log = metrics_dir / "qemu_execution.log"
+    assert metrics_log.exists()
+    assert "Adding SPI flash device" in metrics_log.read_text(encoding="utf-8")
 
     # Failure to start pw_emu QEMU returns False cleanly.
     def mock_start_error(*_args: Any, **_kwargs: Any) -> tuple[Any, str]:

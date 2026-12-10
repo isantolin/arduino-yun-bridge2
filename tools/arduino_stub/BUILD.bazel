@@ -9,12 +9,14 @@ cc_library(
     hdrs = glob(["include/**/*.h", "include/**/*.hpp"], allow_empty = True),
     defines = [
         "ARDUINO=100",
+        "BRIDGE_HOST_BOARD_METADATA_SAMD=1",
         "ARDUINO_STUB_CUSTOM_MILLIS=1",
     ],
     includes = ["include"],
     deps = [
-        "@etl",
         "@pigweed//pw_chrono:system_clock",
     ],
     visibility = ["//visibility:public"],
 )
+
+

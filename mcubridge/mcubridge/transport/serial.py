@@ -238,11 +238,16 @@ class SerialTransport:
         state: RuntimeState,
         service: SerialBridgeService | None,
         rpc_packet_writer: Callable[[bytes], Coroutine[Any, Any, bool]] | None = None,
+        *,
+        qemu_debug_logging: bool | None = None,
     ) -> None:
         self.config = config
         self.state = state
         self.service: SerialBridgeService | None = service
         self._rpc_packet_writer = rpc_packet_writer or self._write_rpc_packet
+        self._qemu_debug_logging = (
+            bool(os.environ.get("QEMU_METRICS_DIR")) if qemu_debug_logging is None else qemu_debug_logging
+        )
         self.serial: serial.Serial | None = None
 
         self.stop_event = asyncio.Event()
@@ -493,6 +498,11 @@ class SerialTransport:
             logger.error("Failed to close serial port", context=context, error=str(exc))
 
     async def toggle_dtr(self) -> None:
+        # POSIX PTYs used by pw_emu do not expose modem-control lines. Avoid
+        # issuing TIOCMSET against /dev/pts/*; physical UARTs retain the reset pulse.
+        if self.config.serial_port.startswith("/dev/pts/"):
+            logger.debug("Skipping DTR pulse for pseudo-terminal", port=self.config.serial_port)
+            return
         try:
             if self.serial:
 
@@ -541,6 +551,12 @@ class SerialTransport:
                     ser.read_until, protocol.FRAME_DELIMITER, protocol.MAX_SERIAL_FRAME_BYTES
                 )
                 if packet_with_sep:
+                    if self._qemu_debug_logging:
+                        logger.debug(
+                            "QEMU UART0 received serial bytes",
+                            byte_count=len(packet_with_sep),
+                            terminated_by_hdlc_flag=packet_with_sep.endswith(protocol.FRAME_DELIMITER),
+                        )
                     await self.feed_data(packet_with_sep)
             except (OSError, RuntimeError, ValueError, TypeError) as exc:
                 if self.stop_event.is_set():
@@ -670,6 +686,13 @@ class SerialTransport:
         self.state.metrics.serial_bytes_received += len(frame.raw_encoded)
         self.state.metrics.serial_frames_received += 1
         frame_data = frame.data
+        if self._qemu_debug_logging:
+            logger.debug(
+                "QEMU UART0 decoded HDLC frame",
+                address=frame.address,
+                payload_bytes=len(frame_data),
+                frame_count=self.state.metrics.serial_frames_received,
+            )
 
         if self.config.serial_shared_secret:
             cipher = self.state.link_cipher

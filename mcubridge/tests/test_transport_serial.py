@@ -24,7 +24,7 @@ from mcubridge.security.security import LinkCipher, derive_link_keys
 from mcubridge.services.handshake import SerialHandshakeManager
 from mcubridge.services.runtime import BridgeService
 from mcubridge.state.context import RuntimeState, create_runtime_state
-from mcubridge.transport.serial import SerialHandshakeFatal, SerialTransport
+from mcubridge.transport.serial import SerialHandshakeFatal, SerialTransport, resolve_serial_url
 from pytest_mock import MockerFixture
 
 
@@ -330,13 +330,13 @@ async def test_pw_transfer_manager_reads_and_writes_with_offsets(
     mock_serial.is_open = True
     transport.serial = mock_serial
 
-    data = await transport.transfer_read(0x4D454741, offset=17)
+    data = await transport.transfer_read(0x1001, offset=17)
     assert data == b"resource-data"
-    manager.read.assert_called_once_with(0x4D454741, initial_offset=17)
+    manager.read.assert_called_once_with(0x1001, initial_offset=17)
 
-    await transport.transfer_write(0x4D454741, b"payload", offset=23)
+    await transport.transfer_write(0x1001, b"payload", offset=23)
     manager.write.assert_called_once_with(
-        0x4D454741,
+        0x1001,
         b"payload",
         initial_offset=23,
     )
@@ -365,7 +365,7 @@ async def test_pw_transfer_failure_is_counted_in_daemon_metrics(
     transport.serial = mock_serial
 
     with pytest.raises(OSError, match="transfer link lost"):
-        await transport.transfer_read(0x4D454741)
+        await transport.transfer_read(0x1001)
 
     assert runtime_state.metrics.pw_transfer_reads == 0
     assert runtime_state.metrics.pw_transfer_failures == 1
@@ -382,9 +382,9 @@ async def test_pw_transfer_rejects_disconnected_serial_link(
     transport.serial = mock_serial
 
     with pytest.raises(ConnectionError, match="serial link is disconnected"):
-        await transport.transfer_read(0x4D454741)
+        await transport.transfer_read(0x1001)
     with pytest.raises(ConnectionError, match="serial link is disconnected"):
-        await transport.transfer_write(0x4D454741, b"payload")
+        await transport.transfer_write(0x1001, b"payload")
 
 
 async def test_queue_rpc_packet_accepts_worker_thread(
@@ -1554,7 +1554,7 @@ async def test_pw_transfer_packets_from_mcu_reach_the_pigweed_client(
 
     pw.transfer.Transfer is not a project operation, so its server-stream
     packets were routed to the service dispatcher and dropped; every daemon
-    transfer to the MCU (EEPROM write, ADR-0007) timed out.
+    transfer to the MCU timed out.
     """
     from pw_rpc import ids as pw_ids
 
@@ -1914,7 +1914,7 @@ async def test_pw_transfer_manager_is_recreated_after_disconnect_and_reconnect(
     old_port.is_open = True
     transport.serial = old_port
 
-    assert await transport.transfer_read(0x4D454741) == b"before-disconnect"
+    assert await transport.transfer_read(0x1001) == b"before-disconnect"
     old_manager = _private_attribute(transport, "_transfer_manager")
     assert old_manager is not None
 
@@ -1928,12 +1928,12 @@ async def test_pw_transfer_manager_is_recreated_after_disconnect_and_reconnect(
     new_port = MagicMock(spec=serial.Serial)
     new_port.is_open = True
     transport.serial = new_port
-    assert await transport.transfer_read(0x4D454741) == b"after-reconnect"
+    assert await transport.transfer_read(0x1001) == b"after-reconnect"
 
     assert manager_factory.call_count == 2
     assert _private_attribute(transport, "_transfer_manager") is not old_manager
-    first_manager.read.assert_called_once_with(0x4D454741, initial_offset=0)
-    second_manager.read.assert_called_once_with(0x4D454741, initial_offset=0)
+    first_manager.read.assert_called_once_with(0x1001, initial_offset=0)
+    second_manager.read.assert_called_once_with(0x1001, initial_offset=0)
     assert runtime_state.metrics.pw_transfer_reads == 2
     assert runtime_state.metrics.pw_transfer_bytes_read == len(b"before-disconnectafter-reconnect")
 
@@ -1962,7 +1962,7 @@ async def test_pw_transfer_session_reset_waits_for_active_transfer_worker(
     port.is_open = True
     transport.serial = port
 
-    transfer = asyncio.create_task(transport.transfer_read(0x4D454741))
+    transfer = asyncio.create_task(transport.transfer_read(0x1001))
     assert await asyncio.to_thread(started.wait, 1.0)
 
     reset_transfer_session = cast(
@@ -2079,7 +2079,7 @@ async def test_pw_transfer_repeated_cancellation_drains_worker_and_releases_role
     port.is_open = True
     transport.serial = port
 
-    first = asyncio.create_task(transport.transfer_read(0x4D454741))
+    first = asyncio.create_task(transport.transfer_read(0x1001))
     assert await asyncio.to_thread(started.wait, 1.0)
 
     first.cancel()
@@ -2087,7 +2087,7 @@ async def test_pw_transfer_repeated_cancellation_drains_worker_and_releases_role
     first.cancel()
     await asyncio.sleep(0)
 
-    second = asyncio.create_task(transport.transfer_read(0x4D454741))
+    second = asyncio.create_task(transport.transfer_read(0x1001))
     await asyncio.sleep(0)
     assert not first.done()
     assert not second.done()
@@ -2139,7 +2139,7 @@ async def test_pw_transfer_repeated_cancellation_drains_write_worker_and_release
     port.is_open = True
     transport.serial = port
 
-    first = asyncio.create_task(transport.transfer_write(0x4D454741, b"cancelled-write"))
+    first = asyncio.create_task(transport.transfer_write(0x1001, b"cancelled-write"))
     assert await asyncio.to_thread(started.wait, 1.0)
 
     first.cancel()
@@ -2147,7 +2147,7 @@ async def test_pw_transfer_repeated_cancellation_drains_write_worker_and_release
     first.cancel()
     await asyncio.sleep(0)
 
-    second = asyncio.create_task(transport.transfer_write(0x4D454741, b"next-write", offset=7))
+    second = asyncio.create_task(transport.transfer_write(0x1001, b"next-write", offset=7))
     await asyncio.sleep(0)
     assert not first.done()
     assert not second.done()
@@ -2162,8 +2162,8 @@ async def test_pw_transfer_repeated_cancellation_drains_write_worker_and_release
 
     assert calls == 2
     assert manager.write.call_count == 2
-    manager.write.assert_any_call(0x4D454741, b"cancelled-write", initial_offset=0)
-    manager.write.assert_any_call(0x4D454741, b"next-write", initial_offset=7)
+    manager.write.assert_any_call(0x1001, b"cancelled-write", initial_offset=0)
+    manager.write.assert_any_call(0x1001, b"next-write", initial_offset=7)
     assert runtime_state.metrics.pw_transfer_aborts == 1
     assert runtime_state.metrics.pw_transfer_writes == 1
     assert runtime_state.metrics.pw_transfer_bytes_written == len(b"next-write")
@@ -2201,7 +2201,7 @@ async def test_pw_transfer_cancellation_drains_worker_failure_before_next_read(
     port.is_open = True
     transport.serial = port
 
-    cancelled = asyncio.create_task(transport.transfer_read(0x4D454741))
+    cancelled = asyncio.create_task(transport.transfer_read(0x1001))
     assert await asyncio.to_thread(started.wait, 1.0)
 
     cancelled.cancel()
@@ -2209,7 +2209,7 @@ async def test_pw_transfer_cancellation_drains_worker_failure_before_next_read(
     assert not cancelled.done()
     assert _private_attribute(transport, "_transfer_lock").locked()
 
-    next_transfer = asyncio.create_task(transport.transfer_read(0x4D454741))
+    next_transfer = asyncio.create_task(transport.transfer_read(0x1001))
     await asyncio.sleep(0)
     assert manager.read.call_count == 1
     assert not next_transfer.done()
@@ -2253,7 +2253,7 @@ async def test_stop_waits_for_active_pw_transfer_worker_before_session_cleanup(
     port.is_open = True
     transport.serial = port
 
-    transfer = asyncio.create_task(transport.transfer_read(0x4D454741))
+    transfer = asyncio.create_task(transport.transfer_read(0x1001))
     assert await asyncio.to_thread(started.wait, 1.0)
 
     stop = asyncio.create_task(transport.stop())
@@ -2271,3 +2271,61 @@ async def test_stop_waits_for_active_pw_transfer_worker_before_session_cleanup(
     assert _private_attribute(transport, "_transfer_manager") is None
     assert not _private_attribute(transport, "_transfer_lock").locked()
     assert runtime_state.metrics.pw_transfer_reads == 1
+
+
+async def test_toggle_dtr_skips_pseudo_terminal_modem_control(
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime_config.serial_port = "/dev/pts/99"
+    transport = SerialTransport(runtime_config, runtime_state, None)
+    transport.serial = MagicMock(spec=serial.Serial)
+    to_thread = AsyncMock(side_effect=AssertionError("DTR worker must not run for a PTY"))
+    monkeypatch.setattr(asyncio, "to_thread", to_thread)
+
+    await transport.toggle_dtr()
+
+    to_thread.assert_not_awaited()
+
+
+def test_resolve_serial_url_accepts_empty_port_as_unconfigured() -> None:
+    assert resolve_serial_url("") == ""
+
+
+async def test_serial_transport_qemu_debug_logging_caches_env_flag_at_init(
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("QEMU_METRICS_DIR", "/tmp/qemu-metrics-probe")
+    transport = SerialTransport(runtime_config, runtime_state, None)
+    assert _private_attribute(transport, "_qemu_debug_logging") is True
+    monkeypatch.delenv("QEMU_METRICS_DIR", raising=False)
+    assert _private_attribute(transport, "_qemu_debug_logging") is True
+
+    frame = ui_frame(protocol.HDLC_ADDRESS_CONSOLE, b"boot")
+    await transport.feed_data(frame)
+    assert runtime_state.metrics.serial_frames_received == 1
+
+
+async def test_send_rpc_message_rejects_unregistered_and_untyped_requests(
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
+) -> None:
+    runtime_config.serial_shared_secret = b""
+    writer = AsyncMock(return_value=True)
+    transport = SerialTransport(runtime_config, runtime_state, None, rpc_packet_writer=writer)
+    mock_serial = MagicMock(spec=serial.Serial)
+    mock_serial.is_open = True
+    transport.serial = mock_serial
+
+    assert not await transport.send_rpc_message(
+        "unknown.Service/UnknownMethod",
+        call_id=7,
+        status=Status.UNAVAILABLE,
+    )
+    assert not await transport.send_rpc_message("unknown.Service/UnknownMethod", b"")
+    assert not await transport.send_rpc_message("rpc.pb.SystemService/GetVersion", b"untyped-raw")
+    writer.assert_not_awaited()
+    mock_serial.write.assert_not_called()

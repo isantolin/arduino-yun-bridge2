@@ -1,9 +1,11 @@
 """Canonical single source of truth for supported hardware boards. [SIL-2 / Rule 15 / Rule 37]
 
-Centralizes board identifiers, memory limits, and emulation mappings for:
+Centralizes active board identifiers and retained emulation metadata for:
 - Arduino Mega 2560 (ATmega2560, simavr)
-- Arduino MKR WiFi 1010 (ATSAMD21G18A, Renode)
 - Arduino Nano ESP32 (ESP32-S3 / NORA-W106)
+
+The MKR WiFi 1010 remains as paused Renode metadata only; SAMD21 is not an active
+Arduino firmware target while Pigweed upstream hardware APIs are unavailable.
 """
 
 from __future__ import annotations
@@ -57,21 +59,24 @@ BOARD_NANO_ESP32: Final[BoardSpec] = BoardSpec(
     emulator="qemu",
 )
 
-OFFICIAL_BOARDS: Final[tuple[BoardSpec, ...]] = (
+KNOWN_BOARDS: Final[tuple[BoardSpec, ...]] = (
     BOARD_MEGA,
     BOARD_MKRWIFI1010,
     BOARD_NANO_ESP32,
 )
 
-BOARDS_BY_SLUG: Final[dict[str, BoardSpec]] = {b.slug: b for b in OFFICIAL_BOARDS}
-BOARDS_BY_FQBN: Final[dict[str, BoardSpec]] = {b.fqbn: b for b in OFFICIAL_BOARDS}
+# Only boards with a currently supported firmware build are in this matrix.
+OFFICIAL_BOARDS: Final[tuple[BoardSpec, ...]] = (BOARD_MEGA, BOARD_NANO_ESP32)
+
+BOARDS_BY_SLUG: Final[dict[str, BoardSpec]] = {b.slug: b for b in KNOWN_BOARDS}
+BOARDS_BY_FQBN: Final[dict[str, BoardSpec]] = {b.fqbn: b for b in KNOWN_BOARDS}
 
 SIMAVR_BOARDS: Final[list[tuple[str, str]]] = [
     (b.fqbn, b.detailed_name) for b in OFFICIAL_BOARDS if b.emulator == "simavr"
 ]
 
 RENODE_BOARDS: Final[list[tuple[str, str]]] = [
-    (b.fqbn, b.detailed_name) for b in OFFICIAL_BOARDS if b.emulator == "renode"
+    (b.fqbn, b.detailed_name) for b in KNOWN_BOARDS if b.emulator == "renode"
 ]
 
 QEMU_BOARDS: Final[list[tuple[str, str]]] = [(b.fqbn, b.detailed_name) for b in OFFICIAL_BOARDS if b.emulator == "qemu"]

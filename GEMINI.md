@@ -43,7 +43,7 @@ Before implementing reusable functionality:
 - Never assume an API exists: verify documentation, installed versions, source, or a safe minimal experiment.
 - A new external dependency must not be added, installed as a project dependency, vendored, or integrated into CI without explicit user approval. Research and recommendations do not require approval.
 
-Preserve abstractions that implement real domain logic, protocol boundaries, security controls, hardware adaptation, ownership, lifecycle management, or stable contracts. Templates, ETL algorithms, direct calls, and declarative dispatch are design options, not universal mandates.
+Preserve abstractions that implement real domain logic, protocol boundaries, security controls, hardware adaptation, ownership, lifecycle management, or stable contracts. Templates, fixed-capacity container algorithms, direct calls, and declarative dispatch are design options, not universal mandates.
 
 ### 3. Proactive Engineering Intelligence
 

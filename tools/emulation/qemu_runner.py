@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import functools
 import os
+import shlex
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Annotated
 
@@ -33,7 +35,11 @@ logger = structlog.get_logger("qemu_runner")
 
 QEMU_TARGET = "esp32s3"
 QEMU_UART_CHANNEL = "uart0"
-QEMU_SEARCH_DIRS: tuple[Path, ...] = (Path("/tmp/qemu-esp32/bin"), Path("/opt/qemu-esp32/bin"))
+QEMU_SEARCH_DIRS: tuple[Path, ...] = (
+    repo_root / ".toolchains" / "qemu-esp32" / "bin",
+    Path("/tmp/qemu-esp32/bin"),
+    Path("/opt/qemu-esp32/bin"),
+)
 QEMU_PROFILE = PwEmuTargetProfile(
     engine_name="qemu",
     device_id="esp32-01",
@@ -98,12 +104,57 @@ def start_qemu_emulator(
     if qemu_bin is None:
         raise PwEmuError("Espressif qemu-system-xtensa executable with esp32s3 support not found")
 
+    import hashlib
+
     drive_arg = build_esp32s3_drive_arg(flash_image, wdir=wdir)
     emu = Emulator(wdir, config_path=PW_EMU_CONFIG_PATH)
-    logger.info("Starting QEMU via pw_emu", target=target, flash_image=str(flash_image), uart_channel=QEMU_UART_CHANNEL)
+    try:
+        qemu_version = subprocess.run(
+            [qemu_bin, "--version"], capture_output=True, text=True, timeout=5.0, check=False
+        ).stdout.strip()
+        machine_help = subprocess.run(
+            [qemu_bin, "-machine", "help"], capture_output=True, text=True, timeout=5.0, check=False
+        ).stdout
+        flash_size = flash_image.stat().st_size
+        flash_sha256 = hashlib.sha256(flash_image.read_bytes()).hexdigest()
+    except (OSError, subprocess.SubprocessError) as exc:
+        qemu_version = f"diagnostic query failed: {exc}"
+        machine_help = ""
+        flash_size = flash_image.stat().st_size if flash_image.is_file() else None
+        flash_sha256 = "unavailable"
+    logger.info(
+        "Starting QEMU via pw_emu",
+        target=target,
+        qemu_binary=qemu_bin,
+        qemu_version=qemu_version,
+        machine_supported="esp32s3" in machine_help,
+        flash_image=str(flash_image),
+        flash_size=flash_size,
+        flash_sha256=flash_sha256,
+        uart_channel=QEMU_UART_CHANNEL,
+        pw_emu_config=str(PW_EMU_CONFIG_PATH),
+    )
+    # Preserve QEMU's guest-side diagnostics in the same temporary workspace
+    # that pw_emu later copies into the CI execution artifact. This captures
+    # illegal/unimplemented guest operations even when the firmware never
+    # reaches its UART startup banner.
+    qemu_log = wdir / "qemu.log"
+    # Arduino Nano ESP32 (NORA-W106-10B) has 8 MiB of octal PSRAM.
+    # Espressif QEMU does not add PSRAM by default; without this device the
+    # Nano boot path cannot initialize the board's configured OPI PSRAM.
+    # Select SPI-flash boot explicitly; Espressif QEMU uses 0x04 for SPI flash boot.
+    qemu_args = (
+        f"{drive_arg} -m 8M "
+        "-global driver=ssi_psram,property=is_octal,value=true "
+        "-global driver=esp32s3.gpio,property=strap_mode,value=0x04 "
+        # Include target assembly and reset-state diagnostics so a boot-time
+        # Xtensa exception can be traced to the guest instruction that preceded it.
+        f"-D {shlex.quote(str(qemu_log))} -d cpu_reset,guest_errors,unimp"
+    )
+
     # Pass file=None so QemuLauncher boots from MTD flash, paused (-S) until QMP resolves the PTY.
     with prepend_to_path(Path(qemu_bin).parent):
-        emu.start(target=target, file=None, pause=True, args=drive_arg)
+        emu.start(target=target, file=None, pause=True, args=qemu_args)
 
     try:
         pty_path = emu.get_channel_path(QEMU_UART_CHANNEL)
@@ -113,8 +164,54 @@ def start_qemu_emulator(
         stop_qemu_emulator(emu)
         raise
 
-    logger.info("pw_emu QEMU UART PTY ready", channel=QEMU_UART_CHANNEL, pty=pty_path)
+    logger.info(
+        "pw_emu QEMU UART PTY ready",
+        channel=QEMU_UART_CHANNEL,
+        pty=pty_path,
+        qemu_trace=str(qemu_log),
+        qemu_trace_exists=qemu_log.is_file(),
+        qemu_trace_size=qemu_log.stat().st_size if qemu_log.is_file() else 0,
+    )
     return emu, pty_path
+
+
+_BOOT_READY_MARKERS = (
+    b"BRIDGE_QEMU_SETUP_ENTERED",
+    b"BRIDGE_QEMU_POST_OR_BEGIN_FAILED",
+)
+
+
+def capture_boot_uart_output(
+    pty_path: str,
+    log_dir: Path | None,
+    *,
+    wait_seconds: float = 10.0,
+) -> bytes:
+    """Drain pre-daemon UART0 boot output until setup readiness or timeout."""
+    collected = bytearray()
+    deadline = time.monotonic() + wait_seconds
+    for _ in range(32):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.0:
+            break
+        chunk = drain_pty_nonblocking(pty_path, timeout=min(0.5, remaining))
+        if chunk:
+            collected.extend(chunk)
+            if len(collected) > 16384:
+                del collected[:-4096]
+            if any(marker in collected for marker in _BOOT_READY_MARKERS):
+                break
+    boot_output = bytes(collected[-4096:])
+    if log_dir is not None:
+        log_dir.mkdir(parents=True, exist_ok=True)
+        (log_dir / "boot_uart0.bin").write_bytes(boot_output)
+        try:
+            boot_text = boot_output.decode("utf-8")
+        except UnicodeDecodeError:
+            boot_text = None
+        if boot_text is not None:
+            (log_dir / "boot_uart0.txt").write_text(boot_text, encoding="utf-8")
+    return boot_output
 
 
 def run_qemu_emulation(
@@ -132,8 +229,16 @@ def run_qemu_emulation(
         logger.warning("qemu-system-xtensa executable not found")
         return False
 
+    # The CI single-image entrypoint uses --firmware and therefore does not
+    # provide run_hardware_matrix's summary_dir. Preserve daemon/QEMU output
+    # in the configured metrics directory on failures as well as successes.
+    if log_dir is None:
+        metrics_dir = os.environ.get("QEMU_METRICS_DIR")
+        if metrics_dir:
+            log_dir = Path(metrics_dir)
+
     def _drain_boot_log(pty_path: str) -> None:
-        boot_output = drain_pty_nonblocking(pty_path, timeout=1.0)[-4096:]
+        boot_output = capture_boot_uart_output(pty_path, log_dir)
         try:
             boot_text: str | None = boot_output.decode("utf-8")
         except UnicodeDecodeError:

@@ -1,0 +1,24 @@
+package(default_visibility = ["//visibility:public"])
+
+constraint_setting(
+    name = "mcu",
+)
+
+constraint_value(
+    name = "samd21_mcu",
+    constraint_setting = ":mcu",
+)
+
+# SAMD21 is identified separately from the generic Cortex-M0+ CPU constraint.
+# The platform selects the ARM toolchain and the cooperative bare-metal RPC
+# configuration used by the Bridge Bazel compile target.
+platform(
+    name = "samd21",
+    constraint_values = [
+        ":samd21_mcu",
+        "@pigweed//pw_build/constraints/arm:cortex-m0plus",
+        "@pigweed//pw_rpc:use_global_mutex_false",
+        "@pigweed//pw_rpc:yield_mode_busy_loop",
+    ],
+
+)

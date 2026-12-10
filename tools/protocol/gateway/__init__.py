@@ -1,0 +1,1 @@
+"""Generated Gateway protobuf package."""

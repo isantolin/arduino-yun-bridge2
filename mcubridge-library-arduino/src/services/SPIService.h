@@ -6,8 +6,6 @@
 #if BRIDGE_ENABLE_SPI
 
 #include <SPI.h>
-#undef min
-#undef max
 #include <pw_span/span.h>
 #include <pw_spi_avr/initiator.h>
 
@@ -15,7 +13,7 @@
 
 class SPIServiceClass : public bridge::BridgeObserver {
  public:
-  SPIServiceClass();
+  SPIServiceClass() = default;
 
   void begin();
   void end();

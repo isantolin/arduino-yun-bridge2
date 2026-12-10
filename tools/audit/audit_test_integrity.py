@@ -68,8 +68,6 @@ ALLOWLIST_PY_HELPERS = {
     # by a standalone script under mcubridge-client-examples/examples/.
     "push_file_to_device",
     "fetch_file_from_device",
-    "read_mcu_eeprom",
-    "write_mcu_eeprom",
 }
 
 

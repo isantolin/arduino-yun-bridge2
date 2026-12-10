@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Unified Arduino Bridge firmware compiler for hardware emulators (simavr, renode, QEMU).
+# Unified Arduino Bridge firmware compiler for AVR simavr and ESP32-S3 QEMU.
 # [SIL-2 / Rule 15 / Rule 19 / Rule 37]
 #
 set -euo pipefail
@@ -14,8 +14,6 @@ FQBN="${2:-arduino:avr:mega}"
 # Deduce emulator architecture & default output directory
 if [[ "$FQBN" == arduino:avr:* ]]; then
     EMULATOR="simavr"
-elif [[ "$FQBN" == arduino:samd:* ]]; then
-    EMULATOR="renode"
 elif [[ "$FQBN" == esp32:esp32:* ]]; then
     EMULATOR="qemu"
 else
@@ -58,13 +56,19 @@ PW_STAGE_DIR=""
 cleanup() {
     rm -f "$TMP_LOG" ${STUBS_OBJ:+"$STUBS_OBJ"} ${PW_LIB_ARCHIVE:+"$PW_LIB_ARCHIVE"}
     if [ -n "$PW_STAGE_DIR" ]; then
+        chmod -R u+w "$PW_STAGE_DIR" 2>/dev/null || true
         rm -rf "$PW_STAGE_DIR"
     fi
 }
 trap cleanup EXIT
 
 if [ "$EMULATOR" = "simavr" ]; then
-    COMMON_FLAGS="-flto -fstack-usage -Wno-lto-type-mismatch ${PW_COMMON_MCU_FLAGS} -D__cpp_lib_endian=201907L -DETL_FORCE_STD_INITIALIZER_LIST"
+    PW_STAGE_DIR="$(mktemp -d /tmp/pw_stage_avr_XXXXXX)"
+    stage_cooperative_pw_transfer "$PW_STAGE_DIR" "$USER_LIB_DIR" || exit 1
+    PW_LIB_ARCHIVE="$(mktemp /tmp/libpigweed_avr_XXXXXX.a)"
+    build_pigweed_archive_avr "$PW_LIB_ARCHIVE" "${LIB_DIR}/src" "$USER_LIB_DIR" || exit 1
+
+    COMMON_FLAGS="-flto -fstack-usage -Wno-lto-type-mismatch ${PW_COMMON_MCU_FLAGS} -D__cpp_lib_endian=201907L"
     avr_toolchain_props "$USER_LIB_DIR"
     BUILD_FLAGS=(
         "--fqbn" "$FQBN"
@@ -72,33 +76,11 @@ if [ "$EMULATOR" = "simavr" ]; then
         "--libraries" "$USER_LIB_DIR"
         "--warnings" "default"
         "${AVR_PROPS[@]}"
-        "--build-property" "compiler.cpp.extra_flags=-std=gnu++17 -fno-exceptions -fstack-usage $COMMON_FLAGS -DETL_NO_STL $AVR_STDCPP_INC -I$USER_LIB_DIR/Embedded_Template_Library/include"
-        "--build-property" "compiler.c.extra_flags=-std=gnu11 -fstack-usage $COMMON_FLAGS $AVR_STDCPP_INC -I$USER_LIB_DIR/Embedded_Template_Library/include"
-        "--build-property" "compiler.c.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,-T,${PW_TOKENIZER_DEFAULT_LD} -Wl,-Map=${OUTPUT_DIR}/firmware.map,--cref,--trace-symbol=Serial1 -save-temps=obj"
-        "--build-property" "compiler.cpp.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,-T,${PW_TOKENIZER_DEFAULT_LD} -Wl,-Map=${OUTPUT_DIR}/firmware.map,--cref,--trace-symbol=Serial1 -save-temps=obj"
-        "--build-property" "compiler.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,-T,${PW_TOKENIZER_DEFAULT_LD} -Wl,-Map=${OUTPUT_DIR}/firmware.map,--cref,--trace-symbol=Serial1 -save-temps=obj"
-        "--build-path" "$OUTPUT_DIR"
-    )
-elif [ "$EMULATOR" = "renode" ]; then
-    samd_toolchain_props || exit 1
-
-    PW_STAGE_DIR="$(mktemp -d /tmp/pw_stage_samd_XXXXXX)"
-    stage_cooperative_pw_transfer "$PW_STAGE_DIR" "$USER_LIB_DIR" || exit 1
-
-    PW_LIB_ARCHIVE="$(mktemp /tmp/libpigweed_samd_XXXXXX.a)"
-    build_pigweed_archive_samd "$PW_LIB_ARCHIVE" "${LIB_DIR}/src" "$USER_LIB_DIR" || exit 1
-
-    COMMON_FLAGS="${PW_COMMON_MCU_FLAGS} -Wno-psabi $PW_COOPERATIVE_DEFS"
-    BUILD_FLAGS=(
-        "--fqbn" "$FQBN"
-        "--library" "$LIB_DIR"
-        "--libraries" "$USER_LIB_DIR"
-        "--warnings" "default"
-        "${SAMD_TOOLCHAIN_PROPS[@]}"
-        "--build-property" "build.extra_flags=-DUSE_ARDUINO_MKR_PIN_LAYOUT -D__SAMD21G18A__ {build.usb_flags}"
-        "--build-property" "compiler.cpp.extra_flags=-std=gnu++17 -fno-exceptions $COMMON_FLAGS -DETL_NO_STL -DMCUBRIDGE_RENODE_UART_SHIM=1 $PW_SAMD_INC"
-        "--build-property" "compiler.c.extra_flags=-std=gnu11 $COMMON_FLAGS $PW_SAMD_INC"
-        "--build-property" "compiler.c.elf.extra_flags=-Wl,--whole-archive,${PW_LIB_ARCHIVE},--no-whole-archive -Wl,-T,${PW_TOKENIZER_CUSTOM_LD}"
+        "--build-property" "compiler.cpp.extra_flags=-std=gnu++20 -fno-exceptions -fstack-usage $COMMON_FLAGS $AVR_STDCPP_INC $PW_AVR_INC"
+        "--build-property" "compiler.c.extra_flags=-std=gnu11 -fstack-usage $COMMON_FLAGS $AVR_STDCPP_INC $PW_AVR_INC"
+        "--build-property" "compiler.c.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,--whole-archive,${PW_LIB_ARCHIVE},--no-whole-archive -Wl,-T,${PW_TOKENIZER_DEFAULT_LD} -Wl,-Map=${OUTPUT_DIR}/firmware.map,--cref,--trace-symbol=Serial1 -save-temps=obj"
+        "--build-property" "compiler.cpp.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,--whole-archive,${PW_LIB_ARCHIVE},--no-whole-archive -Wl,-T,${PW_TOKENIZER_DEFAULT_LD} -Wl,-Map=${OUTPUT_DIR}/firmware.map,--cref,--trace-symbol=Serial1 -save-temps=obj"
+        "--build-property" "compiler.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,--whole-archive,${PW_LIB_ARCHIVE},--no-whole-archive -Wl,-T,${PW_TOKENIZER_DEFAULT_LD} -Wl,-Map=${OUTPUT_DIR}/firmware.map,--cref,--trace-symbol=Serial1 -save-temps=obj"
         "--build-path" "$OUTPUT_DIR"
     )
 elif [ "$EMULATOR" = "qemu" ]; then
@@ -120,9 +102,9 @@ elif [ "$EMULATOR" = "qemu" ]; then
         "--library" "$LIB_DIR"
         "--libraries" "$USER_LIB_DIR"
         "--warnings" "default"
-        "--build-property" "compiler.cpp.extra_flags=-std=gnu++17 -fno-exceptions -DETL_NO_STL $COMMON_FLAGS $PW_ESP32_INC"
+        "--build-property" "compiler.cpp.extra_flags=-std=gnu++20 -fno-exceptions $COMMON_FLAGS $PW_ESP32_INC"
         "--build-property" "compiler.c.extra_flags=-std=gnu11 $COMMON_FLAGS $PW_ESP32_INC"
-        "--build-property" "build.psram_type=qspi"
+        "--build-property" "build.psram_type=opi"
         "--build-property" "build.cdc_on_boot=0"
         "--build-property" "build.dfu_on_boot=0"
         "--build-property" "build.defines=-DBOARD_HAS_PIN_REMAP -DBOARD_USES_HW_GPIO_NUMBERS '-DUSB_MANUFACTURER=\"Arduino\"' '-DUSB_PRODUCT=\"Nano ESP32\"'"

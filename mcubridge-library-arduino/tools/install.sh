@@ -103,9 +103,8 @@ install_dependency() {
 
         if [ -f "$target_base/$name/$INSTALL_MARKER" ] && \
            grep -qxF "$url" "$target_base/$name/$INSTALL_MARKER" && \
-           { [ -f "$target_base/$name/$check_file" ] || \
-             [ -f "$target_base/$name/src/$check_file" ] || \
-             [ -f "$target_base/$name/etl/$check_file" ]; }; then
+            { [ -f "$target_base/$name/$check_file" ] || \
+              [ -f "$target_base/$name/src/$check_file" ]; }; then
             echo "[INFO] $name already installed."
             exit 0
         fi
@@ -164,31 +163,12 @@ install_dependency() {
 }
 
 # --- [AUTO-GENERATED C++ DEPENDENCIES BEGIN] ---
-ETL_VERSION="20.49.0"
-NANOPB_VERSION="0.4.9.1"
-NANOPB_CORE_FILES=("pb.h" "pb_common.h" "pb_common.c" "pb_decode.h" "pb_decode.c" "pb_encode.h" "pb_encode.c")
 WOLFSSL_VERSION="5.8.4"
 WOLFSSL_SHA256="a3199eb282afdff6ed7ee438a175842a8c425a4264022019153e430def20ef96"
-FLASHSTORAGE_VERSION="1.0.0"
-FLASHSTORAGE_SHA256="2f5a349e1c5dc4ec7f7e22268c0f998af3f471b98ed873abd6e671ac67940e39"
 # --- [AUTO-GENERATED C++ DEPENDENCIES END] ---
 
 # 1. Official Dependencies (Library Manager)
 # Install and patch dependencies in LIB_DIR directly.
-rm -rf "$LIB_DIR/Embedded_Template_Library_ETL"
-install_dependency "Embedded_Template_Library" "https://codeload.github.com/ETLCPP/etl/zip/refs/tags/${ETL_VERSION}" "include/etl/algorithm.h" "$LIB_DIR"
-if [ -d "$LIB_DIR/Embedded_Template_Library" ]; then
-    mkdir -p "$LIB_DIR/Embedded_Template_Library/src"
-    cp -ru "$LIB_DIR/Embedded_Template_Library/include/"* "$LIB_DIR/Embedded_Template_Library/src/" 2>/dev/null || true
-    cp -ru "$LIB_DIR/Embedded_Template_Library/include/"* "$LIB_DIR/Embedded_Template_Library/" 2>/dev/null || true
-    if [ -f "$LIB_DIR/Embedded_Template_Library/arduino/Embedded_Template_Library.h" ]; then
-        cp "$LIB_DIR/Embedded_Template_Library/arduino/Embedded_Template_Library.h" "$LIB_DIR/Embedded_Template_Library/src/Embedded_Template_Library.h"
-        cp "$LIB_DIR/Embedded_Template_Library/arduino/Embedded_Template_Library.h" "$LIB_DIR/Embedded_Template_Library/Embedded_Template_Library.h"
-    fi
-    if ! grep -q "includes=" "$LIB_DIR/Embedded_Template_Library/library.properties" 2>/dev/null; then
-        echo "includes=Embedded_Template_Library.h,etl/algorithm.h" >> "$LIB_DIR/Embedded_Template_Library/library.properties"
-    fi
-fi
 
 WOLFSSL_URL="https://downloads.arduino.cc/libraries/github.com/wolfSSL/wolfssl-${WOLFSSL_VERSION}.zip"
 install_dependency "wolfssl" "$WOLFSSL_URL" "library.properties" "$LIB_DIR" "$WOLFSSL_SHA256"
@@ -207,61 +187,43 @@ if ! mv -f "$WOLFSSL_SETTINGS_TMP" "$WOLFSSL_LIB/src/user_settings.h"; then
     exit 1
 fi
 
-# FlashStorage (SAMD21 NVM row storage for the ADR-0005 link boot epoch).
-FLASHSTORAGE_URL="https://downloads.arduino.cc/libraries/github.com/cmaglie/FlashStorage-${FLASHSTORAGE_VERSION}.zip"
-install_dependency "FlashStorage" "$FLASHSTORAGE_URL" "src/FlashStorage.h" "$LIB_DIR" "$FLASHSTORAGE_SHA256"
-
-# Pigweed AVR library (Google Pigweed RPC, HDLC, Tokenizer, Chrono, Crypto for Arduino)
-if [ -d "${ROOT_DIR}/third_party/avr_pigweed_port" ] || [ -f "${ROOT_DIR}/.gitmodules" ]; then
-    if [ ! -f "${ROOT_DIR}/third_party/avr_pigweed_port/tools/export_arduino_library.py" ] && [ -d "${ROOT_DIR}/.git" ]; then
-        git -C "${ROOT_DIR}" submodule update --init --recursive third_party/avr_pigweed_port 2>/dev/null || true
-    fi
-    if [ -f "${ROOT_DIR}/third_party/avr_pigweed_port/tools/export_arduino_library.py" ]; then
-        mkdir -p "$LIB_DIR"
-        python3 "${ROOT_DIR}/third_party/avr_pigweed_port/tools/export_arduino_library.py" "$LIB_DIR/PigweedAVR"
-    fi
+# Pigweed AVR Arduino libraries are exported by the port's Bazel target.
+if [ ! -f "${ROOT_DIR}/third_party/avr_pigweed_port/MODULE.bazel" ]; then
+    echo "[ERROR] AVR Pigweed port submodule is missing." >&2
+    exit 1
 fi
-
-
-# --- Nanopb Core C Files ---
-# Since these are ignored by .gitignore, we download them dynamically if missing.
-install_nanopb_core() {
-    local target_dir="${LIB_ROOT}/src"
-    local version="nanopb-${NANOPB_VERSION}"
-    local base_url="https://raw.githubusercontent.com/nanopb/nanopb/${version}"
-    local files=("${NANOPB_CORE_FILES[@]}")
-
-    mkdir -p "$target_dir"
-    for f in "${files[@]}"; do
-        local dest="$target_dir/$f"
-        if [ ! -f "$dest" ]; then
-            echo "[INFO] Downloading Nanopb core file: $f..."
-            if ! download_zip "$f" "$base_url/$f" "$dest"; then
-                echo "[ERROR] Failed to download $f from $base_url/$f" >&2
-                return 1
-            fi
+if ! command -v bazel >/dev/null 2>&1; then
+    echo "[ERROR] Bazel is required to export PigweedAVR; install Bazelisk and retry." >&2
+    exit 1
+fi
+bash "${ROOT_DIR}/tools/ci/check_avr_pigweed_upstream_only.sh"
+(
+    cd "${ROOT_DIR}"
+    bazel build --config=avr @avr_pigweed_port//:arduino_library_export
+    export_dir="$(bazel cquery --config=avr --output=files @avr_pigweed_port//:arduino_library_export)"
+    if [ -z "$export_dir" ]; then
+        echo "[ERROR] Bazel did not report the Arduino library export tree." >&2
+        exit 1
+    fi
+    case "$export_dir" in
+        /*) ;;
+        *) export_dir="${ROOT_DIR}/$export_dir" ;;
+    esac
+    for library in PigweedAVR Nanopb; do
+        if [ ! -d "$export_dir/$library" ]; then
+            echo "[ERROR] Bazel export is missing $library: $export_dir" >&2
+            exit 1
         fi
+        chmod -R u+w "$LIB_DIR/$library" 2>/dev/null || true
+        rm -rf "$LIB_DIR/$library"
+        cp -a "$export_dir/$library" "$LIB_DIR/$library"
+        chmod -R u+w "$LIB_DIR/$library"
     done
-}
+)
 
-install_nanopb_core
 
-# AVR uses 32-bit double while protobuf wire-format doubles remain fixed64.
-# Nanopb's opt-in conversion preserves the wire schema and converts at the
-# MCU boundary only. Keep this conditional in the vendored header so Arduino
-# IDE builds receive the same compatibility as CI builds.
-NANOPB_HEADER="${LIB_ROOT}/src/pb.h"
-AVR_DOUBLE_CONFIG='#if defined(__AVR__) && !defined(PB_CONVERT_DOUBLE_FLOAT)
-#define PB_CONVERT_DOUBLE_FLOAT 1
-#endif'
-if ! grep -qF "$AVR_DOUBLE_CONFIG" "$NANOPB_HEADER"; then
-    tmp_header=$(mktemp "${NANOPB_HEADER}.XXXXXX")
-    {
-        printf '%s\n\n' "$AVR_DOUBLE_CONFIG"
-        cat "$NANOPB_HEADER"
-    } > "$tmp_header"
-    mv "$tmp_header" "$NANOPB_HEADER"
-fi
+# Nanopb runtime is installed once from the AVR port's Bazel export above.
+# The McuBridge sources consume that library; no second local C runtime is staged.
 
 if [ ! -d "${LIB_ROOT}/src" ]; then
     echo "[ERROR] Source directory not found: ${LIB_ROOT}/src" >&2

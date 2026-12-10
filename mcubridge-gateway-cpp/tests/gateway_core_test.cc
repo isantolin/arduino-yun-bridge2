@@ -354,7 +354,7 @@ TEST(GatewayStagingTest, CreatesPrivateClientAndDeviceDirectories) {
   for (const auto& path : {root, root / "clients", root / "devices"}) {
     struct stat info {};
     ASSERT_EQ(::stat(path.c_str(), &info), 0);
-    EXPECT_EQ(info.st_mode & 0777, 0700);
+    EXPECT_EQ(info.st_mode & 0777U, 0700U);
   }
 }
 

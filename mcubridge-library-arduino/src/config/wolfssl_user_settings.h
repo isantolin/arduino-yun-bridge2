@@ -15,9 +15,6 @@
 #define WOLFSSL_API
 #define USE_SLOW_SHA256
 
-#if defined(ARDUINO_ARCH_SAMD)
-#undef WOLFSSL_ARDUINO
-#endif
 
 #if defined(__AVR__) || defined(ARDUINO_ARCH_AVR)
 #define WC_16BIT_CPU
@@ -49,6 +46,7 @@
 #define NO_OLD_POLY1305 1
 #define NO_ERROR_STRINGS
 #define NO_WOLFSSL_MEMORY
+#define WC_NO_HARDEN
 #define WC_NO_ASYNC
 #define NO_CODING
 #define NO_CERTS

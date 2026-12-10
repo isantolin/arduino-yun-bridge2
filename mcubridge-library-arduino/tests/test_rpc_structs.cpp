@@ -13,6 +13,14 @@
 Stream* g_arduino_stream_delegate = nullptr;
 HardwareSerial Serial;
 HardwareSerial Serial1;
+bool encode_test_datastore_value(pb_ostream_t* stream,
+                                 const pb_field_iter_t* field,
+                                 void* const* arg) {
+  const auto* value = static_cast<const uint8_t*>(*arg);
+  return pb_encode_tag_for_field(stream, field) &&
+         pb_encode_string(stream, value, 4U);
+}
+
 template <typename T>
 bool roundtrip_verify(const pb_msgdesc_t* fields, const T& p) {
   uint8_t buffer[rpc::MAX_PAYLOAD_SIZE];
@@ -154,8 +162,9 @@ TEST(RpcStructs, AllWireMessagesRoundtrip) {
   {
     rpc_pb_DatastorePut p = rpc_pb_DatastorePut_init_default;
     strncpy(p.key, "key1", sizeof(p.key) - 1);
-    p.value.size = 4;
-    memcpy(p.value.bytes, "val1", 4);
+    static uint8_t value[] = {'v', 'a', 'l', '1'};
+    p.value.funcs.encode = &encode_test_datastore_value;
+    p.value.arg = value;
     EXPECT_TRUE(roundtrip_verify(rpc_pb_DatastorePut_fields, p));
     count++;
   }

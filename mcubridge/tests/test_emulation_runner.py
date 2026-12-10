@@ -354,3 +354,23 @@ def test_audit_live_gateway_metrics_delegates_to_pw_emu_runner(monkeypatch: pyte
 
     assert emulation_runner.audit_live_gateway_metrics(min_dispatches=2) is True
     assert recorded == [2]
+
+
+def test_setup_fake_uci_defaults_emulator_filesystem_to_writable_temp_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """pw_emu sessions must not inherit the production /srv/mcubridge filesystem root."""
+    captured: dict[str, str] = {}
+
+    def _capture(_base_dir: Path, config: dict[str, str], label: str = "runner") -> Path:
+        _ = label
+        captured.update(config)
+        return Path(_base_dir) / "uci.py"
+
+    monkeypatch.setattr(emulation_runner, "write_fake_uci_module", _capture)
+    _uci_dir, storage_path, daemon_env = emulation_runner.setup_fake_uci("/dev/pts/99")
+
+    fs_root = Path(captured["file_system_root"])
+    assert fs_root == storage_path / "fs"
+    assert fs_root.is_dir()
+    assert daemon_env["MCUBRIDGE_FILE_SYSTEM_ROOT"] == str(fs_root)

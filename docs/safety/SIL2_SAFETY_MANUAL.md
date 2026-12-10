@@ -15,20 +15,21 @@ Arduino MCU Bridge 2 implements deterministic communication mechanisms for Ardui
 ```mermaid
 flowchart TD
     subgraph Power-On Phase
-        A[Hardware Boot] --> B[POST: SRAM March Test]
-        B --> C[POST: Stack Sentinel Initialization]
+        A[Hardware Boot] --> B[Initialize stack sentinel and check margin]
+        B --> C[POST: bounded SRAM scratch probe]
         C --> D[Cryptographic self-tests (KATs)]
-        D -- Fail --> E[Safe State: FAULT / Pins Disabled]
-        D -- Pass --> F[FSM Started / Unsynchronized]
+        D --> E{Final stack and POST checks pass?}
+        E -- No --> F[Safe State: FAULT / Pins Disabled]
+        E -- Yes --> G[FSM Started / Unsynchronized]
     end
 
     subgraph Operational Phase (100 Hz Loop)
-        F --> G[Bridge::process]
-        G --> H{Stack Sentinel Check}
-        H -- Overflow/Corrupt --> E
-        H -- Intact --> I[Execute Tasks / Watchdog Kick]
-        I --> J[Observed Process-Time Tracking]
-        J --> G
+        G --> H[Bridge::process]
+        H --> I{Stack Sentinel Check}
+        I -- Overflow/Corrupt --> F
+        I -- Intact --> J[Execute Tasks / Watchdog Kick]
+        J --> K[Observed Process-Time Tracking]
+        K --> H
     end
 ```
 
@@ -36,24 +37,26 @@ flowchart TD
 
 ## 2. Core Architectural Safety Measures
 
-### 2.1 Zero-Heap Memory Allocation
-* **Static Memory Guarantee**: Strictly 100% of memory allocations on the MCU are static (`etl::array`, `etl::vector`, static queues).
-* **Zero Dynamic Allocation**: `malloc()`, `free()`, `new`, `delete`, and STL heap-based containers (`std::vector`, `std::string`) are strictly prohibited in production code.
-* **Elimination of Memory Hazards**: Zero heap fragmentation, zero memory leaks, deterministic O(1) buffer access.
+### 2.1 Bounded Memory and Standard-Library Policy
+* **Capacity-first firmware design**: Buffers and protocol payloads on AVR use explicit capacities and target-sized storage where required by the memory budget. Heap use must be evaluated by call path and target, not prohibited merely because an API belongs to the C++ standard library.
+* **Consolidated STL**: `std::array`, `std::string_view`, standard algorithms, and other supported standard-library facilities are permitted when the selected toolchain provides them and their ABI, code size, stack use, and allocation behavior are verified. Do not replace them with parallel hand-written wrappers solely to avoid `std::`.
+* **Allocation constraints**: Heap-backed containers and dynamic allocation are not permitted in safety-critical or timing-critical firmware paths unless explicitly budgeted, bounded, and verified. A whole-program link-map and allocation-symbol audit is required before making a zero-heap claim for a target.
+* **Determinism**: Prefer fixed-capacity Pigweed containers or standard containers with inline/static storage for bounded firmware state. Gateway and host code may use dynamic STL facilities under their own resource policy.
 
 ### 2.2 Deterministic Finite State Machine (FSM)
-* **Strongly-Typed States**: Implemented via `etl::fsm` using `enum class StateId : uint8_t` (e.g. `UNSYNCHRONIZED`, `SYNCHRONIZED`, `FAULT`).
+* **Strongly-Typed States**: The MCU uses `bridge::fsm::BridgeFsm` with `enum class StateId : uint8_t` and typed `Event` values. `receive()` encodes the supported transitions explicitly.
 * **Explicit Transitions**: Supported transitions are encoded per state. Some unhandled events remain in the current state; their safety behavior must be verified for each event/state pair.
 
 ### 2.3 Power-On Self-Test (POST)
 At system startup (`Bridge.begin()`), the HAL executes `bridge::hal::run_power_on_self_tests()`:
-1. **SRAM March Pattern Test**: Non-destructive pattern verification (`0x55`, `0xAA`, `0x00`, `0xFF`) verifying memory cell integrity.
-2. **Stack Sentinel Initialization**: Sets the stack boundary canary (`0x55AA55AA`).
-3. **Cryptographic Self-Tests**: MCU KATs cover SHA-256, HMAC-SHA256, and ChaCha20-Poly1305. The daemon also checks its ChaCha20-Poly1305 library and exercises encrypted transport frames.
-4. **Safety Action**: If any POST step fails, `enterSafeState()` is invoked immediately, disabling transmitters and driving I/O pins to a safe state.
+1. **Stack sentinel and initial margin check**: Initializes the stack boundary canary (`0x55AA55AA`) and rejects startup if the sentinel or free-stack margin is already invalid.
+2. **Bounded SRAM scratch probe**: Volatile, address-varying and complementary patterns are written/read from a 32-byte stack region. This is a non-destructive startup smoke test, not a full-SRAM March test; the heap and application data are not swept.
+3. **Cryptographic Self-Tests**: MCU KATs cover SHA-256, HMAC-SHA256, and ChaCha20-Poly1305 when `BRIDGE_ENABLE_POST_TESTS=1`. The daemon also checks its ChaCha20-Poly1305 library and exercises encrypted transport frames.
+4. **Final stack check**: Rechecks the stack sentinel and free-stack margin after the largest diagnostic frames return.
+5. **Safety Action**: If any POST or stack check fails, `enterSafeState()` is invoked immediately, disabling transmitters and driving I/O pins to a safe state.
 
 ### 2.4 Continuous Stack Overflow Protection (Watermarking)
-* **Sentinel Canary**: A 32-bit sentinel (`STACK_CANARY_VALUE = 0x55AA55AA`) is placed at the boundary between static memory and the stack.
+* **Sentinel Canary**: A 32-bit sentinel (`STACK_CANARY_VALUE = 0x55AA55AA`) is placed at the current heap/stack boundary by the AVR platform implementation. Its validity depends on preserving the reserved boundary bytes; heap growth and the resulting free-space accounting must be covered by target tests.
 * **Runtime Verification**: On every execution cycle of `Bridge.process()`, `bridge::hal::checkStackOverflow()` verifies that:
   - The stack canary has not been overwritten.
   - Free stack margin is $\ge$ `MIN_STACK_MARGIN_BYTES` (64 bytes on AVR).
@@ -86,7 +89,7 @@ At system startup (`Bridge.begin()`), the HAL executes `bridge::hal::run_power_o
 
 ### 2.10 Google Pigweed Framing, RPC Dispatch, and Atomic Timekeeping (`pw_hdlc`, `pw_rpc`, `pw_chrono`)
 * **Multi-Channel HDLC Framing (`pw_hdlc`)**: All serial frames use `pw::hdlc::DecoderBuffer` and `pw::hdlc::EncodeUIFrame` (`pw_hdlc`) with IEEE 802.3 CRC-32 FCS verification, isolating `pw_rpc` control packets (`HDLC_ADDRESS_RPC = 1`), tokenized diagnostics (`HDLC_ADDRESS_LOG = 2`), and console streams (`HDLC_ADDRESS_CONSOLE = 3`).
-* **Compile-Time FNV-1a Service & Client Dispatch (`pw::rpc::Server` & `pw::rpc::Client`)**: The MCU registers 6 static Nanopb server services (`rpc::pb::pw_rpc::nanopb::<Service>::Service<Impl>`) and invokes MCU-to-MPU RPCs via generated Nanopb clients (`rpc::pb::pw_rpc::nanopb::<Service>::Client` with `pw::rpc::NanopbUnaryReceiver` and `pw::rpc::NanopbServerWriter`) over `pw::rpc::Channel` using `constexpr` `pw::tokenizer::Hash("rpc.pb.<Service>")` and `pw::tokenizer::Hash("<Method>")` identifiers without dynamic allocation or STL dependencies (`-DETL_NO_STL`).
+* **Compile-Time FNV-1a Service & Client Dispatch (`pw::rpc::Server` & `pw::rpc::Client`)**: The MCU registers 6 static Nanopb server services (`rpc::pb::pw_rpc::nanopb::<Service>::Service<Impl>`) and invokes MCU-to-MPU RPCs via generated Nanopb clients (`rpc::pb::pw_rpc::nanopb::<Service>::Client` with `pw::rpc::NanopbUnaryReceiver` and `pw::rpc::NanopbServerWriter`) over `pw::rpc::Channel` using `constexpr` `pw::tokenizer::Hash("rpc.pb.<Service>")` and `pw::tokenizer::Hash("<Method>")` identifiers without dynamic allocation; bounded STL types may be used where the selected target toolchain supports them and their memory behavior is verified.
 * **Atomic Millisecond Timekeeping & Tokenized Logging (`pw::chrono::SystemClock`, `pw::log::SetLogSink`)**: `BridgeClass` uses `pw::chrono::SystemClock::now()` (backed by `pw_chrono` with 1 ms tick resolution) for atomic 32-bit millisecond timestamps across watchdog supervision, frame timeouts, handshake deadlines, and periodic pin sampling, and routes tokenized logs through `pw::log::SetLogSink`.
 
 ---
@@ -98,7 +101,7 @@ The figures below are historical project-reported values. This manual does not i
 | Metric | Reference value | Project-reported value | Evidence status |
 | :--- | :--- | :--- | :--- |
 | **Safe Failure Fraction (SFF)** | Requires a documented safety analysis | $> 99.2\%$ | Calculation/evidence not included here |
-| **Dynamic Memory Allocation** | Target-specific property | 0 bytes (Zero-Heap) | Verify for each firmware configuration |
+| **Dynamic Memory Allocation** | Target-specific property | Not established by this manual | Measure from the exact firmware ELF, link map, allocator symbols, and runtime paths before claiming zero heap |
 | **Test Statement Coverage** | Test metric, not a certification threshold | **98.8%** (C++) / **98.4%** (Python) | Reproduce from the matching test run |
 | **Test Branch Coverage** | Test metric, not a certification threshold | **95.7%** (C++) / **95.2%** (Python) | Reproduce from the matching test run |
 | **Error Suppressions** | Audit policy | 0 suppressions | Verify with the current audit run |

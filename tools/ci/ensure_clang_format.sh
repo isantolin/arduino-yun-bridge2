@@ -18,8 +18,7 @@ find "${ROOT_DIR}/mcubridge-library-arduino/src" \
      "${ROOT_DIR}/mcubridge-library-arduino/tests" \
      "${ROOT_DIR}/mcubridge-library-arduino/examples" \
      \( -name "*.cpp" -o -name "*.h" -o -name "*.ino" \) \
-     -not -path "*/src/protocol/mcubridge.pb.*" \
-     -not -path "*/src/pb_*" \
+     -not -path "*/src/protocol/*" \
      -print0 | xargs -0 clang-format -i
 
 echo "[ensure_clang_format] C++ formatting complete."

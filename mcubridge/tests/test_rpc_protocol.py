@@ -105,15 +105,17 @@ def test_hdlc_direct_rpc_roundtrip_property(
     payload=st.binary(min_size=4, max_size=128),
     corrupt_idx=st.integers(1, 4),
 )
+@example(command_id=82, sequence_id=993, payload=b"\xbe7\xe1\xe2\x92", corrupt_idx=3)
 def test_hdlc_detects_corrupted_fcs(command_id: int, sequence_id: int, payload: bytes, corrupt_idx: int) -> None:
     """Property: Any bit flip in the FCS tail guarantees deterministic frame error detection."""
     raw = bytearray(ui_frame(protocol.HDLC_ADDRESS_RPC, encode_rpc_packet(command_id, payload, call_id=sequence_id)))
-    # Mutate a byte in the FCS before the final delimiter
+    # Mutate a byte in the FCS before the final delimiter; if the mutation hits
+    # an unescaped 0x7E flag byte it may split into multiple errored frames.
     raw[-1 - corrupt_idx] ^= 0x01
     decoder = FrameDecoder()
     frames = list(decoder.process(bytes(raw)))
-    assert len(frames) == 1
-    assert not frames[0].ok()
+    assert frames
+    assert all(not frame.ok() for frame in frames)
 
 
 @given(

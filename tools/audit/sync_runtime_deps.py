@@ -256,15 +256,11 @@ def update_cpp_install_script(cpp_deps: Sequence[_CppDepEntry], *, dry_run: bool
         return False
 
     var_map = {
-        "Embedded_Template_Library": "ETL_VERSION",
-        "nanopb_core": "NANOPB_VERSION",
         "wolfssl": "WOLFSSL_VERSION",
-        "FlashStorage": "FLASHSTORAGE_VERSION",
     }
     # Archives downloaded as release zips must carry a pinned digest.
     sha_map = {
         "wolfssl": "WOLFSSL_SHA256",
-        "FlashStorage": "FLASHSTORAGE_SHA256",
     }
     lines: list[str] = []
     for dep in cpp_deps:
@@ -273,12 +269,7 @@ def update_cpp_install_script(cpp_deps: Sequence[_CppDepEntry], *, dry_run: bool
             continue
         val = f"{dep['ref_type']}/{dep['version']}" if dep["ref_type"] == "heads" else dep["version"]
         lines.append(f'{var_name}="{val}"')
-        if dep["name"] == "nanopb_core":
-            if not dep["files"]:
-                raise ManifestError("nanopb_core must list its runtime files")
-            quoted_files = " ".join(f'"{file_name}"' for file_name in dep["files"])
-            lines.append(f"NANOPB_CORE_FILES=({quoted_files})")
-        elif dep["name"] in sha_map:
+        if dep["name"] in sha_map:
             if not dep["sha256"]:
                 raise ManifestError(f"{dep['name']} must have a pinned SHA-256 archive digest")
             lines.append(f'{sha_map[dep["name"]]}="{dep["sha256"]}"')
@@ -508,6 +499,33 @@ def _fetch_github_latest_commit(repo: str, branch: str = "main") -> str | None:
         return None
 
 
+def _is_github_commit_descendant(repo: str, ancestor_sha: str, commit_sha: str) -> bool | None:
+    """Return whether commit_sha contains ancestor_sha, or None if GitHub cannot verify it."""
+    if ancestor_sha == commit_sha:
+        return True
+    headers = {"User-Agent": USER_AGENT, "Accept": "application/vnd.github.v3+json"}
+    try:
+        resp = fetch_url_with_retry(
+            f"https://api.github.com/repos/{repo}/compare/{ancestor_sha}...{commit_sha}",
+            headers=headers,
+            timeout=8.0,
+        )
+        resp.raise_for_status()
+        comparison = cast(dict[str, Any], resp.json())
+        status = comparison.get("status")
+        if status in {"ahead", "identical"}:
+            return True
+        if status in {"behind", "diverged"}:
+            return False
+        return None
+    except (httpx.HTTPError, ValueError, KeyError, tenacity.RetryError) as exc:
+        sys.stderr.write(
+            f"[WARN] GitHub commit ancestry check failed for {repo} "
+            f"({ancestor_sha[:8]}...{commit_sha[:8]}): {exc}\n"
+        )
+        return None
+
+
 def _extract_regex_group(path: Path, pattern: str) -> str | None:
     if not path.is_file():
         return None
@@ -520,10 +538,12 @@ def check_external_versions(
     *,
     fetch_version: Callable[[str], str | None] | None = None,
     fetch_commit: Callable[[str], str | None] | None = None,
+    is_commit_descendant: Callable[[str, str, str], bool | None] | None = None,
 ) -> list[tuple[str, str, str]]:
     """Audit external/native-mechanism pins (Renode, Arduino scripts, Bazel, GitHub submodules)."""
     version_fetcher = fetch_version or _fetch_github_latest_version
     commit_fetcher = fetch_commit or _fetch_github_latest_commit
+    ancestry_checker = is_commit_descendant or _is_github_commit_descendant
     outdated: list[tuple[str, str, str]] = []
 
     manifest_path = root / "requirements" / "runtime.toml"
@@ -587,7 +607,14 @@ def check_external_versions(
                 continue
             latest_sha = commit_fetcher(gh_repo)
             if latest_sha and latest_sha != pinned_sha:
-                outdated.append((f"{sub_path} (.gitmodules)", pinned_sha[:8], latest_sha[:8]))
+                contains_latest = ancestry_checker(gh_repo, latest_sha, pinned_sha)
+                if contains_latest is False:
+                    outdated.append((f"{sub_path} (.gitmodules)", pinned_sha[:8], latest_sha[:8]))
+                elif contains_latest is None:
+                    sys.stderr.write(
+                        f"[WARN] Could not verify whether {sub_path} pin {pinned_sha[:8]} "
+                        f"contains latest {gh_repo}@main {latest_sha[:8]}; skipping ancestry check\\n"
+                    )
 
     return outdated
 

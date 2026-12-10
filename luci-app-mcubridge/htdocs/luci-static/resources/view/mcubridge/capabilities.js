@@ -29,7 +29,7 @@ return view.extend({
 
 		var features = [
 			{ key: 'watchdog', label: _('Watchdog Timer'), desc: _('MCU expects heartbeat') },
-			{ key: 'eeprom', label: _('EEPROM'), desc: _('Non-volatile memory') },
+			{ key: 'eeprom', label: _('EEPROM'), desc: _('Physical EEPROM; not exposed as application storage') },
 			{ key: 'dac', label: _('True DAC'), desc: _('Real analog output') },
 			{ key: 'hw_serial1', label: _('HW Serial 1'), desc: _('Extra UART available') },
 			{ key: 'fpu', label: _('FPU'), desc: _('Floating Point Unit') },

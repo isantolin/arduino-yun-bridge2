@@ -28,6 +28,21 @@ python = use_extension("@rules_python//python/extensions:python.bzl", "python")
 python.defaults(python_version = "3.12")
 python.toolchain(python_version = "3.12")
 
+bridge_pip_lock = use_repo_rule("//tools/bazel:python_lock.bzl", "bridge_pip_lock")
+bridge_pip_lock(
+    name = "bridge_pip_lock",
+    manifest = "//:requirements/runtime.toml",
+    python_version = "3.12",
+)
+
+pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
+pip.parse(
+    hub_name = "bridge_pypi",
+    python_version = "3.12",
+    requirements_lock = "@bridge_pip_lock//:requirements.txt",
+)
+use_repo(pip, "bridge_pypi")
+
 # Pigweed is a single canonical Bzlmod dependency shared with the AVR
 # port. The Bridge root applies the port-owned patches from the checked-out
 # port submodule; no Pigweed source or patch mirror is maintained here.

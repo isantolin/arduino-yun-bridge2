@@ -1,9 +1,17 @@
 load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
+load("@pigweed//pw_build:python.bzl", "pw_py_binary", "pw_py_library")
 load("@pigweed//pw_protobuf_compiler:pw_proto_filegroup.bzl", "pw_proto_filegroup")
 load("@pigweed//pw_protobuf_compiler:pw_proto_library.bzl", "nanopb_proto_library", "nanopb_rpc_proto_library")
 load("@pigweed//pw_protobuf_compiler:pwpb_proto_library.bzl", "pwpb_proto_library")
 load("@pigweed//pw_protobuf_compiler:pwpb_rpc_proto_library.bzl", "pwpb_rpc_proto_library")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("@rules_python//python/entry_points:py_console_script_binary.bzl", "py_console_script_binary")
+load(
+    "//tools/protocol:protocol_codegen.bzl",
+    "protocol_nanopb_bundle",
+    "protocol_py_proto_bundle",
+    "protocol_render_bundle",
+)
 
 package(default_visibility = ["//visibility:public"])
 
@@ -85,27 +93,101 @@ pwpb_rpc_proto_library(
     deps = [":gateway_control_proto"],
 )
 
-# Generate Python *_pb2.py and a FileDescriptorSet with protoc 28.3 so the
-# generated modules match the pinned protobuf==5.28.3 runtime required by
-# pigweed==0.0.24, while mypy-protobuf emits strict .pyi stubs from the set.
-genrule(
+# Generate Python *_pb2.py and mypy-protobuf *_pb2.pyi stubs natively in Bazel
+# using protoc 28.3 (matching protobuf==5.28.3 required by pigweed==0.0.24).
+py_console_script_binary(
+    name = "protoc_gen_mypy",
+    pkg = "@bridge_pypi//mypy_protobuf",
+    script = "protoc-gen-mypy",
+)
+
+protocol_py_proto_bundle(
     name = "protocol_py_proto",
     srcs = [
         "config_schema.proto",
         "mcu_wire.proto",
         "cloud_gateway.proto",
         "gateway/gateway_control.proto",
-        "@protoc_28_3//:well_known_protos",
     ],
-    outs = [
-        "config_schema_pb2.py",
-        "mcu_wire_pb2.py",
-        "cloud_gateway_pb2.py",
-        "gateway/gateway_control_pb2.py",
-        "protocol_descriptor_set.pb",
+)
+
+protocol_nanopb_bundle(
+    name = "protocol_nanopb_sources",
+    options_files = [
+        "config_schema.options",
+        "mcu_wire.options",
     ],
-    cmd = "$(location @protoc_28_3//:protoc) -Itools/protocol -I$$(dirname $(location @protoc_28_3//:protoc))/../include --python_out=$(RULEDIR) --descriptor_set_out=$(RULEDIR)/protocol_descriptor_set.pb --include_imports --include_source_info $(location config_schema.proto) $(location mcu_wire.proto) $(location cloud_gateway.proto) $(location gateway/gateway_control.proto)",
-    tools = ["@protoc_28_3//:protoc"],
+    protos = [
+        ":config_schema_proto",
+        ":mcu_wire_proto",
+    ],
+    rpc_protos = [":mcu_wire_proto"],
+)
+
+pw_py_library(
+    name = "generate_lib",
+    srcs = ["generate.py"],
+    data = glob(["templates/*.j2"]),
+    deps = [
+        "@bridge_pypi//black",
+        "@bridge_pypi//jinja2",
+        "@bridge_pypi//packaging",
+        "@bridge_pypi//pigweed",
+        "@bridge_pypi//protobuf",
+        "@bridge_pypi//typer",
+    ],
+)
+
+pw_py_binary(
+    name = "protocol_render_bin",
+    srcs = ["generate.py"],
+    data = glob(["templates/*.j2"]),
+    main = "generate.py",
+    deps = [
+        "@bridge_pypi//black",
+        "@bridge_pypi//jinja2",
+        "@bridge_pypi//packaging",
+        "@bridge_pypi//pigweed",
+        "@bridge_pypi//protobuf",
+        "@bridge_pypi//typer",
+    ],
+)
+
+protocol_render_bundle(
+    name = "protocol_bundle",
+    raw_py_proto = ":protocol_py_proto",
+    templates = glob(["templates/*.j2"]),
+    version_file = "//:VERSION",
+)
+
+filegroup(
+    name = "daemon_protocol_py",
+    srcs = [":protocol_bundle"],
+    output_group = "daemon_py",
+)
+
+filegroup(
+    name = "client_protocol_py",
+    srcs = [":protocol_bundle"],
+    output_group = "client_py",
+)
+
+filegroup(
+    name = "protocol_cpp_headers",
+    srcs = [":protocol_bundle"],
+    output_group = "cpp",
+)
+
+filegroup(
+    name = "protocol_uci_files",
+    srcs = [":protocol_bundle"],
+    output_group = "uci",
+)
+
+filegroup(
+    name = "protocol_script_files",
+    srcs = [":protocol_bundle"],
+    output_group = "scripts",
 )
 
 

@@ -532,6 +532,13 @@ jobs:
         run: |
           bazel build --config=arduino_host \
             @pigweed//pw_transfer:pw_transfer_avr
+      - name: Run Hermetic Bazel Python & Protocol Tests
+        run: |
+          bazel test --test_output=errors \
+            //tools:tools_ci_tests \
+            //mcubridge-client-examples:client_unit_tests \
+            //mcubridge:mcubridge_protocol_codegen_tests \
+            //mcubridge:mcubridge_unit_tests
       - name: Run All Tests with Coverage
         run: tox -e coverage
       - name: Upload Python Coverage

@@ -78,34 +78,41 @@ def test_incremental_build_invalidates_changed_inputs_and_missing_outputs(tmp_pa
 def test_bazel_protocol_outputs_are_staged_for_arduino_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     proto_dir = tmp_path / "tools" / "protocol"
     proto_dir.mkdir(parents=True)
-    generated_root = tmp_path / "bazel-out"
+    generated_root = tmp_path / "bazel-out" / "k8-fastbuild" / "bin" / "tools" / "protocol"
     outputs = {
-        "//tools/protocol:config_schema_nanopb": ["config_schema.pb.h", "config_schema.pb.c"],
-        "//tools/protocol:mcu_wire_nanopb": ["mcu_wire.pb.h", "mcu_wire.pb.c"],
-        "//tools/protocol:mcu_wire_nanopb_rpc": ["mcu_wire.rpc.pb.h"],
-        "//tools/protocol:config_schema_py_proto": ["config_schema_pb2.py", "config_schema_pb2.pyi"],
-        "//tools/protocol:mcu_wire_py_proto": ["mcu_wire_pb2.py", "mcu_wire_pb2.pyi"],
-        "//tools/protocol:cloud_gateway_py_proto": ["cloud_gateway_pb2.py", "cloud_gateway_pb2.pyi"],
-        "//tools/protocol:gateway_control_py_proto": [
-            "gateway_control_pb2.py",
-            "gateway_control_pb2.pyi",
+        "nanopb_bundle": [
+            "config_schema.pb.h",
+            "config_schema.pb.c",
+            "mcu_wire.pb.h",
+            "mcu_wire.pb.c",
+            "mcu_wire.rpc.pb.h",
+        ],
+        "py_proto": [
+            "config_schema_pb2.py",
+            "config_schema_pb2.pyi",
+            "mcu_wire_pb2.py",
+            "mcu_wire_pb2.pyi",
+            "cloud_gateway_pb2.py",
+            "cloud_gateway_pb2.pyi",
+            "gateway/gateway_control_pb2.py",
+            "gateway/gateway_control_pb2.pyi",
         ],
     }
-    generated_paths: dict[str, list[Path]] = {}
-    for label, names in outputs.items():
-        label_dir = generated_root / label.removeprefix("//").replace(":", "_")
-        label_dir.mkdir(parents=True)
-        generated_paths[label] = []
+    cquery_lines: list[str] = []
+    for subdir, names in outputs.items():
+        subdir_root = generated_root / subdir
         for name in names:
-            path = label_dir / name
+            path = subdir_root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("# generated\n", encoding="utf-8")
-            generated_paths[label].append(path)
+            cquery_lines.append(path.relative_to(tmp_path).as_posix())
 
     def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         if command[1] in {"build", "mod"}:
             return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
-        if command[1] == "info":
-            return subprocess.CompletedProcess(command, 0, stdout=str(tmp_path), stderr="")
+        if command[1] == "cquery":
+            assert "--output=files" in command
+            return subprocess.CompletedProcess(command, 0, stdout="\n".join(cquery_lines) + "\n", stderr="")
         raise AssertionError(f"Unexpected Bazel command: {command}")
 
     monkeypatch.setattr(generate.subprocess, "run", fake_run)
@@ -113,6 +120,53 @@ def test_bazel_protocol_outputs_are_staged_for_arduino_cli(tmp_path: Path, monke
 
     for names in outputs.values():
         for name in names:
-            target_dir = proto_dir / "gateway" if name.startswith("gateway_control_") else proto_dir
-            assert (target_dir / name).is_file()
+            assert (proto_dir / name).is_file()
     assert (proto_dir / "gateway" / "__init__.py").is_file()
+
+
+def test_render_bundle_emits_templates_and_relative_imports(tmp_path: Path) -> None:
+    from mcubridge.protocol import cloud_gateway_pb2, config_schema_pb2, mcu_wire_pb2
+    from mcubridge.protocol.gateway import gateway_control_pb2
+
+    pb2_dir = tmp_path / "raw_py_proto"
+    gw_dir = pb2_dir / "gateway"
+    gw_dir.mkdir(parents=True)
+
+    sources = {
+        "config_schema_pb2.py": Path(config_schema_pb2.__file__),
+        "mcu_wire_pb2.py": Path(mcu_wire_pb2.__file__),
+        "cloud_gateway_pb2.py": Path(cloud_gateway_pb2.__file__),
+    }
+    for name, src_path in sources.items():
+        raw = src_path.read_text(encoding="utf-8").replace("from . import ", "import ").replace("from .", "from ")
+        (pb2_dir / name).write_text(raw, encoding="utf-8")
+        (pb2_dir / f"{name}i").write_text("import config_schema_pb2\n", encoding="utf-8")
+
+    gw_raw = (
+        Path(gateway_control_pb2.__file__)
+        .read_text(encoding="utf-8")
+        .replace("from .. import ", "import ")
+        .replace("from ..", "from ")
+        .replace("from . import ", "import ")
+        .replace("from .", "from ")
+    )
+    (gw_dir / "gateway_control_pb2.py").write_text(gw_raw, encoding="utf-8")
+    (gw_dir / "gateway_control_pb2.pyi").write_text("import config_schema_pb2\n", encoding="utf-8")
+
+    bundle_dir = tmp_path / "bundle"
+    generate.render_bundle(bundle_dir, pb2_dir, "2.8.9")
+
+    assert (bundle_dir / "cpp" / "rpc_protocol.h").is_file()
+    assert (bundle_dir / "cpp" / "rpc_hw_config.h").is_file()
+    assert (bundle_dir / "uci" / "mcubridge").is_file()
+    assert (bundle_dir / "uci" / "config_schema.json").is_file()
+    assert (bundle_dir / "scripts" / "defaults.sh").is_file()
+    daemon_dir = bundle_dir / "daemon" / "mcubridge" / "protocol"
+    client_dir = bundle_dir / "client" / "mcubridge_client"
+    assert (daemon_dir / "protocol.py").is_file()
+    assert (client_dir / "protocol.py").is_file()
+    assert "from . import config_schema_pb2" in (daemon_dir / "mcu_wire_pb2.py").read_text(encoding="utf-8")
+    assert "from .. import config_schema_pb2" in (daemon_dir / "gateway" / "gateway_control_pb2.pyi").read_text(
+        encoding="utf-8"
+    )
+    assert (client_dir / "gateway" / "__init__.py").is_file()

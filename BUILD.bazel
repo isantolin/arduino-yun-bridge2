@@ -4,6 +4,15 @@ load(
 )
 load("//mcubridge-library-arduino:firmware.bzl", "bridge_esp32_flash_images")
 
+exports_files(
+    [
+        "VERSION",
+        "pyproject.toml",
+        "requirements/runtime.toml",
+    ],
+    visibility = ["//visibility:public"],
+)
+
 # ArduinoCore-ESP32's external Bazel package resolves @// to the consuming
 # workspace. Re-export the port-owned SDK config target at the Bridge root so
 # the exact pinned ESP-IDF sdkconfig is shared without duplicating generation.

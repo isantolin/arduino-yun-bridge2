@@ -11,6 +11,7 @@ import typer
 from pw_emu.core import Error as PwEmuError
 
 from tools.arduino_core_metadata import ArduinoCoreMetadata, write_metadata_json
+from tools.ci.bazel_firmware import BazelFirmwareArtifacts
 from tools.emulation import pw_emu_runner, renode_runner
 
 
@@ -98,15 +99,28 @@ def test_run_matrix_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     sketch = tmp_path / "TestSketch.ino"
     sketch.write_text("// test sketch\n", encoding="utf-8")
 
-    def mock_compile_run(cmd: list[str], check: bool = False) -> subprocess.CompletedProcess[str]:
-        _ = check
-        out_dir = Path(cmd[4])
+    def mock_bazel_build(
+        sketch_arg: str | Path,
+        fqbn: str,
+        out_dir: Path,
+        **_kwargs: Any,
+    ) -> BazelFirmwareArtifacts:
+        assert sketch_arg == sketch
         out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / "firmware.elf").write_text("ELF_BINARY", encoding="utf-8")
-        _write_board_metadata(out_dir, cmd[3])
-        return subprocess.CompletedProcess(cmd, returncode=0)
+        elf = out_dir / "firmware.elf"
+        tokens_csv = out_dir / "tokens.csv"
+        elf.write_text("ELF_BINARY", encoding="utf-8")
+        tokens_csv.write_text("token\n", encoding="utf-8")
+        _write_board_metadata(out_dir, fqbn)
+        return BazelFirmwareArtifacts(
+            elf_path=elf,
+            hex_path=None,
+            flash_image_path=None,
+            tokens_csv_path=tokens_csv,
+            metadata_json_path=out_dir / "arduino_core_metadata.json",
+        )
 
-    monkeypatch.setattr(subprocess, "run", mock_compile_run)
+    monkeypatch.setattr(pw_emu_runner, "build_firmware_with_bazel", mock_bazel_build)
     monkeypatch.setattr(renode_runner, "run_renode_emulation", _mock_renode_success)
     monkeypatch.setattr(renode_runner, "find_renode_binary", _mock_find_renode)
     monkeypatch.setenv("RENODE_METRICS_DIR", str(tmp_path / "metrics"))
@@ -129,15 +143,28 @@ def test_run_matrix_renode_not_installed(tmp_path: Path, monkeypatch: pytest.Mon
     sketch = tmp_path / "TestSketch.ino"
     sketch.write_text("// test sketch\n", encoding="utf-8")
 
-    def mock_compile_run(cmd: list[str], check: bool = False) -> subprocess.CompletedProcess[str]:
-        _ = check
-        out_dir = Path(cmd[4])
+    def mock_bazel_build(
+        sketch_arg: str | Path,
+        fqbn: str,
+        out_dir: Path,
+        **_kwargs: Any,
+    ) -> BazelFirmwareArtifacts:
+        assert sketch_arg == sketch
         out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / "firmware.elf").write_text("ELF_BINARY", encoding="utf-8")
-        _write_board_metadata(out_dir, cmd[3])
-        return subprocess.CompletedProcess(cmd, returncode=0)
+        elf = out_dir / "firmware.elf"
+        tokens_csv = out_dir / "tokens.csv"
+        elf.write_text("ELF_BINARY", encoding="utf-8")
+        tokens_csv.write_text("token\n", encoding="utf-8")
+        _write_board_metadata(out_dir, fqbn)
+        return BazelFirmwareArtifacts(
+            elf_path=elf,
+            hex_path=None,
+            flash_image_path=None,
+            tokens_csv_path=tokens_csv,
+            metadata_json_path=out_dir / "arduino_core_metadata.json",
+        )
 
-    monkeypatch.setattr(subprocess, "run", mock_compile_run)
+    monkeypatch.setattr(pw_emu_runner, "build_firmware_with_bazel", mock_bazel_build)
     monkeypatch.setattr(renode_runner, "find_renode_binary", _mock_find_renode_none)
     monkeypatch.setenv("RENODE_METRICS_DIR", str(tmp_path / "metrics"))
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
@@ -156,11 +183,10 @@ def test_run_matrix_compilation_failure(tmp_path: Path, monkeypatch: pytest.Monk
     sketch = tmp_path / "TestSketch.ino"
     sketch.write_text("// test sketch\n", encoding="utf-8")
 
-    def mock_compile_error(cmd: list[str], check: bool = False) -> subprocess.CompletedProcess[str]:
-        _ = check
-        return subprocess.CompletedProcess(cmd, returncode=1)
+    def mock_bazel_error(*_args: Any, **_kwargs: Any) -> BazelFirmwareArtifacts | None:
+        raise RuntimeError("bazel build failed")
 
-    monkeypatch.setattr(subprocess, "run", mock_compile_error)
+    monkeypatch.setattr(pw_emu_runner, "build_firmware_with_bazel", mock_bazel_error)
     monkeypatch.setenv("RENODE_METRICS_DIR", str(tmp_path / "metrics"))
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
 
@@ -178,15 +204,28 @@ def test_run_matrix_emulation_failure(tmp_path: Path, monkeypatch: pytest.Monkey
     sketch = tmp_path / "TestSketch.ino"
     sketch.write_text("// test sketch\n", encoding="utf-8")
 
-    def mock_compile_run(cmd: list[str], check: bool = False) -> subprocess.CompletedProcess[str]:
-        _ = check
-        out_dir = Path(cmd[4])
+    def mock_bazel_build(
+        sketch_arg: str | Path,
+        fqbn: str,
+        out_dir: Path,
+        **_kwargs: Any,
+    ) -> BazelFirmwareArtifacts:
+        assert sketch_arg == sketch
         out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / "firmware.elf").write_text("ELF_BINARY", encoding="utf-8")
-        _write_board_metadata(out_dir, cmd[3])
-        return subprocess.CompletedProcess(cmd, returncode=0)
+        elf = out_dir / "firmware.elf"
+        tokens_csv = out_dir / "tokens.csv"
+        elf.write_text("ELF_BINARY", encoding="utf-8")
+        tokens_csv.write_text("token\n", encoding="utf-8")
+        _write_board_metadata(out_dir, fqbn)
+        return BazelFirmwareArtifacts(
+            elf_path=elf,
+            hex_path=None,
+            flash_image_path=None,
+            tokens_csv_path=tokens_csv,
+            metadata_json_path=out_dir / "arduino_core_metadata.json",
+        )
 
-    monkeypatch.setattr(subprocess, "run", mock_compile_run)
+    monkeypatch.setattr(pw_emu_runner, "build_firmware_with_bazel", mock_bazel_build)
     monkeypatch.setattr(renode_runner, "run_renode_emulation", _mock_renode_failure)
     monkeypatch.setattr(renode_runner, "find_renode_binary", _mock_find_renode)
     monkeypatch.setenv("RENODE_METRICS_DIR", str(tmp_path / "metrics"))
@@ -198,6 +237,7 @@ def test_run_matrix_emulation_failure(tmp_path: Path, monkeypatch: pytest.Monkey
     summary_file = tmp_path / "metrics" / "renode_summary.md"
     content = summary_file.read_text(encoding="utf-8")
     assert "FAIL" in content
+    assert "compilation failed" not in content
 
 
 def test_run_renode_emulation_missing_tools_and_firmware(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

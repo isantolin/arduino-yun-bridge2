@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 from typing import Any, cast
 
@@ -17,7 +16,8 @@ from pw_emu.renode import RenodeLauncher
 from pw_emu_avr.simavr import SimavrLauncher
 
 from tools.arduino_core_metadata import ArduinoCoreMetadata, write_metadata_json
-from tools.emulation import emulation_runner, simavr_runner, test_fleet_mesh_hardware_e2e
+from tools.ci.bazel_firmware import BazelFirmwareArtifacts
+from tools.emulation import emulation_runner, pw_emu_runner, simavr_runner, test_fleet_mesh_hardware_e2e
 
 
 def _write_board_metadata(output_dir: Path, fqbn: str) -> None:
@@ -224,13 +224,26 @@ def test_run_matrix_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     sketch = tmp_path / "TestSketch.ino"
     sketch.write_text("// test sketch\n", encoding="utf-8")
 
-    def mock_compile_run(cmd: list[str], check: bool = False) -> subprocess.CompletedProcess[str]:
-        _ = check
-        out_dir = Path(cmd[4])
+    def mock_bazel_build(
+        sketch_arg: str | Path,
+        fqbn: str,
+        out_dir: Path,
+        **_kwargs: Any,
+    ) -> BazelFirmwareArtifacts:
+        assert sketch_arg == sketch
         out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / "firmware.elf").write_text("ELF_BINARY", encoding="utf-8")
-        _write_board_metadata(out_dir, cmd[3])
-        return subprocess.CompletedProcess(cmd, returncode=0)
+        elf = out_dir / "firmware.elf"
+        tokens_csv = out_dir / "tokens.csv"
+        elf.write_text("ELF_BINARY", encoding="utf-8")
+        tokens_csv.write_text("token\n", encoding="utf-8")
+        _write_board_metadata(out_dir, fqbn)
+        return BazelFirmwareArtifacts(
+            elf_path=elf,
+            hex_path=None,
+            flash_image_path=None,
+            tokens_csv_path=tokens_csv,
+            metadata_json_path=out_dir / "arduino_core_metadata.json",
+        )
 
     captured_metadata: list[tuple[str, int, int]] = []
 
@@ -248,7 +261,7 @@ def test_run_matrix_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         captured_metadata.append((mcu, frequency, led_builtin_pin))
         return True
 
-    monkeypatch.setattr(subprocess, "run", mock_compile_run)
+    monkeypatch.setattr(pw_emu_runner, "build_firmware_with_bazel", mock_bazel_build)
     monkeypatch.setattr(simavr_runner, "run_simavr_emulation", mock_emulation)
     monkeypatch.setenv("SIMAVR_METRICS_DIR", str(tmp_path / "metrics"))
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
@@ -272,11 +285,10 @@ def test_run_matrix_compilation_failure(tmp_path: Path, monkeypatch: pytest.Monk
     sketch = tmp_path / "TestSketch.ino"
     sketch.write_text("// test sketch\n", encoding="utf-8")
 
-    def mock_compile_error(cmd: list[str], check: bool = False) -> subprocess.CompletedProcess[str]:
-        _ = check
-        return subprocess.CompletedProcess(cmd, returncode=1)
+    def mock_bazel_error(*_args: Any, **_kwargs: Any) -> BazelFirmwareArtifacts | None:
+        raise RuntimeError("bazel build failed")
 
-    monkeypatch.setattr(subprocess, "run", mock_compile_error)
+    monkeypatch.setattr(pw_emu_runner, "build_firmware_with_bazel", mock_bazel_error)
     monkeypatch.setattr(simavr_runner, "run_simavr_emulation", _mock_simavr_success)
     monkeypatch.setenv("SIMAVR_METRICS_DIR", str(tmp_path / "metrics"))
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
@@ -295,13 +307,10 @@ def test_run_matrix_skipped_board(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     sketch = tmp_path / "TestSketch.ino"
     sketch.write_text("// test sketch\n", encoding="utf-8")
 
-    def mock_compile_skip(cmd: list[str], check: bool = False) -> subprocess.CompletedProcess[str]:
-        _ = check
-        out_dir = Path(cmd[4])
-        out_dir.mkdir(parents=True, exist_ok=True)
-        return subprocess.CompletedProcess(cmd, returncode=0)
+    def mock_bazel_skip(*_args: Any, **_kwargs: Any) -> BazelFirmwareArtifacts | None:
+        return None
 
-    monkeypatch.setattr(subprocess, "run", mock_compile_skip)
+    monkeypatch.setattr(pw_emu_runner, "build_firmware_with_bazel", mock_bazel_skip)
     monkeypatch.setattr(simavr_runner, "run_simavr_emulation", _mock_simavr_success)
     monkeypatch.setenv("SIMAVR_METRICS_DIR", str(tmp_path / "metrics"))
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
@@ -326,15 +335,28 @@ def test_run_matrix_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     sketch = tmp_path / "TestSketch.ino"
     sketch.write_text("// test sketch\n", encoding="utf-8")
 
-    def mock_compile_run(cmd: list[str], check: bool = False) -> subprocess.CompletedProcess[str]:
-        _ = check
-        out_dir = Path(cmd[4])
+    def mock_bazel_build(
+        sketch_arg: str | Path,
+        fqbn: str,
+        out_dir: Path,
+        **_kwargs: Any,
+    ) -> BazelFirmwareArtifacts:
+        assert sketch_arg == sketch
         out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / "firmware.elf").write_text("ELF_BINARY", encoding="utf-8")
-        _write_board_metadata(out_dir, cmd[3])
-        return subprocess.CompletedProcess(cmd, returncode=0)
+        elf = out_dir / "firmware.elf"
+        tokens_csv = out_dir / "tokens.csv"
+        elf.write_text("ELF_BINARY", encoding="utf-8")
+        tokens_csv.write_text("token\n", encoding="utf-8")
+        _write_board_metadata(out_dir, fqbn)
+        return BazelFirmwareArtifacts(
+            elf_path=elf,
+            hex_path=None,
+            flash_image_path=None,
+            tokens_csv_path=tokens_csv,
+            metadata_json_path=out_dir / "arduino_core_metadata.json",
+        )
 
-    monkeypatch.setattr(subprocess, "run", mock_compile_run)
+    monkeypatch.setattr(pw_emu_runner, "build_firmware_with_bazel", mock_bazel_build)
     monkeypatch.setattr(simavr_runner, "run_simavr_emulation", _mock_simavr_failure)
     monkeypatch.setenv("SIMAVR_METRICS_DIR", str(tmp_path / "metrics"))
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
@@ -345,6 +367,7 @@ def test_run_matrix_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     summary_file = tmp_path / "metrics" / "simavr_summary.md"
     content = summary_file.read_text(encoding="utf-8")
     assert "FAIL" in content
+    assert "compilation failed" not in content
 
 
 def test_resolve_simavr_config_default_and_gdb(tmp_path: Path) -> None:

@@ -282,7 +282,11 @@ def test_capture_boot_uart_output_persists_pre_daemon_banner(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     expected = b"BRIDGE_QEMU_SETUP_ENTERED\\r\\n"
-    monkeypatch.setattr(qemu_runner, "drain_pty_nonblocking", lambda _pty, timeout: expected)
+    def fake_drain_pty_nonblocking(_pty: Path | str, timeout: float = 0.1) -> bytes:
+        del _pty, timeout
+        return expected
+
+    monkeypatch.setattr(qemu_runner, "drain_pty_nonblocking", fake_drain_pty_nonblocking)
 
     output = qemu_runner.capture_boot_uart_output("/dev/pts/88", tmp_path)
 

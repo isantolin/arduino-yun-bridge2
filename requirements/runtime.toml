@@ -266,7 +266,7 @@ rationale = "Strongly-typed pytest wrapper for unittest.mock"
 
 [[dev_dependency]]
 name = "hypothesis"
-pip = "hypothesis==6.170.36"
+pip = "hypothesis==6.170.40"
 check_latest = true
 rationale = "Property-based testing and state machine fuzzing engine"
 

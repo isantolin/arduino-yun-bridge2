@@ -223,7 +223,7 @@ jobs:
           cache-suffix: bazel-avr-firmware
       - name: Build production Bridge firmware and pw_transfer probe with Bazel
         run: >-
-          bazel build --sandbox_debug --verbose_failures --config=avr
+          bazel build --strategy=CppLink=local --sandbox_debug --verbose_failures --config=avr
           //mcubridge-library-arduino:bridge_firmware_mega2560
           //mcubridge-library-arduino:pw_transfer_compile_probe
           @avr_pigweed_port//:avr_stdlib_probe_mega2560

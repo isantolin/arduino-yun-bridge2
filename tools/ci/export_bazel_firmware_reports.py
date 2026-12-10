@@ -11,16 +11,16 @@ import argparse
 import json
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
 from elftools.elf.elffile import ELFFile
 
 from tools.boards import BOARD_MEGA
+from tools.ci.bazel_firmware import AVR_EXAMPLE_TARGETS, extract_token_database, query_target_files
 from tools.ci.firmware_resource_report import parse_stack_usage
 
-TARGET = "//mcubridge-library-arduino:bridge_firmware_mega2560"
+TARGET = AVR_EXAMPLE_TARGETS["BridgeControl"]
 
 
 def run(command: list[str], *, cwd: Path) -> str:
@@ -39,25 +39,18 @@ def run(command: list[str], *, cwd: Path) -> str:
     return result.stdout
 
 
-def find_firmware_elf(workspace: Path) -> Path:
+def find_firmware_elf(workspace: Path, target: str = TARGET) -> Path:
     """Resolve the ELF emitted by the actual Bazel target, not a guessed path."""
-    files = run(
-        ["bazel", "cquery", "--config=avr", "--output=files", TARGET],
-        cwd=workspace,
-    )
-    candidates = sorted(
-        {(workspace / line.strip()).resolve() for line in files.splitlines() if line.strip().endswith(".elf")}
-    )
-    candidates = [path for path in candidates if path.is_file()]
+    candidates = [path for path in query_target_files(workspace, "--config=avr", target) if path.suffix == ".elf"]
     if len(candidates) != 1:
         raise RuntimeError(
-            f"Expected exactly one ELF from {TARGET}, found {len(candidates)}: "
+            f"Expected exactly one ELF from {target}, found {len(candidates)}: "
             + ", ".join(str(path) for path in candidates)
         )
     return candidates[0]
 
 
-def measure_elf(elf_path: Path, stack_usage_dir: Path | None = None) -> dict[str, Any]:
+def measure_elf(elf_path: Path, stack_usage_dir: Path | None = None, *, target: str = TARGET) -> dict[str, Any]:
     """Measure Flash and SRAM from the linked ELF, without Arduino CLI summaries."""
     sections: dict[str, int] = {}
     with elf_path.open("rb") as stream:
@@ -75,7 +68,7 @@ def measure_elf(elf_path: Path, stack_usage_dir: Path | None = None) -> dict[str
     ram = sections[".data"] + sections[".bss"] + sections.get(".noinit", 0)
     report: dict[str, Any] = {
         "schema_version": 1,
-        "target": TARGET,
+        "target": target,
         "board": BOARD_MEGA.label,
         "measurement_source": "Bazel-linked ELF sections (pyelftools)",
         "flash_used_bytes": flash,
@@ -110,27 +103,26 @@ def measure_elf(elf_path: Path, stack_usage_dir: Path | None = None) -> dict[str
     return report
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--output-dir",
-        type=Path,
-        default=Path("arduino-logs/bazel/arduino-avr-mega/BridgeControl"),
-    )
-    parser.add_argument("--skip-build", action="store_true")
-    args = parser.parse_args()
-
-    workspace = Path.cwd().resolve()
-    output_dir = args.output_dir if args.output_dir.is_absolute() else workspace / args.output_dir
+def export_target_report(
+    workspace: Path,
+    target: str,
+    output_dir: Path,
+    *,
+    skip_build: bool = False,
+) -> dict[str, Any]:
+    """Export ELF, resource report, .su stack records, and tokens.csv for one AVR target."""
     output_dir.mkdir(parents=True, exist_ok=True)
+    if not skip_build:
+        print(f"Building {target} with Bazel...", flush=True)
+        run(["bazel", "build", "--config=avr", target], cwd=workspace)
 
-    if not args.skip_build:
-        print(f"Building {TARGET} with Bazel...", flush=True)
-        run(["bazel", "build", "--config=avr", TARGET], cwd=workspace)
-
-    elf_path = find_firmware_elf(workspace)
+    elf_path = find_firmware_elf(workspace, target)
     exported_elf = output_dir / "firmware.elf"
     shutil.copy2(elf_path, exported_elf)
+
+    hex_candidates = [path for path in query_target_files(workspace, "--config=avr", target) if path.suffix == ".hex"]
+    if hex_candidates:
+        shutil.copy2(hex_candidates[0], output_dir / "firmware.hex")
 
     execution_root = Path(run(["bazel", "info", "execution_root"], cwd=workspace).strip())
     stack_usage_root = execution_root / "bazel-out"
@@ -144,6 +136,7 @@ def main() -> int:
     report = measure_elf(
         exported_elf,
         exported_stack_dir if stack_records else None,
+        target=target,
     )
     if not stack_records:
         report["stack_usage_scope"] = (
@@ -154,29 +147,45 @@ def main() -> int:
         encoding="utf-8",
     )
 
-    token_csv = output_dir / "tokens.csv"
-    run(
-        [
-            sys.executable,
-            "-m",
-            "pw_tokenizer.database",
-            "create",
-            "--type",
-            "csv",
-            "--force",
-            "-d",
-            str(token_csv),
-            str(exported_elf),
-        ],
-        cwd=workspace,
-    )
-    if not token_csv.is_file() or token_csv.stat().st_size == 0:
-        raise RuntimeError("Pigweed tokenizer extraction produced no CSV entries")
+    token_csv = extract_token_database(exported_elf, output_dir / "tokens.csv", cwd=workspace)
 
     print(f"ELF: {exported_elf}")
     print(f"Resource report: {output_dir / 'resource_report.json'}")
     print(f"Tokenizer database: {token_csv}")
     print(json.dumps(report, indent=2, sort_keys=True))
+    return report
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path("arduino-logs/bazel/arduino-avr-mega/BridgeControl"),
+    )
+    parser.add_argument(
+        "--examples-dir",
+        type=Path,
+        default=Path("arduino-logs/bazel/arduino-avr-mega"),
+        help="Root directory used when --examples is specified.",
+    )
+    parser.add_argument("--target", default=TARGET)
+    parser.add_argument("--examples", action="store_true", help="Export reports for all AVR examples.")
+    parser.add_argument("--skip-build", action="store_true")
+    args = parser.parse_args()
+
+    workspace = Path.cwd().resolve()
+    if args.examples:
+        if not args.skip_build:
+            print("Building //mcubridge-library-arduino:avr_examples with Bazel...", flush=True)
+            run(["bazel", "build", "--config=avr", "//mcubridge-library-arduino:avr_examples"], cwd=workspace)
+        examples_root = args.examples_dir if args.examples_dir.is_absolute() else workspace / args.examples_dir
+        for sketch_name, target in AVR_EXAMPLE_TARGETS.items():
+            export_target_report(workspace, target, examples_root / sketch_name, skip_build=True)
+        return 0
+
+    output_dir = args.output_dir if args.output_dir.is_absolute() else workspace / args.output_dir
+    export_target_report(workspace, args.target, output_dir, skip_build=args.skip_build)
     return 0
 
 

@@ -28,15 +28,4 @@ void setLogSink(LogSink sink) { pw_log_avr_SetLogSink(sink); }
 
 }  // namespace bridge::hal
 
-#if !defined(MCUBRIDGE_BAZEL_BUILD)
-#if __has_include("pw_peripheral_backends/initiator.cpp")
-#include <SPI.h>
-
-#include "pw_peripheral_backends/initiator.cpp"
-#endif
-#if __has_include("pw_peripheral_backends/digital_io.cpp")
-#include "pw_peripheral_backends/digital_io.cpp"
-#endif
-#endif
-
 #endif  // defined(ARDUINO_ARCH_ESP32)

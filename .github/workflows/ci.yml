@@ -205,10 +205,10 @@ jobs:
         with:
           install-buf: "false"
           cache-suffix: bazel-avr-firmware
-      - name: Build production Bridge firmware and pw_transfer probe with Bazel
+      - name: Build production Bridge firmware, examples, and probes with Bazel
         run: >-
           bazel build --strategy=CppLink=local --sandbox_debug --verbose_failures --config=avr
-          //mcubridge-library-arduino:bridge_firmware_mega2560
+          //mcubridge-library-arduino:avr_examples
           //mcubridge-library-arduino:pw_transfer_compile_probe
           @avr_pigweed_port//:avr_stdlib_probe_mega2560
       - name: Export AVR linker memory map for SRAM attribution
@@ -248,7 +248,8 @@ jobs:
         run: >-
           tox -e bazel-firmware-reports --
           --skip-build
-          --output-dir arduino-logs/bazel/arduino-avr-mega/BridgeControl
+          --examples
+          --examples-dir arduino-logs/bazel/arduino-avr-mega
       - name: Upload Bazel AVR firmware reports
         uses: actions/upload-artifact@v7
         with:
@@ -301,10 +302,13 @@ jobs:
           --platforms=@avr_pigweed_port//:esp32s3
           @avr_pigweed_port//:esp32s3_bazel_cxx_toolchain_probe
           //mcubridge-library-arduino:bridge_lib
+          //mcubridge-library-arduino:esp32s3_examples
           //mcubridge-library-arduino:bridge_firmware_nano_esp32
           //mcubridge-library-arduino:bridge_firmware_nano_esp32_qemu
+          //mcubridge-library-arduino:mesh_full_services_nano_esp32_qemu
           //:bridge_nano_esp32_flash_image
           //:bridge_nano_esp32_qemu_flash_image
+          //:mesh_full_services_nano_esp32_qemu_flash_image
       - name: Export the linked Bridge flash image for QEMU
         run: |
           set -euo pipefail
@@ -337,12 +341,10 @@ jobs:
           retention-days: 1
 
   arduino-examples:
-    name: Arduino Examples Compilation
+    name: Arduino Examples & Standalone Export Verification
     runs-on: ubuntu-26.04
-    needs: [tox-checks, bazel-avr-firmware]
-    # ~13 min with a warm Arduino cache; a cold cache (key hashes ci.yml and
-    # install.sh) adds about 2 min of core installation.
-    timeout-minutes: 25
+    needs: [tox-checks, bazel-avr-firmware, bazel-esp32s3-toolchain]
+    timeout-minutes: 15
     env:
       ARDUINO_METRICS_DIR: arduino-logs
     steps:
@@ -359,32 +361,13 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+      - name: Resolve and verify the pinned Bzlmod graph
+        run: |
+          bazel mod deps --lockfile_mode=update
+          bazel mod deps --lockfile_mode=error
       - uses: ./.github/actions/setup-arduino-cache
         with:
-          cache-scope: all
-      - name: Setup Arduino CLI
-        run: |
-          bash tools/ci/apt_update_with_fallback.sh gcc-avr avr-libc gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
-          echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
-      - name: Install Arduino Cores and Dependencies
-        run: |
-          arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
-          # Arduino package mirrors intermittently return HTTP 5xx for large toolchains.
-          # Retry the idempotent core installation; do not skip a missing platform.
-          for attempt in 1 2 3 4 5; do
-            if arduino-cli core install arduino:avr && bash tools/ci/install_espressif_core.sh; then
-              break
-            fi
-            if [ "$attempt" -eq 5 ]; then
-              echo "::error::Arduino core installation failed after $attempt attempts"
-              exit 1
-            fi
-            delay=$((attempt * 15))
-            echo "Arduino core installation failed (attempt $attempt/5); retrying in ${delay}s"
-            sleep "$delay"
-          done
-          arduino-cli lib install WiFiNINA
+          cache-scope: avr
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -399,30 +382,45 @@ jobs:
         with:
           name: bazel-avr-firmware-reports
           path: arduino-logs/bazel
-      - name: Compile Examples
+      - name: Verify standalone PigweedAVR and McuBridge Arduino library export
         run: |
-          mkdir -p arduino-build
-          tox -e arduino-examples -- arduino-build
-      - name: Test firmware resource and tokenizer database parsers
+          bash mcubridge-library-arduino/tools/install.sh "$HOME/Arduino/libraries"
+          for req in \
+            "$HOME/Arduino/libraries/Nanopb/src/pb.h" \
+            "$HOME/Arduino/libraries/McuBridge/src/Bridge.h" \
+            "$HOME/Arduino/libraries/PigweedAVR/src/PigweedAVR.h" \
+            "$HOME/Arduino/libraries/PigweedAVR/src/platform.cpp" \
+            "$HOME/Arduino/libraries/PigweedAVR/src/pw_platform_avr/platform.h" \
+            "$HOME/Arduino/libraries/PigweedAVR/src/pw_string/util.h" \
+            "$HOME/Arduino/libraries/PigweedAVR/src/pw_containers/inline_queue.h" \
+            "$HOME/Arduino/libraries/PigweedAVR/src/pw_metric_global.cpp" \
+            "$HOME/Arduino/libraries/PigweedAVR/src/system_clock_avr.cpp"; do
+            test -s "$req"
+          done
+          test ! -e "$HOME/Arduino/libraries/PigweedAVR/src/system_clock_arduino.cpp"
+      - name: Test firmware resource, Bazel builder, and tokenizer database parsers
         run: >-
+          tox --notest -e arduino-examples &&
           .tox/arduino-examples/bin/pytest -n 0
           tools/ci/tests/test_firmware_resource_report.py
           tools/ci/tests/test_check_token_database.py
-          tools/ci/tests/test_export_bazel_firmware_reports.py -q
-      - name: Verify mandatory AVR resource reports
+          tools/ci/tests/test_export_bazel_firmware_reports.py
+          tools/ci/tests/test_bazel_firmware.py -q
+      - name: Verify mandatory AVR resource reports across all Bazel examples
         run: |
-          for report in \
-            arduino-logs/bazel/arduino-avr-mega/BridgeControl/resource_report.json; do
+          for sketch in BridgeControl BridgeBluetooth BridgeCloud BridgeWiFi CorrectedSmokeTest MeshFullServices; do
+            report="arduino-logs/bazel/arduino-avr-mega/${sketch}/resource_report.json"
+            tokens="arduino-logs/bazel/arduino-avr-mega/${sketch}/tokens.csv"
             if [ ! -s "$report" ]; then
               echo "::error::Missing firmware resource report: $report"
               exit 1
             fi
+            if [ ! -s "$tokens" ]; then
+              echo "::error::Missing Bazel ELF Pigweed tokenizer database: $tokens"
+              exit 1
+            fi
             python -m json.tool "$report" >/dev/null
           done
-          if [ ! -s arduino-logs/bazel/arduino-avr-mega/BridgeControl/tokens.csv ]; then
-            echo "::error::Missing Bazel ELF Pigweed tokenizer database"
-            exit 1
-          fi
           python3 tools/ci/check_token_database.py \
             --bundled mcubridge/mcubridge/tokens.csv \
             --firmware arduino-logs/bazel/arduino-avr-mega/BridgeControl/tokens.csv
@@ -442,7 +440,7 @@ jobs:
         if: always()
         run: |
           mkdir -p arduino-logs
-          tox -e arduino-profile -- arduino-build --output arduino-logs/symbol_profile.md
+          tox -e arduino-profile -- arduino-logs/bazel/arduino-avr-mega --output arduino-logs/symbol_profile.md
           tox -e arduino-profile -- arduino-logs/bazel/arduino-avr-mega/BridgeControl --output arduino-logs/bazel_mega2560_bridge_profile.md
           if ! grep -q "Pigweed Size Report (pw_bloat)" arduino-logs/bazel_mega2560_bridge_profile.md; then
             echo "::error::Expected pw_bloat size report for Bazel firmware ELF"
@@ -516,9 +514,6 @@ jobs:
           bazel mod deps --lockfile_mode=update
           bazel mod deps --lockfile_mode=error
       - uses: ./.github/actions/setup-ccache
-      - uses: ./.github/actions/setup-arduino-cache
-        with:
-          cache-scope: avr
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -530,15 +525,7 @@ jobs:
           cache-suffix: coverage
       - name: Install Build Tools
         run: |
-          bash tools/ci/apt_update_with_fallback.sh g++ make gcc-avr avr-libc
-      - name: Setup Arduino CLI
-        run: |
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
-          echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
-      - name: Install Arduino Dependencies
-        run: |
-          arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
-          arduino-cli core install arduino:avr
+          bash tools/ci/apt_update_with_fallback.sh g++ make
       - name: Enforce upstream Pigweed RPC and transfer
         run: bash tools/ci/check_avr_pigweed_upstream_only.sh
       - name: Build AVR port cooperative transfer target with Bazel

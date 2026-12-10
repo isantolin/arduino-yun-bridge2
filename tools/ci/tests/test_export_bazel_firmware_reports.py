@@ -79,3 +79,14 @@ def test_rejects_flash_overflow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
 
     with pytest.raises(ValueError, match="exceeds"):
         reports.measure_elf(elf_path)
+
+
+def test_export_all_avr_examples_covers_six_sketches() -> None:
+    assert set(reports.AVR_EXAMPLE_TARGETS) == {
+        "BridgeControl",
+        "BridgeBluetooth",
+        "BridgeCloud",
+        "BridgeWiFi",
+        "CorrectedSmokeTest",
+        "MeshFullServices",
+    }

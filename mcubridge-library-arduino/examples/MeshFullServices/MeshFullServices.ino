@@ -19,7 +19,6 @@
  * Safety / Architecture: Zero-heap, fixed-capacity Pigweed strings, SIL-2.
  */
 
-#include <string_view>
 #include <Arduino.h>
 #include <Bridge.h>
 #include <hal/hal.h>
@@ -31,6 +30,8 @@
 #include <services/Mailbox.h>
 #include <services/Process.h>
 #include <services/SPIService.h>
+
+#include <string_view>
 
 #ifndef BRIDGE_SERIAL_SHARED_SECRET
 #define BRIDGE_SERIAL_SHARED_SECRET \
@@ -79,11 +80,6 @@ static void onDataStoreRead(std::string_view key,
     Console.write(value.data(), value.size());
   }
   Console.println();
-}
-
-static void onProcessRun(int32_t pid) {
-  Console.print(F("[PROCESS_PID] "));
-  Console.println(pid);
 }
 
 void setup() {

@@ -30,6 +30,7 @@ from pw_rpc.callback_client.impl import Impl as PwCallbackClientImpl
 from pw_rpc.client import Client as PwRpcClient
 from pw_rpc.descriptors import Channel as PwRpcChannel, Service as PwRpcService, Services as PwRpcServices
 
+from tools.ci.bazel_firmware import build_firmware_with_bazel
 from tools.console.pw_bridge_console import build_detokenizer, collect_metrics_tree
 from tools.emulation.emulation_pki import get_emulation_pki
 from tools.emulation.emulation_runner import (
@@ -550,7 +551,6 @@ def run_hardware_matrix(
     build_base_dir.mkdir(parents=True, exist_ok=True)
 
     test_paths = default_client_test_paths() if test_scripts is None else test_scripts
-    compile_script = repo_root / "tools" / "ci" / "compile_firmware.sh"
     compilation_status: list[str] = []
     emulation_status: list[str] = []
     fail_count = 0
@@ -562,14 +562,24 @@ def run_hardware_matrix(
         artifact.unlink(missing_ok=True)
 
         logger.info(
-            "Testing board in hardware emulation matrix", engine=profile.engine_name, board=board_fqbn, name=board_name
+            "Building firmware with Bazel for hardware emulation matrix",
+            engine=profile.engine_name,
+            board=board_fqbn,
+            name=board_name,
         )
-        compile_res = subprocess.run(
-            ["bash", str(compile_script), str(sketch_path), board_fqbn, str(out_dir)],
-            check=False,
-        )
+        try:
+            artifacts = build_firmware_with_bazel(sketch_path, board_fqbn, out_dir, repo_root=repo_root)
+        except (OSError, RuntimeError, ValueError) as exc:
+            logger.error("Bazel firmware build failed", board=board_fqbn, error=str(exc))
+            compilation_status.append("❌ Failed")
+            emulation_status.append("⏭️ Not run (compilation failed)")
+            fail_count += 1
+            continue
 
-        if compile_res.returncode == 0 and artifact.exists():
+        if artifacts is None or not artifact.exists():
+            compilation_status.append(profile.skipped_compile_label)
+            emulation_status.append("⏭️ Skipped (No binary)")
+        else:
             compilation_status.append("✅ Compiled")
             if not tool_installed:
                 emulation_status.append(profile.missing_tool_label)
@@ -581,13 +591,6 @@ def run_hardware_matrix(
                 logger.error("Emulation FAILED for board", engine=profile.engine_name, board=board_fqbn)
                 emulation_status.append("❌ Failed")
                 fail_count += 1
-        elif compile_res.returncode == 0:
-            compilation_status.append(profile.skipped_compile_label)
-            emulation_status.append("⏭️ Skipped (No binary)")
-        else:
-            compilation_status.append("❌ Failed")
-            emulation_status.append("⏭️ Not run (compilation failed)")
-            fail_count += 1
 
     write_matrix_summary(
         summary_dir,

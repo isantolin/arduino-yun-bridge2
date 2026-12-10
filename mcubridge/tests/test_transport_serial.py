@@ -2271,3 +2271,19 @@ async def test_stop_waits_for_active_pw_transfer_worker_before_session_cleanup(
     assert _private_attribute(transport, "_transfer_manager") is None
     assert not _private_attribute(transport, "_transfer_lock").locked()
     assert runtime_state.metrics.pw_transfer_reads == 1
+
+    
+async def test_toggle_dtr_skips_pseudo_terminal_modem_control(
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime_config.serial_port = "/dev/pts/99"
+    transport = SerialTransport(runtime_config, runtime_state, None)
+    transport.serial = MagicMock(spec=serial.Serial)
+    to_thread = AsyncMock(side_effect=AssertionError("DTR worker must not run for a PTY"))
+    monkeypatch.setattr(asyncio, "to_thread", to_thread)
+
+    await transport.toggle_dtr()
+
+    to_thread.assert_not_awaited()

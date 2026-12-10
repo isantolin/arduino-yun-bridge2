@@ -101,8 +101,8 @@ fi
 # All modules in the shared graph must request the same rules_cc release.
 PORT_STDLIB_MODULE="${PORT_ROOT}/tools/bazel/avr_libstdcpp_module/MODULE.bazel"
 for module_file in "${MODULE}" "${PORT_MODULE}" "${PORT_STDLIB_MODULE}"; do
-  grep -Fq 'bazel_dep(name = "rules_cc", version = "0.2.29")' "${module_file}" || {
-    echo "ERROR: rules_cc version is not aligned at 0.2.29 in ${module_file}." >&2
+  grep -Fq 'bazel_dep(name = "rules_cc", version = "0.2.30")' "${module_file}" || {
+    echo "ERROR: rules_cc version is not aligned at 0.2.30 in ${module_file}." >&2
     exit 1
   }
 done

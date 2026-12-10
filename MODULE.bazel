@@ -19,7 +19,7 @@ bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "protobuf", version = "36.2", repo_name = "com_google_protobuf")
 bazel_dep(name = "nanopb", version = "0.4.9")
 bazel_dep(name = "rules_python", version = "2.4.6")
-bazel_dep(name = "rules_cc", version = "0.2.29")
+bazel_dep(name = "rules_cc", version = "0.2.30")
 bazel_dep(name = "rules_oci", version = "2.2.0")
 bazel_dep(name = "rules_pkg", version = "1.0.1")
 
@@ -52,7 +52,7 @@ git_override(
 git_override(
     module_name = "avr_pigweed_port",
     remote = "https://github.com/isantolin/avr_pigweed_port.git",
-    commit = "a7bd16b568922de0ae3d68420390459e1288f295",
+    commit = "a413ffdea7b1a5103565e5ad2e911e9ed40b50d9",
 )
 
 # Use the same upstream Nanopb source revision as the AVR port. This replaces

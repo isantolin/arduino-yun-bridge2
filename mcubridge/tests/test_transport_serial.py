@@ -2272,7 +2272,7 @@ async def test_stop_waits_for_active_pw_transfer_worker_before_session_cleanup(
     assert not _private_attribute(transport, "_transfer_lock").locked()
     assert runtime_state.metrics.pw_transfer_reads == 1
 
-    
+
 async def test_toggle_dtr_skips_pseudo_terminal_modem_control(
     runtime_config: RuntimeConfig,
     runtime_state: RuntimeState,
@@ -2288,6 +2288,44 @@ async def test_toggle_dtr_skips_pseudo_terminal_modem_control(
 
     to_thread.assert_not_awaited()
 
-    
+
 def test_resolve_serial_url_accepts_empty_port_as_unconfigured() -> None:
     assert resolve_serial_url("") == ""
+
+
+async def test_serial_transport_qemu_debug_logging_caches_env_flag_at_init(
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("QEMU_METRICS_DIR", "/tmp/qemu-metrics-probe")
+    transport = SerialTransport(runtime_config, runtime_state, None)
+    assert _private_attribute(transport, "_qemu_debug_logging") is True
+    monkeypatch.delenv("QEMU_METRICS_DIR", raising=False)
+    assert _private_attribute(transport, "_qemu_debug_logging") is True
+
+    frame = ui_frame(protocol.HDLC_ADDRESS_CONSOLE, b"boot")
+    await transport.feed_data(frame)
+    assert runtime_state.metrics.serial_frames_received == 1
+
+
+async def test_send_rpc_message_rejects_unregistered_and_untyped_requests(
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
+) -> None:
+    runtime_config.serial_shared_secret = b""
+    writer = AsyncMock(return_value=True)
+    transport = SerialTransport(runtime_config, runtime_state, None, rpc_packet_writer=writer)
+    mock_serial = MagicMock(spec=serial.Serial)
+    mock_serial.is_open = True
+    transport.serial = mock_serial
+
+    assert not await transport.send_rpc_message(
+        "unknown.Service/UnknownMethod",
+        call_id=7,
+        status=Status.UNAVAILABLE,
+    )
+    assert not await transport.send_rpc_message("unknown.Service/UnknownMethod", b"")
+    assert not await transport.send_rpc_message("rpc.pb.SystemService/GetVersion", b"untyped-raw")
+    writer.assert_not_awaited()
+    mock_serial.write.assert_not_called()

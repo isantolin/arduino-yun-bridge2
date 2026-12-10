@@ -97,8 +97,10 @@ echo "[ci_arduino] Refreshing Arduino libraries from the pinned source tree..."
 # (Cooperative pw_transfer and pw_log headers are verified below by
 # stage_cooperative_pw_transfer in tools/ci/arduino_toolchains.sh.)
 for required_header in \
-    "$PWD/mcubridge-library-arduino/src/pb.h" \
-    "$USER_LIB_DIR/McuBridge/src/pb.h"; do
+    "$USER_LIB_DIR/Nanopb/src/pb.h" \
+    "$USER_LIB_DIR/PigweedAVR/src/PigweedAVR.h" \
+    "$USER_LIB_DIR/McuBridge/src/Bridge.h" \
+    "$USER_LIB_DIR/McuBridge/src/protocol/mcu_wire.pb.h"; do
     if [ ! -f "$required_header" ]; then
         echo "[ci_arduino] ERROR: incomplete generated Arduino library; missing $required_header" >&2
         exit 1
@@ -194,7 +196,7 @@ compile_sketch() {
         "--libraries" "$USER_LIB_DIR"
         "--warnings" "default"
         "${AVR_PROPS[@]}"
-        "--build-property" "compiler.cpp.extra_flags=-std=gnu++17 -fno-exceptions $COMMON_FLAGS $ARCH_INC"
+        "--build-property" "compiler.cpp.extra_flags=-std=gnu++20 -fno-exceptions $COMMON_FLAGS $ARCH_INC"
         "--build-property" "compiler.c.extra_flags=-std=gnu11 $COMMON_FLAGS $ARCH_INC"
     )
     BUILD_FLAGS+=("${LINK_FLAGS[@]}")

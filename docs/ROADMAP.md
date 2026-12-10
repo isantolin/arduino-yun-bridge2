@@ -5,7 +5,7 @@
 ## Completed (Q1-Q3 2026)
 
 ### 1. Security & Architecture Overhaul (v2.8.5)
-- **Authenticated encrypted MCU link**: Pigweed provides HDLC/RPC transport; PSA provides SHA-256/HMAC, while Mbed TLS 4 (AVR/SAMD) and wolfCrypt 5.8.4 (ESP32) provide HKDF and ChaCha20-Poly1305. Per-session counters reject replay within the live session; cross-restart replay freshness remains a limitation.
+- **Authenticated encrypted MCU link**: Pigweed provides HDLC/RPC transport; wolfCrypt provides SHA-256/HMAC, HKDF, and ChaCha20-Poly1305 across MCU targets. Per-session counters reject replay within the live session; cross-restart replay freshness remains a limitation.
 - **Zero-Wrapper Architecture**: Total flattening of the Python daemon; eradicated 8 redundant component classes for a lean, direct `BridgeService`.
 - **Integrated Flow Control**: Merged `SerialFlowController` into `SerialTransport` with native `tenacity` retry support.
 - **OpenWrt 25.12.6 Support**: Hardened for the latest APK-based OpenWrt release.
@@ -25,7 +25,7 @@
 
 ### 3. Lifecycle Management, Wireless Expansion & Hardware Resilience (Q3 2026)
 - **Transparent Wireless Transports**: Native WiFi TCP stream (`AsyncTcpConnection`, `WiFiClient`) and Bluetooth SPP/BLE UART (`BluetoothSerial`).
-- **Nanopb 0.4.9.1 Zero-Copy Deserialization**: Ecosystem upgrade with `pb_decode_noinit` eliminating redundant memory operations on static buffers.
+- **Nanopb Static Serialization**: Zero-heap protobuf encoding/decoding on statically allocated buffers via Nanopb (`0.4.9.3` runtime).
 - **TLS 1.3 Session Handling:** TLS protects the northbound Gateway connection; reconnect behavior is independent of the legacy gRPC transport and uses the current Pigweed RPC architecture.
 - **Host Benchmarking & Memory Profiling**: `tools/profiling/benchmark_performance.py` measures Python/Linux framing, standalone AEAD primitives, Protobuf, and LMDB throughput plus host-process memory. These results do not establish active MCU frame encryption, AVR performance, MCU SRAM use, or WCET.
 - **Safe-Bootloader Handshake**: Protocol extension to trigger MCU bootloader mode via RPC.

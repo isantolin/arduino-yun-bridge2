@@ -163,3 +163,5 @@ gh_logs/Compile APKs for OpenWrt 25.12.6/system.txt
 /MODULE.bazel.lock
 bazel-*
 .compile_commands/
+/.toolchains/
+/qemu-logs/

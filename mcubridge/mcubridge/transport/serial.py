@@ -238,11 +238,16 @@ class SerialTransport:
         state: RuntimeState,
         service: SerialBridgeService | None,
         rpc_packet_writer: Callable[[bytes], Coroutine[Any, Any, bool]] | None = None,
+        *,
+        qemu_debug_logging: bool | None = None,
     ) -> None:
         self.config = config
         self.state = state
         self.service: SerialBridgeService | None = service
         self._rpc_packet_writer = rpc_packet_writer or self._write_rpc_packet
+        self._qemu_debug_logging = (
+            bool(os.environ.get("QEMU_METRICS_DIR")) if qemu_debug_logging is None else qemu_debug_logging
+        )
         self.serial: serial.Serial | None = None
 
         self.stop_event = asyncio.Event()
@@ -546,7 +551,7 @@ class SerialTransport:
                     ser.read_until, protocol.FRAME_DELIMITER, protocol.MAX_SERIAL_FRAME_BYTES
                 )
                 if packet_with_sep:
-                    if os.environ.get("QEMU_METRICS_DIR"):
+                    if self._qemu_debug_logging:
                         logger.debug(
                             "QEMU UART0 received serial bytes",
                             byte_count=len(packet_with_sep),
@@ -681,7 +686,7 @@ class SerialTransport:
         self.state.metrics.serial_bytes_received += len(frame.raw_encoded)
         self.state.metrics.serial_frames_received += 1
         frame_data = frame.data
-        if os.environ.get("QEMU_METRICS_DIR"):
+        if self._qemu_debug_logging:
             logger.debug(
                 "QEMU UART0 decoded HDLC frame",
                 address=frame.address,

@@ -14,6 +14,7 @@ void delayMilliseconds(uint32_t milliseconds);
 void writePwm(uint8_t pin, uint8_t duty);
 bool isValidDigitalPin(uint32_t pin);
 bool isValidDigitalOutputPin(uint32_t pin);
+bool isReservedSerialPin(uint32_t pin);
 bool hasPhysicalEeprom();
 void watchdogKick();
 uint32_t getFreeMemory();

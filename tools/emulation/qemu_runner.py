@@ -8,6 +8,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Annotated
 
@@ -34,7 +35,11 @@ logger = structlog.get_logger("qemu_runner")
 
 QEMU_TARGET = "esp32s3"
 QEMU_UART_CHANNEL = "uart0"
-QEMU_SEARCH_DIRS: tuple[Path, ...] = (Path("/tmp/qemu-esp32/bin"), Path("/opt/qemu-esp32/bin"))
+QEMU_SEARCH_DIRS: tuple[Path, ...] = (
+    repo_root / ".toolchains" / "qemu-esp32" / "bin",
+    Path("/tmp/qemu-esp32/bin"),
+    Path("/opt/qemu-esp32/bin"),
+)
 QEMU_PROFILE = PwEmuTargetProfile(
     engine_name="qemu",
     device_id="esp32-01",
@@ -144,7 +149,7 @@ def start_qemu_emulator(
         "-global driver=esp32s3.gpio,property=strap_mode,value=0x04 "
         # Include target assembly and reset-state diagnostics so a boot-time
         # Xtensa exception can be traced to the guest instruction that preceded it.
-        f"-D {shlex.quote(str(qemu_log))} -d in_asm,cpu_reset,guest_errors,unimp,int"
+        f"-D {shlex.quote(str(qemu_log))} -d cpu_reset,guest_errors,unimp"
     )
 
     # Pass file=None so QemuLauncher boots from MTD flash, paused (-S) until QMP resolves the PTY.
@@ -170,9 +175,33 @@ def start_qemu_emulator(
     return emu, pty_path
 
 
-def capture_boot_uart_output(pty_path: str, log_dir: Path | None) -> bytes:
-    """Drain the pre-daemon UART0 banner and persist it for failed-handshake diagnosis."""
-    boot_output = drain_pty_nonblocking(pty_path, timeout=1.0)[-4096:]
+_BOOT_READY_MARKERS = (
+    b"BRIDGE_QEMU_SETUP_ENTERED",
+    b"BRIDGE_QEMU_POST_OR_BEGIN_FAILED",
+)
+
+
+def capture_boot_uart_output(
+    pty_path: str,
+    log_dir: Path | None,
+    *,
+    wait_seconds: float = 10.0,
+) -> bytes:
+    """Drain pre-daemon UART0 boot output until setup readiness or timeout."""
+    collected = bytearray()
+    deadline = time.monotonic() + wait_seconds
+    for _ in range(32):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.0:
+            break
+        chunk = drain_pty_nonblocking(pty_path, timeout=min(0.5, remaining))
+        if chunk:
+            collected.extend(chunk)
+            if len(collected) > 16384:
+                del collected[:-4096]
+            if any(marker in collected for marker in _BOOT_READY_MARKERS):
+                break
+    boot_output = bytes(collected[-4096:])
     if log_dir is not None:
         log_dir.mkdir(parents=True, exist_ok=True)
         (log_dir / "boot_uart0.bin").write_bytes(boot_output)

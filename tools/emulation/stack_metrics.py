@@ -36,12 +36,17 @@ def stack_watermark_metrics(min_sp: int, ramend: int, heap_start: int | None) ->
 _TOKEN_B64_RE = re.compile(r"\$([A-Za-z0-9+/=]{16,})")
 
 
-def parse_mcu_stack_watermark_line(line: str) -> dict[str, int | str] | None:
+def parse_mcu_stack_watermark_line(
+    line: str,
+    *,
+    default_arch: str | None = None,
+) -> dict[str, int | str] | None:
     """Parse a runtime stack watermark record from firmware or daemon log output.
 
-    Firmware emits ``MCU_STACK_WATERMARK arch=<ARCH> used=<USED> budget=<BUDGET>``
-    over ``HDLC_ADDRESS_LOG``. Supports both decoded plaintext log lines and
-    Pigweed ``$<base64>`` fallback tokens emitted when no token database matched.
+    Firmware emits ``MCU_STACK_WATERMARK used=<USED> budget=<BUDGET>`` (or legacy
+    ``arch=<ARCH>`` lines) over ``HDLC_ADDRESS_LOG``. Supports both decoded
+    plaintext log lines and Pigweed ``$<base64>`` fallback tokens emitted when
+    no token database matched.
     """
     marker = "MCU_STACK_WATERMARK "
     candidate = line
@@ -57,7 +62,7 @@ def parse_mcu_stack_watermark_line(line: str) -> dict[str, int | str] | None:
     if marker not in candidate:
         return None
     tail = candidate.split(marker, 1)[1]
-    arch: str | None = None
+    arch: str | None = default_arch
     used: int | None = None
     budget: int | None = None
     for raw_token in tail.split():
@@ -82,10 +87,14 @@ def parse_mcu_stack_watermark_line(line: str) -> dict[str, int | str] | None:
     }
 
 
-def extract_latest_mcu_stack_watermark(lines: list[str]) -> dict[str, int | str] | None:
+def extract_latest_mcu_stack_watermark(
+    lines: list[str],
+    *,
+    default_arch: str | None = None,
+) -> dict[str, int | str] | None:
     """Return the most recent runtime stack watermark parsed from log lines."""
     for line in reversed(lines):
-        parsed = parse_mcu_stack_watermark_line(line)
+        parsed = parse_mcu_stack_watermark_line(line, default_arch=default_arch)
         if parsed is not None:
             return parsed
     return None

@@ -1,11 +1,12 @@
-#include <string_view>
 #include "services/DataStore.h"
 
-#include <algorithm>
-#include "pb_encode.h"
 #include <pw_span/span.h>
 
+#include <algorithm>
+#include <string_view>
+
 #include "Bridge.h"
+#include "pb_encode.h"
 
 #if BRIDGE_ENABLE_DATASTORE
 
@@ -18,8 +19,7 @@ struct DataStoreValueContext {
 
 bool encodeDataStoreValue(pb_ostream_t* stream, const pb_field_t* field,
                           void* const* arg) {
-  const auto* context =
-      static_cast<const DataStoreValueContext*>(*arg);
+  const auto* context = static_cast<const DataStoreValueContext*>(*arg);
   if (context == nullptr || context->size == 0U) return true;
   return pb_encode_tag_for_field(stream, field) &&
          pb_encode_string(stream, context->data, context->size);
@@ -39,10 +39,12 @@ void DataStoreClass::set(std::string_view key, pw::span<const uint8_t> value) {
   // AVR stack. The RPC client encodes the request synchronously in Put(), so
   // this bounded view remains valid for the complete callback invocation.
   DataStoreValueContext context{
-      value.data(), std::min(value.size(), static_cast<size_t>(rpc::MAX_PAYLOAD_SIZE))};
+      value.data(),
+      std::min(value.size(), static_cast<size_t>(rpc::MAX_PAYLOAD_SIZE))};
   p.value.funcs.encode = &encodeDataStoreValue;
   p.value.arg = &context;
-  (void)Bridge.dataStoreClient().Put(p);
+  (void)Bridge.dataStoreClient().Put(
+      p, nullptr, [](pw::Status status) { Bridge.emitStatus(status); });
 }
 
 void DataStoreClass::get(std::string_view key,
@@ -72,7 +74,8 @@ void DataStoreClass::_onResponse(const rpc_pb_DatastoreGetResponse& msg,
     return;
   }
   if (_pending_get_handler != nullptr) {
-    GetHandler handler = static_cast<decltype(_pending_get_handler)&&>(_pending_get_handler);
+    GetHandler handler =
+        static_cast<decltype(_pending_get_handler)&&>(_pending_get_handler);
     _pending_get_handler = {};
     handler(std::string_view(),
             pw::span<const uint8_t>(msg.value.bytes, msg.value.size));

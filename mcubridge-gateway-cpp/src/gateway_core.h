@@ -3,6 +3,9 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <wolfssl/openssl/x509v3.h>
+#include <wolfssl/ssl.h>
+#include <wolfssl/wolfcrypt/asn.h>
 
 #include <algorithm>
 #include <chrono>
@@ -18,10 +21,6 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
-
-#include <wolfssl/ssl.h>
-#include <wolfssl/openssl/x509v3.h>
-#include <wolfssl/wolfcrypt/asn.h>
 
 #include "pw_bytes/span.h"
 #include "pw_result/result.h"
@@ -61,11 +60,10 @@ bool RegisterRequiredTransferHandlers(size_t required_count,
 
 constexpr std::string_view kFileStagingName = "staging.bin";
 
-
 // Creates `dir` if needed and verifies it is a real directory owned by this
 // process with mode 0700; refuses symlinks and foreign owners.
 inline pw::Status EnsurePrivateDirectory(const std::filesystem::path& dir,
-                                  pw::StringBuilder& error) {
+                                         pw::StringBuilder& error) {
   std::error_code ec;
   std::filesystem::create_directories(dir, ec);
   struct stat info{};
@@ -89,7 +87,7 @@ inline pw::Status EnsurePrivateDirectory(const std::filesystem::path& dir,
 }
 
 inline pw::Status PrepareStagingRoot(const std::filesystem::path& root,
-                              pw::StringBuilder& error) {
+                                     pw::StringBuilder& error) {
   PW_TRY(EnsurePrivateDirectory(root, error));
   PW_TRY(EnsurePrivateDirectory(root / "clients", error));
   PW_TRY(EnsurePrivateDirectory(root / "devices", error));
@@ -100,7 +98,6 @@ inline void RemoveStagingDirectory(const std::filesystem::path& dir) {
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);
 }
-
 
 enum class PeerRole { kDevice, kClient };
 
@@ -132,22 +129,26 @@ inline pw::Result<PeerIdentity> PeerIdentityFromCertificate(WOLFSSL* ssl) {
   }
   const unsigned int extension_flags =
       wolfSSL_X509_get_extension_flags(certificate);
+  const unsigned int key_usage = wolfSSL_X509_get_key_usage(certificate);
   const unsigned int extended_key_usage =
       wolfSSL_X509_get_extended_key_usage(certificate);
-  if ((extension_flags & WOLFSSL_EXFLAG_XKUSAGE) != 0U &&
-      (extended_key_usage &
-       (WOLFSSL_XKU_SSL_CLIENT | WOLFSSL_XKU_ANYEKU)) == 0U) {
+  if (wolfSSL_X509_get_isCA(certificate) != 0 ||
+      ((extension_flags & WOLFSSL_EXFLAG_KUSAGE) != 0U &&
+       (key_usage & KU_DIGITAL_SIGNATURE) == 0U) ||
+      ((extension_flags & WOLFSSL_EXFLAG_XKUSAGE) != 0U &&
+       (extended_key_usage & (WOLFSSL_XKU_SSL_CLIENT | WOLFSSL_XKU_ANYEKU)) ==
+           0U)) {
     wolfSSL_X509_free(certificate);
     return pw::Status::Unauthenticated();
   }
-  auto* names = static_cast<WOLFSSL_GENERAL_NAMES*>(
-      wolfSSL_X509_get_ext_d2i(certificate, WC_NID_subject_alt_name, nullptr,
-                               nullptr));
+  auto* names = static_cast<WOLFSSL_GENERAL_NAMES*>(wolfSSL_X509_get_ext_d2i(
+      certificate, WC_NID_subject_alt_name, nullptr, nullptr));
   std::optional<PeerIdentity> identity;
   size_t uri_san_count = 0;
   if (names != nullptr) {
     for (int i = 0; i < wolfSSL_sk_GENERAL_NAME_num(names); ++i) {
-      const WOLFSSL_GENERAL_NAME* name = wolfSSL_sk_GENERAL_NAME_value(names, i);
+      const WOLFSSL_GENERAL_NAME* name =
+          wolfSSL_sk_GENERAL_NAME_value(names, i);
       if (name == nullptr || name->type != WOLFSSL_GEN_URI) continue;
       if (++uri_san_count != 1U) {
         identity.reset();
@@ -191,7 +192,6 @@ inline pw::Result<PeerIdentity> PeerIdentityFromCertificate(WOLFSSL* ssl) {
   }
   return std::move(*identity);
 }
-
 
 // Client -> device authorization (ADR-0007). Deny by default: a dispatch is
 // allowed only when a rule names the client and matches the device and the
@@ -253,7 +253,6 @@ class GatewayAcl {
  private:
   std::vector<Rule> rules_;
 };
-
 
 constexpr size_t kMaxTelemetryDevices = 128U;
 constexpr size_t kMaxTelemetryBlobBytes = 2048U;
@@ -387,7 +386,6 @@ class ClientSessionRegistry {
   std::unordered_map<std::string, const void*> sessions_ PW_GUARDED_BY(mutex_);
 };
 
-
 class BufferTransferHandler final : public pw::transfer::Handler {
  public:
   BufferTransferHandler(uint32_t resource_id, pw::ByteSpan storage)
@@ -450,8 +448,8 @@ inline pw::Result<std::vector<std::byte>> ReadBoundedFile(
 }
 
 inline pw::Status WriteAtomicFile(const std::filesystem::path& root_dir,
-                           const std::string& filename,
-                           pw::ConstByteSpan data) {
+                                  const std::string& filename,
+                                  pw::ConstByteSpan data) {
   const auto tmp_path = root_dir / ("." + filename + ".tmp");
   const auto target_path = root_dir / filename;
   const int fd =
@@ -574,6 +572,5 @@ class BoundedFileTransferHandler final : public pw::transfer::Handler {
   std::optional<pw::stream::MemoryReader> reader_;
   std::optional<pw::stream::MemoryWriter> writer_;
 };
-
 
 }  // namespace mcubridge::gateway::core

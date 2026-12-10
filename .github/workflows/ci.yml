@@ -118,22 +118,6 @@ jobs:
         if: matrix.env == 'cppcheck' || matrix.env == 'lint'
         with:
           cache-scope: avr
-      - uses: ./.github/actions/setup-protoc
-        if: matrix.env == 'lint' || matrix.env == 'codebase-auditor'
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
-        with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
-        with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -297,13 +281,6 @@ jobs:
           test -s .toolchains/xtensa-esp-elf/lib/xtensa_esp32s3.so
           test -s .toolchains/xtensa-esp-elf/xtensa-esp-elf/include/c++/16.2.0/array
           test -s .toolchains/xtensa-esp-elf/lib/gcc/xtensa-esp-elf/16.2.0/include/stdarg.h
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
-        with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
       - name: Download canonical generated protocol sources
         uses: actions/download-artifact@v8
         with:
@@ -1049,7 +1026,6 @@ jobs:
       - uses: ./.github/actions/setup-arduino-cache
         with:
           cache-scope: all
-      - uses: ./.github/actions/setup-protoc
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -1374,7 +1350,7 @@ jobs:
           echo "## 📊 Test & Coverage Summary" >> "$GITHUB_STEP_SUMMARY"
           if [ -f coverage/python/.coverage ]; then
             echo "### 🐍 Python Coverage (coverage.py native)" >> "$GITHUB_STEP_SUMMARY"
-            coverage report --data-file=coverage/python/.coverage --format=markdown --fail-under=0 --ignore-errors >> "$GITHUB_STEP_SUMMARY" || true
+            coverage report --data-file=coverage/python/.coverage --format=markdown --fail-under=0 >> "$GITHUB_STEP_SUMMARY" || true
           fi
           if [ -f coverage/arduino/summary.txt ]; then
             echo "" >> "$GITHUB_STEP_SUMMARY"

@@ -88,6 +88,23 @@ def test_parse_mcu_stack_watermark_line_decodes_pigweed_base64_ci_lines() -> Non
     assert parse_mcu_stack_watermark_line(non_watermark_b64) is None
 
 
+def test_parse_mcu_stack_watermark_line_with_default_arch_fallback() -> None:
+    line = "MCU_STACK_WATERMARK used=2416 budget=8192"
+    assert parse_mcu_stack_watermark_line(line) is None
+    assert parse_mcu_stack_watermark_line(line, default_arch="ESP32") == {
+        "arch": "ESP32",
+        "stack_used_bytes": 2416,
+        "stack_budget_bytes": 8192,
+        "stack_margin_bytes": 8192 - 2416,
+    }
+    assert extract_latest_mcu_stack_watermark([line], default_arch="ESP32") == {
+        "arch": "ESP32",
+        "stack_used_bytes": 2416,
+        "stack_budget_bytes": 8192,
+        "stack_margin_bytes": 8192 - 2416,
+    }
+
+
 @pytest.mark.parametrize(
     "invalid_line",
     [

@@ -1,19 +1,21 @@
 
-#include <memory>
-#include <string_view>
-#include <utility>
 #include <SPI.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
+#include <memory>
+#include <string_view>
+#include <utility>
+
 #include "pw_unit_test/framework.h"
 
 #define BRIDGE_ENABLE_TEST_INTERFACE 1
 #include <BridgeFaultInjection.h>
+#include <pw_span/span.h>
+
 #include <algorithm>
 #include <array>
-#include <pw_span/span.h>
 
 #include "Bridge.h"
 #include "BridgeTestInterface.h"
@@ -324,19 +326,19 @@ TEST(BridgeComponents, PinSubscriptionRemovalReleasesStream) {
   subscription.pin = 13U;
   subscription.mode = rpc_pb_PinModeType_PIN_INPUT;
   subscription.enabled = true;
-  EXPECT_GT(send_rpc_request(ba, pw::tokenizer::Hash("rpc.pb.GpioService"),
-                             pw::tokenizer::Hash("SubscribePins"),
-                             rpc_pb_PinSubscribeRequest_fields, subscription,
-                             1U),
-            0U);
+  EXPECT_GT(
+      send_rpc_request(ba, pw::tokenizer::Hash("rpc.pb.GpioService"),
+                       pw::tokenizer::Hash("SubscribePins"),
+                       rpc_pb_PinSubscribeRequest_fields, subscription, 1U),
+      0U);
   EXPECT_TRUE(Bridge.sendPinEvent(13U, 1U));
 
   subscription.enabled = false;
-  EXPECT_GT(send_rpc_request(ba, pw::tokenizer::Hash("rpc.pb.GpioService"),
-                             pw::tokenizer::Hash("SubscribePins"),
-                             rpc_pb_PinSubscribeRequest_fields, subscription,
-                             2U),
-            0U);
+  EXPECT_GT(
+      send_rpc_request(ba, pw::tokenizer::Hash("rpc.pb.GpioService"),
+                       pw::tokenizer::Hash("SubscribePins"),
+                       rpc_pb_PinSubscribeRequest_fields, subscription, 2U),
+      0U);
   EXPECT_FALSE(Bridge.sendPinEvent(13U, 1U));
 }
 
@@ -451,22 +453,20 @@ TEST(BridgeComponents, ProcessEdges) {
   auto& ba = TestAccessor::create(Bridge);
 
   // 1. Process poll and kill API
-  Process.poll(
-      123, ProcessType::ProcessPollHandler(&capture_poll_handler));
+  Process.poll(123, ProcessType::ProcessPollHandler(&capture_poll_handler));
   Process.kill(456);
-  Process.runAsync(
-      "ls", {}, ProcessType::ProcessRunHandler(&capture_async_handler));
+  Process.runAsync("ls", {},
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
 
   // 2. Observer notification onLost
   Process.onLost();
 
   // 3. Queue full and trigger full-queue error callback path (-1)
   s_captured_pid = 0;
-  Process.runAsync(
-      "ls", {}, ProcessType::ProcessRunHandler(&capture_async_handler));
-  Process.runAsync(
-      "pwd", {},
-      ProcessType::ProcessRunHandler(&capture_async_handler));
+  Process.runAsync("ls", {},
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
+  Process.runAsync("pwd", {},
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
   EXPECT_EQ(-1, s_captured_pid);
 
   rpc_pb_ProcessRunAsyncResponse p_resp =
@@ -488,9 +488,9 @@ TEST(BridgeComponents, ProcessEdges) {
                                        rpc::MAX_PAYLOAD_SIZE);
   std::array<std::string_view, 2> overflow_args = {oversized_arg,
                                                    std::string_view("y")};
-  Process.runAsync(
-      "x", pw::span<const std::string_view>(overflow_args.data(), 2),
-      ProcessType::ProcessRunHandler(&capture_async_handler));
+  Process.runAsync("x",
+                   pw::span<const std::string_view>(overflow_args.data(), 2),
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
   EXPECT_EQ(-1, s_captured_pid);
 
   // 6. Prepend-space capacity failure
@@ -504,22 +504,21 @@ TEST(BridgeComponents, ProcessEdges) {
   EXPECT_EQ(-1, s_captured_pid);
 
   // 7. Empty command
-  Process.runAsync(
-      "", {}, ProcessType::ProcessRunHandler(&capture_async_handler));
+  Process.runAsync("", {},
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
 
   // 8. Safe state with invalid handler
   Bridge.enterSafeState();
   ProcessType::ProcessRunHandler empty_run_handler;
-  Process.runAsync("ls", {}, static_cast<decltype(empty_run_handler)&&>(empty_run_handler));
+  Process.runAsync(
+      "ls", {}, static_cast<decltype(empty_run_handler)&&>(empty_run_handler));
 
   reset_bridge_comp(stream);
 
   // 9. Poll queue full path and empty response
   Process.reset();
-  Process.poll(
-      10, ProcessType::ProcessPollHandler(&capture_poll_handler));
-  Process.poll(
-      11, ProcessType::ProcessPollHandler(&capture_poll_handler));
+  Process.poll(10, ProcessType::ProcessPollHandler(&capture_poll_handler));
+  Process.poll(11, ProcessType::ProcessPollHandler(&capture_poll_handler));
 
   Process.reset();
   rpc_pb_ProcessRunAsyncResponse pr_empty =
@@ -538,9 +537,8 @@ TEST(BridgeComponents, ProcessEdges) {
   char huge_cmd[80];
   std::fill_n(huge_cmd, 79, 'q');
   huge_cmd[79] = '\0';
-  Process.runAsync(
-      huge_cmd, {},
-      ProcessType::ProcessRunHandler(&capture_async_handler));
+  Process.runAsync(huge_cmd, {},
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
   Process.runAsync(huge_cmd, {}, ProcessType::ProcessRunHandler{});
 
   // Exercise the short-circuit branches in the argument validation loop:
@@ -564,16 +562,15 @@ TEST(BridgeComponents, ProcessEdges) {
   // 12. Non-empty args that fit into command_buffer (covers line 40 false
   // branch)
   std::string_view valid_args[1] = {std::string_view("-la")};
-  Process.runAsync(
-      "ls", pw::span<const std::string_view>(valid_args, 1),
-      ProcessType::ProcessRunHandler(&capture_async_handler));
+  Process.runAsync("ls", pw::span<const std::string_view>(valid_args, 1),
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
 
   // 13. Send failure with valid and invalid handler (covers line 64)
   Process.reset();
   ba.setSynchronized();
   ba.setTxEnabled(false);
-  Process.runAsync(
-      "ls", {}, ProcessType::ProcessRunHandler(&capture_async_handler));
+  Process.runAsync("ls", {},
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
   Process.runAsync("ls", {}, ProcessType::ProcessRunHandler{});
   ba.setTxEnabled(true);
 
@@ -586,9 +583,8 @@ TEST(BridgeComponents, ProcessEdges) {
   std::array<char, 60> large_cmd_buf;
   large_cmd_buf.fill('x');
   large_cmd_buf[59] = '\0';
-  Process.runAsync(
-      std::string_view(large_cmd_buf.data(), 59), {},
-      ProcessType::ProcessRunHandler(&capture_async_handler));
+  Process.runAsync(std::string_view(large_cmd_buf.data(), 59), {},
+                   ProcessType::ProcessRunHandler(&capture_async_handler));
   ba.setSessionKeysReady(true);
   Process.kill(1);
   ba.setSessionKeysReady(false);
@@ -665,17 +661,14 @@ TEST(BridgeComponents, DatastoreEdges) {
 
   // Pending gets full
   std::array<int, 10> get_steps{};
-  std::for_each(get_steps.begin(), get_steps.end(),
-                [&](int) {
-                  DataStore.get(
-                      "k", DataStoreClass::GetHandler(&dummy_ds_edge_handler));
-                });
+  std::for_each(get_steps.begin(), get_steps.end(), [&](int) {
+    DataStore.get("k", DataStoreClass::GetHandler(&dummy_ds_edge_handler));
+  });
 
   // Valid handler with response
   DataStore.onLost();
   s_ds_edge_called = false;
-  DataStore.get("k_valid",
-                DataStoreClass::GetHandler(&dummy_ds_valid_handler));
+  DataStore.get("k_valid", DataStoreClass::GetHandler(&dummy_ds_valid_handler));
   rpc_pb_DatastoreGetResponse ds_resp_val =
       rpc_pb_DatastoreGetResponse_init_default;
   ds_resp_val.value.size = 2;
@@ -698,8 +691,15 @@ TEST(BridgeComponents, DatastoreEdges) {
   // Send fail branches
   ba.clearSharedSecret();
   ba.setTxEnabled(false);
+  static pw::Status s_ds_put_error_status = pw::OkStatus();
+  s_ds_put_error_status = pw::OkStatus();
+  Bridge.onStatus([](pw::Status status, pw::span<const uint8_t>) {
+    s_ds_put_error_status = status;
+  });
   uint8_t payload_bytes[] = {'h', 'e', 'l', 'l', 'o'};
   DataStore.set("key2", pw::span<const uint8_t>(payload_bytes, 3));
+  EXPECT_EQ(pw::Status::Unavailable(), s_ds_put_error_status);
+  Bridge.onStatus({});
   ba.setTxEnabled(true);
 
   DataStore.onLost();
@@ -809,8 +809,7 @@ TEST(BridgeComponents, MailboxEdges) {
 
   // Process with registered message callback
   s_mb_msg_called = false;
-  Mailbox.registerMessageCallback(
-      MailboxClass::MessageCallback(&mb_msg_cb));
+  Mailbox.registerMessageCallback(MailboxClass::MessageCallback(&mb_msg_cb));
   Mailbox.process();
   EXPECT_TRUE(s_mb_msg_called);
   Mailbox.registerMessageCallback(MailboxClass::MessageCallback{});
@@ -1052,9 +1051,11 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   Process.runAsync("no_cb", {}, ProcessType::ProcessRunHandler{});
   invoke_rpc_server_error(ba, kProcSvc, kRunMeth, pw::Status::Internal());
 
-  // A non-copyable closure must survive storage and be moved out on SERVER_ERROR.
+  // A non-copyable closure must survive storage and be moved out on
+  // SERVER_ERROR.
   s_r22_move_only_run_result = 0;
-  auto move_only_run = [state = std::make_unique<int>(55)](int32_t pid) mutable {
+  auto move_only_run = [state =
+                            std::make_unique<int>(55)](int32_t pid) mutable {
     s_r22_move_only_run_result = *state + pid;
   };
   Process.runAsync("move_only", {},
@@ -1065,10 +1066,8 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   // 4. Overlapping poll must NOT clobber active poll; original still completes.
   s_r22_poll_calls_1 = 0U;
   s_r22_poll_calls_2 = 0U;
-  Process.poll(77,
-               ProcessType::ProcessPollHandler(&r22_poll_handler_1));
-  Process.poll(78,
-               ProcessType::ProcessPollHandler(&r22_poll_handler_2));
+  Process.poll(77, ProcessType::ProcessPollHandler(&r22_poll_handler_1));
+  Process.poll(78, ProcessType::ProcessPollHandler(&r22_poll_handler_2));
   EXPECT_EQ(1U, s_r22_poll_calls_2);
   EXPECT_EQ(static_cast<int>(pw::Status::ResourceExhausted().code()),
             static_cast<int>(s_r22_poll_status_2.code()));
@@ -1090,8 +1089,7 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
   // 5. Non-OK RESPONSE status and SERVER_ERROR on poll propagate status.
   s_rpc_status_calls = 0U;
   s_r22_poll_calls_1 = 0U;
-  Process.poll(77,
-               ProcessType::ProcessPollHandler(&r22_poll_handler_1));
+  Process.poll(77, ProcessType::ProcessPollHandler(&r22_poll_handler_1));
   rpc_pb_ProcessPollResponse poll_err_resp =
       rpc_pb_ProcessPollResponse_init_default;
   invoke_rpc_response_with_status(ba, kProcSvc, kPollMeth,
@@ -1106,8 +1104,7 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
 
   s_rpc_status_calls = 0U;
   s_r22_poll_calls_1 = 0U;
-  Process.poll(77,
-               ProcessType::ProcessPollHandler(&r22_poll_handler_1));
+  Process.poll(77, ProcessType::ProcessPollHandler(&r22_poll_handler_1));
   invoke_rpc_server_error(ba, kProcSvc, kPollMeth, pw::Status::Internal());
   EXPECT_EQ(1U, s_rpc_status_calls);
   EXPECT_EQ(static_cast<int>(pw::Status::Internal().code()),
@@ -1117,15 +1114,13 @@ TEST(BridgeComponents, ProcessRpcCorrelationAndStatusPropagation) {
             static_cast<int>(s_r22_poll_status_1.code()));
 
   s_r22_move_only_poll_result = 0;
-  auto move_only_poll =
-      [state = std::make_unique<int>(90)](
-          pw::Status status, uint16_t, pw::span<const uint8_t>,
-          pw::span<const uint8_t>) mutable {
-        s_r22_move_only_poll_result =
-            *state + static_cast<int>(status.code());
-      };
-  Process.poll(88,
-               ProcessType::ProcessPollHandler(std::move(move_only_poll)));
+  auto move_only_poll = [state = std::make_unique<int>(90)](
+                            pw::Status status, uint16_t,
+                            pw::span<const uint8_t>,
+                            pw::span<const uint8_t>) mutable {
+    s_r22_move_only_poll_result = *state + static_cast<int>(status.code());
+  };
+  Process.poll(88, ProcessType::ProcessPollHandler(std::move(move_only_poll)));
   invoke_rpc_server_error(ba, kProcSvc, kPollMeth, pw::Status::Internal());
   EXPECT_EQ(90 + static_cast<int>(pw::Status::Internal().code()),
             s_r22_move_only_poll_result);
@@ -1179,8 +1174,7 @@ TEST(BridgeComponents, DatastoreRpcCorrelationAndStatusPropagation) {
   // slot.
   s_rpc_status_calls = 0U;
   s_r22_ds_calls_1 = 0U;
-  DataStore.get("missing",
-                DataStoreClass::GetHandler(&r22_ds_handler_1));
+  DataStore.get("missing", DataStoreClass::GetHandler(&r22_ds_handler_1));
   rpc_pb_DatastoreGetResponse empty_resp =
       rpc_pb_DatastoreGetResponse_init_default;
   invoke_rpc_response_with_status(ba, kDsSvc, kGetMeth,
@@ -1193,8 +1187,7 @@ TEST(BridgeComponents, DatastoreRpcCorrelationAndStatusPropagation) {
 
   // 3. SERVER_ERROR invokes on_error, emits status, frees slot for next call.
   s_rpc_status_calls = 0U;
-  DataStore.get("denied",
-                DataStoreClass::GetHandler(&r22_ds_handler_1));
+  DataStore.get("denied", DataStoreClass::GetHandler(&r22_ds_handler_1));
   invoke_rpc_server_error(ba, kDsSvc, kGetMeth, pw::Status::PermissionDenied());
   EXPECT_EQ(1U, s_rpc_status_calls);
   EXPECT_EQ(static_cast<int>(pw::Status::PermissionDenied().code()),
@@ -1202,8 +1195,7 @@ TEST(BridgeComponents, DatastoreRpcCorrelationAndStatusPropagation) {
   EXPECT_EQ(0U, s_r22_ds_calls_1);
 
   // Subsequent get succeeds after error cleanup.
-  DataStore.get("after_err",
-                DataStoreClass::GetHandler(&r22_ds_handler_1));
+  DataStore.get("after_err", DataStoreClass::GetHandler(&r22_ds_handler_1));
   ok_resp.value.bytes[0] = 0xCDU;
   invoke_rpc_response_with_status(ba, kDsSvc, kGetMeth,
                                   rpc_pb_DatastoreGetResponse_fields, ok_resp,
@@ -1387,8 +1379,7 @@ TEST(BridgeComponents, GpioHalAndSafetyModeCoverage) {
   // reports that the pin is no longer available for output.
   bridge::test::fault::enable(
       bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE);
-  bridge::hal::applySafetyPin(8U,
-                              bridge::hal::SafetyPinState::SAFE_PIN_LOW);
+  bridge::hal::applySafetyPin(8U, bridge::hal::SafetyPinState::SAFE_PIN_LOW);
   EXPECT_FALSE(bridge::test::fault::is_enabled(
       bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE));
 

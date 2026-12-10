@@ -4,19 +4,17 @@
 
 #include <Arduino.h>
 #include <EEPROM.h>
+#include <pw_bytes/endian.h>
 #include <pw_platform_avr/platform.h>
-
 #include <stdint.h>
 
 #include <algorithm>
 #include <array>
 
-#include <pw_bytes/endian.h>
-
 #include "config/bridge_config.h"
+#include "hal/hal_internal.h"
 #include "protocol/rpc_protocol.h"
 #include "security/security.h"
-#include "hal/hal_internal.h"
 
 namespace bridge::hal::platform {
 namespace {
@@ -50,6 +48,8 @@ bool isValidDigitalPin(uint32_t pin) { return pin < digitalPinCount(); }
 
 bool isValidDigitalOutputPin(uint32_t pin) { return isValidDigitalPin(pin); }
 
+bool isReservedSerialPin(uint32_t pin) { return pin < 2U; }
+
 bool hasPhysicalEeprom() { return E2END > 0U; }
 
 void watchdogKick() { pw::platform::avr::WatchdogKick(); }
@@ -75,9 +75,7 @@ bool checkStackBoundary() {
 
 StackWatermark getStackWatermark() { return {0U, 0U}; }
 
-bool runSramScratchProbe() {
-  return pw::platform::avr::RunSramScratchProbe();
-}
+bool runSramScratchProbe() { return pw::platform::avr::RunSramScratchProbe(); }
 
 void initWatchdog() {
   pw::platform::avr::InitWatchdog(bridge::config::ENABLE_WATCHDOG);

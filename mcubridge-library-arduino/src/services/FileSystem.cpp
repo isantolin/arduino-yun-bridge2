@@ -1,17 +1,19 @@
 
 #include "services/FileSystem.h"
 
-#include <string_view>
 #include <pw_span/span.h>
+
+#include <string_view>
 
 #include "Bridge.h"
 
 #if BRIDGE_ENABLE_FILESYSTEM
 
-#include <optional>
 #include <pw_stream/memory_stream.h>
 #include <pw_transfer/cooperative_handler_registration.h>
 #include <pw_transfer/handler.h>
+
+#include <optional>
 
 #include "protocol/rpc_protocol.h"
 
@@ -138,7 +140,8 @@ void FileSystemClass::remove(std::string_view path) {
   rpc_pb_FileRemove p = rpc_pb_FileRemove_init_default;
   bridge::pb::copy_string(p.path, sizeof(p.path), path);
 
-  (void)Bridge.fileSystemClient().Remove(p);
+  (void)Bridge.fileSystemClient().Remove(
+      p, nullptr, [](pw::Status status) { Bridge.emitStatus(status); });
 }
 
 void FileSystemClass::_onRemove(const rpc_pb_FileRemove& msg) {

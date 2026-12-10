@@ -2,22 +2,22 @@
 #ifndef BRIDGE_ENABLE_TEST_INTERFACE
 #define BRIDGE_ENABLE_TEST_INTERFACE
 #endif
-#include <string_view>
-#include <array>
-#include <algorithm>
 #include <Arduino.h>
 #include <string.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include "pw_unit_test/framework.h"
+#include <algorithm>
+#include <array>
+#include <string_view>
 
 #include "Bridge.h"
 #include "BridgeFaultInjection.h"
 #include "BridgeTestInterface.h"
 #include "fsm/bridge_fsm.h"
 #include "hal/hal_internal.h"
+#include "pw_unit_test/framework.h"
 #include "services/Console.h"
 #include "services/DataStore.h"
 #include "services/FileSystem.h"
@@ -165,8 +165,7 @@ TEST_F(BridgeEdgePathsFixture, DispatchValidPayloadHandlersUniqueSeq) {
                        rpc_pb_SpiTransfer_fields, st_msg);
 
   // 13. DataStoreGet response
-  DataStore.get("edge_key",
-                DataStoreType::GetHandler(on_datastore_get));
+  DataStore.get("edge_key", DataStoreType::GetHandler(on_datastore_get));
   rpc_pb_DatastoreGetResponse ds_resp =
       rpc_pb_DatastoreGetResponse_init_default;
   ds_resp.value.size = 4;
@@ -227,7 +226,7 @@ TEST_F(BridgeEdgePathsFixture, DispatchMalformedPayloadPaths) {
   feed_rpc_request(ba, kGpioSvc, pw::tokenizer::Hash("DigitalRead"), bad_pl);
   feed_rpc_request(ba, kGpioSvc, pw::tokenizer::Hash("AnalogRead"), bad_pl);
   feed_rpc_request(ba, kGpioSvc, pw::tokenizer::Hash("SubscribePins"), bad_pl);
-  feed_rpc_request(ba, kFsSvc, pw::tokenizer::Hash("Write"), bad_pl);
+  feed_rpc_request(ba, kFsSvc, pw::tokenizer::Hash("Upload"), bad_pl);
   feed_rpc_request(ba, kFsSvc, pw::tokenizer::Hash("Remove"), bad_pl);
   feed_rpc_request(ba, kProcSvc, pw::tokenizer::Hash("Kill"), bad_pl);
   feed_rpc_request(ba, kSpiSvc, pw::tokenizer::Hash("SetConfig"), bad_pl);
@@ -235,8 +234,7 @@ TEST_F(BridgeEdgePathsFixture, DispatchMalformedPayloadPaths) {
   feed_rpc_request(ba, kClkSvc, pw::tokenizer::Hash("ClockSync"), bad_pl);
 
   // Malformed responses
-  DataStore.get("edge_key",
-                DataStoreType::GetHandler(on_datastore_get));
+  DataStore.get("edge_key", DataStoreType::GetHandler(on_datastore_get));
   Process.runAsync("ls", pw::span<const std::string_view>(),
                    ProcessType::ProcessRunHandler(on_process_run));
   Process.poll(123, ProcessType::ProcessPollHandler(on_process_poll));
@@ -369,7 +367,8 @@ TEST_F(BridgeEdgePathsFixture, HdlcTransmitPathGuardsAndEncodesFrames) {
   EXPECT_FALSE(authenticated.invokeWriteHdlcFrame(1U, payload_view, true));
 }
 
-TEST_F(BridgeEdgePathsFixture, AeadRpcChannelOutputCoversPlainAndEncryptedSends) {
+TEST_F(BridgeEdgePathsFixture,
+       AeadRpcChannelOutputCoversPlainAndEncryptedSends) {
   BiStream stream;
   reset_bridge_core(Bridge, stream);
   auto& plain = TestAccessor::create(Bridge);
@@ -383,8 +382,7 @@ TEST_F(BridgeEdgePathsFixture, AeadRpcChannelOutputCoversPlainAndEncryptedSends)
   auto& authenticated = TestAccessor::create(Bridge);
   authenticated.setSessionKeysReady(true);
   stream.tx_buf.clear();
-  EXPECT_TRUE(
-      authenticated.invokeChannelSend(pw::as_bytes(packet_view)).ok());
+  EXPECT_TRUE(authenticated.invokeChannelSend(pw::as_bytes(packet_view)).ok());
   EXPECT_GT(stream.tx_buf.len, 0U);
 }
 
@@ -449,15 +447,13 @@ TEST_F(BridgeEdgePathsFixture, MutableHdlcFrameViewAliasesDecoderStorage) {
 
   const std::array<uint8_t, 3> payload = {0x11U, 0x22U, 0x33U};
   pw::stream::MemoryWriterBuffer<64> encoded_frame;
-  ASSERT_TRUE(pw::hdlc::WriteUIFrame(
-                  rpc::RPC_HDLC_ADDRESS_RPC,
-                  pw::as_bytes(pw::span<const uint8_t>(payload.data(),
-                                                       payload.size())),
-                  encoded_frame)
+  ASSERT_TRUE(pw::hdlc::WriteUIFrame(rpc::RPC_HDLC_ADDRESS_RPC,
+                                     pw::as_bytes(pw::span<const uint8_t>(
+                                         payload.data(), payload.size())),
+                                     encoded_frame)
                   .ok());
 
-  const auto* encoded =
-      reinterpret_cast<const uint8_t*>(encoded_frame.data());
+  const auto* encoded = reinterpret_cast<const uint8_t*>(encoded_frame.data());
   pw::Result<pw::hdlc::Frame> decoded = pw::Status::Unavailable();
   for (size_t i = 0; i < encoded_frame.bytes_written(); ++i) {
     decoded = ba.processHdlcByte(encoded[i]);
@@ -465,8 +461,7 @@ TEST_F(BridgeEdgePathsFixture, MutableHdlcFrameViewAliasesDecoderStorage) {
   ASSERT_TRUE(decoded.ok());
 
   const pw::ConstByteSpan frame_data = decoded.value().data();
-  const pw::ByteSpan mutable_data =
-      ba.mutableHdlcFrameData(decoded.value());
+  const pw::ByteSpan mutable_data = ba.mutableHdlcFrameData(decoded.value());
   ASSERT_EQ(frame_data.size(), mutable_data.size());
   ASSERT_EQ(reinterpret_cast<uintptr_t>(frame_data.data()),
             reinterpret_cast<uintptr_t>(mutable_data.data()));
@@ -612,9 +607,7 @@ TEST_F(BridgeEdgePathsFixture, ServiceCapacityAndSendFailEdges) {
   Console.process();
 
   Bridge.enterSafeState();
-  DataStore.get(
-      "key",
-      DataStoreType::GetHandler(on_datastore_get));
+  DataStore.get("key", DataStoreType::GetHandler(on_datastore_get));
   Process.poll(123, ProcessType::ProcessPollHandler(on_process_poll));
   EXPECT_FALSE(Bridge.isSynchronized());
 }
@@ -671,8 +664,7 @@ TEST_F(BridgeEdgePathsFixture, LinkSyncAuthenticationPaths) {
   reset_bridge_core(Bridge, stream, 0U, "shared-key");
   auto& nonce_failure = TestAccessor::create(Bridge);
   rpc_pb_LinkSync nonce_failure_sync = rpc_pb_LinkSync_init_default;
-  memset(nonce_failure_sync.nonce.bytes, 0xCD,
-         rpc::RPC_HANDSHAKE_NONCE_LENGTH);
+  memset(nonce_failure_sync.nonce.bytes, 0xCD, rpc::RPC_HANDSHAKE_NONCE_LENGTH);
   nonce_failure_sync.nonce.size = rpc::RPC_HANDSHAKE_NONCE_LENGTH;
   nonce_failure.computeHandshakeTag(nonce_failure_sync.nonce.bytes,
                                     nonce_failure_sync.nonce.size,
@@ -680,8 +672,7 @@ TEST_F(BridgeEdgePathsFixture, LinkSyncAuthenticationPaths) {
   nonce_failure_sync.tag.size = rpc::RPC_HANDSHAKE_TAG_LENGTH;
   bridge::test::fault::enable(
       bridge::test::fault::FaultPoint::BRIDGE_NONCE_READ_FAIL);
-  feed_rpc_request_msg(nonce_failure, kSysSvc,
-                       pw::tokenizer::Hash("LinkSync"),
+  feed_rpc_request_msg(nonce_failure, kSysSvc, pw::tokenizer::Hash("LinkSync"),
                        rpc_pb_LinkSync_fields, nonce_failure_sync);
   EXPECT_FALSE(nonce_failure.isSynchronized());
   EXPECT_FALSE(nonce_failure.isSessionKeysReady());
@@ -766,7 +757,8 @@ TEST_F(BridgeEdgePathsFixture, FaultInjectionHarnessPaths) {
   ba_flow.invokeSerialTask();
 }
 
-TEST_F(BridgeEdgePathsFixture, PowerOnSelfTestsFailClosedForStackAndSramFaults) {
+TEST_F(BridgeEdgePathsFixture,
+       PowerOnSelfTestsFailClosedForStackAndSramFaults) {
   // A failed stack-boundary check prevents the SRAM probe from running.
   bridge::test::fault::reset();
   bridge::test::fault::enable(
@@ -942,7 +934,7 @@ TEST_F(BridgeEdgePathsFixture, ArchitecturalExtensionsEdgePaths) {
                                 // last_report_ms
 
   ba.setSubscriptionActive(0, false);  // Erase the subscription.
-  ba.invokeSubscriptionTask();  // No active vector entry remains.
+  ba.invokeSubscriptionTask();         // No active vector entry remains.
 
   // Disable subscription
   sub_req.enabled = false;
@@ -992,8 +984,7 @@ TEST_F(BridgeEdgePathsFixture, HostOutputCapabilityFaultsFailClosed) {
   resetArduinoStubPinStates();
   bridge::test::fault::enable(
       bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE);
-  bridge::hal::applySafetyPin(
-      9U, bridge::hal::SafetyPinState::SAFE_PIN_HIGH);
+  bridge::hal::applySafetyPin(9U, bridge::hal::SafetyPinState::SAFE_PIN_HIGH);
   EXPECT_EQ(0xFF, g_arduino_stub_pin_states[9U].mode);
   EXPECT_EQ(0xFF, g_arduino_stub_pin_states[9U].value);
 
@@ -1003,9 +994,8 @@ TEST_F(BridgeEdgePathsFixture, HostOutputCapabilityFaultsFailClosed) {
   BiStream stream;
   reset_bridge_core(Bridge, stream);
   Bridge.clearSafetyPins();
-  Bridge.registerSafetyPin(
-      bridge::hal::digitalPinCount(),
-      BridgeClass::SafetyPinState::SAFE_PIN_LOW);
+  Bridge.registerSafetyPin(bridge::hal::digitalPinCount(),
+                           BridgeClass::SafetyPinState::SAFE_PIN_LOW);
   Bridge.enterSafeState();
   EXPECT_FALSE(Bridge.isSynchronized());
   Bridge.clearSafetyPins();
@@ -1236,15 +1226,18 @@ TEST_F(BridgeEdgePathsFixture, EncryptedHdlcAndSessionEdgePaths) {
                           rpc::RPC_AEAD_COUNTER_SIZE - rpc::RPC_AEAD_TAG_SIZE +
                           1U>
       oversized_payload = {};
-  EXPECT_FALSE(ba.invokeChannelSend(pw::as_bytes(
-      pw::span<const uint8_t>(oversized_payload))).ok());
+  EXPECT_FALSE(ba.invokeChannelSend(
+                     pw::as_bytes(pw::span<const uint8_t>(oversized_payload)))
+                   .ok());
   ba.setTxAeadCounter(UINT64_MAX);
-  EXPECT_FALSE(ba.invokeChannelSend(pw::as_bytes(
-      pw::span<const uint8_t>(msg_bytes, sizeof(msg_bytes)))).ok());
+  EXPECT_FALSE(ba.invokeChannelSend(pw::as_bytes(pw::span<const uint8_t>(
+                                        msg_bytes, sizeof(msg_bytes))))
+                   .ok());
   ba.setTxAeadCounter(0U);
   ba.setSessionKeysReady(false);
-  EXPECT_FALSE(ba.invokeChannelSend(pw::as_bytes(
-      pw::span<const uint8_t>(msg_bytes, sizeof(msg_bytes)))).ok());
+  EXPECT_FALSE(ba.invokeChannelSend(pw::as_bytes(pw::span<const uint8_t>(
+                                        msg_bytes, sizeof(msg_bytes))))
+                   .ok());
 
   pw::span<uint8_t> plain_out;
   EXPECT_FALSE(ba.invokeDecryptHdlcFrame(1U, exact_env, plain_out));
@@ -1319,10 +1312,9 @@ TEST_F(BridgeEdgePathsFixture, EncryptedRawStreamsUseUpstreamHdlcEncoder) {
         expected_ciphertext, expected_tag));
     EXPECT_EQ(0, memcmp(envelope.data() + rpc::RPC_AEAD_COUNTER_SIZE,
                         expected_ciphertext.data(), payload.size()));
-    EXPECT_EQ(0,
-              memcmp(envelope.data() + rpc::RPC_AEAD_COUNTER_SIZE +
-                         payload.size(),
-                     expected_tag.data(), expected_tag.size()));
+    EXPECT_EQ(
+        0, memcmp(envelope.data() + rpc::RPC_AEAD_COUNTER_SIZE + payload.size(),
+                  expected_tag.data(), expected_tag.size()));
   };
 
   stream.clear();
@@ -1341,7 +1333,8 @@ TEST_F(BridgeEdgePathsFixture, EncryptedRawStreamsUseUpstreamHdlcEncoder) {
 // Regression: AEAD transforms the RPC packet before Pigweed's upstream
 // RpcChannelOutput applies HDLC framing. The wire envelope must match one-shot
 // ChaCha20-Poly1305 exactly.
-TEST_F(BridgeEdgePathsFixture, EncryptedFrameUsesUpstreamHdlcAndMatchesOneShotAead) {
+TEST_F(BridgeEdgePathsFixture,
+       EncryptedFrameUsesUpstreamHdlcAndMatchesOneShotAead) {
   BiStream stream;
   reset_bridge_core(Bridge, stream, 0U, "shared-key");
   auto& ba = TestAccessor::create(Bridge);
@@ -1363,8 +1356,9 @@ TEST_F(BridgeEdgePathsFixture, EncryptedFrameUsesUpstreamHdlcAndMatchesOneShotAe
   for (size_t i = 0; i < payload.size(); ++i) {
     payload[i] = static_cast<uint8_t>(i * 7U + 3U);
   }
-  EXPECT_TRUE(ba.invokeChannelSend(
-      pw::as_bytes(pw::span<const uint8_t>(payload))).ok());
+  EXPECT_TRUE(
+      ba.invokeChannelSend(pw::as_bytes(pw::span<const uint8_t>(payload)))
+          .ok());
 
   // pw::hdlc::Frame is only constructible by the Decoder, so keep the
   // decoder's Result and stop at the first complete frame.
@@ -1490,8 +1484,9 @@ TEST_F(BridgeEdgePathsFixture, EncryptedFrameUpstreamHdlcFailsOnShortWrite) {
   WriteBudgetStream unlimited(4096U);
   Bridge.setStream(unlimited);
   ba.setTxAeadCounter(0U);
-  EXPECT_TRUE(ba.invokeChannelSend(
-      pw::as_bytes(pw::span<const uint8_t>(payload))).ok());
+  EXPECT_TRUE(
+      ba.invokeChannelSend(pw::as_bytes(pw::span<const uint8_t>(payload)))
+          .ok());
   const size_t frame_size = unlimited.written();
   EXPECT_TRUE(frame_size > rpc::RPC_AEAD_COUNTER_SIZE + payload.size() +
                                rpc::RPC_AEAD_TAG_SIZE);
@@ -1500,15 +1495,17 @@ TEST_F(BridgeEdgePathsFixture, EncryptedFrameUpstreamHdlcFailsOnShortWrite) {
     WriteBudgetStream limited(budget);
     Bridge.setStream(limited);
     ba.setTxAeadCounter(0U);
-    EXPECT_FALSE(ba.invokeChannelSend(
-        pw::as_bytes(pw::span<const uint8_t>(payload))).ok());
+    EXPECT_FALSE(
+        ba.invokeChannelSend(pw::as_bytes(pw::span<const uint8_t>(payload)))
+            .ok());
   }
 
   WriteBudgetStream exact(frame_size);
   Bridge.setStream(exact);
   ba.setTxAeadCounter(0U);
-  EXPECT_TRUE(ba.invokeChannelSend(
-      pw::as_bytes(pw::span<const uint8_t>(payload))).ok());
+  EXPECT_TRUE(
+      ba.invokeChannelSend(pw::as_bytes(pw::span<const uint8_t>(payload)))
+          .ok());
   Bridge.setStream(stream);
 }
 
@@ -1546,19 +1543,19 @@ TEST_F(BridgeEdgePathsFixture, TestSupportBufferAndRpcCodecBoundaryPaths) {
 
   // Exercise the Pigweed HDLC writer's bounded-output failure and success.
   std::array<uint8_t, 2U> tiny_frame{};
-  EXPECT_EQ(0U, TestHdlc::encodeUIFrame(
-                    1U, pw::span<const uint8_t>(bytes), tiny_frame));
+  EXPECT_EQ(0U, TestHdlc::encodeUIFrame(1U, pw::span<const uint8_t>(bytes),
+                                        tiny_frame));
   std::array<uint8_t, 64U> frame{};
-  const size_t frame_size = TestHdlc::encodeUIFrame(
-      1U, pw::span<const uint8_t>(bytes), frame);
+  const size_t frame_size =
+      TestHdlc::encodeUIFrame(1U, pw::span<const uint8_t>(bytes), frame);
   ASSERT_GT(frame_size, 0U);
 
   ByteBuffer<64U> input;
   size_t cursor = 0U;
   pw::hdlc::DecoderBuffer<1024> decoder;
   std::optional<pw::hdlc::Frame> decoded_frame;
-  EXPECT_FALSE(extract_next_valid_hdlc_frame(input, cursor, decoder,
-                                             decoded_frame));
+  EXPECT_FALSE(
+      extract_next_valid_hdlc_frame(input, cursor, decoder, decoded_frame));
   ASSERT_TRUE(input.append(frame.data(), frame_size));
   // A malformed byte is skipped before the valid frame is returned.
   input.clear();
@@ -1566,44 +1563,42 @@ TEST_F(BridgeEdgePathsFixture, TestSupportBufferAndRpcCodecBoundaryPaths) {
   ASSERT_TRUE(input.push(malformed_hdlc_byte));
   ASSERT_TRUE(input.append(frame.data(), frame_size));
   cursor = 0U;
-  EXPECT_TRUE(extract_next_valid_hdlc_frame(input, cursor, decoder,
-                                            decoded_frame));
+  EXPECT_TRUE(
+      extract_next_valid_hdlc_frame(input, cursor, decoder, decoded_frame));
 
   // Packet and frame encoders report bounded-buffer failures as length zero.
   std::array<uint8_t, 64U> packet_buffer{};
-  EXPECT_EQ(0U, build_rpc_packet(
-                    pw::rpc::internal::pwpb::PacketType::REQUEST, 1U, 2U,
-                    pw::span<const uint8_t>(), packet_buffer.data(), 0U));
-  EXPECT_GT(build_rpc_packet(
-                pw::rpc::internal::pwpb::PacketType::REQUEST, 1U, 2U,
-                pw::span<const uint8_t>(), packet_buffer.data(),
-                packet_buffer.size()),
+  EXPECT_EQ(0U, build_rpc_packet(pw::rpc::internal::pwpb::PacketType::REQUEST,
+                                 1U, 2U, pw::span<const uint8_t>(),
+                                 packet_buffer.data(), 0U));
+  EXPECT_GT(build_rpc_packet(pw::rpc::internal::pwpb::PacketType::REQUEST, 1U,
+                             2U, pw::span<const uint8_t>(),
+                             packet_buffer.data(), packet_buffer.size()),
             0U);
-  EXPECT_EQ(0U, build_hdlc_rpc_frame(
-                    1U, pw::rpc::internal::pwpb::PacketType::REQUEST, 1U, 2U,
-                    pw::span<const uint8_t>(), tiny_frame));
+  EXPECT_EQ(
+      0U, build_hdlc_rpc_frame(1U, pw::rpc::internal::pwpb::PacketType::REQUEST,
+                               1U, 2U, pw::span<const uint8_t>(), tiny_frame));
   std::array<uint8_t, 64U> hdlc_buffer{};
-  EXPECT_GT(build_hdlc_rpc_frame(
-                1U, pw::rpc::internal::pwpb::PacketType::REQUEST, 1U, 2U,
-                pw::span<const uint8_t>(), hdlc_buffer),
-            0U);
+  EXPECT_GT(
+      build_hdlc_rpc_frame(1U, pw::rpc::internal::pwpb::PacketType::REQUEST, 1U,
+                           2U, pw::span<const uint8_t>(), hdlc_buffer),
+      0U);
 
   // A payload larger than the helper's fixed packet scratch cannot be encoded.
   BiStream stream;
   reset_bridge_core(Bridge, stream);
   auto& ba = TestAccessor::create(Bridge);
   std::array<uint8_t, 600U> oversized_payload{};
-  EXPECT_EQ(0U, send_hdlc_rpc(
-                    ba, 1U, 2U, oversized_payload,
-                    pw::rpc::internal::pwpb::PacketType::REQUEST));
+  EXPECT_EQ(0U, send_hdlc_rpc(ba, 1U, 2U, oversized_payload,
+                              pw::rpc::internal::pwpb::PacketType::REQUEST));
 
   rpc_pb_PinMode pin_mode = rpc_pb_PinMode_init_default;
   pin_mode.pin = 7U;
   pin_mode.mode = rpc_pb_PinModeType_PIN_OUTPUT;
   EXPECT_EQ(0U, (send_rpc_request<rpc_pb_PinMode, 1U>(
                     ba, 1U, 2U, rpc_pb_PinMode_fields, pin_mode)));
-  invoke_rpc_response<rpc_pb_PinMode, 1U>(
-      ba, 1U, 2U, rpc_pb_PinMode_fields, pin_mode);
+  invoke_rpc_response<rpc_pb_PinMode, 1U>(ba, 1U, 2U, rpc_pb_PinMode_fields,
+                                          pin_mode);
 
   // The decoder must skip both non-RPC payloads and valid non-response RPCs.
   stream.tx_buf.clear();
@@ -1613,17 +1608,17 @@ TEST_F(BridgeEdgePathsFixture, TestSupportBufferAndRpcCodecBoundaryPaths) {
   ASSERT_GT(invalid_packet_frame, 0U);
   ASSERT_TRUE(stream.tx_buf.append(frame.data(), invalid_packet_frame));
   rpc_pb_PinMode decoded_message = rpc_pb_PinMode_init_default;
-  EXPECT_FALSE(decode_tx_response(stream, rpc_pb_PinMode_fields,
-                                  decoded_message));
+  EXPECT_FALSE(
+      decode_tx_response(stream, rpc_pb_PinMode_fields, decoded_message));
 
   stream.tx_buf.clear();
-  const size_t request_frame = build_hdlc_rpc_frame(
-      1U, pw::rpc::internal::pwpb::PacketType::REQUEST, 1U, 2U,
-      pw::span<const uint8_t>(), frame);
+  const size_t request_frame =
+      build_hdlc_rpc_frame(1U, pw::rpc::internal::pwpb::PacketType::REQUEST, 1U,
+                           2U, pw::span<const uint8_t>(), frame);
   ASSERT_GT(request_frame, 0U);
   ASSERT_TRUE(stream.tx_buf.append(frame.data(), request_frame));
-  EXPECT_FALSE(decode_tx_response(stream, rpc_pb_PinMode_fields,
-                                  decoded_message));
+  EXPECT_FALSE(
+      decode_tx_response(stream, rpc_pb_PinMode_fields, decoded_message));
 
   // A valid Pigweed RESPONSE reaches Nanopb decoding and updates the output.
   stream.tx_buf.clear();
@@ -1631,10 +1626,10 @@ TEST_F(BridgeEdgePathsFixture, TestSupportBufferAndRpcCodecBoundaryPaths) {
   expected_response.pin = 9U;
   expected_response.mode = rpc_pb_PinModeType_PIN_OUTPUT;
   std::array<uint8_t, 64U> response_payload{};
-  pb_ostream_t response_stream = pb_ostream_from_buffer(
-      response_payload.data(), response_payload.size());
-  ASSERT_TRUE(pb_encode(&response_stream, rpc_pb_PinMode_fields,
-                        &expected_response));
+  pb_ostream_t response_stream =
+      pb_ostream_from_buffer(response_payload.data(), response_payload.size());
+  ASSERT_TRUE(
+      pb_encode(&response_stream, rpc_pb_PinMode_fields, &expected_response));
   const size_t response_frame = build_hdlc_rpc_frame(
       1U, pw::rpc::internal::pwpb::PacketType::RESPONSE, 1U, 2U,
       pw::span<const uint8_t>(response_payload.data(),
@@ -1642,8 +1637,8 @@ TEST_F(BridgeEdgePathsFixture, TestSupportBufferAndRpcCodecBoundaryPaths) {
       frame, 1U);
   ASSERT_GT(response_frame, 0U);
   ASSERT_TRUE(stream.tx_buf.append(frame.data(), response_frame));
-  EXPECT_TRUE(decode_tx_response(stream, rpc_pb_PinMode_fields,
-                                 decoded_message));
+  EXPECT_TRUE(
+      decode_tx_response(stream, rpc_pb_PinMode_fields, decoded_message));
   EXPECT_EQ(expected_response.pin, decoded_message.pin);
   EXPECT_EQ(expected_response.mode, decoded_message.mode);
 
@@ -1651,7 +1646,8 @@ TEST_F(BridgeEdgePathsFixture, TestSupportBufferAndRpcCodecBoundaryPaths) {
   std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> nonce{};
   std::array<uint8_t, rpc::RPC_HANDSHAKE_TAG_LENGTH> tag{};
   ba.computeHandshakeTag(nonce.data(), nonce.size(), tag.data());
-  const std::array<uint8_t, 8U> secret = {'t', 'e', 's', 't', '-', 'k', 'e', 'y'};
+  const std::array<uint8_t, 8U> secret = {'t', 'e', 's', 't',
+                                          '-', 'k', 'e', 'y'};
   ba.setSharedSecret(secret);
   ba.computeHandshakeTag(nonce.data(), nonce.size() - 1U, tag.data());
   ba.computeHandshakeTag(nonce.data(), nonce.size(), tag.data());
@@ -1933,8 +1929,8 @@ TEST_F(BridgeEdgePathsFixture,
   EXPECT_FALSE(auth_ba.isTxEnabled());
 }
 
-
-TEST_F(BridgeEdgePathsFixture, ByteBufferRejectsInvalidAppendAndHandlesEmptyReads) {
+TEST_F(BridgeEdgePathsFixture,
+       ByteBufferRejectsInvalidAppendAndHandlesEmptyReads) {
   ByteBuffer<4> buffer;
   const std::array<uint8_t, 5> bytes = {1U, 2U, 3U, 4U, 5U};
 
@@ -1953,4 +1949,104 @@ TEST_F(BridgeEdgePathsFixture, ByteBufferRejectsInvalidAppendAndHandlesEmptyRead
   EXPECT_EQ(-1, buffer.read_byte());
   EXPECT_EQ(-1, buffer.peek_byte());
   EXPECT_EQ(0U, buffer.remaining());
+}
+
+TEST_F(BridgeEdgePathsFixture, PlaintextRpcChannelBlockedWhenTxDisabled) {
+  BiStream stream;
+  reset_bridge_core(Bridge, stream, 0U, "");
+  auto& ba = TestAccessor::create(Bridge);
+  ba.setSynchronized();
+
+  constexpr uint32_t kSysSvc = pw::tokenizer::Hash("rpc.pb.SystemService");
+  Bridge.enterSafeState();
+  EXPECT_FALSE(ba.isTxEnabled());
+  stream.tx_buf.clear();
+
+  const std::array<uint8_t, 4U> probe_packet = {0x01U, 0x02U, 0x03U, 0x04U};
+  EXPECT_EQ(pw::Status::FailedPrecondition(),
+            ba.invokeChannelSend(pw::as_bytes(pw::span(probe_packet))));
+  EXPECT_EQ(0U, stream.tx_buf.len);
+
+  reset_bridge_core(Bridge, stream, 0U, "");
+  ba.onHandshakeTimeout();
+  EXPECT_FALSE(ba.isTxEnabled());
+  stream.tx_buf.clear();
+  feed_rpc_request(ba, kSysSvc, pw::tokenizer::Hash("GetVersion"));
+  EXPECT_EQ(0U, stream.tx_buf.len);
+}
+
+TEST_F(BridgeEdgePathsFixture, AbortedEncryptedHdlcWritePreservesNextFrame) {
+  class FailingStream : public BiStream {
+   public:
+    size_t limit_bytes = 0U;
+    size_t written_since_reset = 0U;
+    size_t fail_attempts_remaining = 0U;
+
+    size_t write(uint8_t b) override {
+      if (fail_attempts_remaining > 0U && written_since_reset >= limit_bytes) {
+        --fail_attempts_remaining;
+        return 0U;
+      }
+      ++written_since_reset;
+      return BiStream::write(b);
+    }
+
+    size_t write(const uint8_t* b, size_t s) override {
+      size_t count = 0U;
+      for (size_t i = 0U; i < s; ++i) {
+        if (write(b[i]) == 0U) {
+          break;
+        }
+        ++count;
+      }
+      return count;
+    }
+  };
+
+  FailingStream stream;
+  reset_bridge_core(Bridge, stream, 0U, "shared-key");
+  auto& ba = TestAccessor::create(Bridge);
+  constexpr uint32_t kSysSvc = pw::tokenizer::Hash("rpc.pb.SystemService");
+  rpc_pb_LinkSync sync = rpc_pb_LinkSync_init_default;
+  memset(sync.nonce.bytes, 0x31, rpc::RPC_HANDSHAKE_NONCE_LENGTH);
+  sync.nonce.size = rpc::RPC_HANDSHAKE_NONCE_LENGTH;
+  ba.computeHandshakeTag(sync.nonce.bytes, sync.nonce.size, sync.tag.bytes);
+  sync.tag.size = rpc::RPC_HANDSHAKE_TAG_LENGTH;
+  feed_rpc_request_msg(ba, kSysSvc, pw::tokenizer::Hash("LinkSync"),
+                       rpc_pb_LinkSync_fields, sync);
+  ASSERT_TRUE(ba.isSessionKeysReady());
+  stream.tx_buf.clear();
+
+  // Fail once mid-ciphertext so FinishFrame() is skipped and the abort flag
+  // write immediately afterwards still reaches the wire.
+  stream.limit_bytes = 12U;
+  stream.written_since_reset = 0U;
+  stream.fail_attempts_remaining = 1U;
+  const std::array<uint8_t, 8U> payload = {'A', 'B', 'C', 'D',
+                                           'E', 'F', 'G', 'H'};
+  EXPECT_FALSE(ba.invokeWriteEncryptedHdlcFrame(
+      rpc::RPC_HDLC_ADDRESS_CONSOLE, pw::span<const uint8_t>(payload)));
+
+  // Transmit a clean second encrypted frame; it must survive HDLC framing.
+  stream.fail_attempts_remaining = 0U;
+  EXPECT_TRUE(ba.invokeWriteEncryptedHdlcFrame(
+      rpc::RPC_HDLC_ADDRESS_CONSOLE, pw::span<const uint8_t>(payload)));
+
+  pw::hdlc::DecoderBuffer<1024> decoder;
+  std::optional<pw::hdlc::Frame> frame;
+  size_t cursor = 0U;
+  size_t decoded_console_frames = 0U;
+  while (extract_next_valid_hdlc_frame(stream.tx_buf, cursor, decoder, frame)) {
+    if (!frame || frame->address() != rpc::RPC_HDLC_ADDRESS_CONSOLE) {
+      continue;
+    }
+    ++decoded_console_frames;
+    EXPECT_EQ(
+        rpc::RPC_AEAD_COUNTER_SIZE + payload.size() + rpc::RPC_AEAD_TAG_SIZE,
+        frame->data().size());
+    const uint64_t counter =
+        pw::bytes::ReadInOrder<uint64_t>(pw::endian::big, frame->data().data());
+    EXPECT_EQ(2U, counter);
+  }
+  EXPECT_EQ(1U, decoded_console_frames);
 }

@@ -28,10 +28,7 @@ bazel build \
   //tools/protocol:config_schema_nanopb \
   //tools/protocol:mcu_wire_nanopb_rpc \
   //tools/protocol:gateway_control_pwpb_rpc \
-  //tools/protocol:config_schema_py_proto \
-  //tools/protocol:mcu_wire_py_proto \
-  //tools/protocol:cloud_gateway_py_proto \
-  //tools/protocol:gateway_control_py_proto
+  //tools/protocol:protocol_py_proto
 ```
 
 Firmware and Gateway targets should depend on these generated targets directly.

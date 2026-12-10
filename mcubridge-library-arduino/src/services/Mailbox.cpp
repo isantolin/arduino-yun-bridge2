@@ -1,8 +1,8 @@
 #include "services/Mailbox.h"
 
-#include <algorithm>
-
 #include <pw_span/span.h>
+
+#include <algorithm>
 
 #if BRIDGE_ENABLE_MAILBOX
 
@@ -76,7 +76,8 @@ void MailboxClass::signalProcessed(uint32_t message_id) {
   }
   rpc_pb_MailboxProcessed p = rpc_pb_MailboxProcessed_init_default;
   p.message_id = message_id;
-  (void)Bridge.mailboxClient().Processed(p);
+  (void)Bridge.mailboxClient().Processed(
+      p, nullptr, [](pw::Status status) { Bridge.emitStatus(status); });
 }
 
 void MailboxClass::_enqueue(pw::span<const uint8_t> data) {

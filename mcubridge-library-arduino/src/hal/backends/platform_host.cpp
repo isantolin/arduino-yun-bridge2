@@ -2,18 +2,16 @@
 
 #if !defined(ARDUINO_ARCH_AVR) && !defined(ARDUINO_ARCH_ESP32)
 
-#include <stdlib.h>
-
 #include <BridgeFaultInjection.h>
+#include <pw_bytes/endian.h>
+#include <stdlib.h>
 
 #include <algorithm>
 #include <array>
 
-#include <pw_bytes/endian.h>
-
+#include "hal/hal_internal.h"
 #include "protocol/rpc_protocol.h"
 #include "security/security.h"
-#include "hal/hal_internal.h"
 
 namespace bridge::hal::platform {
 
@@ -34,6 +32,8 @@ bool isValidDigitalOutputPin(uint32_t pin) {
          !bridge::test::fault::consume(
              bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE);
 }
+
+bool isReservedSerialPin(uint32_t pin) { return pin < 2U; }
 
 bool hasPhysicalEeprom() { return false; }
 
@@ -73,8 +73,7 @@ bool runSramScratchProbe() {
   bool corrupt_complement = bridge::test::fault::consume(
       bridge::test::fault::FaultPoint::BRIDGE_SRAM_COMPLEMENT_FAIL);
 
-  for (size_t pattern_index = 0;
-       pattern_index < sizeof(patterns);
+  for (size_t pattern_index = 0; pattern_index < sizeof(patterns);
        ++pattern_index) {
     const uint8_t pattern = patterns[pattern_index];
     for (size_t i = 0; i < sizeof(march_probe); ++i) {
@@ -92,8 +91,7 @@ bool runSramScratchProbe() {
 
     const uint8_t inverse = static_cast<uint8_t>(~pattern);
     for (size_t i = 0; i < sizeof(march_probe); ++i) {
-      march_probe[i] =
-          static_cast<uint8_t>(inverse ^ static_cast<uint8_t>(i));
+      march_probe[i] = static_cast<uint8_t>(inverse ^ static_cast<uint8_t>(i));
     }
     for (size_t i = 0; i < sizeof(march_probe); ++i) {
       const uint8_t expected =
@@ -129,7 +127,8 @@ bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
                          counter_block.data() + sizeof(uint64_t));
   ++handshakes;
   return rpc::security::derive_mcu_nonce(
-      secret, pw::span<const uint8_t>(counter_block.data(), counter_block.size()), out);
+      secret,
+      pw::span<const uint8_t>(counter_block.data(), counter_block.size()), out);
 }
 
 void fillBoardName(rpc_pb_Capabilities& caps) {

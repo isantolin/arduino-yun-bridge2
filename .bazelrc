@@ -18,6 +18,7 @@ build --@pigweed//pw_assert:backend_impl=@pigweed//pw_assert_basic:impl
 # Reuse the canonical Arduino host platform so backend selection has one
 # owner for both CI builds and generated compile commands.
 build:arduino_host --platforms=//:arduino_host_platform
+build:arduino_host --@pigweed//pw_rpc:config_override=//mcubridge-library-arduino:pw_rpc_config
 
 # AVR firmware is implemented by the external AVR port. Keep the root
 # configuration explicit so `bazel build --config=avr @avr_pigweed_port//...`
@@ -33,6 +34,8 @@ build:avr --cxxopt=-fno-exceptions
 build:avr --cxxopt=-fno-rtti
 build:avr --cxxopt=-fno-threadsafe-statics
 build:avr --cxxopt=-fno-use-cxa-atexit
+build:avr --copt=-DARDUINO=10819
+build:avr --copt=-DPB_NO_ERRMSG=1
 build:avr --copt=-DPB_CONVERT_DOUBLE_FLOAT=1
 build:avr --@pigweed//pw_rpc:config_override=//mcubridge-library-arduino:pw_rpc_config
 build:avr --@pigweed//pw_assert:backend=@avr_pigweed_port//pw_assert_avr:pw_assert_avr
@@ -43,7 +46,7 @@ build:avr --@pigweed//pw_assert:backend_impl=@avr_pigweed_port//pw_assert_avr:pw
 build:avr --@pigweed//pw_assert:check_backend_impl=@avr_pigweed_port//pw_assert_avr:pw_assert_avr
 build:avr --@pigweed//pw_log:backend=@avr_pigweed_port//pw_log_avr:pw_log_avr
 build:avr --@pigweed//pw_log:backend_impl=@avr_pigweed_port//pw_log_avr:pw_log_avr_impl
-build:avr --@pigweed//pw_chrono:system_clock_backend=@avr_pigweed_port//pw_chrono_avr:pw_chrono_avr_system_clock
+build:avr --@pigweed//pw_chrono:system_clock_backend=@avr_pigweed_port//pw_chrono_mcu:pw_chrono_mcu_system_clock_arduino
 build:avr --@pigweed//pw_chrono:system_timer_backend=@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer
 
 coverage --combined_report=lcov
@@ -54,11 +57,13 @@ coverage --instrumentation_filter="^//mcubridge-gateway-cpp[/:],^//mcubridge-lib
 # APIs; do not select Arduino sys_io or local chrono/timer backends.
 build:samd21 --platforms=//platforms:samd21
 build:samd21 --cxxopt=-std=gnu++20
+build:samd21 --@pigweed//pw_rpc:config_override=//mcubridge-library-arduino:pw_rpc_config
 
 # Select the canonical ESP32-S3 target and toolchain exported by avr_pigweed_port.
 build:esp32s3_target --platforms=@avr_pigweed_port//:esp32s3
 build:esp32s3_target --extra_toolchains=@avr_pigweed_port//tools/bazel/esp32s3_toolchain:esp32s3_cc_toolchain_registration
 build:esp32s3_target --cxxopt=-std=gnu++20
+build:esp32s3_target --@pigweed//pw_rpc:config_override=//mcubridge-library-arduino:pw_rpc_config
 build:esp32s3_target --@pigweed//pw_assert:assert_backend=@avr_pigweed_port//tools/bazel:pw_assert_nano_esp32
 build:esp32s3_target --@pigweed//pw_assert:backend_impl=@avr_pigweed_port//tools/bazel:pw_assert_nano_esp32
 build:esp32s3_target --@pigweed//pw_assert:check_backend=@avr_pigweed_port//tools/bazel:pw_assert_nano_esp32

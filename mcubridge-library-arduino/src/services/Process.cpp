@@ -1,8 +1,9 @@
-#include <string_view>
 #include "services/Process.h"
 
-#include <algorithm>
 #include <pw_span/span.h>
+
+#include <algorithm>
+#include <string_view>
 
 #include "Bridge.h"
 
@@ -14,9 +15,9 @@ constexpr int32_t kProcessInvalidPid = -1;
 
 }  // namespace
 
-void ProcessClass::runAsync(std::string_view cmd,
-                            pw::span<const std::string_view> args,
-                            typename ProcessClass::ProcessRunHandler&& handler) {
+void ProcessClass::runAsync(
+    std::string_view cmd, pw::span<const std::string_view> args,
+    typename ProcessClass::ProcessRunHandler&& handler) {
   if (Process._run_call.active()) {
     Bridge.emitStatus(pw::Status::ResourceExhausted());
     if (handler != nullptr) handler(kProcessInvalidPid);
@@ -48,8 +49,7 @@ void ProcessClass::runAsync(std::string_view cmd,
   constexpr size_t kCommandFieldCapacity = sizeof(p.command) - 1U;
   size_t written = 0U;
   const auto appendPrefix = [&](std::string_view part) {
-    const size_t count =
-        std::min(part.size(), kCommandFieldCapacity - written);
+    const size_t count = std::min(part.size(), kCommandFieldCapacity - written);
     if (count != 0U) {
       std::copy_n(part.data(), count, p.command + written);
       written += count;
@@ -114,7 +114,8 @@ void ProcessClass::kill(int32_t pid) {
   rpc_pb_ProcessKill p = rpc_pb_ProcessKill_init_default;
   p.pid = static_cast<uint32_t>(pid);
 
-  (void)Bridge.processClient().Kill(p);
+  (void)Bridge.processClient().Kill(
+      p, nullptr, [](pw::Status status) { Bridge.emitStatus(status); });
 }
 
 void ProcessClass::_onRunAsyncResponse(

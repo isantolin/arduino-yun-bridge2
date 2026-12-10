@@ -33,6 +33,10 @@ TEST(HalWeakDefaults, WithoutMock) {
 
   g_host_has_sd = original_sd;
   g_host_fs_enabled = original_fs;
+
+  EXPECT_TRUE(bridge::hal::isReservedSerialPin(0U));
+  EXPECT_TRUE(bridge::hal::isReservedSerialPin(1U));
+  EXPECT_FALSE(bridge::hal::isReservedSerialPin(2U));
 }
 
 TEST(HalSramProbe, DetectsPrimaryAndComplementCorruption) {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import contextlib
 import os
 import socket
@@ -283,7 +284,7 @@ def _record_watermark_and_log(
     if profile.measurement_source:
         with state.lock:
             log_lines = [line for _src, line in state.output_lines]
-        watermark = extract_latest_mcu_stack_watermark(log_lines)
+        watermark = extract_latest_mcu_stack_watermark(log_lines, default_arch=profile.architecture)
         if watermark is not None:
             metrics_env = os.environ.get(f"{profile.engine_name.upper()}_METRICS_DIR")
             metrics_dir = Path(metrics_env) if metrics_env else (log_dir or firmware_path.parent)
@@ -314,7 +315,21 @@ def _record_watermark_and_log(
                     f.write(f"[{src}] {line}\n")
                 if internal_log.exists():
                     f.write(f"\n=== {profile.engine_name.upper()} INTERNAL LOG ===\n")
-                    f.write(internal_log.read_text(encoding="utf-8"))
+                    max_inline_bytes = 512 * 1024
+                    file_size = internal_log.stat().st_size
+                    with internal_log.open("rb") as src_log:
+                        if file_size > max_inline_bytes:
+                            src_log.seek(file_size - max_inline_bytes)
+                            # Align to the next UTF-8 leading byte if seek landed mid-sequence.
+                            while (peek := src_log.read(1)) and (peek[0] & 0xC0) == 0x80:
+                                pass
+                            if peek:
+                                src_log.seek(-1, os.SEEK_CUR)
+                            f.write(f"[truncated to last {max_inline_bytes} bytes of {file_size}]\n")
+                        decoder = codecs.getincrementaldecoder("utf-8")()
+                        while chunk := src_log.read(65536):
+                            f.write(decoder.decode(chunk, final=False))
+                        f.write(decoder.decode(b"", final=True))
             # Keep the raw emulator trace separate from the combined transcript.
             if internal_log.is_file():
                 shutil.copy2(internal_log, log_dir / internal_log.name)
@@ -387,11 +402,11 @@ def _write_session_diagnostics(
             "sync_event": sync_seen,
             "capabilities_event": capabilities_seen,
             "daemon": {
-                "pid": daemon_proc.pid if daemon_proc is not None else None,
+                "pid": getattr(daemon_proc, "pid", None) if daemon_proc is not None else None,
                 "returncode": daemon_proc.poll() if daemon_proc is not None else None,
             },
             "gateway": {
-                "pid": gateway_proc.pid if gateway_proc is not None else None,
+                "pid": getattr(gateway_proc, "pid", None) if gateway_proc is not None else None,
                 "returncode": gateway_proc.poll() if gateway_proc is not None else None,
             },
             "emulator_started": emu is not None,
@@ -503,9 +518,7 @@ def run_pw_emu_session(
         )
     finally:
         # Snapshot state before stopping processes or deleting pw_emu's workspace.
-        _write_session_diagnostics(
-            profile, wdir, log_dir, state, emu, daemon_proc, gateway_proc, firmware_path
-        )
+        _write_session_diagnostics(profile, wdir, log_dir, state, emu, daemon_proc, gateway_proc, firmware_path)
         procs: list[subprocess.Popen[Any]] = [p for p in (daemon_proc, gateway_proc) if p is not None]
         terminate_process_tree(procs, timeout=5.0)
         stop_pw_emu_emulator(emu, label=profile.engine_name)

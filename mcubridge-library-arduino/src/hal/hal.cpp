@@ -1,10 +1,12 @@
-#include <string_view>
+#include "hal.h"
+
 #include <pw_digital_io_avr/digital_io.h>
 
-#include "hal.h"
+#include <string_view>
+
+#include "config/bridge_config.h"
 #include "hal_internal.h"
 #include "hal_platform.h"
-#include "config/bridge_config.h"
 #include "protocol/rpc_protocol.h"
 #include "security/security.h"
 
@@ -16,9 +18,7 @@ void delayMilliseconds(uint32_t milliseconds) {
   platform::delayMilliseconds(milliseconds);
 }
 
-void writePwm(uint8_t pin, uint8_t duty) {
-  platform::writePwm(pin, duty);
-}
+void writePwm(uint8_t pin, uint8_t duty) { platform::writePwm(pin, duty); }
 
 bool isValidDigitalPin(uint32_t pin) {
   return platform::isValidDigitalPin(pin);
@@ -28,15 +28,21 @@ bool isValidDigitalOutputPin(uint32_t pin) {
   return platform::isValidDigitalOutputPin(pin);
 }
 
+bool isReservedSerialPin(uint32_t pin) {
+  return platform::isReservedSerialPin(pin);
+}
+
 void forceSafeState() {
   const uint8_t pin_count = digitalPinCount();
   for (uint8_t pin = 0; pin < pin_count; ++pin) {
     if (!isValidDigitalPin(pin)) continue;
     if (pin == PIN_SPI_SS) {
-      pw::digital_io::ArduinoDigitalOut output(pin, pw::digital_io::State::kActive);
+      pw::digital_io::ArduinoDigitalOut output(pin,
+                                               pw::digital_io::State::kActive);
       (void)output.Enable();
     } else if (pin == PIN_SPI_SCK || pin == PIN_SPI_MOSI) {
-      pw::digital_io::ArduinoDigitalOut output(pin, pw::digital_io::State::kInactive);
+      pw::digital_io::ArduinoDigitalOut output(
+          pin, pw::digital_io::State::kInactive);
       (void)output.Enable();
     } else if (pin == PIN_SPI_MISO) {
       pw::digital_io::ArduinoDigitalIn input(pin, false);
@@ -44,7 +50,7 @@ void forceSafeState() {
     } else if (pin == PIN_WIRE_SDA || pin == PIN_WIRE_SCL) {
       pw::digital_io::ArduinoDigitalIn input(pin, true);
       (void)input.Enable();
-    } else if (pin < 2U) {
+    } else if (isReservedSerialPin(pin)) {
       continue;
     } else if (bridge::config::SAFE_START_PINS_ENABLED &&
                isValidDigitalOutputPin(pin)) {
@@ -153,7 +159,7 @@ void fillCapabilities(rpc_pb_Capabilities& caps) {
 #if defined(BRIDGE_ENABLE_DEBUG_IO)
   caps.debug_io = true;
 #endif
-// Report the physical board capability only. This does not expose an
+  // Report the physical board capability only. This does not expose an
   // application-storage API or a pw_transfer resource.
   caps.eeprom = platform::hasPhysicalEeprom();
 #if defined(BRIDGE_ENABLE_DAC)

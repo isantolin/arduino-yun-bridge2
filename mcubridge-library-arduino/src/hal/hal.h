@@ -14,12 +14,13 @@
 #undef abs
 #undef round
 
-#include <chrono>
 #include <pw_bytes/span.h>
-#include <pw_status/status.h>
-#include <string_view>
 #include <pw_chrono/system_clock.h>
+#include <pw_status/status.h>
 #include <stdint.h>
+
+#include <chrono>
+#include <string_view>
 
 #include "protocol/mcu_wire.pb.h"
 
@@ -52,7 +53,7 @@ void setLogSink(LogSink sink);
 uint8_t digitalPinCount();
 bool isValidDigitalPin(uint32_t pin);
 bool isValidDigitalOutputPin(uint32_t pin);
-
+bool isReservedSerialPin(uint32_t pin);
 
 /**
  * @brief Kick/reset the hardware watchdog timer.

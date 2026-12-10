@@ -12,8 +12,8 @@
 #include <array>
 
 #include "config/bridge_config.h"
-#include "protocol/rpc_protocol.h"
 #include "hal/hal_internal.h"
+#include "protocol/rpc_protocol.h"
 
 namespace bridge::hal::platform {
 
@@ -35,6 +35,11 @@ bool isValidDigitalPin(uint32_t pin) {
 bool isValidDigitalOutputPin(uint32_t pin) {
   return isValidDigitalPin(pin) &&
          digitalPinCanOutput(static_cast<uint8_t>(pin));
+}
+
+bool isReservedSerialPin(uint32_t pin) {
+  (void)pin;
+  return false;
 }
 
 bool hasPhysicalEeprom() { return false; }

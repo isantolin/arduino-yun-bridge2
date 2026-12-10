@@ -10,13 +10,10 @@ implementation. The bridge uses the generated Nanopb service classes and
 Python's `pw_rpc.descriptors.Services` rather than a parallel service/method
 registry.
 
-`pw_transfer` is also upstream. The repository is already pinned to
-`third_party/avr_pigweed_port` commit
-`3d783389807c13271a46c29c5b9505d5d20ca9db` (AVR Port PR #31 merge). This
-revision includes the decoupled cooperative timer poller header; its 1BITS
-and 4BITS CI passed. This PR
-does not add further `pw_emu` integration; it only consumes the existing
-stack instrumentation for resource measurements.
+`pw_transfer` is also upstream. The repository pins
+`third_party/avr_pigweed_port` to commit
+`a7bd16b568922de0ae3d68420390459e1288f295`, providing the decoupled cooperative
+timer poller and stack watermark instrumentation consumed by resource reports.
 
 The cooperative polling adaptation is
 a platform adaptation of Pigweed's `TransferThread`, not a second transfer
@@ -28,8 +25,9 @@ across AVR Mega 2560, SAMD21 MKR WiFi 1010, and ESP32-S3 Nano ESP32.
 
 Application-specific code remains necessary at real system boundaries:
 
-- `EepromStream` maps a fixed-size Pigweed stream to the AVR EEPROM and protects
-  the reserved boot-epoch bytes.
+- Private AVR EEPROM boot-epoch persistence protects the reserved anti-replay
+  bytes (`LINK_EPOCH_EEPROM_RESERVED_BYTES`) without exposing EEPROM as an
+  application transfer resource.
 - The upload resource exposes an application-owned buffer with a bounded
   lifetime.
 - Linux transfer handlers map Pigweed resources to bounded staging files and

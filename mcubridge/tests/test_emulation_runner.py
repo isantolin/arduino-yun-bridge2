@@ -355,7 +355,7 @@ def test_audit_live_gateway_metrics_delegates_to_pw_emu_runner(monkeypatch: pyte
     assert emulation_runner.audit_live_gateway_metrics(min_dispatches=2) is True
     assert recorded == [2]
 
-    
+
 def test_setup_fake_uci_defaults_emulator_filesystem_to_writable_temp_root(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

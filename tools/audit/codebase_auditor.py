@@ -29,7 +29,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent.parent
 if str(ROOT / "mcubridge") not in sys.path:
     sys.path.insert(0, str(ROOT / "mcubridge"))
-IGNORED_CONFIG_DIRS = {".tox", ".git", "openwrt-sdk", "typings", ".tmp_tests"}
+IGNORED_CONFIG_DIRS = {".tox", ".git", "openwrt-sdk", "typings", ".tmp_tests", ".toolchains"}
 FORBIDDEN_SUPPRESSIONS = frozenset(
     {
         "ignore_errors",
@@ -151,6 +151,7 @@ def audit_ast_integrity() -> list[str]:
     findings: list[str] = []
     ignored_parts = {
         ".git",
+        ".toolchains",
         ".tox",
         ".tmp_tests",
         ".venv",
@@ -362,6 +363,7 @@ def audit_proto_integrity(proto_path: Path | None = None) -> list[str]:
 _PROTO_USAGE_SUFFIXES = {".py", ".pyi", ".h", ".hpp", ".cpp", ".cc", ".c", ".ino", ".js", ".uc", ".sh", ".j2"}
 _PROTO_USAGE_IGNORED = {
     ".git",
+    ".toolchains",
     ".tox",
     ".tmp_tests",
     ".venv",

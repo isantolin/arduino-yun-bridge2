@@ -411,7 +411,7 @@ avr_cc_binary(
         "@arduino_avr_core//:spi",
         "@arduino_avr_core//:eeprom",
         "@avr_pigweed_port//:avr_tokenizer_linker_script",
-        "@avr_pigweed_port//pw_chrono_avr:pw_chrono_avr_system_clock",
+        "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_mcu_system_clock_arduino",
         "@avr_pigweed_port//pw_metric_avr:pw_metric_avr",
         "@pigweed//pw_assert:backend_impl",
         "@pigweed//pw_assert:assert_backend_impl",
@@ -467,6 +467,7 @@ cc_binary(
     copts = ESP32_FIRMWARE_COPTS,
     defines = ["BRIDGE_QEMU_UART0=1"],
     deps = [
+        "//tools/emulation/qemu:esp32_qemu_stubs",
         ":bridge_control_sketch",
         ":bridge_lib",
         "@avr_pigweed_port//:esp32s3_arduino_core",

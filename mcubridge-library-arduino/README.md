@@ -12,7 +12,7 @@ This library provides the MCU-side runtime for the Arduino MCU Bridge v2 project
 - `src/`
   - Public headers available to sketches (`Bridge.h`, `Console.h`, `Mailbox.h`, etc.).
   - `services/`: implementation files and classes that depend on the Arduino core (e.g. `Bridge.cpp`).
-  - `protocol/`: generated protocol constants (`rpc_protocol.h`, `rpc_hw_config.h`), Nanopb payload bindings (`mcu_wire.nanopb.h`/`.c`, `config_schema.nanopb.h`/`.c`), and upstream Pigweed Nanopb RPC service/client stubs (`mcu_wire.nanopb_rpc.pb.h` generated via Bazel target `//tools/protocol:mcu_wire_nanopb_rpc`).
+  - `protocol/`: generated protocol constants (`rpc_protocol.h`, `rpc_hw_config.h`), Nanopb payload bindings (`mcu_wire.pb.h`/`.c`, `config_schema.pb.h`/`.c`), and upstream Pigweed Nanopb RPC service/client stubs (`mcu_wire.rpc.pb.h` generated via Bazel target `//tools/protocol:mcu_wire_nanopb_rpc`).
 - `examples/`
   - Arduino sketches demonstrating usage of the library:
     - `BridgeControl`: Standard UART/TTY wired bridge setup with GPIO, mailbox and process control.
@@ -34,8 +34,8 @@ This library provides the MCU-side runtime for the Arduino MCU Bridge v2 project
 ### External dependencies
 
 - **PigweedAVR (`third_party/avr_pigweed_port`)**: Provides Google Pigweed modules adapted for bare-metal AVR/ARM/ESP32 (`pw_hdlc` framing with IEEE 802.3 CRC-32 FCS, upstream `pw_rpc` `pw::rpc::Server` and `pw::rpc::Client` and `pw::rpc::Channel` with `pw_rpc/nanopb` codegen, `pw_tokenizer` compile-time FNV-1a hashing, `pw_log` tokenized diagnostics via `pw::log::SetLogSink`, and `pw_chrono` atomic millisecond timekeeping via `pw::chrono::SystemClock`).
-- **Cryptographic providers**: PSA supplies SHA-256/HMAC-SHA256 and Mbed TLS platform zeroization. HKDF-SHA256 and ChaCha20-Poly1305 use Mbed TLS 4 on AVR and wolfCrypt 5.8.4 on ESP32.
-- **Nanopb (0.4.9.1)**: High-efficiency, zero-heap protobuf serialization using `pb_decode_noinit` (`rpc::decode_pb`) and `pb_encode` (`rpc::encode_pb`) without redundant `memset` sweeps on statically allocated memory.
+- **Cryptographic providers**: wolfCrypt provides SHA-256, HMAC-SHA256, HKDF-SHA256, ChaCha20-Poly1305, constant-time comparison, and secure zeroization across MCU targets.
+- **Nanopb (0.4.9.3 C runtime)**: High-efficiency, zero-heap protobuf serialization using `pb_decode` / `pb_encode` directly with the generated Nanopb field descriptors on statically allocated memory.
 
 ## SIL-2 & MIL-SPEC Design Principles
 
@@ -50,7 +50,7 @@ This library describes safety- and security-oriented design goals; it does not c
 - **Fail-Secure:** Initialization aborts and the system enters a safe state (`FAULT`) if cryptographic, bounded SRAM scratch-probe, or stack checks fail.
 - **Handshake and Session Key Separation:** Uses distinct HKDF info strings for host and MCU HMAC proofs, then derives independent directional ChaCha20-Poly1305 session keys using the handshake nonce and the `session-key` context.
 - **Atomic Timekeeping (`pw::chrono::SystemClock`):** Uses `pw::chrono::SystemClock::now()` (backed by `pw_chrono` with 1 ms tick resolution) for deterministic timeout and interval tracking.
-- **Zero-Copy Deserialization**: Uses `pb_decode_noinit` from Nanopb 0.4.9.1 (`rpc::decode_pb`) to eliminate initialization overhead on static memory structures.
+- **Zero-Copy Deserialization**: Uses Nanopb (`0.4.9.3` runtime) directly on static memory structures.
 - **Hardware Abstraction:** Automatic detection of MCU capabilities including GPIO limits, Big Buffer, EEPROM, DAC, FPU, I2C, SPI, WiFi, and Bluetooth.
 
 ## Best Practices
@@ -84,7 +84,7 @@ void loop() {
 
 - The library targets AVR and ESP32 Arduino MCU boards alongside a host C++20 test/emulation target. SAMD21 remains an ARM Cortex-M0+ toolchain-only platform.
 - The shared protocol headers are kept aligned with the Python daemon under `mcubridge/mcubridge/protocol`.
-- All payload serialization uses **nanopb/protobuf** via generated `rpc_pb_*` structs in `mcu_wire.nanopb.h` / `config_schema.nanopb.h` encoded and decoded via `rpc::encode_pb` and `rpc::decode_pb`.
+- All payload serialization uses **nanopb/protobuf** via generated `rpc_pb_*` structs in `mcu_wire.pb.h` / `config_schema.pb.h` encoded and decoded via Pigweed `pw_rpc` Nanopb codecs.
 - MCU sketches should no longer attempt to initiate pin reads directly; GPIO reads are exclusively driven from the Linux daemon via Cloud/IPC requests (`GpioService/DigitalRead`/`GpioService/AnalogRead`), while asynchronous pin events are streamed via `Bridge.sendPinEvent` (`GpioService/SubscribePins`).
 
 ## Contributing

@@ -1,22 +1,21 @@
 #define PW_LOG_MODULE_NAME "BRG"
 
-#include <algorithm>
-#include <array>
-#include <chrono>
-#include <string.h>
-#include <utility>
-
 #include "Bridge.h"
 
-#include <pw_hdlc/encoder.h>
-
+#include <pw_analog_avr/analog_input.h>
 #include <pw_assert/assert.h>
 #include <pw_bytes/endian.h>
 #include <pw_chrono_cooperative/system_timer.h>
+#include <pw_digital_io_avr/digital_io.h>
+#include <pw_hdlc/encoder.h>
+#include <string.h>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <utility>
 
 #include "hal/hal.h"
-#include <pw_analog_avr/analog_input.h>
-#include <pw_digital_io_avr/digital_io.h>
 #include "security/security.h"
 #include "services/Console.h"
 #include "services/DataStore.h"
@@ -100,12 +99,13 @@ void OnPwTransferServerStart(uint32_t session_id, uint32_t resource_id) {
 }
 
 void OnPwTransferServerEnd(uint32_t session_id, pw::Status status) {
-  if (!g_pw_transfer_server_active || session_id != g_active_transfer_session_id) {
+  if (!g_pw_transfer_server_active ||
+      session_id != g_active_transfer_session_id) {
     g_metric_pw_transfer_server_failures.Increment();
     return;
   }
-  const auto elapsed = pw::chrono::SystemClock::now() -
-                       g_active_transfer_started_at;
+  const auto elapsed =
+      pw::chrono::SystemClock::now() - g_active_transfer_started_at;
   const auto elapsed_ms =
       std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
   if (elapsed_ms > 0) {
@@ -117,7 +117,8 @@ void OnPwTransferServerEnd(uint32_t session_id, pw::Status status) {
             ? UINT32_MAX
             : g_pw_transfer_server_duration_ms +
                   static_cast<uint32_t>(elapsed_ms_u64);
-    g_metric_pw_transfer_server_duration_ms.Set(g_pw_transfer_server_duration_ms);
+    g_metric_pw_transfer_server_duration_ms.Set(
+        g_pw_transfer_server_duration_ms);
   }
   if (status.ok()) {
     g_metric_pw_transfer_server_completions.Increment();
@@ -148,8 +149,7 @@ class PackedPinRuntimeModes {
  public:
   static constexpr size_t kPinCount = NUM_DIGITAL_PINS;
   static constexpr size_t kBitsPerPin = 3U;
-  static constexpr size_t kStorageBytes =
-      (kPinCount * kBitsPerPin + 7U) / 8U;
+  static constexpr size_t kStorageBytes = (kPinCount * kBitsPerPin + 7U) / 8U;
 
   void clear() { storage_.fill(0U); }
 
@@ -175,8 +175,7 @@ class PackedPinRuntimeModes {
     const uint16_t mask = static_cast<uint16_t>(0x07U << shift);
     const uint16_t value =
         static_cast<uint16_t>(static_cast<uint8_t>(mode) & 0x07U) << shift;
-    pair = static_cast<uint16_t>((pair & static_cast<uint16_t>(~mask)) |
-                                 value);
+    pair = static_cast<uint16_t>((pair & static_cast<uint16_t>(~mask)) | value);
     storage_[byte_index] = static_cast<uint8_t>(pair & 0xFFU);
     if (shift > 5U) {
       storage_[byte_index + 1U] = static_cast<uint8_t>(pair >> 8U);
@@ -194,11 +193,11 @@ static_assert(sizeof(PackedPinRuntimeModes) ==
 PackedPinRuntimeModes g_pin_runtime_modes{};
 
 bool isValidDigitalPin(uint32_t pin) {
-return bridge::hal::isValidDigitalPin(pin);
+  return bridge::hal::isValidDigitalPin(pin);
 }
 
 bool isValidDigitalOutputPin(uint32_t pin) {
-return bridge::hal::isValidDigitalOutputPin(pin);
+  return bridge::hal::isValidDigitalOutputPin(pin);
 }
 
 void resetPinRuntimeModesToSafeState() {
@@ -212,11 +211,11 @@ void resetPinRuntimeModesToSafeState() {
       g_pin_runtime_modes.set(pin, PinRuntimeMode::kInput);
     } else if (pin == PIN_WIRE_SDA || pin == PIN_WIRE_SCL) {
       g_pin_runtime_modes.set(pin, PinRuntimeMode::kInputPullup);
-    } else if (pin < 2U) {
-      // HAL deliberately leaves the supervisor UART pins unchanged.
+    } else if (bridge::hal::isReservedSerialPin(pin)) {
+      // HAL leaves the board's reserved supervisor serial pins unchanged.
       continue;
     } else if constexpr (bridge::config::SAFE_START_PINS_ENABLED) {
-if (!bridge::hal::isValidDigitalOutputPin(pin)) continue;
+      if (!bridge::hal::isValidDigitalOutputPin(pin)) continue;
       g_pin_runtime_modes.set(pin, PinRuntimeMode::kOutputLow);
     } else {
       g_pin_runtime_modes.set(pin, PinRuntimeMode::kInputPullup);
@@ -227,9 +226,10 @@ if (!bridge::hal::isValidDigitalOutputPin(pin)) continue;
 void setPinRuntimeModeForSafety(uint8_t pin,
                                 bridge::hal::SafetyPinState state) {
   if (!isValidDigitalPin(pin)) return;
-if ((state == bridge::hal::SafetyPinState::SAFE_PIN_LOW ||
+  if ((state == bridge::hal::SafetyPinState::SAFE_PIN_LOW ||
        state == bridge::hal::SafetyPinState::SAFE_PIN_HIGH) &&
-      !isValidDigitalOutputPin(pin)) return;
+      !isValidDigitalOutputPin(pin))
+    return;
   switch (state) {
     case bridge::hal::SafetyPinState::SAFE_PIN_LOW:
       g_pin_runtime_modes.set(pin, PinRuntimeMode::kOutputLow);
@@ -291,8 +291,8 @@ class GpioRpcService final
   pw::Status AnalogRead(const rpc_pb_PinRead& request,
                         rpc_pb_AnalogReadResponse& response) {
     if (!isValidDigitalPin(request.pin)) return pw::Status::InvalidArgument();
-    pw::analog::ArduinoAnalogInput input(
-        static_cast<uint8_t>(request.pin), bridge::config::ADC_MAX_SAMPLE);
+    pw::analog::ArduinoAnalogInput input(static_cast<uint8_t>(request.pin),
+                                         bridge::config::ADC_MAX_SAMPLE);
     const auto sample =
         input.TryReadUntil(pw::chrono::SystemClock::time_point::max());
     if (sample.ok()) response.value = static_cast<uint32_t>(sample.value());
@@ -393,7 +393,7 @@ class SpiRpcService final
   pw::Status Transfer(const rpc_pb_SpiTransfer& request,
                       rpc_pb_SpiTransferResponse& response) {
     const size_t len = std::min(static_cast<size_t>(request.data.size),
-                                 sizeof(response.data.bytes));
+                                sizeof(response.data.bytes));
     std::copy_n(request.data.bytes, len, response.data.bytes);
     const pw::Status status =
         SPIService.transfer(pw::span<uint8_t>(response.data.bytes, len));
@@ -504,8 +504,8 @@ void BridgeClass::_initObservers() {
 BridgeClass::BridgeClass(Stream& stream)
     : _stream(&stream),
       _arduino_stream(stream),
-      _hdlc_decoder(pw::ByteSpan(_hdlc_rx_storage.data(),
-                                 _hdlc_rx_storage.size())),
+      _hdlc_decoder(
+          pw::ByteSpan(_hdlc_rx_storage.data(), _hdlc_rx_storage.size())),
       _aead_rpc_channel_output(*this),
       _rpc_channel(pw::rpc::Channel::Create<1>(&_aead_rpc_channel_output)),
       _rpc_client(pw::span<pw::rpc::Channel>(&_rpc_channel, 1)),
@@ -533,7 +533,7 @@ BridgeClass::BridgeClass(Stream& stream)
       _handshake_timer([this](pw::chrono::SystemClock::time_point) {
         this->_onHandshakeTimeout();
       }) {
-bridge::hal::installPanicHook(BridgePanicHook);
+  bridge::hal::installPanicHook(BridgePanicHook);
 }
 
 BridgeClass::BridgeClass(HardwareSerial& serial)
@@ -581,6 +581,9 @@ BridgeClass::~BridgeClass() {
 
 pw::Status BridgeClass::AeadRpcChannelOutput::Send(pw::ConstByteSpan packet) {
   if (bridge_._stream == nullptr) return pw::Status::Unavailable();
+  if (!bridge_._hasFlag(FLAG_TX_ENABLED)) {
+    return pw::Status::FailedPrecondition();
+  }
 
   if (bridge_._rpc_plaintext_response || bridge_._shared_secret.empty()) {
     const pw::Status status = pw::hdlc::RpcChannelOutput::Send(packet);
@@ -601,8 +604,7 @@ pw::Status BridgeClass::AeadRpcChannelOutput::Send(pw::ConstByteSpan packet) {
   // ciphertext copy is retained in BridgeClass SRAM.
   const auto plaintext = pw::span<const uint8_t>(
       reinterpret_cast<const uint8_t*>(packet.data()), packet.size());
-  if (!bridge_._writeEncryptedHdlcFrame(rpc::RPC_HDLC_ADDRESS_RPC,
-                                         plaintext)) {
+  if (!bridge_._writeEncryptedHdlcFrame(rpc::RPC_HDLC_ADDRESS_RPC, plaintext)) {
     return pw::Status::Unavailable();
   }
   g_metric_tx_frames.Increment();
@@ -680,8 +682,7 @@ void BridgeClass::begin(uint32_t baudrate, const char* secret) {
     if (secret_length > _shared_secret.capacity()) {
       secret_too_long = true;
     } else {
-      const uint8_t* const data_ptr =
-          reinterpret_cast<const uint8_t*>(secret);
+      const uint8_t* const data_ptr = reinterpret_cast<const uint8_t*>(secret);
       _shared_secret.assign(data_ptr, data_ptr + secret_length);
     }
   }
@@ -757,15 +758,13 @@ void BridgeClass::_watchdogTask() {
   }
 }
 
-pw::ByteSpan BridgeClass::_mutableHdlcFrameData(
-    const pw::hdlc::Frame& frame) {
+pw::ByteSpan BridgeClass::_mutableHdlcFrameData(const pw::hdlc::Frame& frame) {
   // This helper is only used with Frames returned by _hdlc_decoder.Process(),
   // so frame.data() points into this instance's mutable receive storage.
   const pw::ConstByteSpan frame_data = frame.data();
   const uintptr_t storage_begin =
       reinterpret_cast<uintptr_t>(_hdlc_rx_storage.data());
-  const uintptr_t frame_begin =
-      reinterpret_cast<uintptr_t>(frame_data.data());
+  const uintptr_t frame_begin = reinterpret_cast<uintptr_t>(frame_data.data());
   PW_ASSERT(frame_begin >= storage_begin);
   const uintptr_t frame_offset = frame_begin - storage_begin;
   PW_ASSERT(frame_offset <= _hdlc_rx_storage.size());
@@ -830,11 +829,10 @@ void BridgeClass::_handleReceivedHdlcFrame(const pw::hdlc::Frame& frame) {
   g_metric_rx_frames.Increment();
   const uint64_t addr = frame.address();
   const auto raw_data = pw::span<const uint8_t>(
-      reinterpret_cast<const uint8_t*>(frame_data.data()),
-      frame_data.size());
-  const auto mutable_raw_data = pw::span<uint8_t>(
-      reinterpret_cast<uint8_t*>(mutable_frame_data.data()),
-      mutable_frame_data.size());
+      reinterpret_cast<const uint8_t*>(frame_data.data()), frame_data.size());
+  const auto mutable_raw_data =
+      pw::span<uint8_t>(reinterpret_cast<uint8_t*>(mutable_frame_data.data()),
+                        mutable_frame_data.size());
   pw::span<const uint8_t> data = raw_data;
   pw::span<uint8_t> plaintext;
   pw::Result<pw::rpc::PacketMeta> meta_result = pw::Status::DataLoss();
@@ -938,8 +936,8 @@ bool BridgeClass::_writeHdlcFrame(uint64_t address,
   return ok;
 }
 
-bool BridgeClass::_writeEncryptedHdlcFrame(
-    uint64_t address, pw::span<const uint8_t> data) {
+bool BridgeClass::_writeEncryptedHdlcFrame(uint64_t address,
+                                           pw::span<const uint8_t> data) {
   constexpr size_t kAeadOverhead =
       rpc::RPC_AEAD_COUNTER_SIZE + rpc::RPC_AEAD_TAG_SIZE;
   if (!_session_keys_ready || address > UINT8_MAX ||
@@ -955,8 +953,7 @@ bool BridgeClass::_writeEncryptedHdlcFrame(
   const uint64_t counter = ++_tx_aead_counter;
   aad[0] = static_cast<uint8_t>(address);
   pw::bytes::CopyInOrder(pw::endian::big, counter, nonce.data() + 4U);
-  std::copy_n(nonce.data() + 4U, rpc::RPC_AEAD_COUNTER_SIZE,
-              aad.data() + 1U);
+  std::copy_n(nonce.data() + 4U, rpc::RPC_AEAD_COUNTER_SIZE, aad.data() + 1U);
 
   // AEAD emits bounded chunks into Pigweed's upstream HDLC encoder. This
   // preserves the authenticated wire envelope without a frame-sized stack copy.
@@ -964,17 +961,23 @@ bool BridgeClass::_writeEncryptedHdlcFrame(
   const auto write_chunk = [&encoder](pw::span<const uint8_t> chunk) {
     return encoder.WriteData(pw::as_bytes(chunk)).ok();
   };
-  bool ok = encoder.StartUnnumberedFrame(address).ok() &&
-            write_chunk(pw::span<const uint8_t>(
-                aad.data() + 1U, rpc::RPC_AEAD_COUNTER_SIZE));
+  const bool frame_started = encoder.StartUnnumberedFrame(address).ok();
+  bool ok = frame_started && write_chunk(pw::span<const uint8_t>(
+                                 aad.data() + 1U, rpc::RPC_AEAD_COUNTER_SIZE));
   ok = ok && rpc::security::aead_encrypt_chunked(
                  pw::span<const uint8_t>(
                      _session_aead_keys.data() + rpc::RPC_AEAD_KEY_SIZE,
                      rpc::RPC_AEAD_KEY_SIZE),
-                 pw::span<const uint8_t>(nonce),
-                 pw::span<const uint8_t>(aad), data,
-                 rpc::security::AeadOutputSink(write_chunk));
-  ok = ok && encoder.FinishFrame().ok();
+                 pw::span<const uint8_t>(nonce), pw::span<const uint8_t>(aad),
+                 data, rpc::security::AeadOutputSink(write_chunk));
+  if (ok) {
+    ok = encoder.FinishFrame().ok();
+  } else if (frame_started) {
+    // Emit a raw terminating HDLC flag without a valid FCS so the next
+    // frame's leading flag is not absorbed into this failed transmission.
+    constexpr std::byte kAbortFlag = std::byte{0x7E};
+    (void)_arduino_stream.Write(pw::ConstByteSpan(&kAbortFlag, 1U));
+  }
   rpc::security::secure_zero(pw::span<uint8_t>(nonce));
   rpc::security::secure_zero(pw::span<uint8_t>(aad));
   return ok;
@@ -1001,13 +1004,11 @@ bool BridgeClass::_decryptHdlcFrame(uint64_t address,
   std::array<uint8_t, rpc::RPC_AEAD_NONCE_SIZE> nonce{};
   std::array<uint8_t, 1U + rpc::RPC_AEAD_COUNTER_SIZE> aad{};
   aad[0] = static_cast<uint8_t>(address);
-  std::copy_n(envelope.data(), rpc::RPC_AEAD_COUNTER_SIZE,
-                nonce.begin() + 4U);
+  std::copy_n(envelope.data(), rpc::RPC_AEAD_COUNTER_SIZE, nonce.begin() + 4U);
   std::copy_n(envelope.data(), rpc::RPC_AEAD_COUNTER_SIZE, aad.begin() + 1U);
 
   const size_t ciphertext_size = envelope.size() - overhead;
-  uint8_t* const ciphertext =
-      envelope.data() + rpc::RPC_AEAD_COUNTER_SIZE;
+  uint8_t* const ciphertext = envelope.data() + rpc::RPC_AEAD_COUNTER_SIZE;
   const uint8_t* const tag = ciphertext + ciphertext_size;
   // The mutable span originates from BridgeClass's HDLC receive storage.
   // wolfCrypt authenticates the ciphertext before overwriting it with
@@ -1036,7 +1037,8 @@ void BridgeClass::_clearLinkSession() {
   FileSystemClass::_resetUpload();
 #endif
   _pin_stream_writer = {};
-  rpc::security::secure_zero(pw::span<uint8_t>(_session_aead_keys.data(), _session_aead_keys.size()));
+  rpc::security::secure_zero(
+      pw::span<uint8_t>(_session_aead_keys.data(), _session_aead_keys.size()));
   _tx_aead_counter = 0;
   _rx_aead_counter = 0;
   _session_keys_ready = false;
@@ -1044,14 +1046,14 @@ void BridgeClass::_clearLinkSession() {
 }
 
 void BridgeClass::_emitStackWatermarkLog() {
-if (!isSynchronized() || !isRpcTxReady()) return;
+  if (!isSynchronized() || !isRpcTxReady()) return;
   const auto wm = bridge::hal::getStackWatermark();
   if (wm.budget_bytes == 0U || wm.used_bytes == _last_reported_stack_used) {
     return;
   }
   _last_reported_stack_used = wm.used_bytes;
   g_metric_stack_used_bytes.Set(wm.used_bytes);
-PW_LOG_INFO("MCU_STACK_WATERMARK used=%u budget=%u",
+  PW_LOG_INFO("MCU_STACK_WATERMARK used=%u budget=%u",
               static_cast<unsigned>(wm.used_bytes),
               static_cast<unsigned>(wm.budget_bytes));
 }
@@ -1068,8 +1070,7 @@ bool BridgeClass::awaitSynchronization(uint32_t timeout_ms,
   const uint32_t step_ms = poll_delay_ms > 1U ? poll_delay_ms : 1U;
   do {
     process();
-    if (isSynchronized() ||
-        bridge::hal::nowMillis() - start_ms >= timeout_ms) {
+    if (isSynchronized() || bridge::hal::nowMillis() - start_ms >= timeout_ms) {
       break;
     }
     bridge::hal::delayMilliseconds(step_ms);
@@ -1160,8 +1161,8 @@ void BridgeClass::_handleSetBaudrate(const rpc_pb_SetBaudratePacket& msg) {
 void BridgeClass::_handleEnterBootloader(const rpc_pb_EnterBootloader& msg) {
   if (msg.magic == rpc::RPC_BOOTLOADER_MAGIC) {
     _fsm.receive(bridge::fsm::Event::kEnterBootloader);
-    _bootloader_timer.InvokeAfter(MillisecondsToSystemClockDuration(
-        bridge::config::BOOTLOADER_DELAY_MS));
+    _bootloader_timer.InvokeAfter(
+        MillisecondsToSystemClockDuration(bridge::config::BOOTLOADER_DELAY_MS));
   }
 }
 
@@ -1180,7 +1181,7 @@ pw::Status BridgeClass::_handleSetPinMode(const rpc_pb_PinMode& m) {
       return input.Enable();
     }
     case rpc_pb_PinModeType_PIN_OUTPUT: {
-if (!isValidDigitalOutputPin(m.pin)) return pw::Status::InvalidArgument();
+      if (!isValidDigitalOutputPin(m.pin)) return pw::Status::InvalidArgument();
       const PinRuntimeMode previous_mode = g_pin_runtime_modes.get(pin);
       const bool initial_active =
           previous_mode == PinRuntimeMode::kInputPullup ||
@@ -1190,7 +1191,7 @@ if (!isValidDigitalOutputPin(m.pin)) return pw::Status::InvalidArgument();
           pin, initial_active ? pw::digital_io::State::kActive
                               : pw::digital_io::State::kInactive);
       g_pin_runtime_modes.set(pin, initial_active ? PinRuntimeMode::kOutputHigh
-                                                : PinRuntimeMode::kOutputLow);
+                                                  : PinRuntimeMode::kOutputLow);
       return output.Enable();
     }
     default:
@@ -1205,20 +1206,21 @@ pw::Status BridgeClass::_handleDigitalWrite(const rpc_pb_DigitalWrite& m) {
   pw::digital_io::ArduinoDigitalOut output(
       pin, active ? pw::digital_io::State::kActive
                   : pw::digital_io::State::kInactive);
-  g_pin_runtime_modes.set(pin, active ? PinRuntimeMode::kOutputHigh : PinRuntimeMode::kOutputLow);
+  g_pin_runtime_modes.set(
+      pin, active ? PinRuntimeMode::kOutputHigh : PinRuntimeMode::kOutputLow);
   return output.Enable();
 }
 
 pw::Status BridgeClass::_handleAnalogWrite(const rpc_pb_AnalogWrite& m) {
   if (!isValidDigitalOutputPin(m.pin)) return pw::Status::InvalidArgument();
   const uint8_t pin = static_cast<uint8_t>(m.pin);
-  const uint32_t bounded_duty =
-      m.value > 255U ? 255U : m.value;
+  const uint32_t bounded_duty = m.value > 255U ? 255U : m.value;
   const uint8_t duty = static_cast<uint8_t>(bounded_duty);
   // Pigweed pw_analog models ADC inputs only; Arduino PWM remains the
   // platform-owned output peripheral until an upstream PWM API exists.
   bridge::hal::writePwm(pin, duty);
-  g_pin_runtime_modes.set(pin, duty == 0U ? PinRuntimeMode::kPwmLow : PinRuntimeMode::kPwmHigh);
+  g_pin_runtime_modes.set(
+      pin, duty == 0U ? PinRuntimeMode::kPwmLow : PinRuntimeMode::kPwmHigh);
   return pw::OkStatus();
 }
 
@@ -1236,11 +1238,10 @@ void BridgeClass::_handlePinSubscribe(
     return;
   }
 
-  auto it = std::find_if(
-      _pin_subscriptions.begin(), _pin_subscriptions.end(),
-      [&m](const PinSubscription& subscription) {
-        return subscription.pin == m.pin;
-      });
+  auto it = std::find_if(_pin_subscriptions.begin(), _pin_subscriptions.end(),
+                         [&m](const PinSubscription& subscription) {
+                           return subscription.pin == m.pin;
+                         });
   if (!m.enabled) {
     if (it != _pin_subscriptions.end()) _pin_subscriptions.erase(it);
   } else {
@@ -1262,8 +1263,8 @@ void BridgeClass::_handlePinSubscribe(
           pin, m.mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP);
       (void)input.Enable();
       g_pin_runtime_modes.set(pin, m.mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP
-                                     ? PinRuntimeMode::kInputPullup
-                                     : PinRuntimeMode::kInput);
+                                       ? PinRuntimeMode::kInputPullup
+                                       : PinRuntimeMode::kInput);
     }
     it->mode = static_cast<uint8_t>(m.mode);
     it->interval_ms = static_cast<uint16_t>(m.interval_ms);
@@ -1325,7 +1326,8 @@ void BridgeClass::_handleLinkSync(const rpc_pb_LinkSync& request,
         response_tag_ok && rpc::security::derive_session_keys(
                                pw::span<const uint8_t>(_shared_secret),
                                host_nonce, pw::span<const uint8_t>(mcu_nonce),
-                               pw::span<uint8_t>(_session_aead_keys.data(), _session_aead_keys.size()));
+                               pw::span<uint8_t>(_session_aead_keys.data(),
+                                                 _session_aead_keys.size()));
     if (!session_keys_ok) {
       _clearLinkSession();
       _fsm.receive(bridge::fsm::Event::kHandshakeFailed);
@@ -1371,16 +1373,15 @@ void BridgeClass::_subscriptionTask() {
                 ? 1U
                 : 0U;
     } else {
-      pw::analog::ArduinoAnalogInput input(
-          sub.pin, bridge::config::ADC_MAX_SAMPLE);
+      pw::analog::ArduinoAnalogInput input(sub.pin,
+                                           bridge::config::ADC_MAX_SAMPLE);
       const auto sample =
           input.TryReadUntil(pw::chrono::SystemClock::time_point::max());
       val = sample.ok() ? static_cast<uint16_t>(sample.value()) : 0U;
     }
-    const uint16_t diff =
-        (val > sub.last_value)
-            ? static_cast<uint16_t>(val - sub.last_value)
-            : static_cast<uint16_t>(sub.last_value - val);
+    const uint16_t diff = (val > sub.last_value)
+                              ? static_cast<uint16_t>(val - sub.last_value)
+                              : static_cast<uint16_t>(sub.last_value - val);
     if (diff >= sub.hysteresis || sub.last_report_ms == 0) {
       sub.last_value = val;
       sub.last_report_ms = now;

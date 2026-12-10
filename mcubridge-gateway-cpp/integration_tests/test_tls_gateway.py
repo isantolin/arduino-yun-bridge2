@@ -225,6 +225,18 @@ class Certificates:
         self.wrong_eku_cert, self.wrong_eku_key = self._issue(
             "wrong-eku", "URI:spiffe://mcubridge/device/device-02", "serverAuth"
         )
+        self.ca_leaf_cert, self.ca_leaf_key = self._issue(
+            "ca-leaf",
+            "URI:spiffe://mcubridge/device/ca-leaf",
+            "clientAuth",
+            basic_constraints="basicConstraints=critical,CA:TRUE",
+        )
+        self.wrong_ku_cert, self.wrong_ku_key = self._issue(
+            "wrong-ku",
+            "URI:spiffe://mcubridge/device/wrong-ku",
+            "clientAuth",
+            key_usage="keyUsage=critical,keyEncipherment",
+        )
         other = root / "other-ca"
         other.mkdir()
         other_key = other / "ca.key"
@@ -268,6 +280,8 @@ class Certificates:
         ca_cert: Path | None = None,
         ca_key: Path | None = None,
         serial_dir: Path | None = None,
+        basic_constraints: str = "basicConstraints=critical,CA:FALSE",
+        key_usage: str = "keyUsage=critical,digitalSignature,keyEncipherment",
     ) -> tuple[Path, Path]:
         key = self.root / f"{name}.key"
         csr = self.root / f"{name}.csr"
@@ -288,8 +302,8 @@ class Certificates:
             f"/CN={name}",
         )
         lines = [
-            "basicConstraints=critical,CA:FALSE",
-            "keyUsage=critical,digitalSignature,keyEncipherment",
+            basic_constraints,
+            key_usage,
             f"extendedKeyUsage={eku}",
         ]
         if san is not None:
@@ -477,6 +491,29 @@ class GatewayTlsIdentityTests(unittest.TestCase):
 
     def test_wrong_extended_key_usage_is_rejected(self) -> None:
         self.assert_tls_handshake_rejected(self.certs.wrong_eku_cert, self.certs.wrong_eku_key)
+
+    def _assert_peer_rejected(self, cert: Path, key: Path) -> None:
+        client: ssl.SSLSocket | None = None
+        try:
+            client = self.gateway.connect(cert, key)
+        except (ssl.SSLError, OSError):
+            client = None
+        if client is not None:
+            try:
+                received = client.recv(1)
+            except (ssl.SSLError, OSError):
+                received = b""
+            finally:
+                client.close()
+            assert received == b""
+        self.gateway.wait_for("event=client_rejected ")
+        assert "event=session_open" not in self.gateway.logs()
+
+    def test_ca_basic_constraints_leaf_certificate_is_rejected(self) -> None:
+        self._assert_peer_rejected(self.certs.ca_leaf_cert, self.certs.ca_leaf_key)
+
+    def test_wrong_key_usage_leaf_certificate_is_rejected(self) -> None:
+        self._assert_peer_rejected(self.certs.wrong_ku_cert, self.certs.wrong_ku_key)
 
     def test_certificate_without_uri_san_is_rejected(self) -> None:
         client = self.gateway.connect(self.certs.no_san_cert, self.certs.no_san_key)

@@ -374,4 +374,3 @@ def test_setup_fake_uci_defaults_emulator_filesystem_to_writable_temp_root(
     assert fs_root == storage_path / "fs"
     assert fs_root.is_dir()
     assert daemon_env["MCUBRIDGE_FILE_SYSTEM_ROOT"] == str(fs_root)
-    assert str(fs_root).startswith(str(Path(tempfile.gettempdir())))

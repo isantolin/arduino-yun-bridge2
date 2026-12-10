@@ -136,6 +136,21 @@ def start_qemu_emulator(
     return emu, pty_path
 
 
+def capture_boot_uart_output(pty_path: str, log_dir: Path | None) -> bytes:
+    """Drain the pre-daemon UART0 banner and persist it for failed-handshake diagnosis."""
+    boot_output = drain_pty_nonblocking(pty_path, timeout=1.0)[-4096:]
+    if log_dir is not None:
+        log_dir.mkdir(parents=True, exist_ok=True)
+        (log_dir / "boot_uart0.bin").write_bytes(boot_output)
+        try:
+            boot_text = boot_output.decode("utf-8")
+        except UnicodeDecodeError:
+            boot_text = None
+        if boot_text is not None:
+            (log_dir / "boot_uart0.txt").write_text(boot_text, encoding="utf-8")
+    return boot_output
+
+
 def run_qemu_emulation(
     flash_image: Path,
     test_scripts: list[Path],
@@ -160,7 +175,7 @@ def run_qemu_emulation(
             log_dir = Path(metrics_dir)
 
     def _drain_boot_log(pty_path: str) -> None:
-        boot_output = drain_pty_nonblocking(pty_path, timeout=1.0)[-4096:]
+        boot_output = capture_boot_uart_output(pty_path, log_dir)
         try:
             boot_text: str | None = boot_output.decode("utf-8")
         except UnicodeDecodeError:

@@ -493,6 +493,11 @@ class SerialTransport:
             logger.error("Failed to close serial port", context=context, error=str(exc))
 
     async def toggle_dtr(self) -> None:
+        # POSIX PTYs used by pw_emu do not expose modem-control lines. Avoid
+        # issuing TIOCMSET against /dev/pts/*; physical UARTs retain the reset pulse.
+        if self.config.serial_port.startswith("/dev/pts/"):
+            logger.debug("Skipping DTR pulse for pseudo-terminal", port=self.config.serial_port)
+            return
         try:
             if self.serial:
 

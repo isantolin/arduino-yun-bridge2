@@ -99,9 +99,36 @@ def start_qemu_emulator(
     if qemu_bin is None:
         raise PwEmuError("Espressif qemu-system-xtensa executable with esp32s3 support not found")
 
+    import hashlib
+
     drive_arg = build_esp32s3_drive_arg(flash_image, wdir=wdir)
     emu = Emulator(wdir, config_path=PW_EMU_CONFIG_PATH)
-    logger.info("Starting QEMU via pw_emu", target=target, flash_image=str(flash_image), uart_channel=QEMU_UART_CHANNEL)
+    try:
+        qemu_version = subprocess.run(
+            [qemu_bin, "--version"], capture_output=True, text=True, timeout=5.0, check=False
+        ).stdout.strip()
+        machine_help = subprocess.run(
+            [qemu_bin, "-machine", "help"], capture_output=True, text=True, timeout=5.0, check=False
+        ).stdout
+        flash_size = flash_image.stat().st_size
+        flash_sha256 = hashlib.sha256(flash_image.read_bytes()).hexdigest()
+    except (OSError, subprocess.SubprocessError) as exc:
+        qemu_version = f"diagnostic query failed: {exc}"
+        machine_help = ""
+        flash_size = flash_image.stat().st_size if flash_image.is_file() else None
+        flash_sha256 = "unavailable"
+    logger.info(
+        "Starting QEMU via pw_emu",
+        target=target,
+        qemu_binary=qemu_bin,
+        qemu_version=qemu_version,
+        machine_supported="esp32s3" in machine_help,
+        flash_image=str(flash_image),
+        flash_size=flash_size,
+        flash_sha256=flash_sha256,
+        uart_channel=QEMU_UART_CHANNEL,
+        pw_emu_config=str(PW_EMU_CONFIG_PATH),
+    )
     # Preserve QEMU's guest-side diagnostics in the same temporary workspace
     # that pw_emu later copies into the CI execution artifact. This captures
     # illegal/unimplemented guest operations even when the firmware never
@@ -117,7 +144,7 @@ def start_qemu_emulator(
         "-global driver=esp32s3.gpio,property=strap_mode,value=0x04 "
         # Include target assembly and reset-state diagnostics so a boot-time
         # Xtensa exception can be traced to the guest instruction that preceded it.
-        f"-D {shlex.quote(str(qemu_log))} -d in_asm,cpu_reset,guest_errors,unimp"
+        f"-D {shlex.quote(str(qemu_log))} -d in_asm,cpu_reset,guest_errors,unimp,int"
     )
 
     # Pass file=None so QemuLauncher boots from MTD flash, paused (-S) until QMP resolves the PTY.
@@ -132,7 +159,14 @@ def start_qemu_emulator(
         stop_qemu_emulator(emu)
         raise
 
-    logger.info("pw_emu QEMU UART PTY ready", channel=QEMU_UART_CHANNEL, pty=pty_path)
+    logger.info(
+        "pw_emu QEMU UART PTY ready",
+        channel=QEMU_UART_CHANNEL,
+        pty=pty_path,
+        qemu_trace=str(qemu_log),
+        qemu_trace_exists=qemu_log.is_file(),
+        qemu_trace_size=qemu_log.stat().st_size if qemu_log.is_file() else 0,
+    )
     return emu, pty_path
 
 

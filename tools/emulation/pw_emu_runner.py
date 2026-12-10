@@ -352,14 +352,26 @@ def _write_session_diagnostics(
                 status = {"read_error": str(exc)}
         workspace_files = []
         if wdir.exists():
+            artifact_root = log_dir / f"{profile.engine_name}_pw_emu_workspace"
             for path in sorted(wdir.rglob("*")):
                 if path.is_file():
                     try:
-                        workspace_files.append(
-                            {"path": str(path.relative_to(wdir)), "size": path.stat().st_size}
+                        relative = path.relative_to(wdir)
+                        size = path.stat().st_size
+                        workspace_files.append({"path": str(relative), "size": size})
+                        # Preserve emulator-generated logs, configs, traces, and
+                        # small diagnostic dumps before the temporary workspace is removed.
+                        if size <= 50 * 1024 * 1024:
+                            target = artifact_root / relative
+                            target.parent.mkdir(parents=True, exist_ok=True)
+                            shutil.copy2(path, target)
+                    except OSError as exc:
+                        logger.warning(
+                            "Could not preserve pw_emu workspace file",
+                            engine=profile.engine_name,
+                            path=str(path),
+                            error=str(exc),
                         )
-                    except OSError:
-                        continue
         try:
             digest = hashlib.sha256(firmware_path.read_bytes()).hexdigest()
             firmware_size = firmware_path.stat().st_size

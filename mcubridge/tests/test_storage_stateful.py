@@ -146,3 +146,14 @@ def test_lmdb_deque_disk_state_machine() -> None:
 def test_lmdb_deque_memory_state_machine() -> None:
     """Run stateful property tests for in-memory LmdbDeque."""
     run_state_machine_as_test(LmdbDequeMemoryStateMachine)
+
+    
+def test_lmdb_deque_keeps_zero_length_when_environment_cannot_open(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("mcubridge.state.storage._open_lmdb_env", lambda *_args, **_kwargs: (None, None))
+
+    deque = LmdbDeque(str(tmp_path / "unavailable.db"))
+
+    assert len(deque) == 0

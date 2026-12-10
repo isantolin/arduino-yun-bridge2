@@ -541,6 +541,12 @@ class SerialTransport:
                     ser.read_until, protocol.FRAME_DELIMITER, protocol.MAX_SERIAL_FRAME_BYTES
                 )
                 if packet_with_sep:
+                    if os.environ.get("QEMU_METRICS_DIR"):
+                        logger.debug(
+                            "QEMU UART0 received serial bytes",
+                            byte_count=len(packet_with_sep),
+                            terminated_by_hdlc_flag=packet_with_sep.endswith(protocol.FRAME_DELIMITER),
+                        )
                     await self.feed_data(packet_with_sep)
             except (OSError, RuntimeError, ValueError, TypeError) as exc:
                 if self.stop_event.is_set():
@@ -670,6 +676,13 @@ class SerialTransport:
         self.state.metrics.serial_bytes_received += len(frame.raw_encoded)
         self.state.metrics.serial_frames_received += 1
         frame_data = frame.data
+        if os.environ.get("QEMU_METRICS_DIR"):
+            logger.debug(
+                "QEMU UART0 decoded HDLC frame",
+                address=frame.address,
+                payload_bytes=len(frame_data),
+                frame_count=self.state.metrics.serial_frames_received,
+            )
 
         if self.config.serial_shared_secret:
             cipher = self.state.link_cipher

@@ -253,8 +253,7 @@ def setup_fake_uci(
         uci_config[f"cloud_allow_{auth_field.name}"] = "1"
     if spool_path is not None:
         uci_config["cloud_spool_dir"] = str(spool_path)
-    if emulator_fs_root is not None:
-        uci_config["file_system_root"] = str(emulator_fs_root)
+    uci_config["file_system_root"] = str(emulator_fs_root)
     write_fake_uci_module(fake_uci_dir, uci_config, label=label)
 
     daemon_env = dict(os.environ)
@@ -288,8 +287,7 @@ def setup_fake_uci(
         daemon_env["MCUBRIDGE_STATUS_FILE"] = str(status_file)
     if spool_path is not None:
         daemon_env["MCUBRIDGE_CLOUD_SPOOL_DIR"] = str(spool_path)
-    if emulator_fs_root is not None:
-        daemon_env["MCUBRIDGE_FILE_SYSTEM_ROOT"] = str(emulator_fs_root)
+    daemon_env["MCUBRIDGE_FILE_SYSTEM_ROOT"] = str(emulator_fs_root)
     if token_database is not None:
         token_db_path = Path(token_database)
         if token_db_path.is_file():

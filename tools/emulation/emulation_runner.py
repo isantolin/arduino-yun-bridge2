@@ -177,9 +177,9 @@ def prepare_emulator_fs(fs_root: Path) -> None:
 def resolve_firmware_token_database(firmware_path: Path) -> Path | None:
     """Resolve the Pigweed pw_tokenizer database accompanying a firmware artifact.
 
-    Prefers the extracted ``tokens.csv`` sibling emitted by ``compile_firmware.sh``
-    and falls back to an ELF binary (which ``pw_tokenizer.detokenize.Detokenizer``
-    parses directly).
+    Prefers the extracted ``tokens.csv`` sibling exported alongside Bazel
+    firmware outputs and falls back to an ELF binary (which
+    ``pw_tokenizer.detokenize.Detokenizer`` parses directly).
     """
     tokens_csv = firmware_path.with_name("tokens.csv")
     if tokens_csv.is_file() and tokens_csv.stat().st_size > 0:

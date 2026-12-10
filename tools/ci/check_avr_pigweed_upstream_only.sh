@@ -154,7 +154,6 @@ grep -Fq 'build:avr_target --cxxopt=-std=gnu++20' "${PORT_ROOT}/.bazelrc" || {
 # concrete AVR clock implementation. This allows the same timer backend to
 # pair with the deterministic host clock in Bridge tests.
 PORT_CHRONO_BUILD="${PORT_ROOT}/pw_chrono_mcu/BUILD.bazel"
-TOOLCHAIN_SCRIPT="${ROOT_DIR}/tools/ci/arduino_toolchains.sh"
 PORT_CLOCK_CONFIG="${PORT_ROOT}/pw_chrono_mcu/public_overrides/pw_chrono_backend/system_clock_config.h"
 [[ -f "${PORT_CLOCK_CONFIG}" ]] || {
   echo "ERROR: shared MCU SystemClock configuration is missing from the AVR port." >&2
@@ -169,30 +168,30 @@ grep -Fq '@avr_pigweed_port//pw_chrono_mcu:pw_chrono_mcu_system_clock_arduino' "
   echo "ERROR: Bridge does not consume the port-owned Arduino SystemClock backend." >&2
   exit 1
 }
-grep -Fq 'pw_chrono_mcu/public_overrides"' "${TOOLCHAIN_SCRIPT}" || {
-  echo "ERROR: Arduino toolchain does not include the canonical MCU clock configuration." >&2
-  exit 1
-}
-if grep -E 'pw_chrono_avr/public|tools/pw_chrono_arduino' "${TOOLCHAIN_SCRIPT}"; then
-  echo "ERROR: Arduino toolchain still references a duplicate SystemClock configuration." >&2
-  exit 1
-fi
 if grep -A8 -F 'name = "pw_chrono_cooperative_system_timer"' "${PORT_CHRONO_BUILD}" | grep -Fq '//pw_chrono_avr:pw_chrono_avr_system_clock'; then
   echo "ERROR: cooperative timer is coupled to a concrete AVR clock backend." >&2
   exit 1
 fi
-grep -Fq 'pw_chrono_mcu/src/system_timer.cpp' "${TOOLCHAIN_SCRIPT}" || {
-  echo "ERROR: Arduino toolchain does not compile the port-owned cooperative timer source." >&2
-  exit 1
-}
-if grep -Fq 'pw_chrono_avr/src/system_timer.cpp' "${TOOLCHAIN_SCRIPT}"; then
-  echo "ERROR: Arduino toolchain still references the obsolete AVR timer source path." >&2
+
+for legacy_script in \
+  "${ROOT_DIR}/tools/ci/arduino_toolchains.sh" \
+  "${ROOT_DIR}/tools/ci/compile_firmware.sh" \
+  "${ROOT_DIR}/tools/ci/ci_arduino.sh"; do
+  [[ ! -e "${legacy_script}" ]] || {
+    echo "ERROR: duplicate non-Bazel Arduino build script remains: ${legacy_script}" >&2
+    exit 1
+  }
+done
+if grep -R -n -F 'pw_peripheral_backends/' "${ROOT_DIR}/mcubridge-library-arduino/src"; then
+  echo "ERROR: legacy pw_peripheral_backends staging include hack remains in Bridge sources." >&2
   exit 1
 fi
-grep -Fq 'pw_chrono_mcu/public_overrides_timer' "${TOOLCHAIN_SCRIPT}" || {
-  echo "ERROR: Arduino toolchain omits the cooperative timer backend include tree." >&2
-  exit 1
-}
+for required_target in 'name = "avr_examples"' 'name = "esp32s3_examples"'; do
+  grep -Fq "${required_target}" "${BRIDGE_BUILD}" || {
+    echo "ERROR: Bridge Bazel build does not expose canonical example target (${required_target})." >&2
+    exit 1
+  }
+done
 
 grep -Fq '@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer' "${BRIDGE_BUILD}" || {
   echo "ERROR: Bridge does not consume the port's canonical cooperative timer target." >&2
@@ -266,8 +265,6 @@ if grep -n -E 'ETL|etl|Embedded_Template_Library|@etl' \
     "${ROOT_DIR}/MODULE.bazel" \
     "${ROOT_DIR}/mcubridge-library-arduino/BUILD.bazel" \
     "${ROOT_DIR}/mcubridge-library-arduino/library.properties" \
-    "${ROOT_DIR}/tools/ci/compile_firmware.sh" \
-    "${ROOT_DIR}/tools/ci/arduino_toolchains.sh" \
     "${ROOT_DIR}/tools/ci/run_clang_tidy.sh" \
     "${ROOT_DIR}/mcubridge-library-arduino/tools/install.sh" \
     "${ROOT_DIR}/tools/protocol/templates/rpc_protocol.h.j2" \
@@ -332,7 +329,7 @@ if [[ -d "${ROOT_DIR}/tools/bazel/pigweed_patches" ]]; then
   echo "ERROR: redundant Bridge Pigweed patch directory remains." >&2
   exit 1
 fi
-if grep -R -n -E '@avr_pigweed_port_transfer|pw_transfer\.bzl|prepare_bridge_pigweed|third_party/pigweed' "${MODULE}" "${BRIDGE_BUILD}" "${ROOT_DIR}/.github/workflows/ci.yml" "${ROOT_DIR}/tools/ci/arduino_toolchains.sh"; then
+if grep -R -n -E '@avr_pigweed_port_transfer|pw_transfer\.bzl|prepare_bridge_pigweed|third_party/pigweed' "${MODULE}" "${BRIDGE_BUILD}" "${ROOT_DIR}/.github/workflows/ci.yml"; then
   echo "ERROR: legacy Pigweed checkout or generated transfer repository remains." >&2
   exit 1
 fi
@@ -426,7 +423,7 @@ fi
   exit 1
 }
 if grep -n -E 'arduino:samd|samd_toolchain_props|build_pigweed_archive_samd|PW_SAMD|bazel build --config=samd21.*bridge_lib|bazel cquery --config=samd21.*bridge_lib' \
-  "${TOOLCHAIN_SCRIPT}" "${ROOT_DIR}/tools/ci/compile_firmware.sh" "${ROOT_DIR}/tools/ci/ci_arduino.sh" "${ROOT_DIR}/.github/workflows/ci.yml"; then
+  "${ROOT_DIR}/.github/workflows/ci.yml" "${ROOT_DIR}/mcubridge-library-arduino/firmware.bzl" "${BRIDGE_BUILD}"; then
   echo "ERROR: active Arduino SAMD firmware build path remains." >&2
   exit 1
 fi

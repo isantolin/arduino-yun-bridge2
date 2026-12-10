@@ -47,6 +47,7 @@ from tools.boards import (
     BOARD_NANO_ESP32,
     BoardSpec,
 )
+from tools.ci.bazel_firmware import build_firmware_with_bazel
 from tools.emulation.emulation_runner import (
     CLOUD_HOST,
     CLOUD_PORT,
@@ -111,15 +112,13 @@ def resolve_node_metadata(board: BoardSpec, build_dir: Path) -> ArduinoCoreMetad
 
 
 def ensure_firmware_compiled(sketch_path: Path, fqbn: str, output_path: Path) -> Path:
-    """Compile firmware if missing using compile_firmware.sh."""
+    """Build firmware with Bazel if missing and stage the expected artifact."""
     if output_path.exists():
         return output_path
-    logger.info("Compiling firmware for target", fqbn=fqbn, sketch=sketch_path.name)
-    compile_script = repo_root / "tools" / "ci" / "compile_firmware.sh"
-    cmd = ["bash", str(compile_script), str(sketch_path), fqbn]
-    res = subprocess.run(cmd, check=False)
-    if res.returncode != 0 or not output_path.exists():
-        raise RuntimeError(f"Firmware compilation failed for {fqbn}")
+    logger.info("Building firmware with Bazel", fqbn=fqbn, sketch=sketch_path.name)
+    artifacts = build_firmware_with_bazel(sketch_path, fqbn, output_path.parent, repo_root=repo_root)
+    if artifacts is None or not output_path.exists():
+        raise RuntimeError(f"Bazel firmware build failed or unavailable for {fqbn}")
     return output_path
 
 

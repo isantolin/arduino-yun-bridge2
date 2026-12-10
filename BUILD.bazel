@@ -2,6 +2,7 @@ load(
     "@pigweed//pw_ide/bazel/compile_commands:pw_compile_commands_generator.bzl",
     "pw_compile_commands_generator",
 )
+load("//mcubridge-library-arduino:firmware.bzl", "bridge_esp32_flash_images")
 
 # ArduinoCore-ESP32's external Bazel package resolves @// to the consuming
 # workspace. Re-export the port-owned SDK config target at the Bridge root so
@@ -73,63 +74,26 @@ pw_compile_commands_generator(
     ],
 )
 
-# Build the production Bridge ELF into a Nano ESP32 ROM image and full flash
-# image. Reuse the board assets and esptool exported by the canonical port;
-# the image must contain the Bridge application, not the port's probe firmware.
-genrule(
-    name = "bridge_firmware_nano_esp32_image",
-    srcs = ["//mcubridge-library-arduino:bridge_firmware_nano_esp32"],
-    tools = ["@avr_pigweed_port//:esp32s3_esptool"],
-    outs = ["bridge_firmware_nano_esp32.bin"],
-    cmd = "$(location @avr_pigweed_port//:esp32s3_esptool) --chip esp32s3 elf2image --flash-mode dio --flash-freq 80m --flash-size 16MB -o $(RULEDIR)/bridge_firmware_nano_esp32.bin $(location //mcubridge-library-arduino:bridge_firmware_nano_esp32)",
+# Build the production and example Bridge ELFs into Nano ESP32 ROM and flash
+# images. Reuse the board assets and esptool exported by the canonical port;
+# the images contain the Bridge applications, not the port's probe firmware.
+bridge_esp32_flash_images(
+    elf_target = "//mcubridge-library-arduino:bridge_firmware_nano_esp32",
+    flash_name = "bridge_nano_esp32_flash_image",
+    image_name = "bridge_firmware_nano_esp32_image",
+    info_name = "bridge_firmware_nano_esp32_image_info",
 )
 
 # QEMU needs a separate image whose Bridge instance uses UART0 instead
 # of Arduino's physical-board USB CDC default.
-genrule(
-    name = "bridge_firmware_nano_esp32_qemu_image",
-    srcs = ["//mcubridge-library-arduino:bridge_firmware_nano_esp32_qemu"],
-    tools = ["@avr_pigweed_port//:esp32s3_esptool"],
-    outs = ["bridge_firmware_nano_esp32_qemu.bin"],
-    cmd = "$(location @avr_pigweed_port//:esp32s3_esptool) --chip esp32s3 elf2image --flash-mode dio --flash-freq 80m --flash-size 16MB -o $(RULEDIR)/bridge_firmware_nano_esp32_qemu.bin $(location //mcubridge-library-arduino:bridge_firmware_nano_esp32_qemu)",
+bridge_esp32_flash_images(
+    elf_target = "//mcubridge-library-arduino:bridge_firmware_nano_esp32_qemu",
+    flash_name = "bridge_nano_esp32_qemu_flash_image",
+    image_name = "bridge_firmware_nano_esp32_qemu_image",
 )
 
-genrule(
-    name = "bridge_firmware_nano_esp32_image_info",
-    srcs = [":bridge_firmware_nano_esp32_image"],
-    tools = [
-        "@avr_pigweed_port//:esp32s3_esptool",
-        "@avr_pigweed_port//tools/bazel:validate_esp32s3_image_size",
-    ],
-    outs = ["bridge_firmware_nano_esp32_image_info.txt"],
-    cmd = "$(location @avr_pigweed_port//tools/bazel:validate_esp32s3_image_size) $(location :bridge_firmware_nano_esp32_image) 3145728 && $(location @avr_pigweed_port//:esp32s3_esptool) --chip esp32s3 image-info $(location :bridge_firmware_nano_esp32_image) > $(RULEDIR)/bridge_firmware_nano_esp32_image_info.txt && test -s $(RULEDIR)/bridge_firmware_nano_esp32_image_info.txt",
-)
-
-genrule(
-    name = "bridge_nano_esp32_qemu_flash_image",
-    srcs = [
-        "@avr_pigweed_port//:esp32s3_nano_bootloader_image",
-        "@avr_pigweed_port//:esp32s3_nano_partition_table",
-        ":bridge_firmware_nano_esp32_qemu_image",
-        "@avr_pigweed_port//:esp32s3_nano_boot_app0",
-        "@avr_pigweed_port//:esp32s3_nano_recovery_firmware",
-    ],
-    tools = ["@avr_pigweed_port//:esp32s3_esptool"],
-    outs = ["bridge_nano_esp32_qemu_flash.bin"],
-    cmd = "$(location @avr_pigweed_port//:esp32s3_esptool) --chip esp32s3 merge-bin -o $(RULEDIR)/bridge_nano_esp32_qemu_flash.bin --pad-to-size 16MB --flash-mode keep --flash-freq keep --flash-size keep 0x0 $(location @avr_pigweed_port//:esp32s3_nano_bootloader_image) 0x8000 $(location @avr_pigweed_port//:esp32s3_nano_partition_table) 0xe000 $(location @avr_pigweed_port//:esp32s3_nano_boot_app0) 0xf70000 $(location @avr_pigweed_port//:esp32s3_nano_recovery_firmware) 0x10000 $(location :bridge_firmware_nano_esp32_qemu_image)",
-)
-
-genrule(
-    name = "bridge_nano_esp32_flash_image",
-    srcs = [
-        "@avr_pigweed_port//:esp32s3_nano_bootloader_image",
-        "@avr_pigweed_port//:esp32s3_nano_partition_table",
-        ":bridge_firmware_nano_esp32_image",
-        "@avr_pigweed_port//:esp32s3_nano_boot_app0",
-        "@avr_pigweed_port//:esp32s3_nano_recovery_firmware",
-        ":bridge_firmware_nano_esp32_image_info",
-    ],
-    tools = ["@avr_pigweed_port//:esp32s3_esptool"],
-    outs = ["bridge_nano_esp32_flash.bin"],
-    cmd = "$(location @avr_pigweed_port//:esp32s3_esptool) --chip esp32s3 merge-bin -o $(RULEDIR)/bridge_nano_esp32_flash.bin --pad-to-size 16MB --flash-mode keep --flash-freq keep --flash-size keep 0x0 $(location @avr_pigweed_port//:esp32s3_nano_bootloader_image) 0x8000 $(location @avr_pigweed_port//:esp32s3_nano_partition_table) 0xe000 $(location @avr_pigweed_port//:esp32s3_nano_boot_app0) 0xf70000 $(location @avr_pigweed_port//:esp32s3_nano_recovery_firmware) 0x10000 $(location :bridge_firmware_nano_esp32_image)",
+bridge_esp32_flash_images(
+    elf_target = "//mcubridge-library-arduino:mesh_full_services_nano_esp32_qemu",
+    flash_name = "mesh_full_services_nano_esp32_qemu_flash_image",
+    image_name = "mesh_full_services_nano_esp32_qemu_image",
 )

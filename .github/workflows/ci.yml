@@ -983,6 +983,30 @@ jobs:
           path: build/mcubridge-gateway
       - name: Make Gateway binary executable
         run: chmod +x build/mcubridge-gateway/mcubridge-gateway-cpp
+      - name: Record QEMU runtime and firmware diagnostics
+        if: always()
+        run: |
+          set +e
+          echo "=== QEMU executable ==="
+          command -v qemu-system-xtensa
+          qemu-system-xtensa --version
+          qemu-system-xtensa -machine help | grep -i esp32s3
+          echo "=== QEMU firmware artifact ==="
+          if [ -f "$QEMU_FIRMWARE" ]; then
+            stat "$QEMU_FIRMWARE"
+            sha256sum "$QEMU_FIRMWARE"
+            od -Ax -tx1 -N 256 "$QEMU_FIRMWARE"
+          else
+            echo "::warning::QEMU firmware image is missing: $QEMU_FIRMWARE"
+          fi
+          echo "=== QEMU log directory before/after execution ==="
+          find qemu-logs -maxdepth 4 -type f -printf '%p %s bytes\n' 2>/dev/null | sort
+          for log in qemu-logs/qemu.log qemu-logs/qemu_execution.log qemu-logs/qemu_diagnostics.json; do
+            if [ -f "$log" ]; then
+              echo "=== $log (last 250 lines) ==="
+              tail -n 250 "$log"
+            fi
+          done
       - name: Run QEMU ESP32-S3 E2E Test Suite
         run: |
           mkdir -p qemu-logs

@@ -220,6 +220,9 @@ def setup_fake_uci(
     else:
         fake_uci_dir = Path(tempfile.mkdtemp(prefix="mcubridge_uci_"))
         storage_path = Path(tempfile.mkdtemp(prefix="mcubridge_db_"))
+        if emulator_fs_root is None:
+            emulator_fs_root = storage_path / "fs"
+            emulator_fs_root.mkdir(parents=True, exist_ok=True)
 
     # The Gateway authenticates edge daemons only by their SPIFFE device URI SAN.
     pki = get_emulation_pki()

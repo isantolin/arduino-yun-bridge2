@@ -313,9 +313,92 @@ def _record_watermark_and_log(
                     f.write(f"[{src}] {line}\n")
                 if internal_log.exists():
                     f.write(f"\n=== {profile.engine_name.upper()} INTERNAL LOG ===\n")
-                    f.write(internal_log.read_text(encoding="utf-8"))
+                    f.write(internal_log.read_text(encoding="utf-8", errors="replace"))
+            # Keep the raw emulator trace separate from the combined transcript.
+            if internal_log.is_file():
+                shutil.copy2(internal_log, log_dir / internal_log.name)
         except (OSError, UnicodeDecodeError) as exc:
             logger.warning("Could not write execution log", path=str(log_file), error=str(exc))
+
+
+def _write_session_diagnostics(
+    profile: PwEmuTargetProfile,
+    wdir: Path,
+    log_dir: Path | None,
+    state: EmulationState,
+    emu: Emulator | None,
+    daemon_proc: subprocess.Popen[str] | None,
+    gateway_proc: subprocess.Popen[str] | None,
+    firmware_path: Path,
+) -> None:
+    """Persist a redacted snapshot of emulator, process, firmware, and daemon state."""
+    if log_dir is None:
+        return
+    try:
+        import hashlib
+        import json
+
+        log_dir.mkdir(parents=True, exist_ok=True)
+        with state.lock:
+            output_lines = list(state.output_lines)
+            sync_seen = state.sync_event.is_set()
+            capabilities_seen = state.capabilities_event.is_set()
+        status_path = Path(os.environ.get("MCUBRIDGE_STATUS_FILE", "/tmp/mcubridge_status.json"))
+        status: object = None
+        if status_path.is_file():
+            try:
+                status = json.loads(status_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                status = {"read_error": str(exc)}
+        workspace_files = []
+        if wdir.exists():
+            for path in sorted(wdir.rglob("*")):
+                if path.is_file():
+                    try:
+                        workspace_files.append(
+                            {"path": str(path.relative_to(wdir)), "size": path.stat().st_size}
+                        )
+                    except OSError:
+                        continue
+        try:
+            digest = hashlib.sha256(firmware_path.read_bytes()).hexdigest()
+            firmware_size = firmware_path.stat().st_size
+        except OSError as exc:
+            digest = f"unavailable: {exc}"
+            firmware_size = None
+        snapshot = {
+            "engine": profile.engine_name,
+            "firmware": {"path": str(firmware_path), "size": firmware_size, "sha256": digest},
+            "workspace": str(wdir),
+            "workspace_files": workspace_files,
+            "sync_event": sync_seen,
+            "capabilities_event": capabilities_seen,
+            "daemon": {
+                "pid": daemon_proc.pid if daemon_proc is not None else None,
+                "returncode": daemon_proc.poll() if daemon_proc is not None else None,
+            },
+            "gateway": {
+                "pid": gateway_proc.pid if gateway_proc is not None else None,
+                "returncode": gateway_proc.poll() if gateway_proc is not None else None,
+            },
+            "emulator_started": emu is not None,
+            "status_file": str(status_path),
+            "status": status,
+            "recent_output": [{"source": source, "line": line} for source, line in output_lines[-500:]],
+        }
+        target = log_dir / f"{profile.engine_name}_diagnostics.json"
+        target.write_text(json.dumps(snapshot, indent=2, default=str) + "\n", encoding="utf-8")
+        logger.info(
+            "Emulation diagnostic snapshot written",
+            engine=profile.engine_name,
+            path=str(target),
+            output_lines=len(output_lines),
+            workspace_files=len(workspace_files),
+            sync_seen=sync_seen,
+            capabilities_seen=capabilities_seen,
+        )
+    except (OSError, TypeError, ValueError) as exc:
+        logger.warning("Could not write emulation diagnostic snapshot", engine=profile.engine_name, error=str(exc))
 
 
 def run_pw_emu_session(
@@ -406,6 +489,10 @@ def run_pw_emu_session(
             ok and audit_post_execution_status() and audit_gateway_pw_metrics(min_dispatches=1 if test_scripts else 0)
         )
     finally:
+        # Snapshot state before stopping processes or deleting pw_emu's workspace.
+        _write_session_diagnostics(
+            profile, wdir, log_dir, state, emu, daemon_proc, gateway_proc, firmware_path
+        )
         procs: list[subprocess.Popen[Any]] = [p for p in (daemon_proc, gateway_proc) if p is not None]
         terminate_process_tree(procs, timeout=5.0)
         stop_pw_emu_emulator(emu, label=profile.engine_name)

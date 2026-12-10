@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import os
 import socket
+import shutil
 import ssl
 import subprocess
 import sys
@@ -313,7 +314,7 @@ def _record_watermark_and_log(
                     f.write(f"[{src}] {line}\n")
                 if internal_log.exists():
                     f.write(f"\n=== {profile.engine_name.upper()} INTERNAL LOG ===\n")
-                    f.write(internal_log.read_text(encoding="utf-8", errors="replace"))
+                    f.write(internal_log.read_text(encoding="utf-8"))
             # Keep the raw emulator trace separate from the combined transcript.
             if internal_log.is_file():
                 shutil.copy2(internal_log, log_dir / internal_log.name)
@@ -350,7 +351,7 @@ def _write_session_diagnostics(
                 status = json.loads(status_path.read_text(encoding="utf-8"))
             except (OSError, ValueError) as exc:
                 status = {"read_error": str(exc)}
-        workspace_files = []
+        workspace_files: list[dict[str, str | int]] = []
         if wdir.exists():
             artifact_root = log_dir / f"{profile.engine_name}_pw_emu_workspace"
             for path in sorted(wdir.rglob("*")):

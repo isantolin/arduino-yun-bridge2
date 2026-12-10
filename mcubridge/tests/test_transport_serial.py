@@ -24,7 +24,7 @@ from mcubridge.security.security import LinkCipher, derive_link_keys
 from mcubridge.services.handshake import SerialHandshakeManager
 from mcubridge.services.runtime import BridgeService
 from mcubridge.state.context import RuntimeState, create_runtime_state
-from mcubridge.transport.serial import SerialHandshakeFatal, SerialTransport
+from mcubridge.transport.serial import SerialHandshakeFatal, SerialTransport, resolve_serial_url
 from pytest_mock import MockerFixture
 
 
@@ -2287,3 +2287,7 @@ async def test_toggle_dtr_skips_pseudo_terminal_modem_control(
     await transport.toggle_dtr()
 
     to_thread.assert_not_awaited()
+
+    
+def test_resolve_serial_url_accepts_empty_port_as_unconfigured() -> None:
+    assert resolve_serial_url("") == ""

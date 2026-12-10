@@ -983,6 +983,10 @@ jobs:
           path: build/mcubridge-gateway
       - name: Make Gateway binary executable
         run: chmod +x build/mcubridge-gateway/mcubridge-gateway-cpp
+      - name: Run QEMU ESP32-S3 E2E Test Suite
+        run: |
+          mkdir -p qemu-logs
+          tox -e qemu-esp32
       - name: Record QEMU runtime and firmware diagnostics
         if: always()
         run: |
@@ -1007,10 +1011,6 @@ jobs:
               tail -n 250 "$log"
             fi
           done
-      - name: Run QEMU ESP32-S3 E2E Test Suite
-        run: |
-          mkdir -p qemu-logs
-          tox -e qemu-esp32
       - name: Upload QEMU Logs
         if: always()
         uses: actions/upload-artifact@v7

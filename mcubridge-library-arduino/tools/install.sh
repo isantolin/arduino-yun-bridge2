@@ -214,8 +214,10 @@ bash "${ROOT_DIR}/tools/ci/check_avr_pigweed_upstream_only.sh"
             echo "[ERROR] Bazel export is missing $library: $export_dir" >&2
             exit 1
         fi
+        chmod -R u+w "$LIB_DIR/$library" 2>/dev/null || true
         rm -rf "$LIB_DIR/$library"
         cp -a "$export_dir/$library" "$LIB_DIR/$library"
+        chmod -R u+w "$LIB_DIR/$library"
     done
 )
 

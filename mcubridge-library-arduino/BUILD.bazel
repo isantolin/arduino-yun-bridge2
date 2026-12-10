@@ -189,7 +189,7 @@ cc_library(
         ":esp32s3_target": ESP32_FIRMWARE_COPTS,
         "//conditions:default": [],
     }),
-    defines = select({
+    defines = ["MCUBRIDGE_BAZEL_BUILD=1"] + select({
         ":host_target": HOST_DEFINES,
         "//conditions:default": [],
     }),
@@ -398,6 +398,7 @@ avr_cc_binary(
     ],
     compatible_mcus = ["atmega2560"],
     copts = AVR_FIRMWARE_COPTS,
+    local_defines = ["MCUBRIDGE_BUILD_BRIDGE_CONTROL_FIRMWARE=1"],
     includes = [
         "src",
         "src/config",
@@ -443,6 +444,7 @@ cc_binary(
         "@avr_pigweed_port//:esp32s3_arduino_main",
     ],
     copts = ESP32_FIRMWARE_COPTS,
+    local_defines = ["MCUBRIDGE_BUILD_BRIDGE_CONTROL_FIRMWARE=1"],
     deps = [
         ":bridge_control_sketch",
         ":bridge_lib",
@@ -466,6 +468,7 @@ cc_binary(
     ],
     copts = ESP32_FIRMWARE_COPTS,
     defines = ["BRIDGE_QEMU_UART0=1"],
+    local_defines = ["MCUBRIDGE_BUILD_BRIDGE_CONTROL_FIRMWARE=1"],
     deps = [
         "//tools/emulation/qemu:esp32_qemu_stubs",
         ":bridge_control_sketch",

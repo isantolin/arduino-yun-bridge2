@@ -103,6 +103,38 @@ def _add_nanopb_include(entry: dict[str, Any], include_dir: Path) -> None:
         entry["command"] = shlex.join([*command, "-I", str(include_dir)])
 
 
+def _database_uses_xtensa(entries: object) -> bool:
+    if not isinstance(entries, list):
+        return False
+    for raw_entry in cast(list[object], entries):
+        if not isinstance(raw_entry, dict):
+            continue
+        entry = cast(dict[str, Any], raw_entry)
+        arguments = entry.get("arguments")
+        command_tokens: list[str] = []
+        if isinstance(arguments, list) and arguments:
+            command_tokens = [str(item) for item in cast(list[object], arguments)]
+        elif isinstance(entry.get("command"), str) and entry["command"]:
+            command_tokens = shlex.split(entry["command"])
+        if command_tokens and "xtensa" in Path(command_tokens[0]).name.lower():
+            return True
+    return False
+
+
+def _clang_supports_xtensa() -> bool:
+    clang = shutil.which("clang-21") or shutil.which("clang")
+    if clang is None:
+        return False
+    probe = subprocess.run(
+        [clang, "--target=xtensa-esp32s3-elf", "-x", "c++", "-c", "-o", os.devnull, "-"],
+        input="",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return probe.returncode == 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.parse_args(argv)
@@ -114,16 +146,13 @@ def main(argv: list[str] | None = None) -> int:
     if not databases:
         raise RuntimeError(f"No Pigweed Bazel compilation databases found under {DATABASE_ROOT}")
 
+    xtensa_supported = _clang_supports_xtensa()
     analyzed = 0
     nanopb_include_dir = _nanopb_include_dir()
     for database in databases:
         sources = _database_sources(database)
         if not sources:
             continue
-        print(
-            f"[clang-tidy] {database.parent.name}: {len(sources)} project sources",
-            flush=True,
-        )
         # Bazel's host C++ toolchain is GCC. clang-tidy uses Clang's
         # frontend with the recorded command line, but GCC emits this driver
         # flag which Clang does not recognize. Sanitize only this frontend-
@@ -131,6 +160,16 @@ def main(argv: list[str] | None = None) -> int:
         # language/target flag from the generated Bazel compilation database.
         original_database = database.read_text(encoding="utf-8")
         entries = json.loads(original_database)
+        if _database_uses_xtensa(entries) and not xtensa_supported:
+            print(
+                f"[clang-tidy] Skipping {database.parent.name}: host clang lacks Xtensa target support",
+                flush=True,
+            )
+            continue
+        print(
+            f"[clang-tidy] {database.parent.name}: {len(sources)} project sources",
+            flush=True,
+        )
         for entry in entries:
             _add_nanopb_include(entry, nanopb_include_dir)
             arguments = entry.get("arguments")

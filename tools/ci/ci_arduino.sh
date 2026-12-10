@@ -142,7 +142,7 @@ MAX_JOBS=${MAX_JOBS:-4}
 
 # Temp dir for build logs
 _LOG_DIR=$(mktemp -d)
-trap 'rm -rf "$_LOG_DIR"' EXIT
+trap 'chmod -R u+w "$_LOG_DIR" 2>/dev/null || true; rm -rf "$_LOG_DIR"' EXIT
 
 # Stage cooperative pw_transfer for the ESP32-S3 worker using the exact
 # cooperative headers/sources exported
@@ -181,14 +181,18 @@ compile_sketch() {
         COMMON_FLAGS+=" $PW_COOPERATIVE_DEFS"
         ARCH_INC="$PW_ESP32_INC"
     elif [[ "$FQBN" == arduino:avr:* ]]; then
+        local PW_LIB_ARCHIVE_AVR="${_LOG_DIR}/libpigweed_avr.a"
+        if [ ! -f "$PW_LIB_ARCHIVE_AVR" ]; then
+            build_pigweed_archive_avr "$PW_LIB_ARCHIVE_AVR" "${LIB_PATH}/src" "$USER_LIB_DIR" || return 1
+        fi
         COMMON_FLAGS+=" -flto -Wno-lto-type-mismatch -D__cpp_lib_endian=201907L"
         avr_toolchain_props "$USER_LIB_DIR"
         LINK_FLAGS=(
-            "--build-property" "compiler.c.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,-T,${PW_TOKENIZER_DEFAULT_LD}"
-            "--build-property" "compiler.cpp.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,-T,${PW_TOKENIZER_DEFAULT_LD}"
-            "--build-property" "compiler.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,-T,${PW_TOKENIZER_DEFAULT_LD}"
+            "--build-property" "compiler.c.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,--whole-archive,${PW_LIB_ARCHIVE_AVR},--no-whole-archive -Wl,-T,${PW_TOKENIZER_DEFAULT_LD}"
+            "--build-property" "compiler.cpp.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,--whole-archive,${PW_LIB_ARCHIVE_AVR},--no-whole-archive -Wl,-T,${PW_TOKENIZER_DEFAULT_LD}"
+            "--build-property" "compiler.elf.extra_flags=-flto -fno-strict-aliasing -Wno-lto-type-mismatch -Wl,--whole-archive,${PW_LIB_ARCHIVE_AVR},--no-whole-archive -Wl,-T,${PW_TOKENIZER_DEFAULT_LD}"
         )
-        ARCH_INC="$AVR_STDCPP_INC"
+        ARCH_INC="$AVR_STDCPP_INC $PW_AVR_INC"
     fi
     local BUILD_FLAGS=(
         "--fqbn" "$FQBN"

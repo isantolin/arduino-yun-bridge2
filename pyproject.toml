@@ -100,6 +100,8 @@ exclude = [
     "third_party",
     "tools/protocol/templates",
     ".tox",
+    ".toolchains",
+    ".compile_commands",
     ".venv",
     ".venv_debug",
     "**/__pycache__",
@@ -133,6 +135,8 @@ exclude = '''
 /(
     \.git
   | \.tox
+  | \.toolchains
+  | \.compile_commands
   | \.venv
   | \.venv_debug
   | \.tmp_tests
@@ -161,6 +165,8 @@ exclude = [
     "typings",
     "tools/protocol/templates",
     ".tmp_tests",
+    ".toolchains",
+    ".compile_commands",
     "third_party",
 ]
 
@@ -239,6 +245,8 @@ exclude = [
     "*_grpc.py",
     "openwrt-sdk",
     ".tox",
+    ".toolchains",
+    ".compile_commands",
     ".tmp_tests",
     "third_party",
 ]
@@ -258,6 +266,8 @@ project-excludes = [
     "**/third_party/**",
     "tools/protocol/templates",
     ".tox",
+    ".toolchains",
+    ".compile_commands",
     ".venv",
     ".venv_debug",
     "**/__pycache__",

@@ -50,6 +50,11 @@ PW_SYNC_STL_INC_FLAGS=(
     -I"${PW_ROOT}/pw_sync_stl/public"
 )
 
+PW_SYNC_BAREMETAL_INC_FLAGS=(
+    -I"${PW_ROOT}/pw_sync_baremetal/public_overrides"
+    -I"${PW_ROOT}/pw_sync_baremetal/public"
+)
+
 # Common upstream Pigweed include paths (excluding pw_transfer and pw_chrono
 # backend overrides, which are prepended by stage_cooperative_pw_transfer).
 PW_COMMON_INC_FLAGS=(
@@ -100,6 +105,8 @@ PW_TRANSFER_STAGED_SRCS=()
 PW_PERIPHERAL_STAGED_SRCS=()
 PW_ESP32_INC_FLAGS=()
 PW_ESP32_INC=""
+PW_AVR_INC_FLAGS=()
+PW_AVR_INC=""
 PW_HOST_INC_FLAGS=()
 PW_HOST_INC=""
 
@@ -199,12 +206,15 @@ stage_cooperative_pw_transfer() {
     mkdir -p "${PW_TRANSFER_STAGED_INC_DIR}/pw_rpc"
     cp -a "${export_src}/pw_rpc/internal" "${PW_TRANSFER_STAGED_INC_DIR}/pw_rpc/"
     cp -a "${export_src}/pw_metric_proto" "${PW_TRANSFER_STAGED_INC_DIR}/"
+    cp -a "${export_src}/pw_tokenizer_proto" "${PW_TRANSFER_STAGED_INC_DIR}/"
+    cp -a "${export_src}/google" "${PW_TRANSFER_STAGED_INC_DIR}/"
     cp -a "${export_src}/pw_log_avr" "${PW_TRANSFER_STAGED_INC_DIR}/"
     cp -a "${export_src}/pw_assert_avr" "${PW_TRANSFER_STAGED_INC_DIR}/"
     cp -a "${export_src}/pw_log_backend" "${PW_TRANSFER_STAGED_INC_DIR}/"
     for module in pw_spi pw_spi_avr pw_stream_avr pw_digital_io pw_digital_io_avr pw_analog pw_analog_avr pw_chrono_cooperative pw_chrono_backend; do
         cp -a "${export_src}/${module}" "${PW_TRANSFER_STAGED_INC_DIR}/"
     done
+    chmod -R u+w "${PW_TRANSFER_STAGED_INC_DIR}" "${PW_TRANSFER_STAGED_SRC_DIR}"
     find "${export_src}" -maxdepth 1 -type f \
         \( -name 'pw_transfer_*.cc' -o -name 'pw_transfer_*.cpp' -o -name 'log_avr.cpp' \) \
         -exec cp {} "${PW_TRANSFER_STAGED_SRC_DIR}/" \;
@@ -220,6 +230,13 @@ stage_cooperative_pw_transfer() {
             return 1
         fi
     done
+    local platform_avr_src="${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_platform_avr/src/platform.cpp"
+    if [ -f "${platform_avr_src}" ]; then
+        cp "${platform_avr_src}" "${PW_TRANSFER_STAGED_INC_DIR}/pw_peripheral_backends/platform_avr.cpp"
+    else
+        echo "ERROR: AVR platform source missing: ${platform_avr_src}" >&2
+        return 1
+    fi
     python3 -c '
 from pathlib import Path
 p = Path("'"${PW_TRANSFER_STAGED_INC_DIR}/pw_peripheral_backends/initiator.cpp"'")
@@ -245,10 +262,22 @@ p.write_text(s, encoding="utf-8")
 
     PW_ESP32_INC_FLAGS=(
         -I"${PW_TRANSFER_STAGED_INC_DIR}"
+        -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/tools/bazel"
+        -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/tools/bazel/public_overrides"
         "${PW_CHRONO_STL_INC_FLAGS[@]}"
         "${PW_COMMON_INC_FLAGS[@]}"
     )
     PW_ESP32_INC="${PW_ESP32_INC_FLAGS[*]}"
+
+    PW_AVR_INC_FLAGS=(
+        -I"${PW_TRANSFER_STAGED_INC_DIR}"
+        -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_platform_avr/public"
+        -I"${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_assert_avr/public"
+        "${PW_CHRONO_ARDUINO_INC_FLAGS[@]}"
+        "${PW_SYNC_BAREMETAL_INC_FLAGS[@]}"
+        "${PW_COMMON_INC_FLAGS[@]}"
+    )
+    PW_AVR_INC="${PW_AVR_INC_FLAGS[*]}"
 
     PW_HOST_INC_FLAGS=(
         -I"${PW_TRANSFER_STAGED_INC_DIR}"
@@ -270,12 +299,14 @@ find_esp32_toolchain() {
         echo "ERROR: xtensa-esp-elf-gcc (or xtensa-esp32s3-elf-gcc) not found; run tools/ci/install_espressif_core.sh" >&2
         return 1
     fi
-    local xtensa_bin_dir
+    local xtensa_bin_dir xtensa_root
     xtensa_bin_dir="$(dirname "$XTENSA_GCC")"
+    xtensa_root="$(dirname "$xtensa_bin_dir")"
     XTENSA_GXX="${xtensa_bin_dir}/xtensa-esp-elf-g++"
     [ -f "$XTENSA_GXX" ] || XTENSA_GXX="${xtensa_bin_dir}/xtensa-esp32s3-elf-g++"
     XTENSA_AR="${xtensa_bin_dir}/xtensa-esp-elf-ar"
     [ -f "$XTENSA_AR" ] || XTENSA_AR="${xtensa_bin_dir}/xtensa-esp32s3-elf-ar"
+    XTENSA_DYNCONFIG="$(find "$xtensa_root" -maxdepth 3 -name 'xtensa_esp32s3.so' 2>/dev/null | head -n 1 || true)"
 }
 
 build_pigweed_archive_esp32() {
@@ -283,9 +314,41 @@ build_pigweed_archive_esp32() {
     local extra_inc="${2:-}"
     local arduino_libs="${3:-${ARDUINO_LIB_DIR:-${HOME}/Arduino/libraries}}"
     find_esp32_toolchain || return 1
-    local esp_flags="-mdynconfig=xtensa_esp32s3.so -mlongcalls -std=gnu++20 ${PW_ARCHIVE_COMMON_CXX_FLAGS}"
+    local dynconfig_arg="-mdynconfig=xtensa_esp32s3.so"
+    if [ -n "$XTENSA_DYNCONFIG" ]; then
+        dynconfig_arg="-mdynconfig=${XTENSA_DYNCONFIG}"
+    fi
+    local esp_flags="${dynconfig_arg} -mlongcalls -std=gnu++20 ${PW_ARCHIVE_COMMON_CXX_FLAGS}"
     _build_pigweed_archive "$output_archive" "$extra_inc" "$arduino_libs" "esp32" \
-        "$XTENSA_GXX" "$XTENSA_GXX" "$XTENSA_AR" "$esp_flags" "$esp_flags"
+        "$XTENSA_GXX" "$XTENSA_GXX" "$XTENSA_AR" "$esp_flags" "$esp_flags" \
+        "${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/tools/bazel/pw_assert_nano_esp32.cc"
+}
+
+build_pigweed_archive_avr() {
+    local output_archive="$1"
+    local extra_inc="${2:-}"
+    local arduino_libs="${3:-${ARDUINO_LIB_DIR:-${HOME}/Arduino/libraries}}"
+    local avr_cxx avr_ar
+    avr_cxx="$(command -v avr-g++ || true)"
+    avr_ar="$(command -v avr-gcc-ar || command -v avr-ar || true)"
+    if [ -z "$avr_cxx" ] || [ -z "$avr_ar" ]; then
+        echo "ERROR: avr-g++ or avr-gcc-ar not found on PATH" >&2
+        return 1
+    fi
+    avr_toolchain_props "$arduino_libs"
+    local avr_flags="-mmcu=atmega2560 -DF_CPU=16000000L -DARDUINO=10819 -std=gnu++20 -fno-lto ${PW_ARCHIVE_COMMON_CXX_FLAGS} -D__cpp_lib_endian=201907L"
+    local extra_srcs=(
+        "${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_assert_avr/src/assert_avr.cpp"
+        "${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/src/cxx_abi_stubs.cpp"
+        "${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_chrono_mcu/src/system_clock_arduino.cpp"
+        "${TOOLCHAIN_REPO_ROOT}/third_party/avr_pigweed_port/pw_metric_avr/src/atomic_avr.cpp"
+    )
+    local stdcpp_src
+    for stdcpp_src in "${arduino_libs}/PigweedAVR/src/avr_libstdcpp_"*.cpp; do
+        [ -f "$stdcpp_src" ] && extra_srcs+=("$stdcpp_src")
+    done
+    _build_pigweed_archive "$output_archive" "$extra_inc" "$arduino_libs" "avr" \
+        "$avr_cxx" "$avr_cxx" "$avr_ar" "$avr_flags" "$avr_flags" "${extra_srcs[@]}"
 }
 
 _build_pigweed_archive() {
@@ -313,7 +376,18 @@ _build_pigweed_archive() {
         staged_locally=1
     fi
 
-    local inc_args=("${PW_ESP32_INC_FLAGS[@]}")
+    local inc_args=()
+    if [ "$arch_tag" = "avr" ]; then
+        if [ -n "${AVR_STDCPP_INC:-}" ]; then
+            inc_args+=("${AVR_STDCPP_INC}")
+        fi
+        inc_args+=("${PW_AVR_INC_FLAGS[@]}")
+    else
+        inc_args+=("${PW_ESP32_INC_FLAGS[@]}")
+    fi
+    if [ -d "${arduino_libs}/Nanopb/src" ]; then
+        inc_args+=("-I${arduino_libs}/Nanopb/src")
+    fi
     if [ -n "$extra_inc" ]; then
         inc_args+=("-I${extra_inc}")
     fi

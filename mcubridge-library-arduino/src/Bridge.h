@@ -23,13 +23,12 @@
 #undef round
 #endif
 
-#include <algorithm>
-#include <array>
-#include <optional>
-
 #include <pw_bytes/span.h>
+#include <pw_chrono/system_clock.h>
+#include <pw_chrono/system_timer.h>
 #include <pw_containers/intrusive_forward_list.h>
 #include <pw_containers/vector.h>
+#include <pw_function/function.h>
 #include <pw_hdlc/decoder.h>
 #include <pw_hdlc/rpc_channel.h>
 #include <pw_log/log.h>
@@ -40,23 +39,27 @@
 #include <pw_status/status.h>
 #include <pw_stream/memory_stream.h>
 #include <pw_stream/stream.h>
+#include <pw_stream_avr/arduino_stream.h>
 #include <pw_string/util.h>
-#include <pw_function/function.h>
-#include <pw_chrono/system_clock.h>
-#include <pw_chrono/system_timer.h>
 #include <pw_tokenizer/hash.h>
 #include <pw_tokenizer/tokenize.h>
 
-#include <pw_stream_avr/arduino_stream.h>
+#include <algorithm>
+#include <array>
+#include <optional>
 #if defined(__xtensa__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wcpp"
 #endif
+#if defined(ARDUINO) && !defined(MCUBRIDGE_BAZEL_BUILD)
+#include <pb.h>
+#include <wolfssl.h>
+#else
 #include <wolfssl/wolfcrypt/settings.h>
+#endif
 #if defined(__xtensa__)
 #pragma GCC diagnostic pop
 #endif
-
 
 // clang-format off
 #include <string_view>
@@ -135,8 +138,7 @@ class BridgeClass {
    public:
     explicit AeadRpcChannelOutput(BridgeClass& bridge)
         : pw::hdlc::RpcChannelOutput(bridge._arduino_stream,
-                                     rpc::RPC_HDLC_ADDRESS_RPC,
-                                     "mcu-serial"),
+                                     rpc::RPC_HDLC_ADDRESS_RPC, "mcu-serial"),
           bridge_(bridge) {}
 
     size_t MaximumTransmissionUnit() override {
@@ -182,8 +184,9 @@ class BridgeClass {
   }
   uint32_t getWatchdogTimeout() const { return _watchdog_timeout_ms; }
 
-  using StatusHandler = pw::InlineFunction<
-      void(pw::Status, pw::span<const uint8_t>), 2U * sizeof(void*)>;
+  using StatusHandler =
+      pw::InlineFunction<void(pw::Status, pw::span<const uint8_t>),
+                         2U * sizeof(void*)>;
   void onStatus(StatusHandler&& handler) {
     _status_handler = static_cast<decltype(handler)&&>(handler);
   }
@@ -202,8 +205,8 @@ class BridgeClass {
   [[nodiscard]] bool sendPinEvent(uint8_t pin, uint16_t value);
 
   template <uint16_t ValidCount = 1, typename Debouncer>
-  [[nodiscard]] bool sendDebouncedPinEvent(
-      uint8_t pin, bool raw_state, Debouncer& debouncer) {
+  [[nodiscard]] bool sendDebouncedPinEvent(uint8_t pin, bool raw_state,
+                                           Debouncer& debouncer) {
     (void)ValidCount;
     if (debouncer.add(raw_state)) {
       return sendPinEvent(pin, debouncer.is_set() ? 1U : 0U);
@@ -275,8 +278,7 @@ class BridgeClass {
   void _handleReceivedHdlcFrame(const pw::hdlc::Frame& frame);
   bool _writeHdlcFrame(uint64_t address, pw::span<const uint8_t> data,
                        bool plaintext = false);
-  bool _writeEncryptedHdlcFrame(uint64_t address,
-                                pw::span<const uint8_t> data);
+  bool _writeEncryptedHdlcFrame(uint64_t address, pw::span<const uint8_t> data);
   bool _decryptHdlcFrame(uint64_t address, pw::span<uint8_t> envelope,
                          pw::span<uint8_t>& plaintext);
   void _clearLinkSession();
@@ -381,7 +383,7 @@ class BridgeClass {
     uint16_t last_value{0};
     uint32_t last_report_ms{0};
   };
-static_assert(sizeof(PinSubscription) == 12U,
+  static_assert(sizeof(PinSubscription) == 12U,
                 "PinSubscription layout must remain compact");
   pw::Vector<SafetyPinEntry, bridge::config::MAX_SAFETY_PINS> _safety_pins;
   pw::Vector<PinSubscription, bridge::config::MAX_PIN_SUBSCRIPTIONS>

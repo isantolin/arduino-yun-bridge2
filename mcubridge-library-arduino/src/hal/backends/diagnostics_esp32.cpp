@@ -1,5 +1,7 @@
 #include "hal/hal.h"
 
+#if defined(ARDUINO_ARCH_ESP32)
+
 #include "pw_assert_nano_esp32.h"
 #include "pw_log_avr/log_avr.h"
 
@@ -25,3 +27,16 @@ void installPanicHook(void (*hook)(int)) {
 void setLogSink(LogSink sink) { pw_log_avr_SetLogSink(sink); }
 
 }  // namespace bridge::hal
+
+#if !defined(MCUBRIDGE_BAZEL_BUILD)
+#if __has_include("pw_peripheral_backends/initiator.cpp")
+#include <SPI.h>
+
+#include "pw_peripheral_backends/initiator.cpp"
+#endif
+#if __has_include("pw_peripheral_backends/digital_io.cpp")
+#include "pw_peripheral_backends/digital_io.cpp"
+#endif
+#endif
+
+#endif  // defined(ARDUINO_ARCH_ESP32)

@@ -10,6 +10,8 @@ exclude =
 
     typings,
     .tox,
+    .toolchains,
+    .compile_commands,
     .venv,
     build,
     dist,

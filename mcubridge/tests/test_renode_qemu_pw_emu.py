@@ -293,7 +293,7 @@ def test_capture_boot_uart_output_persists_pre_daemon_banner(
 
     assert output == expected
     assert (tmp_path / "boot_uart0.bin").read_bytes() == expected
-    assert (tmp_path / "boot_uart0.txt").read_text(encoding="utf-8") == expected.decode("utf-8")
+    assert (tmp_path / "boot_uart0.txt").read_text(encoding="utf-8") == expected.decode("utf-8").replace("\r\n", "\n")
 
 
 def test_start_qemu_emulator_uses_mtd_drive_pty_and_resumes(

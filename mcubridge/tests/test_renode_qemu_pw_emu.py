@@ -277,6 +277,20 @@ def test_build_esp32s3_drive_arg_handles_standard_and_spaced_paths(tmp_path: Pat
     assert expected_link.resolve() == spaced_img.resolve()
 
 
+def test_capture_boot_uart_output_persists_pre_daemon_banner(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    expected = b"BRIDGE_QEMU_SETUP_ENTERED\\r\\n"
+    monkeypatch.setattr(qemu_runner, "drain_pty_nonblocking", lambda _pty, timeout: expected)
+
+    output = qemu_runner.capture_boot_uart_output("/dev/pts/88", tmp_path)
+
+    assert output == expected
+    assert (tmp_path / "boot_uart0.bin").read_bytes() == expected
+    assert (tmp_path / "boot_uart0.txt").read_text(encoding="utf-8") == expected.decode("utf-8")
+
+
 def test_start_qemu_emulator_uses_mtd_drive_pty_and_resumes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

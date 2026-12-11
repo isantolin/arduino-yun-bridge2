@@ -46,7 +46,7 @@ CPP_BLOCK_START = "# --- [AUTO-GENERATED C++ DEPENDENCIES BEGIN] ---"
 CPP_BLOCK_END = "# --- [AUTO-GENERATED C++ DEPENDENCIES END] ---"
 
 SYSTEM_ONLY_PACKAGES = {"uci", "ubus"}
-BUILD_ONLY_PACKAGES = {"jinja2", "nanopb", "xxd", "black"}
+BUILD_ONLY_PACKAGES = {"jinja2", "xxd", "black"}
 BCR_IGNORED_MODULES = {"pigweed", "avr_pigweed_port", "avr_libstdcpp"}
 # Pigweed 247492d08e49 pins its Python plugin runtime to protobuf 7.36.2.
 # Protobuf Bzlmod 37.0 generates Python code requiring runtime 7.37.0, so

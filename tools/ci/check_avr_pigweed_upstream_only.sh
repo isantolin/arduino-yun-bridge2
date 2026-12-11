@@ -69,9 +69,8 @@ diff -u \
   echo "ERROR: Bridge and AVR port apply different Pigweed patch manifests or ordering." >&2
   exit 1
 }
-# The Nanopb C runtime and Arduino library are one pinned upstream source
-# owned by the AVR port. The Python generator stays on 0.4.9.3 because its
-# generated protobuf code must match the Bridge's Protobuf 5.28.3 runtime.
+# The Nanopb generator/runtime and Arduino library are one pinned upstream
+# source owned by the AVR port and consumed through Bzlmod only.
 PORT_NANOPB_REVISION="$(cat "${PORT_ROOT}/tools/ci/nanopb_revision.txt")"
 for module_file in "${MODULE}" "${PORT_MODULE}"; do
   grep -Fq 'bazel_dep(name = "nanopb", version = "0.4.9.3")' "${module_file}" || {

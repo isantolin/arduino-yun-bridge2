@@ -611,6 +611,7 @@ def check_bzlmod_versions(
             outdated.append((f"{module_name} ({source})", pinned, latest))
     return outdated
 
+
 def check_latest_versions(
     deps: Sequence[DepEntry],
     cpp_deps: Sequence[_CppDepEntry] = (),

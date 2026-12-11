@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import functools
 import hashlib
-import os
 import importlib
 import importlib.util
+import os
 import re
 import shutil
 import subprocess
@@ -829,9 +829,9 @@ def _build_template_contexts(context: dict[str, Any]) -> dict[str, dict[str, Any
     }
 
 
-def render_bundle(bundle_dir: Path, pb2_dir: Path, version: str) -> None:
+def render_bundle(bundle_dir: Path, pb2_dir: Path, proto_file: Path, version: str) -> None:
     """Render templates and sanitized Python bindings into a Bazel output bundle."""
-    proto_spec = load_spec_from_proto(pb2_dir / "cloud_gateway.proto")
+    proto_spec = load_spec_from_proto(proto_file)
     context = build_protocol_context(proto_spec, version)
     template_contexts = _build_template_contexts(context)
     gen = JinjaGenerator()
@@ -887,9 +887,9 @@ def main(
         sys.stderr.write(f"Warning: VERSION file not found at {resolved_version_file}, using fallback.\n")
 
     if bundle_dir is not None:
-        if pb2_dir is None:
-            raise typer.BadParameter("--pb2-dir is required when --bundle-dir is set")
-        render_bundle(bundle_dir, pb2_dir, version)
+        if pb2_dir is None or spec_file is None:
+            raise typer.BadParameter("--pb2-dir and --spec are required when --bundle-dir is set")
+        render_bundle(bundle_dir, pb2_dir, spec_file, version)
         return
 
     if spec_file is None:

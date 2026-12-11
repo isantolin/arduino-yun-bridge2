@@ -91,10 +91,10 @@ grep -Fq 'version=0.4.9.3' "${PORT_ROOT}/arduino/Nanopb/library.properties" || {
   echo "ERROR: exported Arduino Nanopb library is not aligned to 0.4.9.3." >&2
   exit 1
 }
-grep -Fq 'nanopb==0.4.9.3' "${ROOT_DIR}/requirements/runtime.toml" || {
-  echo "ERROR: Nanopb Python generator pin is not compatible with the pinned Protobuf runtime." >&2
+if grep -R -n -E 'nanopb==[0-9]' "${ROOT_DIR}/requirements/runtime.toml" "${ROOT_DIR}/tox.ini" "${ROOT_DIR}/.github/workflows/build-apk.yml" "${ROOT_DIR}/.github/workflows/publish-packages.yml"; then
+  echo "ERROR: redundant pip Nanopb generator dependency remains; Bzlmod owns the canonical generator/runtime." >&2
   exit 1
-}
+fi
 grep -Fq 'PB_CONVERT_DOUBLE_FLOAT 1' "${PORT_ROOT}/tools/export_arduino_library.py" || {
   echo "ERROR: AVR Nanopb double conversion is not owned by the port exporter." >&2
   exit 1

@@ -103,7 +103,7 @@ def test_bazel_protocol_outputs_are_staged_for_arduino_cli(tmp_path: Path, monke
     for name in python_files:
         output = generated_root / "py_proto" / name
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text("# generated\\n", encoding="utf-8")
+        output.write_text("# generated\n", encoding="utf-8")
 
     aquery_output = "\n".join(
         f"  Outputs: [bazel-out/k8-fastbuild/bin/tools/protocol/{name}]"

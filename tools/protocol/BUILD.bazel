@@ -142,6 +142,7 @@ pw_py_binary(
 protocol_render_bundle(
     name = "protocol_bundle",
     raw_py_proto = ":protocol_py_proto",
+    proto_spec = ":cloud_gateway.proto",
     templates = glob(["templates/*.j2"]),
     version_file = "//:VERSION",
 )

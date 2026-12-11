@@ -242,7 +242,13 @@ def test_update_tox_dev_deps_syncs_build_only_runtime_and_dev_pins_without_prefi
 
     dev_deps: list[sync_runtime_deps.DevDepEntry] = [
         {"name": "mypy-protobuf", "pip": "mypy-protobuf==5.1.0", "rationale": "", "check_latest": True},
-        {"name": "types-protobuf", "pip": "types-protobuf==7.35.1", "bazel": False, "rationale": "", "check_latest": True},
+        {
+            "name": "types-protobuf",
+            "pip": "types-protobuf==7.35.1",
+            "bazel": False,
+            "rationale": "",
+            "check_latest": True,
+        },
     ]
     runtime_deps: list[sync_runtime_deps.DepEntry] = [
         {

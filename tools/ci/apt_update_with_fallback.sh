@@ -112,26 +112,24 @@ apt_update() {
       return 10
     fi
 
-    # Microsoft package feeds can rate-limit shared GitHub runners even
-    # when every Ubuntu index was downloaded successfully. If APT itself
-    # succeeded and the only 429 is from packages.microsoft.com, keep the
-    # usable Ubuntu indexes and do not fail unrelated build jobs.
-    if grep -Eqi '(^|[[:space:]])429([[:space:]]|$)|Too Many Requests' "$apt_log"; then
-      if (( apt_status == 0 )) &&
-          grep -Fq 'packages.microsoft.com' "$apt_log" &&
-          ! grep -Eqi '(Err:|Failed to fetch).*(([^/[:space:]]*\.)?ubuntu\.com|ubuntu\.c3sl\.ufpr\.br|mirrors\.edge\.kernel\.org|mirror\.units\.it|mirror\+file:)' "$apt_log"; then
-        echo "::warning::Ignoring Microsoft package-feed HTTP 429; Ubuntu package indexes updated successfully."
+    # Third-party Microsoft package feeds can return HTTP 403/429 on
+    # shared GitHub runners. APT may still have downloaded every Ubuntu index;
+    # keep those usable indexes when the only fetch error belongs to Microsoft.
+    if grep -Eqi '(^|[[:space:]])(403|429)([[:space:]]|$)|Forbidden|Too Many Requests' "$apt_log"; then
+      if grep -Fq 'packages.microsoft.com' "$apt_log" &&
+          ! grep -Eqi '(Err:|Failed to fetch).*(([^/[:space:]]*\\.)?ubuntu\\.com|ubuntu\\.c3sl\\.ufpr\\.br|mirrors\\.edge\\.kernel\\.org|mirror\\.units\\.it|mirror\\+file:)' "$apt_log"; then
+        echo "::warning::Ignoring isolated Microsoft package-feed HTTP 403/429; Ubuntu package indexes remain usable."
         rm -f "$apt_log"
         return 0
       fi
       rm -f "$apt_log"
       if (( attempt < 3 )); then
         delay=$((attempt * 15))
-        echo "::warning::APT repository rate-limited this runner (HTTP 429); retrying in ${delay}s (attempt $((attempt + 1))/3)."
+        echo "::warning::APT repository rate-limited or denied this runner; retrying in ${delay}s (attempt $((attempt + 1))/3)."
         sleep "$delay"
         continue
       fi
-      echo "::error::APT repository continued returning HTTP 429 after three attempts."
+      echo "::error::APT repository continued returning HTTP 403/429 after three attempts."
       return 1
     fi
 

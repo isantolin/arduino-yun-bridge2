@@ -57,6 +57,7 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
         "//tools/protocol:config_schema_nanopb",
         "//tools/protocol:mcu_wire_nanopb",
         "//tools/protocol:mcu_wire_nanopb_rpc",
+        "//tools/protocol:protocol_nanopb_compile_probe",
         "//tools/protocol:protocol_py_proto",
     )
     subprocess.run(["bazel", "build", "--remote_download_outputs=all", *labels], check=True, cwd=repo_root)
@@ -66,7 +67,8 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
             "bazel",
             "aquery",
             "--output=text",
-            "deps(//tools/protocol:mcu_wire_nanopb_rpc)",
+            "--include_aspects",
+            "deps(//tools/protocol:protocol_nanopb_compile_probe)",
         ],
         check=True,
         capture_output=True,

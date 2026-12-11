@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from mcubridge.protocol import cloud_gateway_pb2, config_schema_pb2, mcu_wire_pb2
 from .client import GatewayClient, GatewayConnection
-from .cloud_gateway_pb2 import CloudQueuedPublish
+from mcubridge.protocol.cloud_gateway_pb2 import CloudQueuedPublish
 from .definitions import build_bridge_args
 from .env import dump_client_env
 from .protocol import (

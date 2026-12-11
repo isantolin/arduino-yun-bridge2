@@ -6,6 +6,10 @@
 !.bazelrc
 !BUILD.bazel
 !MODULE.bazel
+!pyproject.toml
+!VERSION
+!requirements/
+!requirements/**
 !mcubridge-gateway-cpp/
 !mcubridge-gateway-cpp/BUILD.bazel
 !mcubridge-gateway-cpp/src/

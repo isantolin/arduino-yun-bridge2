@@ -95,7 +95,6 @@ def test_etl_is_absent_from_runtime_build_and_ci_dependencies() -> None:
 
 def test_nanopb_c_runtime_is_owned_by_avr_port_bzlmod() -> None:
     manifest = sync_runtime_deps.load_manifest()
-    nanopb_generator = next(dep for dep in manifest.runtime if dep["name"] == "nanopb")
     protobuf = next(dep for dep in manifest.runtime if dep["name"] == "protobuf")
     module = (sync_runtime_deps.ROOT / "MODULE.bazel").read_text(encoding="utf-8")
     port_root = sync_runtime_deps.ROOT / "third_party/avr_pigweed_port"
@@ -105,9 +104,8 @@ def test_nanopb_c_runtime_is_owned_by_avr_port_bzlmod() -> None:
     installer = sync_runtime_deps.ARDUINO_INSTALL_SCRIPT_PATH.read_text(encoding="utf-8")
     revision = "93550bb52a6216a7396d0a168a42b3a88223d811"
 
-    assert nanopb_generator["pip"] == "nanopb==0.4.9.3"
     assert protobuf["pip"] == "protobuf==5.28.3"
-    assert not nanopb_generator["check_latest"]
+    assert not any(dep["name"] == "nanopb" for dep in manifest.runtime)
     assert revision in module
     assert revision in port_module
     assert port_revision == revision
@@ -169,7 +167,7 @@ def test_check_latest_versions_skips_disabled_runtime_dependency(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     manifest = sync_runtime_deps.load_manifest()
-    nanopb = next(dep for dep in manifest.runtime if dep["name"] == "nanopb")
+    protobuf = next(dep for dep in manifest.runtime if dep["name"] == "protobuf")
 
     def unexpected_fetch_url(
         url: str,
@@ -181,8 +179,8 @@ def test_check_latest_versions_skips_disabled_runtime_dependency(
 
     monkeypatch.setattr(sync_runtime_deps, "fetch_url_with_retry", unexpected_fetch_url)
 
-    assert nanopb["check_latest"] is False
-    assert not sync_runtime_deps.check_latest_versions([nanopb], [])
+    assert protobuf["check_latest"] is False
+    assert not sync_runtime_deps.check_latest_versions([protobuf], [])
 
 
 def test_main_dry_run_reports_up_to_date_when_no_changes() -> None:
@@ -356,26 +354,26 @@ def test_check_latest_versions_enforces_pigweed_constraints() -> None:
     assert not any("violates authoritative Pigweed requirement" in item[0] for item in outdated_satisfying)
 
 
-def test_nanopb_toolchain_versions_match_pigweed_compatibility_set() -> None:
+def test_nanopb_toolchain_is_owned_by_bzlmod_without_duplicate_pip_generator() -> None:
     manifest = sync_runtime_deps.load_manifest()
     runtime = {dep["name"]: dep for dep in manifest.runtime}
+    root = sync_runtime_deps.ROOT
+    module = (root / "MODULE.bazel").read_text(encoding="utf-8")
+    port_module = (root / "third_party/avr_pigweed_port/MODULE.bazel").read_text(encoding="utf-8")
 
     assert runtime["pigweed"]["pip"] == "pigweed==0.0.24"
     assert runtime["protobuf"]["pip"] == "protobuf==5.28.3"
-    assert runtime["nanopb"]["pip"] == "nanopb==0.4.9.3"
-    assert not runtime["nanopb"]["check_latest"]
+    assert "nanopb" not in runtime
+    assert 'bazel_dep(name = "nanopb", version = "0.4.9.3")' in module
+    assert 'bazel_dep(name = "nanopb", version = "0.4.9.3")' in port_module
     assert not any(dep["name"] == "nanopb_core" for dep in manifest.cpp)
 
-    nanopb_requirement = runtime["nanopb"]["pip"]
-    tox_config = sync_runtime_deps.ROOT / "tox.ini"
-    assert nanopb_requirement in tox_config.read_text(encoding="utf-8"), str(tox_config)
-
-    standalone_bootstrap_paths = (
-        sync_runtime_deps.ROOT / ".github/workflows/build-apk.yml",
-        sync_runtime_deps.ROOT / ".github/workflows/publish-packages.yml",
-    )
-    for path in standalone_bootstrap_paths:
-        assert nanopb_requirement in path.read_text(encoding="utf-8"), str(path)
+    for relative_path in (
+        "tox.ini",
+        ".github/workflows/build-apk.yml",
+        ".github/workflows/publish-packages.yml",
+    ):
+        assert "nanopb==" not in (root / relative_path).read_text(encoding="utf-8"), relative_path
 
 
 def test_check_external_versions_accepts_submodule_pin_based_on_latest_main(tmp_path: Path) -> None:

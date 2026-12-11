@@ -137,7 +137,7 @@ grep -Fq 'remote = "https://github.com/modm-io/avr-libstdcpp.git"' "${PORT_STDLI
   echo "ERROR: port-owned AVR libstdc++ source is not the canonical upstream repository." >&2
   exit 1
 }
-grep -Fq 'commit = "e4355030ec32212570ae1a3d21a267a2265fdd5e"' "${PORT_STDLIB_ROOT}/MODULE.bazel" || {
+grep -Fq 'commit = "90ddfd4a402702d4487f1db9c441e7e1009ee7a1"' "${PORT_STDLIB_ROOT}/MODULE.bazel" || {
   echo "ERROR: AVR libstdc++ upstream source pin changed; review and align both roots." >&2
   exit 1
 }

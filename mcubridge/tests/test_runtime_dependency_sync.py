@@ -2,6 +2,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from packaging.requirements import Requirement
 from typer.testing import CliRunner
 
 from tools.audit import sync_runtime_deps
@@ -32,7 +33,7 @@ def test_write_requirements_dry_run_does_not_write(tmp_path: Path, monkeypatch: 
 def test_bazel_python_lock_selection_defaults_to_manifest_pip_entries() -> None:
     manifest = sync_runtime_deps.load_manifest()
     specs = sync_runtime_deps.collect_bazel_pip_specs(manifest.runtime, manifest.dev)
-    names = {sync_runtime_deps._parse_pip_spec(spec)[0].lower() for spec in specs}
+    names = {Requirement(spec).name.lower() for spec in specs}
 
     assert "pigweed" in names
     assert "mypy-protobuf" in names

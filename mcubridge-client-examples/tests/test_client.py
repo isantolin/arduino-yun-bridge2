@@ -17,7 +17,7 @@ import pw_hdlc.decode
 import pw_hdlc.encode
 import pytest
 from mcubridge_client import GatewayClient, GatewayConnection, cloud_gateway_pb2, config_schema_pb2, mcu_wire_pb2
-from mcubridge_client.gateway import gateway_control_pb2
+from mcubridge.protocol.gateway import gateway_control_pb2
 from pw_status import Status as PwStatus
 from mcubridge_client.definitions import (
     build_bridge_args,

@@ -138,10 +138,10 @@ rationale = "PEP 8 canonical code formatter required for generated code and deve
 [[dependency]]
 name = "nanopb"
 openwrt = "nanopb"
-pip = "nanopb==0.4.9.1"
+pip = "nanopb==0.4.9.3"
 bazel = false
 check_latest = false
-rationale = "Nanopb Python generator pinned to 0.4.9.1 for Protobuf 5.28.3 code-generation compatibility; C runtime is supplied by AVR port Bzlmod 0.4.9.3 [BUILD-ONLY]"
+rationale = "Nanopb Python generator pinned to 0.4.9.3 for Protobuf 5.28.3 code-generation compatibility; C runtime is supplied by AVR port Bzlmod 0.4.9.3 [BUILD-ONLY]"
 
 [[dependency]]
 name = "lmdb"
@@ -277,7 +277,7 @@ rationale = "Strongly-typed pytest wrapper for unittest.mock"
 
 [[dev_dependency]]
 name = "hypothesis"
-pip = "hypothesis==6.173.0"
+pip = "hypothesis==6.173.1"
 check_latest = true
 rationale = "Property-based testing and state machine fuzzing engine"
 

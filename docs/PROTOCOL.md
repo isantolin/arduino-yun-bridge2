@@ -141,7 +141,7 @@ El protocolo binario MCU Bridge 2 está diseñado para ser completamente agnóst
 - **RuntimeState**: mantiene el estado mutable (colas de red, handshake, spool, métricas) y expone snapshots consistentes para status local (JSON/UBUS) y telemetría cloud mediante Pigweed RPC.
 - **High-Performance Unified Transport**: El daemon utiliza `SerialTransport` con soporte transparente para `pyserial` (UART POSIX y sockets TCP/WiFi).
 - **Pigweed RPC sobre TLS mutuo**: el daemon y los clientes se conectan al Gateway C++ standalone mediante `pw_rpc` y `pw_hdlc` sobre el transporte TLS autenticado por certificados. El Gateway termina TLS, vincula el principal a la identidad del certificado y mantiene contexto RPC aislado por conexión (ADR-0003); no se conserva el antiguo Gateway Python/grpclib.
-- **MCU Firmware (mcubridge-library-arduino)**: implementa el protocolo binario con objetivos de almacenamiento estático y uso de Nanopb 0.4.9.1 (`pb_decode_noinit`); no se afirma certificación SIL-2.
+- **MCU Firmware (mcubridge-library-arduino)**: implementa el protocolo binario con objetivos de almacenamiento estático y uso de Nanopb 0.4.9.3 (`pb_decode_noinit`); no se afirma certificación SIL-2.
 - **Instrumentación**: el daemon escribe `/tmp/mcubridge_status.json` (snapshot en tmpfs para LuCI/UBUS; se pierde al reboot) y transmite periódicamente telemetría consolidada en `br/system/metrics` hacia el Cloud Gateway mediante Pigweed RPC sobre HDLC/TLS.
 
 ## Seguridad

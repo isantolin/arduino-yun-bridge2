@@ -105,7 +105,7 @@ def test_nanopb_c_runtime_is_owned_by_avr_port_bzlmod() -> None:
     installer = sync_runtime_deps.ARDUINO_INSTALL_SCRIPT_PATH.read_text(encoding="utf-8")
     revision = "93550bb52a6216a7396d0a168a42b3a88223d811"
 
-    assert nanopb_generator["pip"] == "nanopb==0.4.9.1"
+    assert nanopb_generator["pip"] == "nanopb==0.4.9.3"
     assert protobuf["pip"] == "protobuf==5.28.3"
     assert not nanopb_generator["check_latest"]
     assert revision in module
@@ -362,7 +362,7 @@ def test_nanopb_toolchain_versions_match_pigweed_compatibility_set() -> None:
 
     assert runtime["pigweed"]["pip"] == "pigweed==0.0.24"
     assert runtime["protobuf"]["pip"] == "protobuf==5.28.3"
-    assert runtime["nanopb"]["pip"] == "nanopb==0.4.9.1"
+    assert runtime["nanopb"]["pip"] == "nanopb==0.4.9.3"
     assert not runtime["nanopb"]["check_latest"]
     assert not any(dep["name"] == "nanopb_core" for dep in manifest.cpp)
 
@@ -505,7 +505,7 @@ def testfetch_bcr_latest_version_skips_yanked_and_prerelease(
 
 def test_check_bzlmod_versions_checks_root_and_submodule_modules(tmp_path: Path) -> None:
     (tmp_path / "MODULE.bazel").write_text(
-        'bazel_dep(name = "rules_python", version = "2.4.6")\n'
+        'bazel_dep(name = "rules_python", version = "2.5.2")\n'
         'bazel_dep(name = "avr_pigweed_port", version = "0.1.0")\n'
         'bazel_dep(name = "protobuf", version = "36.2")\n',
         encoding="utf-8",
@@ -513,7 +513,7 @@ def test_check_bzlmod_versions_checks_root_and_submodule_modules(tmp_path: Path)
     port_module = tmp_path / "third_party" / "avr_pigweed_port" / "MODULE.bazel"
     port_module.parent.mkdir(parents=True)
     port_module.write_text(
-        'bazel_dep(name = "nanopb", version = "0.4.9")\nbazel_dep(name = "avr_libstdcpp", version = "0.1.0")\n',
+        'bazel_dep(name = "nanopb", version = "0.4.9.3")\nbazel_dep(name = "avr_libstdcpp", version = "0.1.0")\n',
         encoding="utf-8",
     )
     latest_versions = {
@@ -535,22 +535,22 @@ def test_check_bzlmod_versions_checks_root_and_submodule_modules(tmp_path: Path)
           "version": "",
           "dependencies": [
             {
-              "key": "rules_python@2.4.6",
+              "key": "rules_python@2.5.2",
               "name": "rules_python",
-              "version": "2.4.6",
+              "version": "2.5.2",
               "dependencies": [
                 {
-                  "key": "rules_rust@0.57.1",
+                  "key": "rules_rust@0.58.0",
                   "name": "rules_rust",
-                  "version": "0.57.1",
+                  "version": "0.58.0",
                   "dependencies": []
                 }
               ]
             },
             {
-              "key": "nanopb@0.4.9",
+              "key": "nanopb@0.4.9.3",
               "name": "nanopb",
-              "version": "0.4.9",
+              "version": "0.4.9.3",
               "dependencies": []
             },
             {
@@ -572,9 +572,9 @@ def test_check_bzlmod_versions_checks_root_and_submodule_modules(tmp_path: Path)
     )
 
     assert outdated == [
-        ("rules_python (MODULE.bazel)", "2.4.6", "2.5.2"),
-        ("nanopb (third_party/avr_pigweed_port/MODULE.bazel)", "0.4.9", "0.4.9.3"),
-        ("rules_rust (bazel mod graph (resolved graph))", "0.57.1", "0.58.0"),
+        ("rules_python (MODULE.bazel)", "2.5.2", "2.5.2"),
+        ("nanopb (third_party/avr_pigweed_port/MODULE.bazel)", "0.4.9.3", "0.4.9.3"),
+        ("rules_rust (bazel mod graph (resolved graph))", "0.58.0", "0.58.0"),
     ]
 
 

@@ -70,7 +70,7 @@ diff -u \
   exit 1
 }
 # The Nanopb C runtime and Arduino library are one pinned upstream source
-# owned by the AVR port. The Python generator stays on 0.4.9.1 because its
+# owned by the AVR port. The Python generator stays on 0.4.9.3 because its
 # generated protobuf code must match the Bridge's Protobuf 5.28.3 runtime.
 PORT_NANOPB_REVISION="$(cat "${PORT_ROOT}/tools/ci/nanopb_revision.txt")"
 for module_file in "${MODULE}" "${PORT_MODULE}"; do
@@ -91,7 +91,7 @@ grep -Fq 'version=0.4.9.3' "${PORT_ROOT}/arduino/Nanopb/library.properties" || {
   echo "ERROR: exported Arduino Nanopb library is not aligned to 0.4.9.3." >&2
   exit 1
 }
-grep -Fq 'nanopb==0.4.9.1' "${ROOT_DIR}/requirements/runtime.toml" || {
+grep -Fq 'nanopb==0.4.9.3' "${ROOT_DIR}/requirements/runtime.toml" || {
   echo "ERROR: Nanopb Python generator pin is not compatible with the pinned Protobuf runtime." >&2
   exit 1
 }

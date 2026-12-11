@@ -130,16 +130,9 @@ pw_py_library(
 pw_py_binary(
     name = "protocol_render_bin",
     srcs = ["generate.py"],
-    data = glob(["templates/*.j2"]),
+    data = PROTOCOL_TEMPLATES,
     main = "generate.py",
-    deps = [
-        "@bridge_pypi//black",
-        "@bridge_pypi//jinja2",
-        "@bridge_pypi//packaging",
-        "@bridge_pypi//pigweed",
-        "@bridge_pypi//protobuf",
-        "@bridge_pypi//typer",
-    ],
+    deps = PROTOCOL_GENERATOR_DEPS,
 )
 
 protocol_render_bundle(

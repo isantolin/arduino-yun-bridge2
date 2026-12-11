@@ -135,13 +135,6 @@ openwrt = "python3-black"
 pip = "black==26.12.0"
 rationale = "PEP 8 canonical code formatter required for generated code and development environments [BUILD-ONLY]"
 
-[[dependency]]
-name = "nanopb"
-openwrt = "nanopb"
-pip = "nanopb==0.4.9.3"
-bazel = false
-check_latest = false
-rationale = "Nanopb Python generator pinned to 0.4.9.3 for Protobuf 5.28.3 code-generation compatibility; C runtime is supplied by AVR port Bzlmod 0.4.9.3 [BUILD-ONLY]"
 
 [[dependency]]
 name = "lmdb"

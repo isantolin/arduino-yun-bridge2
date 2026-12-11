@@ -118,10 +118,11 @@ def _protocol_render_bundle_impl(ctx):
     args = ctx.actions.args()
     args.add("--bundle-dir", bundle_root)
     args.add("--pb2-dir", pb2_root)
+    args.add("--spec", ctx.file.proto_spec.path)
     args.add("--version-file", ctx.file.version_file.path)
 
     ctx.actions.run(
-        inputs = ctx.files.raw_py_proto + ctx.files.templates + [ctx.file.version_file],
+        inputs = ctx.files.raw_py_proto + ctx.files.templates + [ctx.file.proto_spec, ctx.file.version_file],
         outputs = all_outputs,
         tools = [ctx.attr._generator[DefaultInfo].files_to_run],
         executable = ctx.executable._generator,
@@ -151,6 +152,7 @@ protocol_render_bundle = rule(
     attrs = {
         "out_dir": attr.string(default = "bundle"),
         "raw_py_proto": attr.label(mandatory = True),
+        "proto_spec": attr.label(allow_single_file = [".proto"], mandatory = True),
         "templates": attr.label_list(allow_files = [".j2"], mandatory = True),
         "version_file": attr.label(allow_single_file = True, mandatory = True),
         "_generator": attr.label(

@@ -47,6 +47,15 @@ CPP_BLOCK_END = "# --- [AUTO-GENERATED C++ DEPENDENCIES END] ---"
 SYSTEM_ONLY_PACKAGES = {"uci", "ubus"}
 BUILD_ONLY_PACKAGES = {"jinja2", "nanopb", "xxd", "black"}
 BCR_IGNORED_MODULES = {"pigweed", "avr_pigweed_port", "avr_libstdcpp"}
+# Pigweed 247492d08e49 pins its Python plugin runtime to protobuf 7.36.2.
+# Protobuf Bzlmod 37.0 generates Python code requiring runtime 7.37.0, so
+# this module stays on 36.2 until the upstream Pigweed lock advances.
+BCR_COMPATIBILITY_PINS = {
+    "protobuf": (
+        "36.2",
+        "Pigweed 247492d08e49 pins Python protobuf 7.36.2; Bzlmod 37.0 generates 7.37.0 codegen",
+    ),
+}
 
 
 class ManifestError(RuntimeError):
@@ -506,6 +515,12 @@ def check_bzlmod_versions(
         content = module_file.read_text(encoding="utf-8")
         for module_name, pinned in pattern.findall(content):
             if module_name in BCR_IGNORED_MODULES:
+                continue
+            compatibility_pin = BCR_COMPATIBILITY_PINS.get(module_name)
+            if compatibility_pin:
+                required, rationale = compatibility_pin
+                if pinned != required:
+                    outdated.append((f"{module_name} ({relative}; {rationale})", pinned, required))
                 continue
             key = (relative, module_name, pinned)
             if key in seen:

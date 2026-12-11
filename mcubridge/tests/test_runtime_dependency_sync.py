@@ -462,7 +462,8 @@ def test_fetch_bcr_latest_version_skips_yanked_and_prerelease(
 def test_check_bzlmod_versions_checks_root_and_submodule_modules(tmp_path: Path) -> None:
     (tmp_path / "MODULE.bazel").write_text(
         'bazel_dep(name = "rules_python", version = "2.4.6")\n'
-        'bazel_dep(name = "avr_pigweed_port", version = "0.1.0")\n',
+        'bazel_dep(name = "avr_pigweed_port", version = "0.1.0")\n'
+        'bazel_dep(name = "protobuf", version = "36.2")\n',
         encoding="utf-8",
     )
     port_module = tmp_path / "third_party" / "avr_pigweed_port" / "MODULE.bazel"
@@ -475,6 +476,7 @@ def test_check_bzlmod_versions_checks_root_and_submodule_modules(tmp_path: Path)
     latest_versions = {
         "rules_python": "2.5.2",
         "nanopb": "0.4.9.3",
+        "protobuf": "37.0",
     }
 
     def fetch_latest(module_name: str) -> str | None:
@@ -584,3 +586,20 @@ def test_manifest_explicitly_monitors_selected_development_dependencies() -> Non
     for name in ("openwrt-luci-rpc", "dirty-equals", "esprima"):
         assert monitored[name]["check_latest"] is True
     assert monitored["packaging"]["openwrt"] == "python3-packaging"
+
+
+
+def test_check_bzlmod_versions_enforces_pigweed_protobuf_compatibility_pin(tmp_path: Path) -> None:
+    (tmp_path / "MODULE.bazel").write_text(
+        'bazel_dep(name = "protobuf", version = "37.0")\n',
+        encoding="utf-8",
+    )
+
+    outdated = sync_runtime_deps.check_bzlmod_versions(
+        tmp_path,
+        fetch_latest=lambda _module: "38.0",
+    )
+
+    assert len(outdated) == 1
+    assert outdated[0][0].startswith("protobuf (MODULE.bazel; Pigweed 247492d08e49")
+    assert outdated[0][1:] == ("37.0", "36.2")

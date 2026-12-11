@@ -469,7 +469,7 @@ def test_check_bzlmod_versions_checks_root_and_submodule_modules(tmp_path: Path)
     port_module = tmp_path / "third_party" / "avr_pigweed_port" / "MODULE.bazel"
     port_module.parent.mkdir(parents=True)
     port_module.write_text(
-        'bazel_dep(name = "nanopb", version = "0.4.9")\n' 'bazel_dep(name = "avr_libstdcpp", version = "0.1.0")\n',
+        'bazel_dep(name = "nanopb", version = "0.4.9")\nbazel_dep(name = "avr_libstdcpp", version = "0.1.0")\n',
         encoding="utf-8",
     )
     latest_versions = {
@@ -598,7 +598,7 @@ def test_update_feeds_syncs_mapped_dev_dependency(
     makefile = tmp_path / "python3-packaging" / "Makefile"
     makefile.parent.mkdir(parents=True)
     makefile.write_text(
-        "PKG_VERSION:=26.3\nPKG_HASH:=old-hash\n" "include $(TOPDIR)/feeds/packages/lang/python/pypi.mk\n",
+        "PKG_VERSION:=26.3\nPKG_HASH:=old-hash\ninclude $(TOPDIR)/feeds/packages/lang/python/pypi.mk\n",
         encoding="utf-8",
     )
     monkeypatch.setattr(sync_runtime_deps, "FEEDS_DIR", tmp_path)

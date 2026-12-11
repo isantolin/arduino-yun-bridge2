@@ -1,7 +1,5 @@
 """Declarative Starlark rules for MCU Bridge protocol code generation and staging."""
 
-load("@com_google_protobuf//bazel/common:proto_info.bzl", "ProtoInfo")
-
 def _join(*parts):
     return "/".join([p.strip("/") for p in parts if p])
 

@@ -14,6 +14,34 @@ single_version_override(
     patches = ["//third_party/avr_pigweed_port/tools/bazel/patches:toolchains_avr-gcc-ar.patch"],
     patch_strip = 1,
 )
+
+# Keep the full transitive Bzlmod graph on current stable BCR releases.
+# These overrides satisfy minimum versions declared by rules_python,
+# rules_oci, rules_pkg, and their archive/toolchain dependencies.
+single_version_override(
+    module_name = "bazel_features",
+    version = "1.57.0",
+)
+single_version_override(
+    module_name = "bazel_lib",
+    version = "3.9.0",
+)
+single_version_override(
+    module_name = "gawk",
+    version = "5.4.0.bcr.5",
+)
+single_version_override(
+    module_name = "package_metadata",
+    version = "0.0.15",
+)
+single_version_override(
+    module_name = "tar.bzl",
+    version = "0.10.9",
+)
+single_version_override(
+    module_name = "zlib",
+    version = "1.4",
+)
 bazel_dep(name = "avr_libstdcpp", version = "0.1.0")
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "protobuf", version = "36.2", repo_name = "com_google_protobuf")

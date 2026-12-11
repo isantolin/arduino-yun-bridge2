@@ -53,6 +53,11 @@ jobs:
           python-version: '3.14'
           cache: 'pip'
 
+      - name: Set up Bazel
+        uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-version: 1.31.0
+
       # Cache layer 1: Downloaded source tarballs (very stable, survives build script changes)
       - name: Cache Downloads
         uses: actions/cache@v6

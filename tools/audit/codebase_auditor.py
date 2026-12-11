@@ -395,8 +395,6 @@ _PROTO_GENERATED_SUFFIXES = (
     ".rpc.pb.h",
     ".pb.h",
     ".pb.c",
-    ".pb.c",
-    ".rpc.pb.h",
 )
 _PROD_PROTO_REL_ROOTS: tuple[tuple[str, ...], ...] = (
     ("mcubridge", "mcubridge"),

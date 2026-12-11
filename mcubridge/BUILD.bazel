@@ -5,16 +5,37 @@ load("//tools/testing:pytest.bzl", "bridge_pytest_test")
 package(default_visibility = ["//visibility:public"])
 
 staged_py_sources(
-    name = "mcubridge_staged_srcs",
+    name = "mcubridge_protocol_staged_srcs",
     generated_srcs = ["//tools/protocol:daemon_protocol_py"],
     package_root_marker = "mcubridge",
     static_srcs = glob(
-        ["mcubridge/**/*.py"],
+        ["mcubridge/protocol/**/*.py"],
         exclude = [
             "mcubridge/protocol/protocol.py",
             "mcubridge/protocol/*_pb2.py",
             "mcubridge/protocol/gateway/**",
         ],
+    ),
+)
+
+pw_py_library(
+    name = "mcubridge_protocol_py",
+    srcs = [":mcubridge_protocol_staged_srcs"],
+    imports = ["_staged"],
+    deps = [
+        "@bridge_pypi//pigweed",
+        "@bridge_pypi//protobuf",
+        "@bridge_pypi//structlog",
+    ],
+)
+
+staged_py_sources(
+    name = "mcubridge_staged_srcs",
+    generated_srcs = [],
+    package_root_marker = "mcubridge",
+    static_srcs = glob(
+        ["mcubridge/**/*.py"],
+        exclude = ["mcubridge/protocol/**"],
     ),
 )
 
@@ -30,6 +51,7 @@ pw_py_library(
     ),
     imports = ["_staged"],
     deps = [
+        ":mcubridge_protocol_py",
         "@bridge_pypi//anyio",
         "@bridge_pypi//cryptography",
         "@bridge_pypi//lmdb",

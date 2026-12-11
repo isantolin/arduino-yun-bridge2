@@ -77,50 +77,50 @@ def test_incremental_build_invalidates_changed_inputs_and_missing_outputs(tmp_pa
 
 def test_bazel_protocol_outputs_are_staged_for_arduino_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     proto_dir = tmp_path / "tools" / "protocol"
-    proto_dir.mkdir(parents=True)
-    generated_root = tmp_path / "bazel-out" / "k8-fastbuild" / "bin" / "tools" / "protocol"
-    outputs = {
-        "nanopb_bundle": [
-            "config_schema.pb.h",
-            "config_schema.pb.c",
-            "mcu_wire.pb.h",
-            "mcu_wire.pb.c",
-            "mcu_wire.rpc.pb.h",
-        ],
-        "py_proto": [
-            "config_schema_pb2.py",
-            "config_schema_pb2.pyi",
-            "mcu_wire_pb2.py",
-            "mcu_wire_pb2.pyi",
-            "cloud_gateway_pb2.py",
-            "cloud_gateway_pb2.pyi",
-            "gateway/gateway_control_pb2.py",
-            "gateway/gateway_control_pb2.pyi",
-        ],
-    }
-    cquery_lines: list[str] = []
-    for subdir, names in outputs.items():
-        subdir_root = generated_root / subdir
-        for name in names:
-            path = subdir_root / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("# generated\n", encoding="utf-8")
-            cquery_lines.append(path.relative_to(tmp_path).as_posix())
+    bazel_bin = tmp_path / "bazel-bin"
+    generated_root = bazel_bin / "tools" / "protocol"
+    nanopb_files = [
+        "config_schema.pb.h",
+        "config_schema.pb.c",
+        "mcu_wire.pb.h",
+        "mcu_wire.pb.c",
+        "mcu_wire.rpc.pb.h",
+    ]
+    python_files = [
+        "config_schema_pb2.py",
+        "config_schema_pb2.pyi",
+        "mcu_wire_pb2.py",
+        "mcu_wire_pb2.pyi",
+        "cloud_gateway_pb2.py",
+        "cloud_gateway_pb2.pyi",
+        "gateway/gateway_control_pb2.py",
+        "gateway/gateway_control_pb2.pyi",
+    ]
+    for name in nanopb_files:
+        output = generated_root / name
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text("# generated\n", encoding="utf-8")
+    for name in python_files:
+        output = generated_root / "py_proto" / name
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text("# generated\n", encoding="utf-8")
 
     def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        if command[1] in {"build", "mod"}:
+        if command[1] == "build":
+            assert "--remote_download_outputs=all" in command
             return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
-        if command[1] == "cquery":
-            assert "--output=files" in command
-            return subprocess.CompletedProcess(command, 0, stdout="\n".join(cquery_lines) + "\n", stderr="")
+        if command[1] == "info":
+            assert command[2] == "bazel-bin"
+            return subprocess.CompletedProcess(command, 0, stdout=str(bazel_bin) + "\n", stderr="")
         raise AssertionError(f"Unexpected Bazel command: {command}")
 
     monkeypatch.setattr(generate.subprocess, "run", fake_run)
     generate.run_bazel_protocol_generate(tmp_path, proto_dir)
 
-    for names in outputs.values():
-        for name in names:
-            assert (proto_dir / name).is_file()
+    for name in nanopb_files:
+        assert (proto_dir / name).is_file()
+    for name in python_files:
+        assert (proto_dir / name).is_file()
     assert (proto_dir / "gateway" / "__init__.py").is_file()
 
 
@@ -165,8 +165,14 @@ def test_render_bundle_emits_templates_and_relative_imports(tmp_path: Path) -> N
     client_dir = bundle_dir / "client" / "mcubridge_client"
     assert (daemon_dir / "protocol.py").is_file()
     assert (client_dir / "protocol.py").is_file()
-    assert "from . import config_schema_pb2" in (daemon_dir / "mcu_wire_pb2.py").read_text(encoding="utf-8")
-    assert "from .. import config_schema_pb2" in (daemon_dir / "gateway" / "gateway_control_pb2.pyi").read_text(
-        encoding="utf-8"
-    )
-    assert (client_dir / "gateway" / "__init__.py").is_file()
+    assert (daemon_dir / "config_schema_pb2.py").is_file()
+    assert (daemon_dir / "mcu_wire_pb2.py").is_file()
+    assert (daemon_dir / "cloud_gateway_pb2.py").is_file()
+    assert (daemon_dir / "gateway" / "__init__.py").is_file()
+    assert "from . import config_schema_pb2" in (
+        daemon_dir / "mcu_wire_pb2.py"
+    ).read_text(encoding="utf-8")
+    assert "from .. import config_schema_pb2" in (
+        daemon_dir / "gateway" / "gateway_control_pb2.pyi"
+    ).read_text(encoding="utf-8")
+    assert not (client_dir / "mcu_wire_pb2.py").exists()

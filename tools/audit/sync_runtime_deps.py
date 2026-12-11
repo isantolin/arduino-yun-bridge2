@@ -71,6 +71,7 @@ class DepEntry(TypedDict):
     name: str
     openwrt: str
     pip: str
+    bazel: NotRequired[bool]
     check_latest: bool
     gateway: bool
     edge: bool
@@ -92,6 +93,7 @@ class _CppDepEntry(TypedDict):
 class DevDepEntry(TypedDict):
     name: str
     pip: str
+    bazel: NotRequired[bool]
     rationale: str
     check_latest: bool
     openwrt: NotRequired[str]
@@ -122,6 +124,7 @@ def load_manifest() -> ManifestData:
             name=entry.get("name") or entry.get("openwrt", "").strip() or "(unnamed)",
             openwrt=entry.get("openwrt", "").strip(),
             pip=entry.get("pip", "").strip(),
+            bazel=bool(entry.get("bazel", True)),
             check_latest=bool(entry.get("check_latest", True)),
             gateway=bool(entry.get("gateway", False)),
             edge=bool(entry.get("edge", True)),
@@ -160,6 +163,7 @@ def load_manifest() -> ManifestData:
         DevDepEntry(
             name=entry.get("name", "").strip(),
             pip=entry.get("pip", "").strip(),
+            bazel=bool(entry.get("bazel", True)),
             rationale=entry.get("rationale", "").strip(),
             check_latest=bool(entry.get("check_latest", True)),
             openwrt=entry.get("openwrt", "").strip(),
@@ -176,6 +180,19 @@ def collect_pip_specs(deps: Sequence[DepEntry], *, gateway: bool = False) -> lis
         if dep.get("pip") and dep["name"] not in BUILD_ONLY_PACKAGES and (gateway or dep.get("edge", True))
     }
     return sorted(s for s in specs if not any(s.startswith(p) for p in SYSTEM_ONLY_PACKAGES))
+
+
+def collect_bazel_pip_specs(
+    deps: Sequence[DepEntry], dev_deps: Sequence[DevDepEntry]
+) -> list[str]:
+    """Return manifest-declared pip dependencies selected for Bazel."""
+    return sorted(
+        {
+            dep["pip"]
+            for dep in (*deps, *dev_deps)
+            if dep.get("pip") and dep.get("bazel", True)
+        }
+    )
 
 
 def collect_openwrt_packages(deps: Sequence[DepEntry], *, edge_only: bool = False) -> list[str]:
@@ -306,7 +323,8 @@ def update_tox_dev_deps(
         return False
     content = TOX_PATH.read_text(encoding="utf-8")
     new_content = content
-    for spec in [d["pip"] for d in (*dev_deps, *runtime_deps) if d.get("pip")]:
+    managed_deps = (*dev_deps, *(dep for dep in runtime_deps if dep["name"] in BUILD_ONLY_PACKAGES))
+    for spec in [dep["pip"] for dep in managed_deps if dep.get("pip")]:
         name, version = _parse_pip_spec(spec)
         if name and version:
             new_content = re.sub(rf"(?m)^([ \t]*){re.escape(name)}==[^\s\n]+", rf"\g<1>{name}=={version}", new_content)

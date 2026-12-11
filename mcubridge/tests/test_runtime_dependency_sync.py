@@ -29,6 +29,35 @@ def test_write_requirements_dry_run_does_not_write(tmp_path: Path, monkeypatch: 
     )
 
 
+def test_bazel_python_lock_selection_defaults_to_manifest_pip_entries() -> None:
+    manifest = sync_runtime_deps.load_manifest()
+    specs = sync_runtime_deps.collect_bazel_pip_specs(manifest.runtime, manifest.dev)
+    names = {sync_runtime_deps._parse_pip_spec(spec)[0].lower() for spec in specs}
+
+    assert "pigweed" in names
+    assert "mypy-protobuf" in names
+    assert "pytest" in names
+    assert "ruff" not in names
+    assert "pyright" not in names
+    assert "nanopb" not in names
+    assert "types-protobuf" not in names
+
+
+def test_tox_does_not_repeat_runtime_or_inherited_lint_dependencies() -> None:
+    tox = (sync_runtime_deps.ROOT / "tox.ini").read_text(encoding="utf-8")
+    base = tox.split("[testenv:protocol]", maxsplit=1)[0]
+    protocol = tox.split("[testenv:protocol]", maxsplit=1)[1].split("[testenv:lint]", maxsplit=1)[0]
+    lint = tox.split("[testenv:lint]", maxsplit=1)[1].split("\n[testenv:", maxsplit=1)[0]
+
+    assert "-r requirements/runtime.txt" in base
+    for duplicate in ("tenacity==", "pyserial==", "cryptography=="):
+        assert duplicate not in base
+    assert "black==" not in protocol
+    assert "ruff==" not in lint
+    assert "black==" not in lint
+    assert "flake8==" not in lint
+
+
 def test_load_manifest_reports_malformed_toml(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     manifest_path = tmp_path / "runtime.toml"
     manifest_path.write_text("invalid toml = [", encoding="utf-8")
@@ -199,22 +228,30 @@ def test_update_workflows_preserves_action_inputs_and_updates_literal_pins(
     assert workflow_file.read_text(encoding="utf-8") == "PROTOC_VERSION=36.2\nprotobuf==7.36.2\n"
 
 
-def test_update_tox_dev_deps_syncs_pinned_versions_without_prefix_collision(
+def test_update_tox_dev_deps_syncs_build_only_runtime_and_dev_pins_without_prefix_collision(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tox_file = tmp_path / "tox.ini"
     tox_file.write_text(
-        "deps =\n    protobuf==1.0.0\n    mypy-protobuf==5.0.0\n    types-protobuf==7.30.0\n",
+        "deps =\n    black==26.0.0\n    mypy-protobuf==5.0.0\n    types-protobuf==7.30.0\n",
         encoding="utf-8",
     )
     monkeypatch.setattr(sync_runtime_deps, "TOX_PATH", tox_file)
 
     dev_deps: list[sync_runtime_deps.DevDepEntry] = [
         {"name": "mypy-protobuf", "pip": "mypy-protobuf==5.1.0", "rationale": "", "check_latest": True},
-        {"name": "types-protobuf", "pip": "types-protobuf==7.35.1", "rationale": "", "check_latest": True},
+        {"name": "types-protobuf", "pip": "types-protobuf==7.35.1", "bazel": False, "rationale": "", "check_latest": True},
     ]
     runtime_deps: list[sync_runtime_deps.DepEntry] = [
+        {
+            "name": "black",
+            "openwrt": "",
+            "pip": "black==26.12.0",
+            "check_latest": True,
+            "gateway": False,
+            "edge": True,
+        },
         {
             "name": "protobuf",
             "openwrt": "python3-protobuf",
@@ -226,7 +263,7 @@ def test_update_tox_dev_deps_syncs_pinned_versions_without_prefix_collision(
     ]
 
     assert sync_runtime_deps.update_tox_dev_deps(dev_deps, runtime_deps)
-    expected = "deps =\n    protobuf==7.36.2\n    mypy-protobuf==5.1.0\n    types-protobuf==7.35.1\n"
+    expected = "deps =\n    black==26.12.0\n    mypy-protobuf==5.1.0\n    types-protobuf==7.35.1\n"
     assert tox_file.read_text(encoding="utf-8") == expected
 
 

@@ -92,7 +92,7 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
     )
     generated_cpp = {
         path.name: bazel_bin.joinpath(*path.parts[3:])
-        for path in map(Path, re.findall(r"bazel-out/[^\\s,\\]]+", aquery.stdout))
+        for path in map(Path, re.findall(r"bazel-out/[^\s,\]]+", aquery.stdout))
         if path.name in nanopb_names
     }
     generated_python = {

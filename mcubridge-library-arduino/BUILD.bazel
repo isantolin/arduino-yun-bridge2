@@ -199,7 +199,12 @@ cc_library(
         "@pigweed//pw_stream",
         "@pigweed//pw_string:util",
         "@pigweed//pw_tokenizer",
-    ] + AVR_PORT_COMMON_DEPS + select({
+    ] + select({
+        ":host_target": AVR_PORT_COMMON_DEPS,
+        ":avr_target": AVR_PORT_COMMON_DEPS,
+        ":esp32s3_target": AVR_PORT_COMMON_DEPS,
+        "//conditions:default": [],
+    }) + select({
         ":samd21_target": [],
         ":host_target": [
             "@avr_pigweed_port//pw_log_avr:pw_log_avr",

@@ -116,3 +116,31 @@ def test_verify_crypto_integrity_failure_branches(mocker: MockerFixture, target:
     """Verify KAT branch failure paths in verify_crypto_integrity using mocker.patch. [SIL-2]"""
     mocker.patch(target, **kwargs)
     assert not verify_crypto_integrity()
+
+from hypothesis import given
+from hypothesis import strategies as st
+
+
+@given(
+    secret=st.binary(min_size=1, max_size=128),
+    host_nonce=st.binary(min_size=protocol.HANDSHAKE_NONCE_LENGTH, max_size=protocol.HANDSHAKE_NONCE_LENGTH),
+    mcu_nonce=st.binary(min_size=16, max_size=16),
+    payload=st.binary(max_size=512),
+    address=st.sampled_from([protocol.HDLC_ADDRESS_RPC, protocol.HDLC_ADDRESS_CONSOLE]),
+)
+def test_link_cipher_property_round_trip(secret: bytes, host_nonce: bytes, mcu_nonce: bytes, payload: bytes, address: int) -> None:
+    """Every valid secret/nonce/payload tuple round-trips without changing bytes."""
+    tx_key, rx_key = derive_link_keys(secret, host_nonce, mcu_nonce)
+    sender = LinkCipher(tx_key, rx_key)
+    receiver = LinkCipher(rx_key, tx_key)
+    envelope = sender.encrypt(address, payload)
+    assert receiver.decrypt(address, envelope) == payload
+
+
+@given(
+    host_nonce=st.binary(max_size=protocol.HANDSHAKE_NONCE_LENGTH - 1),
+    mcu_nonce=st.binary(min_size=16, max_size=16),
+)
+def test_link_key_derivation_rejects_truncated_host_nonce_property(host_nonce: bytes, mcu_nonce: bytes) -> None:
+    with pytest.raises(ValueError, match="nonce has an invalid length"):
+        derive_link_keys(b"non-empty-secret", host_nonce, mcu_nonce)

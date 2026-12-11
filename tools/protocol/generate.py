@@ -14,7 +14,6 @@ import functools
 import hashlib
 import importlib
 import importlib.util
-import json
 import re
 import shutil
 import subprocess
@@ -62,20 +61,11 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
     )
     subprocess.run(["bazel", "build", "--remote_download_outputs=all", *labels], check=True, cwd=repo_root)
 
-    execution_root = Path(
-        subprocess.run(
-            ["bazel", "info", "execution_root"],
-            check=True,
-            capture_output=True,
-            text=True,
-            cwd=repo_root,
-        ).stdout.strip()
-    )
     aquery = subprocess.run(
         [
             "bazel",
             "aquery",
-            "--output=jsonproto",
+            "--output=text",
             "deps(//tools/protocol:mcu_wire_nanopb_rpc)",
         ],
         check=True,
@@ -83,21 +73,12 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
         text=True,
         cwd=repo_root,
     )
-    action_graph = json.loads(aquery.stdout)
-    artifacts = {str(item["id"]): item["execPath"] for item in action_graph.get("artifacts", [])}
-    generated_cpp = {
-        Path(artifacts[str(output_id)]).name: execution_root / artifacts[str(output_id)]
-        for action in action_graph.get("actions", [])
-        for output_id in action.get("outputIds", [])
-        if str(output_id) in artifacts
-        and Path(artifacts[str(output_id)]).name
-        in {
-            "config_schema.pb.h",
-            "config_schema.pb.c",
-            "mcu_wire.pb.h",
-            "mcu_wire.pb.c",
-            "mcu_wire.rpc.pb.h",
-        }
+    nanopb_names = {
+        "config_schema.pb.h",
+        "config_schema.pb.c",
+        "mcu_wire.pb.h",
+        "mcu_wire.pb.c",
+        "mcu_wire.rpc.pb.h",
     }
 
     bazel_bin = Path(
@@ -109,6 +90,11 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
             cwd=repo_root,
         ).stdout.strip()
     )
+    generated_cpp = {
+        path.name: bazel_bin.joinpath(*path.parts[3:])
+        for path in map(Path, re.findall(r"bazel-out/[^\\s,\\]]+", aquery.stdout))
+        if path.name in nanopb_names
+    }
     generated_python = {
         name: bazel_bin / "tools" / "protocol" / "py_proto" / name
         for name in (

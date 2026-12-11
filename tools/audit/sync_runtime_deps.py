@@ -385,11 +385,7 @@ def fetch_latest_version(
             return None
         data = cast(dict[str, object], raw_data)
         raw_releases = data.get("releases", {})
-        releases = (
-            cast(dict[str, list[dict[str, object]]], raw_releases)
-            if isinstance(raw_releases, dict)
-            else {}
-        )
+        releases = cast(dict[str, list[dict[str, object]]], raw_releases) if isinstance(raw_releases, dict) else {}
         if releases:
             parsed: list[Version] = []
             for v_str, files in releases.items():
@@ -469,7 +465,6 @@ def _is_version_newer(pinned: str, latest: str) -> bool:
         return Version(latest) > Version(pinned)
     except (InvalidVersion, TypeError):
         return latest != pinned
-
 
 
 def _bcr_version(version: str) -> Version:
@@ -808,7 +803,6 @@ def check_external_versions(
                         f"contains latest {gh_repo}@main {latest_sha[:8]}; skipping ancestry check\\n"
                     )
 
-
     # These two source pins are Git repositories rather than Bzlmod releases.
     # Check upstream master so future native-library updates are reported.
     native_pins = {
@@ -838,7 +832,9 @@ def check_external_versions(
             if latest_sha and latest_sha != pinned_sha:
                 contains_latest = ancestry_checker(gh_repo, latest_sha, pinned_sha)
                 if contains_latest is False:
-                    outdated.append((f"{name} ({module_file.relative_to(root).as_posix()})", pinned_sha[:8], latest_sha[:8]))
+                    outdated.append(
+                        (f"{name} ({module_file.relative_to(root).as_posix()})", pinned_sha[:8], latest_sha[:8])
+                    )
                 elif contains_latest is None:
                     sys.stderr.write(
                         f"[WARN] Could not verify whether {name} pin {pinned_sha[:8]} contains "
@@ -871,14 +867,9 @@ def update_feeds(
     if not FEEDS_DIR.exists():
         return False
 
-    feed_entries = [
-        (dep.get("openwrt", ""), dep.get("pip", ""), dep["name"])
-        for dep in deps
-    ]
+    feed_entries = [(dep.get("openwrt", ""), dep.get("pip", ""), dep["name"]) for dep in deps]
     feed_entries.extend(
-        (dep.get("openwrt", ""), dep.get("pip", ""), dep["name"])
-        for dep in dev_deps
-        if dep.get("openwrt")
+        (dep.get("openwrt", ""), dep.get("pip", ""), dep["name"]) for dep in dev_deps if dep.get("openwrt")
     )
 
     any_updated = False
@@ -989,7 +980,10 @@ def main(
         (write_requirements(deps, dry_run=no_write), REQUIREMENTS_PATH),
         (update_makefile(deps, dry_run=no_write), MAKEFILE_PATH),
         (update_pyproject(deps, dry_run=no_write), PYPROJECT_PATH),
-        (update_feeds(deps, dev_deps=dev_deps, dry_run=no_write, verify_hashes=check_latest or not no_write), FEEDS_DIR),
+        (
+            update_feeds(deps, dev_deps=dev_deps, dry_run=no_write, verify_hashes=check_latest or not no_write),
+            FEEDS_DIR,
+        ),
         (update_cpp_install_script(cpp_deps, dry_run=no_write), ARDUINO_INSTALL_SCRIPT_PATH),
         (update_tox_dev_deps(dev_deps, deps, dry_run=no_write), TOX_PATH),
         (update_workflows(deps, dry_run=no_write), ROOT / ".github" / "workflows"),

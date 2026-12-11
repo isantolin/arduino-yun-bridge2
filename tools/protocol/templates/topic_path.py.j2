@@ -1,7 +1,0 @@
-{% macro topic_path_function(function_name) -%}
-def {{ function_name }}(prefix: str, *segments: str | int) -> str:
-    """Build a normalized slash-separated topic path."""
-    parts = [str(segment).strip("/") for segment in (prefix, *segments)]
-    parts = [part for part in parts if part]
-    return posixpath.join(*parts) if parts else ""
-{%- endmacro %}

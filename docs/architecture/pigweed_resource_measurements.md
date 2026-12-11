@@ -21,7 +21,7 @@ protocol or dispatcher: the bare-metal Arduino loop cannot host Pigweed's
 blocking thread loop, so the pinned upstream implementation exposes a bounded
 cooperative poll operation (`_transfer_thread.Poll(2)`). The bridge owns one
 upstream `Thread<1, 1>` and uses its client and server roles sequentially
-across AVR Mega 2560, SAMD21 MKR WiFi 1010, and ESP32-S3 Nano ESP32.
+across the currently validated firmware targets: AVR Mega 2560 and ESP32-S3 Nano ESP32. SAMD21 is ARM Cortex-M0+ and remains toolchain-only; its former Renode firmware path is paused and is not part of the supported firmware matrix.
 
 Application-specific code remains necessary at real system boundaries:
 
@@ -61,18 +61,12 @@ not a cumulative call-chain maximum and not the runtime stack peak.
 
 The static `resource_report.json` intentionally leaves
 `runtime_stack_peak_bytes` null because it is generated before execution.
-Runtime stack watermarks are measured during actual emulator execution across
-all three architectures:
+Runtime stack watermarks are measured during actual emulator execution on the
+currently validated firmware targets:
 
 - **AVR Mega 2560 (`simavr`):** `simavr_runner.py` writes
   `simavr-logs/arduino-avr-mega_stack_watermark.json` using the cycle-accurate
   low-water SP and peak-context records emitted by `simavr_pty_runner`.
-- **SAMD21 MKR WiFi 1010 (`Renode`):** `bridge::hal::initStackCanary()` paints
-  the free SRAM region between `__bss_end__` and the initial stack pointer with
-  `0xA5` at startup, and `bridge::hal::getStackWatermark()` scans the untouched
-  prefix against `__StackTop - __bss_end__`. `BridgeClass` emits changes over
-  `HDLC_ADDRESS_LOG`, and `renode_runner.py` writes
-  `renode-logs/arduino-samd-mkrwifi1010_stack_watermark.json`.
 - **ESP32-S3 Nano ESP32 (`QEMU`):** `bridge::hal::getStackWatermark()` queries
   FreeRTOS `uxTaskGetStackHighWaterMark(nullptr)` on the Arduino `loopTask`
   against `getArduinoLoopTaskStackSize()`. `BridgeClass` emits changes over
@@ -81,7 +75,7 @@ all three architectures:
 
 ## Runtime stack metric semantics
 
-The Pigweed `bridge.stack_used_bytes` metric is always present for a stable cross-board schema. When the HAL reports no stack watermark (`budget_bytes == 0`, including AVR firmware and host builds), the metric value is `UINT32_MAX` (4294967295), meaning **unavailable**, not zero bytes used. AVR's actual stack peak remains sourced from the cycle-accurate simavr SP watermark artifact; SAMD21 and ESP32-S3 publish their HAL-derived values.
+The Pigweed `bridge.stack_used_bytes` metric is always present for a stable cross-board schema. When the HAL reports no stack watermark (`budget_bytes == 0`, including AVR firmware and host builds), the metric value is `UINT32_MAX` (4294967295), meaning **unavailable**, not zero bytes used. AVR's actual stack peak remains sourced from the cycle-accurate simavr SP watermark artifact; ESP32-S3 publishes its HAL-derived value. SAMD21 has no validated firmware measurement.
 
 ## Interpreting the numbers
 

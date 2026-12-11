@@ -182,17 +182,9 @@ def collect_pip_specs(deps: Sequence[DepEntry], *, gateway: bool = False) -> lis
     return sorted(s for s in specs if not any(s.startswith(p) for p in SYSTEM_ONLY_PACKAGES))
 
 
-def collect_bazel_pip_specs(
-    deps: Sequence[DepEntry], dev_deps: Sequence[DevDepEntry]
-) -> list[str]:
+def collect_bazel_pip_specs(deps: Sequence[DepEntry], dev_deps: Sequence[DevDepEntry]) -> list[str]:
     """Return manifest-declared pip dependencies selected for Bazel."""
-    return sorted(
-        {
-            dep["pip"]
-            for dep in (*deps, *dev_deps)
-            if dep.get("pip") and dep.get("bazel", True)
-        }
-    )
+    return sorted({dep["pip"] for dep in (*deps, *dev_deps) if dep.get("pip") and dep.get("bazel", True)})
 
 
 def collect_openwrt_packages(deps: Sequence[DepEntry], *, edge_only: bool = False) -> list[str]:

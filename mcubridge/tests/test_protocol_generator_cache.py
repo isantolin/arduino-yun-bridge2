@@ -105,10 +105,7 @@ def test_bazel_protocol_outputs_are_staged_for_arduino_cli(tmp_path: Path, monke
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text("# generated\n", encoding="utf-8")
 
-    aquery_output = "\n".join(
-        f"  Outputs: [bazel-out/k8-fastbuild/bin/tools/protocol/{name}]"
-        for name in nanopb_files
-    )
+    aquery_output = "\n".join(f"  Outputs: [bazel-out/k8-fastbuild/bin/tools/protocol/{name}]" for name in nanopb_files)
 
     def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         if command[1] == "build":
@@ -178,9 +175,7 @@ def test_render_bundle_emits_templates_and_relative_imports(tmp_path: Path) -> N
     assert (daemon_dir / "mcu_wire_pb2.py").is_file()
     assert (daemon_dir / "cloud_gateway_pb2.py").is_file()
     assert (daemon_dir / "gateway" / "__init__.py").is_file()
-    assert "from . import config_schema_pb2" in (
-        daemon_dir / "mcu_wire_pb2.py"
-    ).read_text(encoding="utf-8")
+    assert "from . import config_schema_pb2" in (daemon_dir / "mcu_wire_pb2.py").read_text(encoding="utf-8")
     assert "from .. import config_schema_pb2" in (
         daemon_dir / "gateway" / "gateway_control_pb2.pyi"
     ).read_text(encoding="utf-8")

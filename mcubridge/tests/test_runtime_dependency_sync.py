@@ -44,6 +44,7 @@ def test_cli_exposes_dry_run_option() -> None:
     assert result.exit_code == 0
     assert "--dry-run" in result.stdout
     assert "--check-latest" in result.stdout
+    assert "--bzlmod-graph" in result.stdout
 
 
 def test_etl_is_absent_from_runtime_build_and_ci_dependencies() -> None:
@@ -483,27 +484,55 @@ def test_check_bzlmod_versions_checks_root_and_submodule_modules(tmp_path: Path)
     def fetch_latest(module_name: str) -> str | None:
         return latest_versions.get(module_name)
 
-    (tmp_path / "MODULE.bazel.lock").write_text(
+    graph = tmp_path / "bzlmod-graph.json"
+    graph.write_text(
         """
         {
-          "lockFileVersion": 6,
-          "moduleDepGraph": {
-            "<root>": {"name": "arduino_yun_bridge2", "version": "2.8.9"},
-            "rules_python@2.4.6": {"name": "rules_python", "version": "2.4.6"},
-            "nanopb@0.4.9": {"name": "nanopb", "version": "0.4.9"},
-            "rules_rust@0.57.1": {"name": "rules_rust", "version": "0.57.1"}
-          }
+          "key": "<root>",
+          "name": "",
+          "version": "",
+          "dependencies": [
+            {
+              "key": "rules_python@2.4.6",
+              "name": "rules_python",
+              "version": "2.4.6",
+              "dependencies": [
+                {
+                  "key": "rules_rust@0.57.1",
+                  "name": "rules_rust",
+                  "version": "0.57.1",
+                  "dependencies": []
+                }
+              ]
+            },
+            {
+              "key": "nanopb@0.4.9",
+              "name": "nanopb",
+              "version": "0.4.9",
+              "dependencies": []
+            },
+            {
+              "key": "avr_pigweed_port@_",
+              "name": "avr_pigweed_port",
+              "version": "_",
+              "dependencies": []
+            }
+          ]
         }
         """,
         encoding="utf-8",
     )
 
-    outdated = sync_runtime_deps.check_bzlmod_versions(tmp_path, fetch_latest=fetch_latest)
+    outdated = sync_runtime_deps.check_bzlmod_versions(
+        tmp_path,
+        fetch_latest=fetch_latest,
+        graph_path=graph,
+    )
 
     assert outdated == [
         ("rules_python (MODULE.bazel)", "2.4.6", "2.5.2"),
         ("nanopb (third_party/avr_pigweed_port/MODULE.bazel)", "0.4.9", "0.4.9.3"),
-        ("rules_rust (MODULE.bazel.lock (resolved graph))", "0.57.1", "0.58.0"),
+        ("rules_rust (bazel mod graph (resolved graph))", "0.57.1", "0.58.0"),
     ]
 
 
@@ -622,32 +651,49 @@ def test_check_bzlmod_versions_enforces_pigweed_protobuf_compatibility_pin(tmp_p
     assert outdated[0][1:] == ("37.0", "36.2")
 
 
-
-def test_read_module_lock_versions_ignores_root_and_returns_resolved_modules(tmp_path: Path) -> None:
-    lock = tmp_path / "MODULE.bazel.lock"
-    lock.write_text(
+def test_read_module_graph_versions_recurses_transitive_nodes(tmp_path: Path) -> None:
+    graph = tmp_path / "bzlmod-graph.json"
+    graph.write_text(
         """
         {
-          "moduleDepGraph": {
-            "<root>": {"name": "bridge", "version": "2.8.9"},
-            "rules_cc@0.2.30": {"name": "rules_cc", "version": "0.2.30"},
-            "protobuf@36.2": {"name": "protobuf", "version": "36.2"},
-            "local_git_module": {"name": "local_git_module", "version": ""}
-          }
+          "key": "<root>",
+          "name": "",
+          "version": "",
+          "dependencies": [
+            {
+              "key": "rules_cc@0.2.30",
+              "name": "rules_cc",
+              "version": "0.2.30",
+              "dependencies": [
+                {
+                  "key": "protobuf@36.2",
+                  "name": "protobuf",
+                  "version": "36.2",
+                  "dependencies": []
+                }
+              ]
+            },
+            {
+              "key": "local_git_module@_",
+              "name": "local_git_module",
+              "version": "_",
+              "dependencies": []
+            }
+          ]
         }
         """,
         encoding="utf-8",
     )
 
-    assert sync_runtime_deps._read_module_lock_versions(lock) == [
+    assert sync_runtime_deps._read_module_graph_versions(graph) == [
         ("protobuf", "36.2"),
         ("rules_cc", "0.2.30"),
     ]
 
 
-def test_read_module_lock_versions_rejects_malformed_lockfile(tmp_path: Path) -> None:
-    lock = tmp_path / "MODULE.bazel.lock"
-    lock.write_text("{not-json", encoding="utf-8")
+def test_read_module_graph_versions_rejects_malformed_graph(tmp_path: Path) -> None:
+    graph = tmp_path / "bzlmod-graph.json"
+    graph.write_text("{not-json", encoding="utf-8")
 
-    with pytest.raises(sync_runtime_deps.ManifestError, match="Cannot read Bazel module lockfile"):
-        sync_runtime_deps._read_module_lock_versions(lock)
+    with pytest.raises(sync_runtime_deps.ManifestError, match="Cannot read Bazel module graph"):
+        sync_runtime_deps._read_module_graph_versions(graph)

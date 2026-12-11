@@ -56,7 +56,9 @@ jobs:
         run: |
           CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
           CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
-          python tools/audit/sync_runtime_deps.py --check --check-latest --strict-external
+          mkdir -p build
+          bazel mod graph --output=json > build/bzlmod-graph.json
+          python tools/audit/sync_runtime_deps.py --check --check-latest --strict-external --bzlmod-graph build/bzlmod-graph.json
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "false"

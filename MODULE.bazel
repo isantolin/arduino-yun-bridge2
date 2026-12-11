@@ -42,6 +42,22 @@ single_version_override(
     module_name = "zlib",
     version = "1.4",
 )
+single_version_override(
+    module_name = "gmp",
+    version = "6.3.0.bcr.5",
+)
+single_version_override(
+    module_name = "mpfr",
+    version = "4.2.2.bcr.5",
+)
+single_version_override(
+    module_name = "rules_cc_autoconf",
+    version = "0.39.0",
+)
+single_version_override(
+    module_name = "rules_shell",
+    version = "0.10.0",
+)
 bazel_dep(name = "avr_libstdcpp", version = "0.1.0")
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "protobuf", version = "36.2", repo_name = "com_google_protobuf")

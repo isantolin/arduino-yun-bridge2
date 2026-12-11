@@ -1,3 +1,4 @@
+import json
 import subprocess
 from pathlib import Path
 
@@ -77,7 +78,8 @@ def test_incremental_build_invalidates_changed_inputs_and_missing_outputs(tmp_pa
 
 def test_bazel_protocol_outputs_are_staged_for_arduino_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     proto_dir = tmp_path / "tools" / "protocol"
-    bazel_bin = tmp_path / "bazel-bin"
+    execution_root = tmp_path / "execroot"
+    bazel_bin = execution_root / "bazel-out" / "k8-fastbuild" / "bin"
     generated_root = bazel_bin / "tools" / "protocol"
     nanopb_files = [
         "config_schema.pb.h",
@@ -99,27 +101,43 @@ def test_bazel_protocol_outputs_are_staged_for_arduino_cli(tmp_path: Path, monke
     for name in nanopb_files:
         output = generated_root / name
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text("# generated\n", encoding="utf-8")
+        output.write_text("# generated\\n", encoding="utf-8")
     for name in python_files:
         output = generated_root / "py_proto" / name
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text("# generated\n", encoding="utf-8")
+        output.write_text("# generated\\n", encoding="utf-8")
+
+    artifacts = [
+        {
+            "id": index,
+            "execPath": f"bazel-out/k8-fastbuild/bin/tools/protocol/{name}",
+        }
+        for index, name in enumerate(nanopb_files, start=1)
+    ]
+    action_graph = {
+        "artifacts": artifacts,
+        "actions": [{"outputIds": [item["id"] for item in artifacts]}],
+    }
 
     def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         if command[1] == "build":
             assert "--remote_download_outputs=all" in command
             return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
         if command[1] == "info":
-            assert command[2] == "bazel-bin"
-            return subprocess.CompletedProcess(command, 0, stdout=str(bazel_bin) + "\n", stderr="")
+            root = execution_root if command[2] == "execution_root" else bazel_bin
+            return subprocess.CompletedProcess(command, 0, stdout=str(root) + "\\n", stderr="")
+        if command[1] == "aquery":
+            assert command[2] == "--output=jsonproto"
+            assert "mcu_wire_nanopb_rpc" in command[3]
+            return subprocess.CompletedProcess(
+                command, 0, stdout=json.dumps(action_graph), stderr=""
+            )
         raise AssertionError(f"Unexpected Bazel command: {command}")
 
     monkeypatch.setattr(generate.subprocess, "run", fake_run)
     generate.run_bazel_protocol_generate(tmp_path, proto_dir)
 
-    for name in nanopb_files:
-        assert (proto_dir / name).is_file()
-    for name in python_files:
+    for name in nanopb_files + python_files:
         assert (proto_dir / name).is_file()
     assert (proto_dir / "gateway" / "__init__.py").is_file()
 

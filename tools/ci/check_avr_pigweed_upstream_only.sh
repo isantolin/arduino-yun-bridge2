@@ -74,7 +74,7 @@ diff -u \
 # generated protobuf code must match the Bridge's Protobuf 5.28.3 runtime.
 PORT_NANOPB_REVISION="$(cat "${PORT_ROOT}/tools/ci/nanopb_revision.txt")"
 for module_file in "${MODULE}" "${PORT_MODULE}"; do
-  grep -Fq 'bazel_dep(name = "nanopb", version = "0.4.9")' "${module_file}" || {
+  grep -Fq 'bazel_dep(name = "nanopb", version = "0.4.9.3")' "${module_file}" || {
     echo "ERROR: Nanopb Bzlmod dependency is missing from ${module_file}." >&2
     exit 1
   }

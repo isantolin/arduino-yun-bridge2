@@ -413,7 +413,7 @@ def test_check_external_versions_reports_native_mechanism_updates(tmp_path: Path
 
 
 
-def test_fetch_latest_version_ignores_yanked_releases(monkeypatch: pytest.MonkeyPatch) -> None:
+def testfetch_latest_version_ignores_yanked_releases(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake_fetch_url(
         url: str,
         headers: dict[str, str] | None = None,
@@ -434,10 +434,10 @@ def test_fetch_latest_version_ignores_yanked_releases(monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(sync_runtime_deps, "fetch_url_with_retry", fake_fetch_url)
 
-    assert sync_runtime_deps._fetch_latest_version("sample-package") == "2.4.0"
+    assert sync_runtime_deps.fetch_latest_version("sample-package") == "2.4.0"
 
 
-def test_fetch_bcr_latest_version_skips_yanked_and_prerelease(
+def testfetch_bcr_latest_version_skips_yanked_and_prerelease(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def fake_fetch_url(
@@ -457,7 +457,7 @@ def test_fetch_bcr_latest_version_skips_yanked_and_prerelease(
 
     monkeypatch.setattr(sync_runtime_deps, "fetch_url_with_retry", fake_fetch_url)
 
-    assert sync_runtime_deps._fetch_bcr_latest_version("sample_module") == "1.5.0"
+    assert sync_runtime_deps.fetch_bcr_latest_version("sample_module") == "1.5.0"
 
 
 def test_check_bzlmod_versions_checks_root_and_submodule_modules(tmp_path: Path) -> None:
@@ -609,7 +609,7 @@ def test_update_feeds_syncs_mapped_dev_dependency(
         assert version == "26.4"
         return "c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a"
 
-    monkeypatch.setattr(sync_runtime_deps, "_fetch_pypi_sdist_hash", fake_hash)
+    monkeypatch.setattr(sync_runtime_deps, "fetch_pypi_sdist_hash", fake_hash)
     dev_deps: list[sync_runtime_deps.DevDepEntry] = [
         {
             "name": "packaging",
@@ -631,7 +631,7 @@ def test_manifest_explicitly_monitors_selected_development_dependencies() -> Non
     monitored = {dep["name"]: dep for dep in manifest.dev}
     for name in ("openwrt-luci-rpc", "dirty-equals", "esprima"):
         assert monitored[name]["check_latest"] is True
-    assert monitored["packaging"]["openwrt"] == "python3-packaging"
+    assert monitored["packaging"].get("openwrt") == "python3-packaging"
 
 
 
@@ -651,7 +651,7 @@ def test_check_bzlmod_versions_enforces_pigweed_protobuf_compatibility_pin(tmp_p
     assert outdated[0][1:] == ("37.0", "36.2")
 
 
-def test_read_module_graph_versions_recurses_transitive_nodes(tmp_path: Path) -> None:
+def testread_module_graph_versions_recurses_transitive_nodes(tmp_path: Path) -> None:
     graph = tmp_path / "bzlmod-graph.json"
     graph.write_text(
         """
@@ -685,15 +685,15 @@ def test_read_module_graph_versions_recurses_transitive_nodes(tmp_path: Path) ->
         encoding="utf-8",
     )
 
-    assert sync_runtime_deps._read_module_graph_versions(graph) == [
+    assert sync_runtime_deps.read_module_graph_versions(graph) == [
         ("protobuf", "36.2"),
         ("rules_cc", "0.2.30"),
     ]
 
 
-def test_read_module_graph_versions_rejects_malformed_graph(tmp_path: Path) -> None:
+def testread_module_graph_versions_rejects_malformed_graph(tmp_path: Path) -> None:
     graph = tmp_path / "bzlmod-graph.json"
     graph.write_text("{not-json", encoding="utf-8")
 
     with pytest.raises(sync_runtime_deps.ManifestError, match="Cannot read Bazel module graph"):
-        sync_runtime_deps._read_module_graph_versions(graph)
+        sync_runtime_deps.read_module_graph_versions(graph)

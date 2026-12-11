@@ -26,6 +26,15 @@ single_version_override(
     module_name = "bazel_lib",
     version = "3.9.0",
 )
+
+# rules_oci's copy_to_directory rule must use a Starlark helper and binary
+# with the same CLI. aspect_bazel_lib 2.22.x delegates argument generation to
+# bazel_lib 3.x (response files), but its downloaded 2.x tool still expects a
+# JSON config path. Keep the matching config-file implementation from 2.21.1.
+single_version_override(
+    module_name = "aspect_bazel_lib",
+    version = "2.21.1",
+)
 single_version_override(
     module_name = "gawk",
     version = "5.4.0.bcr.5",

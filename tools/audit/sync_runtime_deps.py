@@ -56,6 +56,10 @@ BCR_COMPATIBILITY_PINS = {
         "36.2",
         "Pigweed 247492d08e49 pins Python protobuf 7.36.2; Bzlmod 37.0 generates 7.37.0 codegen",
     ),
+    "aspect_bazel_lib": (
+        "2.21.1",
+        "rules_oci copy_to_directory requires the matching config-file Starlark helper and toolchain binary",
+    ),
 }
 
 
@@ -367,7 +371,7 @@ def get_pigweed_constraints(pigweed_version: str = "") -> dict[str, Requirement]
     return constraints
 
 
-def _fetch_latest_version(
+def fetch_latest_version(
     package_name: str,
     *,
     include_prerelease: bool = False,
@@ -376,8 +380,16 @@ def _fetch_latest_version(
     """Query PyPI JSON API for the latest release version, optionally constrained by specifier."""
     try:
         resp = fetch_url_with_retry(f"https://pypi.org/pypi/{package_name}/json", headers={"User-Agent": USER_AGENT})
-        data = resp.json()
-        releases = data.get("releases", {})
+        raw_data: object = resp.json()
+        if not isinstance(raw_data, dict):
+            return None
+        data = cast(dict[str, object], raw_data)
+        raw_releases = data.get("releases", {})
+        releases = (
+            cast(dict[str, list[dict[str, object]]], raw_releases)
+            if isinstance(raw_releases, dict)
+            else {}
+        )
         if releases:
             parsed: list[Version] = []
             for v_str, files in releases.items():
@@ -395,8 +407,12 @@ def _fetch_latest_version(
                 return str(max(parsed))
         # Do not fall back to info.version unless PyPI exposes an installable,
         # non-yanked artifact for it.
-        info_version = data.get("info", {}).get("version")
-        info_files = releases.get(info_version, []) if info_version else []
+        raw_info = data.get("info", {})
+        info = cast(dict[str, object], raw_info) if isinstance(raw_info, dict) else {}
+        info_version = info.get("version")
+        if not isinstance(info_version, str):
+            info_version = ""
+        info_files = releases.get(info_version, [])
         if info_version and info_files and any(not item.get("yanked", False) for item in info_files):
             try:
                 info_parsed = Version(info_version)
@@ -412,7 +428,7 @@ def _fetch_latest_version(
         return None
 
 
-def _fetch_pypi_sdist_hash(package_name: str, version: str) -> str | None:
+def fetch_pypi_sdist_hash(package_name: str, version: str) -> str | None:
     """Fetch SHA-256 hash of the sdist package from PyPI JSON API."""
     try:
         resp = fetch_url_with_retry(
@@ -461,7 +477,7 @@ def _bcr_version(version: str) -> Version:
     return Version(version.replace(".bcr.", "+bcr."))
 
 
-def _fetch_bcr_latest_version(module_name: str) -> str | None:
+def fetch_bcr_latest_version(module_name: str) -> str | None:
     """Return the newest stable, non-yanked version registered in the Bazel Central Registry."""
     try:
         response = fetch_url_with_retry(
@@ -491,14 +507,15 @@ def _fetch_bcr_latest_version(module_name: str) -> str | None:
         return None
 
 
-def _read_module_graph_versions(graph_path: Path) -> list[tuple[str, str]]:
+def read_module_graph_versions(graph_path: Path) -> list[tuple[str, str]]:
     """Read every resolved direct/transitive module from Bazel mod graph JSON."""
     try:
-        graph = json.loads(graph_path.read_text(encoding="utf-8"))
+        raw_graph: object = json.loads(graph_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise ManifestError(f"Cannot read Bazel module graph {graph_path}: {exc}") from exc
-    if not isinstance(graph, dict):
+    if not isinstance(raw_graph, dict):
         raise ManifestError(f"Bazel module graph {graph_path} must contain a JSON object")
+    graph = cast(dict[str, object], raw_graph)
 
     resolved: set[tuple[str, str]] = set()
     visited: set[str] = set()
@@ -506,7 +523,8 @@ def _read_module_graph_versions(graph_path: Path) -> list[tuple[str, str]]:
     def visit(node: object) -> None:
         if not isinstance(node, dict):
             raise ManifestError(f"Invalid node in Bazel module graph {graph_path}")
-        key = node.get("key", "")
+        node_data = cast(dict[str, object], node)
+        key = node_data.get("key", "")
         if not isinstance(key, str):
             raise ManifestError(f"Invalid module key in Bazel module graph {graph_path}")
         if key and key in visited:
@@ -514,8 +532,8 @@ def _read_module_graph_versions(graph_path: Path) -> list[tuple[str, str]]:
         if key:
             visited.add(key)
 
-        name = node.get("name")
-        version = node.get("version")
+        name = node_data.get("name")
+        version = node_data.get("version")
         if not isinstance(name, str) or not name:
             name = ""
         if not isinstance(version, str):
@@ -530,10 +548,10 @@ def _read_module_graph_versions(graph_path: Path) -> list[tuple[str, str]]:
         if key != "<root>" and name and version and version != "_":
             resolved.add((name, version))
 
-        dependencies = node.get("dependencies", [])
+        dependencies = node_data.get("dependencies", [])
         if not isinstance(dependencies, list):
             raise ManifestError(f"Invalid dependencies list in Bazel module graph {graph_path}")
-        for dependency in dependencies:
+        for dependency in cast(list[object], dependencies):
             visit(dependency)
 
     visit(graph)
@@ -549,7 +567,7 @@ def check_bzlmod_versions(
     graph_path: Path | None = None,
 ) -> list[tuple[str, str, str]]:
     """Check direct and resolved transitive Bzlmod modules against stable, non-yanked BCR versions."""
-    latest_fetcher = fetch_latest or _fetch_bcr_latest_version
+    latest_fetcher = fetch_latest or fetch_bcr_latest_version
     module_files = [root / "MODULE.bazel"]
     third_party = root / "third_party"
     if third_party.is_dir():
@@ -575,7 +593,7 @@ def check_bzlmod_versions(
     # Bazel 9.x no longer stores moduleDepGraph in MODULE.bazel.lock.
     # The supported complete graph interface is bazel mod graph --output=json.
     if graph_path is not None:
-        for module_name, pinned in _read_module_graph_versions(graph_path):
+        for module_name, pinned in read_module_graph_versions(graph_path):
             key = (module_name, pinned)
             if key not in seen:
                 seen.add(key)
@@ -639,7 +657,7 @@ def check_latest_versions(
         except (InvalidVersion, TypeError) as exc:
             sys.stderr.write(f"[DEBUG] Falling back to tag heuristic for unparseable version '{pinned}': {exc}\n")
             is_pre = any(tag in pinned for tag in ("rc", "a", "b", "dev"))
-        latest_str = _fetch_latest_version(
+        latest_str = fetch_latest_version(
             name, include_prerelease=is_pre, specifier=pw_req.specifier if pw_req else None
         )
         if latest_str and _is_version_newer(pinned, latest_str):
@@ -893,7 +911,7 @@ def update_feeds(
         if "PKG_HASH:=" in content and (
             verify_hashes or version_changed or bool(re.search(r"PKG_HASH:=\s*$", content, re.MULTILINE))
         ):
-            new_hash = _fetch_pypi_sdist_hash(pip_name, version)
+            new_hash = fetch_pypi_sdist_hash(pip_name, version)
             if new_hash:
                 new_content = re.sub(r"PKG_HASH:=[^\n]+", f"PKG_HASH:={new_hash}", new_content)
 

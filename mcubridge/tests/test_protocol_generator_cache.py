@@ -113,13 +113,15 @@ def test_bazel_protocol_outputs_are_staged_for_arduino_cli(tmp_path: Path, monke
     def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         if command[1] == "build":
             assert "--remote_download_outputs=all" in command
+            assert "//tools/protocol:protocol_nanopb_compile_probe" in command
             return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
         if command[1] == "info":
             assert command[2] == "bazel-bin"
             return subprocess.CompletedProcess(command, 0, stdout=str(bazel_bin) + "\n", stderr="")
         if command[1] == "aquery":
             assert command[2] == "--output=text"
-            assert "mcu_wire_nanopb_rpc" in command[3]
+            assert "--include_aspects" in command
+            assert "protocol_nanopb_compile_probe" in command[4]
             return subprocess.CompletedProcess(command, 0, stdout=aquery_output, stderr="")
         raise AssertionError(f"Unexpected Bazel command: {command}")
 

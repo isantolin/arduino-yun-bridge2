@@ -160,7 +160,8 @@ def test_render_bundle_emits_templates_and_relative_imports(tmp_path: Path) -> N
     (gw_dir / "gateway_control_pb2.pyi").write_text("import config_schema_pb2\n", encoding="utf-8")
 
     bundle_dir = tmp_path / "bundle"
-    generate.render_bundle(bundle_dir, pb2_dir, "2.8.9")
+    proto_file = generate.REPO_ROOT / "tools" / "protocol" / "cloud_gateway.proto"
+    generate.render_bundle(bundle_dir, pb2_dir, proto_file, "2.8.9")
 
     assert (bundle_dir / "cpp" / "rpc_protocol.h").is_file()
     assert (bundle_dir / "cpp" / "rpc_hw_config.h").is_file()

@@ -18,6 +18,7 @@ import pw_hdlc.encode
 import pytest
 from mcubridge_client import GatewayClient, GatewayConnection, cloud_gateway_pb2, config_schema_pb2, mcu_wire_pb2
 from mcubridge.protocol.gateway import gateway_control_pb2
+from mcubridge.protocol.topics import topic_path
 from pw_status import Status as PwStatus
 from mcubridge_client.definitions import (
     build_bridge_args,
@@ -147,6 +148,9 @@ def test_client_defaults_match_generated_protocol(monkeypatch: pytest.MonkeyPatc
     monkeypatch.delenv("MCUBRIDGE_CLOUD_PORT", raising=False)
 
     assert Topic.PREFIX == CLOUD_DEFAULT_TOPIC_PREFIX
+    assert Topic.build("evt", "rpc.pb.SystemService", "VersionResponse") == topic_path(
+        CLOUD_DEFAULT_TOPIC_PREFIX, "evt", "rpc.pb.SystemService", "VersionResponse"
+    )
     args = build_bridge_args(device_id="dev1")
     assert args["host"] == DEFAULT_CLOUD_HOST
     assert args["port"] == DEFAULT_CLOUD_PORT

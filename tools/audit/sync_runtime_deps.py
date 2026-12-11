@@ -10,7 +10,7 @@ import tomllib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any, TypedDict, cast
+from typing import Annotated, Any, NotRequired, TypedDict, cast
 
 import httpx
 import tenacity
@@ -46,6 +46,7 @@ CPP_BLOCK_END = "# --- [AUTO-GENERATED C++ DEPENDENCIES END] ---"
 
 SYSTEM_ONLY_PACKAGES = {"uci", "ubus"}
 BUILD_ONLY_PACKAGES = {"jinja2", "nanopb", "xxd", "black"}
+BCR_IGNORED_MODULES = {"pigweed", "avr_pigweed_port", "avr_libstdcpp"}
 
 
 class ManifestError(RuntimeError):
@@ -79,6 +80,7 @@ class DevDepEntry(TypedDict):
     pip: str
     rationale: str
     check_latest: bool
+    openwrt: NotRequired[str]
 
 
 @dataclass(slots=True, frozen=True)
@@ -146,6 +148,7 @@ def load_manifest() -> ManifestData:
             pip=entry.get("pip", "").strip(),
             rationale=entry.get("rationale", "").strip(),
             check_latest=bool(entry.get("check_latest", True)),
+            openwrt=entry.get("openwrt", "").strip(),
         )
         for entry in data.get("dev_dependency", [])
     ]
@@ -364,9 +367,14 @@ def _fetch_latest_version(
     try:
         resp = fetch_url_with_retry(f"https://pypi.org/pypi/{package_name}/json", headers={"User-Agent": USER_AGENT})
         data = resp.json()
-        if data.get("releases"):
+        releases = data.get("releases", {})
+        if releases:
             parsed: list[Version] = []
-            for v_str in data["releases"]:
+            for v_str, files in releases.items():
+                # A release is installable only while at least one artifact is
+                # not yanked. Never select a yanked top version.
+                if not files or all(file_info.get("yanked", False) for file_info in files):
+                    continue
                 try:
                     v = Version(v_str)
                     if (include_prerelease or not v.is_prerelease) and (specifier is None or specifier.contains(v)):
@@ -375,8 +383,19 @@ def _fetch_latest_version(
                     sys.stderr.write(f"[DEBUG] Skipping unparseable version string '{v_str}': {exc}\n")
             if parsed:
                 return str(max(parsed))
-        if specifier is None:
-            return str(data["info"]["version"])
+        # Do not fall back to info.version unless PyPI exposes an installable,
+        # non-yanked artifact for it.
+        info_version = data.get("info", {}).get("version")
+        info_files = releases.get(info_version, []) if info_version else []
+        if info_version and info_files and any(not item.get("yanked", False) for item in info_files):
+            try:
+                info_parsed = Version(info_version)
+                if (include_prerelease or not info_parsed.is_prerelease) and (
+                    specifier is None or specifier.contains(info_parsed)
+                ):
+                    return info_version
+            except (InvalidVersion, ValueError):
+                return None
         return None
     except (httpx.HTTPError, ValueError, KeyError, tenacity.RetryError) as exc:
         sys.stderr.write(f"[WARN] Failed fetching latest version for {package_name}: {exc}\n")
@@ -390,7 +409,7 @@ def _fetch_pypi_sdist_hash(package_name: str, version: str) -> str | None:
             f"https://pypi.org/pypi/{package_name}/{version}/json", headers={"User-Agent": USER_AGENT}
         )
         for file_info in resp.json().get("urls", []):
-            if file_info.get("packagetype") == "sdist":
+            if file_info.get("packagetype") == "sdist" and not file_info.get("yanked", False):
                 return str(file_info.get("digests", {}).get("sha256") or "")
         return None
     except (httpx.HTTPError, ValueError, KeyError, tenacity.RetryError) as exc:
@@ -424,6 +443,78 @@ def _is_version_newer(pinned: str, latest: str) -> bool:
         return Version(latest) > Version(pinned)
     except (InvalidVersion, TypeError):
         return latest != pinned
+
+
+
+def _bcr_version(version: str) -> Version:
+    """Parse BCR versions, treating BCR build suffixes as PEP 440 local versions."""
+    return Version(version.replace(".bcr.", "+bcr."))
+
+
+def _fetch_bcr_latest_version(module_name: str) -> str | None:
+    """Return the newest stable, non-yanked version registered in the Bazel Central Registry."""
+    try:
+        response = fetch_url_with_retry(
+            f"https://bcr.bazel.build/modules/{module_name}/metadata.json",
+            headers={"User-Agent": USER_AGENT},
+            timeout=10.0,
+        )
+        metadata = cast(dict[str, Any], response.json())
+        yanked = set(cast(dict[str, Any], metadata.get("yanked_versions", {})))
+        versions: list[tuple[Version, str]] = []
+        for raw_version in cast(list[str], metadata.get("versions", [])):
+            if raw_version in yanked:
+                continue
+            try:
+                parsed = _bcr_version(raw_version)
+            except InvalidVersion:
+                sys.stderr.write(f"[DEBUG] Skipping unparseable BCR version {module_name} {raw_version}\n")
+                continue
+            if parsed.is_prerelease:
+                continue
+            versions.append((parsed, raw_version))
+        if not versions:
+            return None
+        return max(versions, key=lambda item: item[0])[1]
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, tenacity.RetryError) as exc:
+        sys.stderr.write(f"[WARN] Failed fetching BCR metadata for {module_name}: {exc}\n")
+        return None
+
+
+def check_bzlmod_versions(
+    root: Path = ROOT,
+    *,
+    fetch_latest: Callable[[str], str | None] | None = None,
+) -> list[tuple[str, str, str]]:
+    """Check every Bzlmod dependency against the latest stable, non-yanked BCR version."""
+    latest_fetcher = fetch_latest or _fetch_bcr_latest_version
+    module_files = [root / "MODULE.bazel"]
+    third_party = root / "third_party"
+    if third_party.is_dir():
+        module_files.extend(third_party.rglob("MODULE.bazel"))
+
+    outdated: list[tuple[str, str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+    pattern = re.compile(
+        r'bazel_dep\s*\(\s*name\s*=\s*"([^"]+)"\s*,\s*version\s*=\s*"([^"]+)"',
+        re.DOTALL,
+    )
+    for module_file in sorted(set(module_files)):
+        if not module_file.is_file():
+            continue
+        relative = module_file.relative_to(root).as_posix()
+        content = module_file.read_text(encoding="utf-8")
+        for module_name, pinned in pattern.findall(content):
+            if module_name in BCR_IGNORED_MODULES:
+                continue
+            key = (relative, module_name, pinned)
+            if key in seen:
+                continue
+            seen.add(key)
+            latest = latest_fetcher(module_name)
+            if latest and _is_version_newer(pinned, latest):
+                outdated.append((f"{module_name} ({relative})", pinned, latest))
+    return outdated
 
 
 def check_latest_versions(
@@ -539,11 +630,13 @@ def check_external_versions(
     fetch_version: Callable[[str], str | None] | None = None,
     fetch_commit: Callable[[str], str | None] | None = None,
     is_commit_descendant: Callable[[str, str, str], bool | None] | None = None,
+    fetch_native_commit: Callable[[str, str], str | None] | None = None,
 ) -> list[tuple[str, str, str]]:
     """Audit external/native-mechanism pins (Renode, Arduino scripts, Bazel, GitHub submodules)."""
     version_fetcher = fetch_version or _fetch_github_latest_version
     commit_fetcher = fetch_commit or _fetch_github_latest_commit
     ancestry_checker = is_commit_descendant or _is_github_commit_descendant
+    native_commit_fetcher = fetch_native_commit or _fetch_github_latest_commit
     outdated: list[tuple[str, str, str]] = []
 
     manifest_path = root / "requirements" / "runtime.toml"
@@ -616,6 +709,43 @@ def check_external_versions(
                         f"contains latest {gh_repo}@main {latest_sha[:8]}; skipping ancestry check\\n"
                     )
 
+
+    # These two source pins are Git repositories rather than Bzlmod releases.
+    # Check upstream master so future native-library updates are reported.
+    native_pins = {
+        "arduino_core_api": "arduino/ArduinoCore-API",
+        "avr_libstdcpp_source": "modm-io/avr-libstdcpp",
+    }
+    module_files = [root / "MODULE.bazel"]
+    third_party = root / "third_party"
+    if third_party.is_dir():
+        module_files.extend(third_party.rglob("MODULE.bazel"))
+    for module_file in sorted(set(module_files)):
+        if not module_file.is_file():
+            continue
+        module_text = module_file.read_text(encoding="utf-8")
+        for block_match in re.finditer(r"git_repository\s*\((.*?)\n\)", module_text, re.DOTALL):
+            block = block_match.group(1)
+            name_match = re.search(r'name\s*=\s*"([^"]+)"', block)
+            if not name_match or name_match.group(1) not in native_pins:
+                continue
+            name = name_match.group(1)
+            commit_match = re.search(r'commit\s*=\s*"([0-9a-f]{40})"', block)
+            if not commit_match:
+                continue
+            pinned_sha = commit_match.group(1)
+            gh_repo = native_pins[name]
+            latest_sha = native_commit_fetcher(gh_repo, "master")
+            if latest_sha and latest_sha != pinned_sha:
+                contains_latest = ancestry_checker(gh_repo, latest_sha, pinned_sha)
+                if contains_latest is False:
+                    outdated.append((f"{name} ({module_file.relative_to(root).as_posix()})", pinned_sha[:8], latest_sha[:8]))
+                elif contains_latest is None:
+                    sys.stderr.write(
+                        f"[WARN] Could not verify whether {name} pin {pinned_sha[:8]} contains "
+                        f"latest {gh_repo}@master {latest_sha[:8]}\n"
+                    )
+
     return outdated
 
 
@@ -632,14 +762,29 @@ def _to_apk_version(version: str) -> str:
     return re.sub(r"\.dev(\d+)$", r"_pre\1", converted)
 
 
-def update_feeds(deps: Sequence[DepEntry], *, dry_run: bool = False, verify_hashes: bool = False) -> bool:
+def update_feeds(
+    deps: Sequence[DepEntry],
+    *,
+    dev_deps: Sequence[DevDepEntry] = (),
+    dry_run: bool = False,
+    verify_hashes: bool = False,
+) -> bool:
     if not FEEDS_DIR.exists():
         return False
 
+    feed_entries = [
+        (dep.get("openwrt", ""), dep.get("pip", ""), dep["name"])
+        for dep in deps
+    ]
+    feed_entries.extend(
+        (dep.get("openwrt", ""), dep.get("pip", ""), dep["name"])
+        for dep in dev_deps
+        if dep.get("openwrt")
+    )
+
     any_updated = False
-    for dep in deps:
-        openwrt_pkg = dep.get("openwrt", "")
-        pip_name, version = _parse_pip_spec(dep.get("pip", ""))
+    for openwrt_pkg, pip_spec, dependency_name in feed_entries:
+        pip_name, version = _parse_pip_spec(pip_spec)
         makefile = FEEDS_DIR / openwrt_pkg / "Makefile"
         if not openwrt_pkg.startswith("python3-") or not version or not makefile.exists():
             continue
@@ -674,7 +819,7 @@ def update_feeds(deps: Sequence[DepEntry], *, dry_run: bool = False, verify_hash
         if _write_if_changed(makefile, new_content, dry_run=dry_run):
             any_updated = True
             if not dry_run:
-                sys.stderr.write(f"Updated {makefile} to version {version}\n")
+                sys.stderr.write(f"Updated {makefile} ({dependency_name}) to version {version}\n")
     return any_updated
 
 
@@ -741,7 +886,7 @@ def main(
         (write_requirements(deps, dry_run=no_write), REQUIREMENTS_PATH),
         (update_makefile(deps, dry_run=no_write), MAKEFILE_PATH),
         (update_pyproject(deps, dry_run=no_write), PYPROJECT_PATH),
-        (update_feeds(deps, dry_run=no_write, verify_hashes=check_latest or not no_write), FEEDS_DIR),
+        (update_feeds(deps, dev_deps=dev_deps, dry_run=no_write, verify_hashes=check_latest or not no_write), FEEDS_DIR),
         (update_cpp_install_script(cpp_deps, dry_run=no_write), ARDUINO_INSTALL_SCRIPT_PATH),
         (update_tox_dev_deps(dev_deps, deps, dry_run=no_write), TOX_PATH),
         (update_workflows(deps, dry_run=no_write), ROOT / ".github" / "workflows"),
@@ -769,6 +914,14 @@ def main(
             fail = True
         else:
             print("All dependencies are up to date.")
+        bzlmod_outdated = check_bzlmod_versions()
+        if bzlmod_outdated:
+            print("Outdated Bzlmod dependencies:")
+            for name, pinned, latest in bzlmod_outdated:
+                print(f"  {name}: {pinned} -> {latest}")
+            fail = True
+        else:
+            print("All Bazel Central Registry dependencies are up to date.")
         external_outdated = check_external_versions()
         if external_outdated:
             print("External/native-mechanism updates available:")

@@ -1,25 +1,25 @@
 """Repository rule resolving Bazel PyPI dependencies directly from requirements/runtime.toml."""
 
-_UV_VERSION = "0.13.4"
+_UV_VERSION = "0.13.14"
 _UV_RELEASES = {
     ("linux", "amd64"): (
         "uv-x86_64-unknown-linux-gnu",
-        "2b428396f12572d4429cf210ca234dd599a33b3af0958a4d5ed569d63e3f344f",
+        "7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595",
         "x86_64-manylinux_2_28",
     ),
     ("linux", "x86_64"): (
         "uv-x86_64-unknown-linux-gnu",
-        "2b428396f12572d4429cf210ca234dd599a33b3af0958a4d5ed569d63e3f344f",
+        "7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595",
         "x86_64-manylinux_2_28",
     ),
     ("linux", "aarch64"): (
         "uv-aarch64-unknown-linux-gnu",
-        "1ae72b4718729e2ccc4f1ae2c6d1e531ca8467800e0546e9130b3886023a60ab",
+        "491d65a789c851fd4c05d7bcd053086bcfd0c949f4bacf80dff267da2d2b16bc",
         "aarch64-manylinux_2_28",
     ),
     ("linux", "arm64"): (
         "uv-aarch64-unknown-linux-gnu",
-        "1ae72b4718729e2ccc4f1ae2c6d1e531ca8467800e0546e9130b3886023a60ab",
+        "491d65a789c851fd4c05d7bcd053086bcfd0c949f4bacf80dff267da2d2b16bc",
         "aarch64-manylinux_2_28",
     ),
 }
@@ -132,7 +132,7 @@ bridge_pip_lock = repository_rule(
             doc = "Canonical runtime.toml manifest to compile PyPI hashes from.",
         ),
         "python_version": attr.string(
-            default = "3.12",
+            default = "3.14",
             doc = "Target Python major.minor version matching rules_python.",
         ),
     },

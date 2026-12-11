@@ -16,29 +16,29 @@ single_version_override(
 )
 bazel_dep(name = "avr_libstdcpp", version = "0.1.0")
 bazel_dep(name = "platforms", version = "1.1.0")
-bazel_dep(name = "protobuf", version = "36.2", repo_name = "com_google_protobuf")
-bazel_dep(name = "nanopb", version = "0.4.9")
-bazel_dep(name = "rules_python", version = "2.4.6")
+bazel_dep(name = "protobuf", version = "37.0", repo_name = "com_google_protobuf")
+bazel_dep(name = "nanopb", version = "0.4.9.3")
+bazel_dep(name = "rules_python", version = "2.5.2")
 bazel_dep(name = "rules_cc", version = "0.2.30")
-bazel_dep(name = "rules_oci", version = "2.2.0")
-bazel_dep(name = "rules_pkg", version = "1.0.1")
+bazel_dep(name = "rules_oci", version = "2.3.5")
+bazel_dep(name = "rules_pkg", version = "1.4.0")
 
-# Hermetic Python runtime aligned with avr_pigweed_port (esptool_deps targets 3.12).
+# Hermetic Python runtime aligned with avr_pigweed_port (esptool_deps targets 3.14).
 python = use_extension("@rules_python//python/extensions:python.bzl", "python")
-python.defaults(python_version = "3.12")
-python.toolchain(python_version = "3.12")
+python.defaults(python_version = "3.14")
+python.toolchain(python_version = "3.14")
 
 bridge_pip_lock = use_repo_rule("//tools/bazel:python_lock.bzl", "bridge_pip_lock")
 bridge_pip_lock(
     name = "bridge_pip_lock",
     manifest = "//:requirements/runtime.toml",
-    python_version = "3.12",
+    python_version = "3.14",
 )
 
 pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
 pip.parse(
     hub_name = "bridge_pypi",
-    python_version = "3.12",
+    python_version = "3.14",
     requirements_lock = "@bridge_pip_lock//:requirements.txt",
 )
 use_repo(pip, "bridge_pypi")
@@ -63,7 +63,7 @@ git_override(
 git_override(
     module_name = "avr_pigweed_port",
     remote = "https://github.com/isantolin/avr_pigweed_port.git",
-    commit = "8f706208f4dad665a17d348fd42826cd87b13b69",
+    commit = "fe966ab69e4b5843099809c829ee77e174cf6237",
 )
 
 # Use the same upstream Nanopb source revision as the AVR port. This replaces

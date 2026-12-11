@@ -409,3 +409,178 @@ def test_check_external_versions_reports_native_mechanism_updates(tmp_path: Path
     assert "arduino-cli (install_arduino_cli.sh)" in labels
     assert "esp32:esp32 (install_espressif_core.sh)" in labels
     assert "rules_cc (MODULE.bazel)" in labels
+
+
+
+def test_fetch_latest_version_ignores_yanked_releases(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_fetch_url(
+        url: str,
+        headers: dict[str, str] | None = None,
+        timeout: float = 10.0,
+        attempts: int = 3,
+    ) -> httpx.Response:
+        _ = (url, headers, timeout, attempts)
+        return httpx.Response(
+            200,
+            json={
+                "info": {"version": "2.5.0"},
+                "releases": {
+                    "2.4.0": [{"yanked": False}],
+                    "2.5.0": [{"yanked": True, "yanked_reason": "withdrawn"}],
+                },
+            },
+        )
+
+    monkeypatch.setattr(sync_runtime_deps, "fetch_url_with_retry", fake_fetch_url)
+
+    assert sync_runtime_deps._fetch_latest_version("sample-package") == "2.4.0"
+
+
+def test_fetch_bcr_latest_version_skips_yanked_and_prerelease(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_fetch_url(
+        url: str,
+        headers: dict[str, str] | None = None,
+        timeout: float = 10.0,
+        attempts: int = 3,
+    ) -> httpx.Response:
+        _ = (url, headers, timeout, attempts)
+        return httpx.Response(
+            200,
+            json={
+                "versions": ["1.0.0", "1.5.0", "2.0.0-rc1", "2.0.0"],
+                "yanked_versions": {"2.0.0": "withdrawn"},
+            },
+        )
+
+    monkeypatch.setattr(sync_runtime_deps, "fetch_url_with_retry", fake_fetch_url)
+
+    assert sync_runtime_deps._fetch_bcr_latest_version("sample_module") == "1.5.0"
+
+
+def test_check_bzlmod_versions_checks_root_and_submodule_modules(tmp_path: Path) -> None:
+    (tmp_path / "MODULE.bazel").write_text(
+        'bazel_dep(name = "rules_python", version = "2.4.6")\\n'
+        'bazel_dep(name = "avr_pigweed_port", version = "0.1.0")\\n',
+        encoding="utf-8",
+    )
+    port_module = tmp_path / "third_party" / "avr_pigweed_port" / "MODULE.bazel"
+    port_module.parent.mkdir(parents=True)
+    port_module.write_text(
+        'bazel_dep(name = "nanopb", version = "0.4.9")\\n'
+        'bazel_dep(name = "avr_libstdcpp", version = "0.1.0")\\n',
+        encoding="utf-8",
+    )
+    latest_versions = {
+        "rules_python": "2.5.2",
+        "nanopb": "0.4.9.3",
+    }
+
+    def fetch_latest(module_name: str) -> str | None:
+        return latest_versions.get(module_name)
+
+    outdated = sync_runtime_deps.check_bzlmod_versions(tmp_path, fetch_latest=fetch_latest)
+
+    assert outdated == [
+        ("nanopb (third_party/avr_pigweed_port/MODULE.bazel)", "0.4.9", "0.4.9.3"),
+        ("rules_python (MODULE.bazel)", "2.4.6", "2.5.2"),
+    ]
+
+
+def test_check_external_versions_checks_arduino_core_api_and_avr_libstdcpp_git_pins(
+    tmp_path: Path,
+) -> None:
+    arduino_commit = "a" * 40
+    avr_stl_commit = "b" * 40
+    (tmp_path / "MODULE.bazel").write_text(
+        'git_repository(\\n'
+        '    name = "arduino_core_api",\\n'
+        '    remote = "https://github.com/arduino/ArduinoCore-API.git",\\n'
+        f'    commit = "{arduino_commit}",\\n'
+        '    build_file = "//tools/bazel:arduino_core_api.BUILD",\\n'
+        ')\\n',
+        encoding="utf-8",
+    )
+    stl_module = tmp_path / "third_party" / "avr_pigweed_port" / "tools" / "bazel" / "avr_libstdcpp_module" / "MODULE.bazel"
+    stl_module.parent.mkdir(parents=True)
+    stl_module.write_text(
+        'git_repository(\\n'
+        '    name = "avr_libstdcpp_source",\\n'
+        '    remote = "https://github.com/modm-io/avr-libstdcpp.git",\\n'
+        f'    commit = "{avr_stl_commit}",\\n'
+        ')\\n',
+        encoding="utf-8",
+    )
+    latest = {
+        "arduino/ArduinoCore-API": "c" * 40,
+        "modm-io/avr-libstdcpp": "d" * 40,
+    }
+
+    def fetch_native_commit(repository: str, branch: str) -> str | None:
+        assert branch == "master"
+        return latest[repository]
+
+    def is_not_ahead(repository: str, ancestor: str, pinned: str) -> bool:
+        _ = (repository, ancestor, pinned)
+        return False
+
+    outdated = sync_runtime_deps.check_external_versions(
+        tmp_path,
+        fetch_version=lambda _repo: None,
+        fetch_commit=lambda _repo: None,
+        is_commit_descendant=is_not_ahead,
+        fetch_native_commit=fetch_native_commit,
+    )
+
+    assert outdated == [
+        ("arduino_core_api (MODULE.bazel)", arduino_commit[:8], latest["arduino/ArduinoCore-API"][:8]),
+        (
+            "avr_libstdcpp_source (third_party/avr_pigweed_port/tools/bazel/avr_libstdcpp_module/MODULE.bazel)",
+            avr_stl_commit[:8],
+            latest["modm-io/avr-libstdcpp"][:8],
+        ),
+    ]
+
+
+def test_update_feeds_syncs_mapped_dev_dependency(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    makefile = tmp_path / "python3-packaging" / "Makefile"
+    makefile.parent.mkdir(parents=True)
+    makefile.write_text(
+        "PKG_VERSION:=26.3\\nPKG_HASH:=old-hash\\n"
+        "include $(TOPDIR)/feeds/packages/lang/python/pypi.mk\\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sync_runtime_deps, "FEEDS_DIR", tmp_path)
+
+    def fake_hash(package_name: str, version: str) -> str:
+        assert package_name == "packaging"
+        assert version == "26.4"
+        return "c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a"
+
+    monkeypatch.setattr(sync_runtime_deps, "_fetch_pypi_sdist_hash", fake_hash)
+    dev_deps: list[sync_runtime_deps.DevDepEntry] = [
+        {
+            "name": "packaging",
+            "openwrt": "python3-packaging",
+            "pip": "packaging==26.4",
+            "rationale": "",
+            "check_latest": True,
+        }
+    ]
+
+    assert sync_runtime_deps.update_feeds([], dev_deps=dev_deps, verify_hashes=True)
+    updated = makefile.read_text(encoding="utf-8")
+    assert "PKG_VERSION:=26.4" in updated
+    assert "PKG_HASH:=c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a" in updated
+
+
+def test_manifest_explicitly_monitors_selected_development_dependencies() -> None:
+    manifest = sync_runtime_deps.load_manifest()
+    monitored = {dep["name"]: dep for dep in manifest.dev}
+    for name in ("openwrt-luci-rpc", "dirty-equals", "esprima"):
+        assert monitored[name]["check_latest"] is True
+    assert monitored["packaging"]["openwrt"] == "python3-packaging"

@@ -41,7 +41,7 @@ jobs:
       - name: Generate and validate runtime dependency lockfile
         run: |
           python tools/audit/sync_runtime_deps.py
-          python tools/audit/sync_runtime_deps.py --check --check-latest
+          python tools/audit/sync_runtime_deps.py --check --check-latest --strict-external
           test -s requirements/runtime.txt
       - name: Upload runtime dependency lockfile
         uses: actions/upload-artifact@v7

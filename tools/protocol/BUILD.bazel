@@ -14,6 +14,16 @@ load(
 
 package(default_visibility = ["//visibility:public"])
 
+PROTOCOL_TEMPLATES = glob(["templates/*.j2"])
+PROTOCOL_GENERATOR_DEPS = [
+    "@bridge_pypi//black",
+    "@bridge_pypi//jinja2",
+    "@bridge_pypi//packaging",
+    "@bridge_pypi//pigweed",
+    "@bridge_pypi//protobuf",
+    "@bridge_pypi//typer",
+]
+
 pw_proto_filegroup(
     name = "config_schema_proto_and_options",
     srcs = ["config_schema.proto"],
@@ -113,15 +123,8 @@ protocol_py_proto_bundle(
 pw_py_library(
     name = "generate_lib",
     srcs = ["generate.py"],
-    data = glob(["templates/*.j2"]),
-    deps = [
-        "@bridge_pypi//black",
-        "@bridge_pypi//jinja2",
-        "@bridge_pypi//packaging",
-        "@bridge_pypi//pigweed",
-        "@bridge_pypi//protobuf",
-        "@bridge_pypi//typer",
-    ],
+    data = PROTOCOL_TEMPLATES,
+    deps = PROTOCOL_GENERATOR_DEPS,
 )
 
 pw_py_binary(
@@ -143,7 +146,7 @@ protocol_render_bundle(
     name = "protocol_bundle",
     raw_py_proto = ":protocol_py_proto",
     proto_spec = ":cloud_gateway.proto",
-    templates = glob(["templates/*.j2"]),
+    templates = PROTOCOL_TEMPLATES,
     version_file = "//:VERSION",
 )
 

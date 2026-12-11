@@ -477,16 +477,33 @@ def test_check_bzlmod_versions_checks_root_and_submodule_modules(tmp_path: Path)
         "rules_python": "2.5.2",
         "nanopb": "0.4.9.3",
         "protobuf": "37.0",
+        "rules_rust": "0.58.0",
     }
 
     def fetch_latest(module_name: str) -> str | None:
         return latest_versions.get(module_name)
+
+    (tmp_path / "MODULE.bazel.lock").write_text(
+        """
+        {
+          "lockFileVersion": 6,
+          "moduleDepGraph": {
+            "<root>": {"name": "arduino_yun_bridge2", "version": "2.8.9"},
+            "rules_python@2.4.6": {"name": "rules_python", "version": "2.4.6"},
+            "nanopb@0.4.9": {"name": "nanopb", "version": "0.4.9"},
+            "rules_rust@0.57.1": {"name": "rules_rust", "version": "0.57.1"}
+          }
+        }
+        """,
+        encoding="utf-8",
+    )
 
     outdated = sync_runtime_deps.check_bzlmod_versions(tmp_path, fetch_latest=fetch_latest)
 
     assert outdated == [
         ("rules_python (MODULE.bazel)", "2.4.6", "2.5.2"),
         ("nanopb (third_party/avr_pigweed_port/MODULE.bazel)", "0.4.9", "0.4.9.3"),
+        ("rules_rust (MODULE.bazel.lock (resolved graph))", "0.57.1", "0.58.0"),
     ]
 
 
@@ -603,3 +620,34 @@ def test_check_bzlmod_versions_enforces_pigweed_protobuf_compatibility_pin(tmp_p
     assert len(outdated) == 1
     assert outdated[0][0].startswith("protobuf (MODULE.bazel; Pigweed 247492d08e49")
     assert outdated[0][1:] == ("37.0", "36.2")
+
+
+
+def test_read_module_lock_versions_ignores_root_and_returns_resolved_modules(tmp_path: Path) -> None:
+    lock = tmp_path / "MODULE.bazel.lock"
+    lock.write_text(
+        """
+        {
+          "moduleDepGraph": {
+            "<root>": {"name": "bridge", "version": "2.8.9"},
+            "rules_cc@0.2.30": {"name": "rules_cc", "version": "0.2.30"},
+            "protobuf@36.2": {"name": "protobuf", "version": "36.2"},
+            "local_git_module": {"name": "local_git_module", "version": ""}
+          }
+        }
+        """,
+        encoding="utf-8",
+    )
+
+    assert sync_runtime_deps._read_module_lock_versions(lock) == [
+        ("protobuf", "36.2"),
+        ("rules_cc", "0.2.30"),
+    ]
+
+
+def test_read_module_lock_versions_rejects_malformed_lockfile(tmp_path: Path) -> None:
+    lock = tmp_path / "MODULE.bazel.lock"
+    lock.write_text("{not-json", encoding="utf-8")
+
+    with pytest.raises(sync_runtime_deps.ManifestError, match="Cannot read Bazel module lockfile"):
+        sync_runtime_deps._read_module_lock_versions(lock)

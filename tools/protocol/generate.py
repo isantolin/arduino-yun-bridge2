@@ -14,6 +14,7 @@ import functools
 import hashlib
 import importlib
 import importlib.util
+import json
 import re
 import shutil
 import subprocess
@@ -52,7 +53,7 @@ if MISSING_DEPS:
 
 
 def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
-    """Build Pigweed/Python proto targets and stage their Bazel outputs."""
+    """Build Pigweed/Python proto targets and stage their generated outputs."""
     labels = (
         "//tools/protocol:config_schema_nanopb",
         "//tools/protocol:mcu_wire_nanopb",
@@ -60,38 +61,82 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
         "//tools/protocol:protocol_py_proto",
     )
     subprocess.run(["bazel", "build", "--remote_download_outputs=all", *labels], check=True, cwd=repo_root)
-    bazel_bin = subprocess.run(
-        ["bazel", "info", "bazel-bin"],
+
+    execution_root = Path(
+        subprocess.run(
+            ["bazel", "info", "execution_root"],
+            check=True,
+            capture_output=True,
+            text=True,
+            cwd=repo_root,
+        ).stdout.strip()
+    )
+    aquery = subprocess.run(
+        [
+            "bazel",
+            "aquery",
+            "--output=jsonproto",
+            "deps(//tools/protocol:mcu_wire_nanopb_rpc)",
+        ],
         check=True,
         capture_output=True,
         text=True,
         cwd=repo_root,
     )
-    generated_root = Path(bazel_bin.stdout.strip()) / "tools" / "protocol"
-    generated = {
-        "config_schema.pb.h": generated_root / "config_schema.pb.h",
-        "config_schema.pb.c": generated_root / "config_schema.pb.c",
-        "mcu_wire.pb.h": generated_root / "mcu_wire.pb.h",
-        "mcu_wire.pb.c": generated_root / "mcu_wire.pb.c",
-        "mcu_wire.rpc.pb.h": generated_root / "mcu_wire.rpc.pb.h",
-        "config_schema_pb2.py": generated_root / "py_proto" / "config_schema_pb2.py",
-        "config_schema_pb2.pyi": generated_root / "py_proto" / "config_schema_pb2.pyi",
-        "mcu_wire_pb2.py": generated_root / "py_proto" / "mcu_wire_pb2.py",
-        "mcu_wire_pb2.pyi": generated_root / "py_proto" / "mcu_wire_pb2.pyi",
-        "cloud_gateway_pb2.py": generated_root / "py_proto" / "cloud_gateway_pb2.py",
-        "cloud_gateway_pb2.pyi": generated_root / "py_proto" / "cloud_gateway_pb2.pyi",
-        "gateway/gateway_control_pb2.py": (
-            generated_root / "py_proto" / "gateway" / "gateway_control_pb2.py"
-        ),
-        "gateway/gateway_control_pb2.pyi": (
-            generated_root / "py_proto" / "gateway" / "gateway_control_pb2.pyi"
-        ),
+    action_graph = json.loads(aquery.stdout)
+    artifacts = {str(item["id"]): item["execPath"] for item in action_graph.get("artifacts", [])}
+    generated_cpp = {
+        Path(artifacts[str(output_id)]).name: execution_root / artifacts[str(output_id)]
+        for action in action_graph.get("actions", [])
+        for output_id in action.get("outputIds", [])
+        if str(output_id) in artifacts
+        and Path(artifacts[str(output_id)]).name
+        in {
+            "config_schema.pb.h",
+            "config_schema.pb.c",
+            "mcu_wire.pb.h",
+            "mcu_wire.pb.c",
+            "mcu_wire.rpc.pb.h",
+        }
     }
-    missing = [source for source in generated.values() if not source.is_file()]
+
+    bazel_bin = Path(
+        subprocess.run(
+            ["bazel", "info", "bazel-bin"],
+            check=True,
+            capture_output=True,
+            text=True,
+            cwd=repo_root,
+        ).stdout.strip()
+    )
+    generated_python = {
+        name: bazel_bin / "tools" / "protocol" / "py_proto" / name
+        for name in (
+            "config_schema_pb2.py",
+            "config_schema_pb2.pyi",
+            "mcu_wire_pb2.py",
+            "mcu_wire_pb2.pyi",
+            "cloud_gateway_pb2.py",
+            "cloud_gateway_pb2.pyi",
+            "gateway/gateway_control_pb2.py",
+            "gateway/gateway_control_pb2.pyi",
+        )
+    }
+    generated = generated_cpp | generated_python
+    required = {
+        "config_schema.pb.h",
+        "config_schema.pb.c",
+        "mcu_wire.pb.h",
+        "mcu_wire.pb.c",
+        "mcu_wire.rpc.pb.h",
+        *generated_python.keys(),
+    }
+    missing = sorted(required - generated.keys())
+    missing.extend(str(path) for path in generated.values() if not path.is_file())
     if missing:
         raise FileNotFoundError(
             "Bazel protocol generation did not produce required artifacts: "
-            + ", ".join(str(path) for path in missing)
+            + ", ".join(missing)
         )
 
     for name, source in generated.items():

@@ -16,6 +16,7 @@ permissions:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  MCUBRIDGE_PROTOCOL_ARTIFACT_ONLY: "1"
   HYPOTHESIS_PROFILE: ci
 
 jobs:
@@ -64,7 +65,7 @@ jobs:
           install-buf: "false"
           cache-suffix: protocol-codegen
       - name: Generate canonical Bazel protocol bindings
-        run: tox -e protocol
+        run: MCUBRIDGE_PROTOCOL_ARTIFACT_ONLY=0 tox -e protocol
       - name: Package canonical generated protocol sources
         run: |
           mkdir -p build
@@ -606,10 +607,6 @@ jobs:
             curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"
           }
           arduino-cli core install arduino:avr
-      - name: Verify canonical protocol artifact is current
-        run: |
-          tox -e protocol
-          git diff --exit-code
       - name: Compile both host emulators once
         run: |
           bazel build --config=arduino_host \
@@ -1113,8 +1110,6 @@ jobs:
           cache-suffix: gateway
       - name: Install Gateway build dependencies
         run: bash tools/ci/apt_update_with_fallback.sh build-essential
-      - name: Generate daemon protocol bindings for Gateway tests
-        run: tox -e protocol
       - name: Run Gateway Pigweed native unit tests
         run: bazel test --test_output=errors //mcubridge-gateway-cpp:gateway_core_test
       - name: Record Gateway Pigweed unit-test coverage

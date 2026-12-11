@@ -61,6 +61,20 @@ HOST_DEFINES = [
     "BRIDGE_ENABLE_SPI=1",
 ]
 
+# Identical AVR-port targets shared by every supported Bridge configuration.
+AVR_PORT_COMMON_SRCS = [
+    "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr_sources",
+    "@avr_pigweed_port//pw_spi_avr:pw_spi_avr_sources",
+]
+AVR_PORT_COMMON_DEPS = [
+    "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr",
+    "@avr_pigweed_port//pw_analog_avr:pw_analog_avr",
+    "@avr_pigweed_port//pw_spi_avr:pw_spi_avr",
+    "@avr_pigweed_port//pw_stream_avr:pw_stream_avr",
+    "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_timer_headers",
+    "@avr_pigweed_port//pw_transfer_avr",
+]
+
 genrule(
     name = "wolfssl_user_settings_hdr",
     srcs = ["src/config/wolfssl_user_settings.h"],
@@ -114,39 +128,26 @@ cc_library(
         "src/services/Mailbox.cpp",
         "src/services/Process.cpp",
         "src/services/SPIService.cpp",
-    ] + select({
-        ":host_target": [
-            "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr_sources",
-            "@avr_pigweed_port//pw_spi_avr:pw_spi_avr_sources",
-        ],
+    ] + AVR_PORT_COMMON_SRCS + select({
         ":avr_target": [
-            "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr_sources",
-            "@avr_pigweed_port//pw_spi_avr:pw_spi_avr_sources",
             "@avr_pigweed_port//pw_platform_avr:pw_platform_avr_sources",
-        ],
-        ":esp32s3_target": [
-            "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr_sources",
-            "@avr_pigweed_port//pw_spi_avr:pw_spi_avr_sources",
         ],
         "//conditions:default": [],
     }) + select({
         ":host_target": [
             "//tools/bazel/host:diagnostics.cpp",
             "src/hal/backends/platform_host.cpp",
-            "src/hal/backends/pin_count_arduino.cpp",
         ],
         ":avr_target": [
             "src/hal/backends/diagnostics_avr.cpp",
             "src/hal/backends/platform_avr.cpp",
-            "src/hal/backends/pin_count_arduino.cpp",
         ],
         ":esp32s3_target": [
             "src/hal/backends/diagnostics_esp32.cpp",
             "src/hal/backends/platform_esp32.cpp",
-            "src/hal/backends/pin_count_arduino.cpp",
         ],
         "//conditions:default": [],
-    }),
+    }) + ["src/hal/backends/pin_count_arduino.cpp"],
     hdrs = glob(
         [
             "src/**/*.h",
@@ -198,50 +199,32 @@ cc_library(
         "@pigweed//pw_stream",
         "@pigweed//pw_string:util",
         "@pigweed//pw_tokenizer",
-    ] + select({
+    ] + AVR_PORT_COMMON_DEPS + select({
         ":samd21_target": [],
         ":host_target": [
             "@avr_pigweed_port//pw_log_avr:pw_log_avr",
-            "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr",
-            "@avr_pigweed_port//pw_analog_avr:pw_analog_avr",
-            "@avr_pigweed_port//pw_spi_avr:pw_spi_avr",
-            "@avr_pigweed_port//pw_stream_avr:pw_stream_avr",
-            "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_timer_headers",
             "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer",
             "//tools/arduino_stub",
-            "@avr_pigweed_port//pw_transfer_avr",
         ],
         ":avr_target": [
             # The AVR port owns the sole pinned libstdc++ integration. Make it
             # a direct dependency of the library that includes standard headers.
             "@avr_libstdcpp//:avr_libstdcpp",
-            "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr",
             "@avr_pigweed_port//pw_platform_avr:pw_platform_avr",
-            "@avr_pigweed_port//pw_analog_avr:pw_analog_avr",
-            "@avr_pigweed_port//pw_spi_avr:pw_spi_avr",
-            "@avr_pigweed_port//pw_stream_avr:pw_stream_avr",
-            "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_timer_headers",
             "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer",
             "@arduino_avr_core//:core",
             "@arduino_avr_core//:spi",
             "@arduino_avr_core//:eeprom",
-            "@avr_pigweed_port//pw_transfer_avr",
         ],
         ":esp32s3_target": [
             ":nano_esp32_build_config",
             "@avr_pigweed_port//tools/bazel:pw_assert_nano_esp32",
             "@avr_pigweed_port//pw_log_avr:pw_log_avr",
-            "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr",
-            "@avr_pigweed_port//pw_analog_avr:pw_analog_avr",
-            "@avr_pigweed_port//pw_spi_avr:pw_spi_avr",
             "@avr_pigweed_port//:esp32s3_spi",
-            "@avr_pigweed_port//pw_stream_avr:pw_stream_avr",
-            "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_timer_headers",
             "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer_esp32s3",
             "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_esp32s3_system_clock",
             "@avr_pigweed_port//:esp32s3_arduino_core",
             "@avr_pigweed_port//:esp32s3_sdk_headers",
-            "@avr_pigweed_port//pw_transfer_avr",
         ],
         "//conditions:default": [],
     }),

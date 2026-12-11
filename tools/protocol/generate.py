@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import functools
 import hashlib
+import os
 import importlib
 import importlib.util
 import re
@@ -905,6 +906,13 @@ def main(
         raise FileNotFoundError(f"Protocol specification not found: {proto_path}")
 
     up_to_date, hash_file, current_hash = check_incremental_build(args, version)
+    if os.environ.get("MCUBRIDGE_PROTOCOL_ARTIFACT_ONLY") == "1":
+        if not up_to_date:
+            raise RuntimeError(
+                "Restored protocol artifact is stale or incomplete; regenerate it in prepare-runtime."
+            )
+        sys.stderr.write("Canonical protocol artifact verified; generation skipped.\n")
+        return
     if up_to_date:
         sys.stderr.write("Protocol bindings up-to-date, skipping generation.\n")
         return

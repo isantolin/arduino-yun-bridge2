@@ -412,7 +412,6 @@ def test_check_external_versions_reports_native_mechanism_updates(tmp_path: Path
     assert "rules_cc (MODULE.bazel)" in labels
 
 
-
 def testfetch_latest_version_ignores_yanked_releases(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake_fetch_url(
         url: str,
@@ -470,8 +469,7 @@ def test_check_bzlmod_versions_checks_root_and_submodule_modules(tmp_path: Path)
     port_module = tmp_path / "third_party" / "avr_pigweed_port" / "MODULE.bazel"
     port_module.parent.mkdir(parents=True)
     port_module.write_text(
-        'bazel_dep(name = "nanopb", version = "0.4.9")\n'
-        'bazel_dep(name = "avr_libstdcpp", version = "0.1.0")\n',
+        'bazel_dep(name = "nanopb", version = "0.4.9")\n' 'bazel_dep(name = "avr_libstdcpp", version = "0.1.0")\n',
         encoding="utf-8",
     )
     latest_versions = {
@@ -542,22 +540,24 @@ def test_check_external_versions_checks_arduino_core_api_and_avr_libstdcpp_git_p
     arduino_commit = "a" * 40
     avr_stl_commit = "b" * 40
     (tmp_path / "MODULE.bazel").write_text(
-        'git_repository(\n'
+        "git_repository(\n"
         '    name = "arduino_core_api",\n'
         '    remote = "https://github.com/arduino/ArduinoCore-API.git",\n'
         f'    commit = "{arduino_commit}",\n'
         '    build_file = "//tools/bazel:arduino_core_api.BUILD",\n'
-        ')\n',
+        ")\n",
         encoding="utf-8",
     )
-    stl_module = tmp_path / "third_party" / "avr_pigweed_port" / "tools" / "bazel" / "avr_libstdcpp_module" / "MODULE.bazel"
+    stl_module = (
+        tmp_path / "third_party" / "avr_pigweed_port" / "tools" / "bazel" / "avr_libstdcpp_module" / "MODULE.bazel"
+    )
     stl_module.parent.mkdir(parents=True)
     stl_module.write_text(
-        'git_repository(\n'
+        "git_repository(\n"
         '    name = "avr_libstdcpp_source",\n'
         '    remote = "https://github.com/modm-io/avr-libstdcpp.git",\n'
         f'    commit = "{avr_stl_commit}",\n'
-        ')\n',
+        ")\n",
         encoding="utf-8",
     )
     latest = {
@@ -598,8 +598,7 @@ def test_update_feeds_syncs_mapped_dev_dependency(
     makefile = tmp_path / "python3-packaging" / "Makefile"
     makefile.parent.mkdir(parents=True)
     makefile.write_text(
-        "PKG_VERSION:=26.3\nPKG_HASH:=old-hash\n"
-        "include $(TOPDIR)/feeds/packages/lang/python/pypi.mk\n",
+        "PKG_VERSION:=26.3\nPKG_HASH:=old-hash\n" "include $(TOPDIR)/feeds/packages/lang/python/pypi.mk\n",
         encoding="utf-8",
     )
     monkeypatch.setattr(sync_runtime_deps, "FEEDS_DIR", tmp_path)
@@ -632,7 +631,6 @@ def test_manifest_explicitly_monitors_selected_development_dependencies() -> Non
     for name in ("openwrt-luci-rpc", "dirty-equals", "esprima"):
         assert monitored[name]["check_latest"] is True
     assert monitored["packaging"].get("openwrt") == "python3-packaging"
-
 
 
 def test_check_bzlmod_versions_enforces_pigweed_protobuf_compatibility_pin(tmp_path: Path) -> None:

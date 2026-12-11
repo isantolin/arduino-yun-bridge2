@@ -1,0 +1,43 @@
+load("@pigweed//pw_build:python.bzl", "pw_py_library")
+load("//tools/protocol:protocol_codegen.bzl", "staged_py_sources")
+load("//tools/testing:pytest.bzl", "bridge_pytest_test")
+
+package(default_visibility = ["//visibility:public"])
+
+staged_py_sources(
+    name = "mcubridge_client_staged_srcs",
+    generated_srcs = ["//tools/protocol:client_protocol_py"],
+    package_root_marker = "mcubridge_client",
+    static_srcs = glob(
+        ["mcubridge_client/**/*.py"],
+        exclude = [
+            "mcubridge_client/protocol.py",
+            "mcubridge_client/*_pb2.py",
+            "mcubridge_client/gateway/**",
+        ],
+    ),
+)
+
+pw_py_library(
+    name = "mcubridge_client_py",
+    srcs = [":mcubridge_client_staged_srcs"],
+    imports = ["_staged"],
+    deps = [
+        "//mcubridge:mcubridge_py",
+        "@bridge_pypi//pigweed",
+        "@bridge_pypi//protobuf",
+        "@bridge_pypi//structlog",
+        "@bridge_pypi//typer",
+    ],
+)
+
+bridge_pytest_test(
+    name = "client_unit_tests",
+    tests = glob(["tests/test_*.py"]),
+    deps = [
+        ":mcubridge_client_py",
+        "//tools:tools_emulation_pki_py",
+        "@bridge_pypi//dirty_equals",
+        "@bridge_pypi//hypothesis",
+    ],
+)

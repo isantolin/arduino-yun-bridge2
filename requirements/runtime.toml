@@ -5,7 +5,7 @@ name = "python3"
 openwrt = "python3"
 pip = ""
 gateway = true
-rationale = "Base interpreter shipped on the target image"
+rationale = "OpenWrt 25.12 target currently ships Python 3.13; CI, host tooling, and Bazel resolve Python 3.14"
 
 
 [[dependency]]
@@ -251,12 +251,12 @@ rationale = "Asyncio integration for pytest managing event loop lifecycles"
 
 [[dev_dependency]]
 name = "pytest-timeout"
-pip = "pytest-timeout==2.5.0"
+pip = "pytest-timeout==2.4.0"
 rationale = "Test timeout monitor enforcing WCET safety limits during validation"
 
 [[dev_dependency]]
 name = "pytest-xdist"
-pip = "pytest-xdist==3.8.0"
+pip = "pytest-xdist==3.9.0"
 rationale = "Parallel test execution worker pool for high-speed deterministic test suites"
 
 [[dev_dependency]]
@@ -266,7 +266,7 @@ rationale = "Strongly-typed pytest wrapper for unittest.mock"
 
 [[dev_dependency]]
 name = "hypothesis"
-pip = "hypothesis==6.170.40"
+pip = "hypothesis==6.173.0"
 check_latest = true
 rationale = "Property-based testing and state machine fuzzing engine"
 
@@ -283,6 +283,7 @@ rationale = "Asynchronous SSH and SFTP client for QEMU OpenWrt deployment and re
 [[dev_dependency]]
 name = "openwrt-luci-rpc"
 pip = "openwrt-luci-rpc==1.1.17"
+check_latest = true
 rationale = "Native OpenWrt LuCI JSON-RPC client for automated web interface and UBUS testing"
 
 [[dev_dependency]]
@@ -293,11 +294,13 @@ rationale = "Pure-Python ELF symbol parser for Arduino firmware profiling and si
 [[dev_dependency]]
 name = "dirty-equals"
 pip = "dirty-equals==0.11"
+check_latest = true
 rationale = "Declarative structural assertions for deterministic test validation"
 
 [[dev_dependency]]
 name = "esprima"
 pip = "esprima==4.0.1"
+check_latest = true
 rationale = "ECMAScript AST parser for LuCI JavaScript view validation without Node.js dependency"
 
 [[dev_dependency]]
@@ -318,6 +321,7 @@ rationale = "Core packaging and distribution utilities for Python environments"
 
 [[dev_dependency]]
 name = "packaging"
+openwrt = "python3-packaging"
 pip = "packaging==26.4"
 rationale = "Standardized core utilities for Python package version parsing and requirement specifiers"
 

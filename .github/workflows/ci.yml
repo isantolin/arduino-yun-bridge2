@@ -41,7 +41,6 @@ jobs:
       - name: Generate and validate runtime dependency lockfile
         run: |
           python tools/audit/sync_runtime_deps.py
-          python tools/audit/sync_runtime_deps.py --check --check-latest
           test -s requirements/runtime.txt
       - name: Upload runtime dependency lockfile
         uses: actions/upload-artifact@v7
@@ -55,8 +54,11 @@ jobs:
           bazelisk-version: 1.31.0
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          bazel mod deps --lockfile_mode=update
-          bazel mod deps --lockfile_mode=error
+          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
+          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
+          mkdir -p build
+          bazel mod graph --output=json > build/bzlmod-graph.json
+          python tools/audit/sync_runtime_deps.py --check --check-latest --strict-external --bzlmod-graph build/bzlmod-graph.json
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "false"
@@ -187,8 +189,8 @@ jobs:
           bazelisk-version: 1.31.0
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          bazel mod deps --lockfile_mode=update
-          bazel mod deps --lockfile_mode=error
+          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
+          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
       - name: Download canonical generated protocol sources
         uses: actions/download-artifact@v8
         with:
@@ -294,8 +296,8 @@ jobs:
           bazelisk-version: 1.31.0
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          bazel mod deps --lockfile_mode=update
-          bazel mod deps --lockfile_mode=error
+          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
+          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
       - name: Compile and link Bridge firmware with the canonical port-owned toolchain
         run: >-
           bazel build --verbose_failures --config=esp32s3_target
@@ -363,8 +365,8 @@ jobs:
           bazelisk-version: 1.31.0
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          bazel mod deps --lockfile_mode=update
-          bazel mod deps --lockfile_mode=error
+          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
+          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
       - uses: ./.github/actions/setup-arduino-cache
         with:
           cache-scope: avr
@@ -475,8 +477,8 @@ jobs:
           bazelisk-version: 1.31.0
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          bazel mod deps --lockfile_mode=update
-          bazel mod deps --lockfile_mode=error
+          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
+          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
       - name: Compile upstream Pigweed portable APIs for ARMv6-M
         run: |
           set -euo pipefail
@@ -511,8 +513,8 @@ jobs:
           bazelisk-version: 1.31.0
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          bazel mod deps --lockfile_mode=update
-          bazel mod deps --lockfile_mode=error
+          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
+          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
       - uses: ./.github/actions/setup-ccache
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
@@ -532,6 +534,13 @@ jobs:
         run: |
           bazel build --config=arduino_host \
             @pigweed//pw_transfer:pw_transfer_avr
+      - name: Run Hermetic Bazel Python & Protocol Tests
+        run: |
+          bazel test --test_output=errors \
+            //tools:tools_ci_tests \
+            //mcubridge-client-examples:client_unit_tests \
+            //mcubridge:mcubridge_protocol_codegen_tests \
+            //mcubridge:mcubridge_unit_tests
       - name: Run All Tests with Coverage
         run: tox -e coverage
       - name: Upload Python Coverage
@@ -572,8 +581,8 @@ jobs:
           bazelisk-version: 1.31.0
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          bazel mod deps --lockfile_mode=update
-          bazel mod deps --lockfile_mode=error
+          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
+          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -1091,8 +1100,8 @@ jobs:
           bazelisk-version: 1.31.0
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          bazel mod deps --lockfile_mode=update
-          bazel mod deps --lockfile_mode=error
+          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
+          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:

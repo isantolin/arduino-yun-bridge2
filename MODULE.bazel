@@ -14,19 +14,87 @@ single_version_override(
     patches = ["//third_party/avr_pigweed_port/tools/bazel/patches:toolchains_avr-gcc-ar.patch"],
     patch_strip = 1,
 )
+
+# Keep the full transitive Bzlmod graph on current stable BCR releases.
+# These overrides satisfy minimum versions declared by rules_python,
+# rules_oci, rules_pkg, and their archive/toolchain dependencies.
+single_version_override(
+    module_name = "bazel_features",
+    version = "1.57.0",
+)
+single_version_override(
+    module_name = "bazel_lib",
+    version = "3.9.0",
+)
+
+# rules_oci's copy_to_directory rule must use a Starlark helper and binary
+# with the same CLI. aspect_bazel_lib 2.22.x delegates argument generation to
+# bazel_lib 3.x (response files), but its downloaded 2.x tool still expects a
+# JSON config path. Keep the matching config-file implementation from 2.21.1.
+single_version_override(
+    module_name = "aspect_bazel_lib",
+    version = "2.21.1",
+)
+single_version_override(
+    module_name = "gawk",
+    version = "5.4.0.bcr.5",
+)
+single_version_override(
+    module_name = "package_metadata",
+    version = "0.0.15",
+)
+single_version_override(
+    module_name = "tar.bzl",
+    version = "0.10.9",
+)
+single_version_override(
+    module_name = "zlib",
+    version = "1.4",
+)
+single_version_override(
+    module_name = "gmp",
+    version = "6.3.0.bcr.5",
+)
+single_version_override(
+    module_name = "mpfr",
+    version = "4.2.2.bcr.5",
+)
+single_version_override(
+    module_name = "rules_cc_autoconf",
+    version = "0.39.0",
+)
+single_version_override(
+    module_name = "rules_shell",
+    version = "0.10.0",
+)
 bazel_dep(name = "avr_libstdcpp", version = "0.1.0")
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "protobuf", version = "36.2", repo_name = "com_google_protobuf")
-bazel_dep(name = "nanopb", version = "0.4.9")
-bazel_dep(name = "rules_python", version = "2.4.6")
+bazel_dep(name = "nanopb", version = "0.4.9.3")
+bazel_dep(name = "rules_python", version = "2.5.2")
 bazel_dep(name = "rules_cc", version = "0.2.30")
-bazel_dep(name = "rules_oci", version = "2.2.0")
-bazel_dep(name = "rules_pkg", version = "1.0.1")
+bazel_dep(name = "rules_oci", version = "2.3.5")
+bazel_dep(name = "rules_pkg", version = "1.4.0")
 
-# Hermetic Python runtime aligned with avr_pigweed_port (esptool_deps targets 3.12).
+# Hermetic Python runtime aligned with avr_pigweed_port (esptool_deps targets 3.14).
 python = use_extension("@rules_python//python/extensions:python.bzl", "python")
-python.defaults(python_version = "3.12")
-python.toolchain(python_version = "3.12")
+python.defaults(python_version = "3.14")
+python.toolchain(python_version = "3.14")
+
+bridge_pip_lock = use_repo_rule("//tools/bazel:python_lock.bzl", "bridge_pip_lock")
+bridge_pip_lock(
+    name = "bridge_pip_lock",
+    manifest = "//:requirements/runtime.toml",
+    python_version = "3.14",
+)
+
+pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
+pip.parse(
+    hub_name = "bridge_pypi",
+    python_version = "3.14",
+    requirements_lock = "@bridge_pip_lock//:requirements.txt",
+)
+use_repo(pip, "bridge_pypi")
 
 # Pigweed is a single canonical Bzlmod dependency shared with the AVR
 # port. The Bridge root applies the port-owned patches from the checked-out
@@ -37,12 +105,8 @@ git_override(
     remote = "https://pigweed.googlesource.com/pigweed/pigweed.git",
     commit = "247492d08e49dc912bc60e855b57c542a84257df",
     patches = [
-        "//third_party/avr_pigweed_port/patches:0000-avr-libstdcpp-headers.patch",
-        "//third_party/avr_pigweed_port/patches:0001-avr-pw-transfer-and-protobuf.patch",
-        "//third_party/avr_pigweed_port/patches:0002-avr-bzlmod-repository-mapping.patch",
-        "//third_party/avr_pigweed_port/patches:0003b-avr-pw-transfer-bazel-targets.patch",
-        "//third_party/avr_pigweed_port/patches:0003c-cooperative-transfer-registration.patch",
-        "//third_party/avr_pigweed_port/patches:0004-avr-pw-string-vsnprintf.patch",
+        "//third_party/avr_pigweed_port/patches:0001-avr-16bit-freestanding-fixes.patch",
+        "//third_party/avr_pigweed_port/patches:0002-pw-transfer-cooperative-mode.patch",
     ],
     patch_strip = 1,
 )
@@ -52,7 +116,7 @@ git_override(
 git_override(
     module_name = "avr_pigweed_port",
     remote = "https://github.com/isantolin/avr_pigweed_port.git",
-    commit = "a413ffdea7b1a5103565e5ad2e911e9ed40b50d9",
+    commit = "622cb28839758a5b818de7f921801a85112719c9",
 )
 
 # Use the same upstream Nanopb source revision as the AVR port. This replaces
@@ -120,9 +184,9 @@ use_repo(
     "avr_gcc_host_tools",
 )
 register_toolchains(
-    "@avr//cc/toolchain:avr_toolchain_linux_x86",
-    "@avr//cc/toolchain:avr_toolchain_linux_arm64",
-    "@avr//cc/toolchain:avr_toolchain_darwin_arm64",
+    "@avr_pigweed_port//tools/bazel/avr_toolchain:avr_toolchain_linux_x86",
+    "@avr_pigweed_port//tools/bazel/avr_toolchain:avr_toolchain_linux_arm64",
+    "@avr_pigweed_port//tools/bazel/avr_toolchain:avr_toolchain_darwin_arm64",
 )
 
 

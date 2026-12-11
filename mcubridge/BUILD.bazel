@@ -1,0 +1,156 @@
+load("@pigweed//pw_build:python.bzl", "pw_py_binary", "pw_py_library")
+load("//tools/protocol:protocol_codegen.bzl", "staged_py_sources")
+load("//tools/testing:pytest.bzl", "bridge_pytest_test")
+
+package(default_visibility = ["//visibility:public"])
+
+staged_py_sources(
+    name = "mcubridge_staged_srcs",
+    generated_srcs = ["//tools/protocol:daemon_protocol_py"],
+    package_root_marker = "mcubridge",
+    static_srcs = glob(
+        ["mcubridge/**/*.py"],
+        exclude = [
+            "mcubridge/protocol/protocol.py",
+            "mcubridge/protocol/*_pb2.py",
+            "mcubridge/protocol/gateway/**",
+        ],
+    ),
+)
+
+pw_py_library(
+    name = "mcubridge_py",
+    srcs = [":mcubridge_staged_srcs"],
+    data = glob(
+        [
+            "mcubridge/**/*.csv",
+            "mcubridge/**/*.pw_tokenizer.csv",
+        ],
+        allow_empty = True,
+    ),
+    imports = ["_staged"],
+    deps = [
+        "@bridge_pypi//anyio",
+        "@bridge_pypi//cryptography",
+        "@bridge_pypi//lmdb",
+        "@bridge_pypi//pigweed",
+        "@bridge_pypi//protobuf",
+        "@bridge_pypi//psutil",
+        "@bridge_pypi//pyserial",
+        "@bridge_pypi//python_statemachine",
+        "@bridge_pypi//structlog",
+        "@bridge_pypi//tenacity",
+        "@bridge_pypi//typer",
+        "@bridge_pypi//uvloop",
+    ],
+)
+
+pw_py_binary(
+    name = "mcubridge_daemon",
+    srcs = ["mcubridge/daemon.py"],
+    main = "mcubridge/daemon.py",
+    deps = [":mcubridge_py"],
+)
+
+pw_py_library(
+    name = "mcubridge_tests_support",
+    srcs = [
+        "tests/__init__.py",
+        "tests/conftest.py",
+        "tests/rpc_packet_utils.py",
+    ],
+    imports = ["."],
+    deps = [
+        ":mcubridge_py",
+        "@bridge_pypi//hypothesis",
+        "@bridge_pypi//pigweed",
+        "@bridge_pypi//protobuf",
+        "@bridge_pypi//pytest",
+    ],
+)
+
+# Repository-wide audit/host-CLI tests inspect full git checkouts, git submodules,
+# host toolchains (vulture, arduino-cli, make, openwrt-sdk), or tox environments.
+REPO_AUDIT_TESTS = [
+    "tests/test_arduino_symbol_profiler.py",
+    "tests/test_asyncssh_and_luci_rpc.py",
+    "tests/test_audit_bridge_status.py",
+    "tests/test_audit_dead_code_gates.py",
+    "tests/test_audit_gemini_parity.py",
+    "tests/test_audit_test_integrity.py",
+    "tests/test_ci_branch_coverage.py",
+    "tests/test_cli_standalone_integrity.py",
+    "tests/test_consolidate_emulation_summary.py",
+    "tests/test_coverage_python.py",
+    "tests/test_daemon.py",
+    "tests/test_dead_code_vulture.py",
+    "tests/test_e2e_wireless_pipeline.py",
+    "tests/test_emulation_runner.py",
+    "tests/test_ensure_mcp_servers.py",
+    "tests/test_export_chatgpt_skills.py",
+    "tests/test_file_push_script.py",
+    "tests/test_fleet_mesh_e2e.py",
+    "tests/test_hardware_harness.py",
+    "tests/test_install_renode.py",
+    "tests/test_mcu_dispatch_codegen.py",
+    "tests/test_mega_physical_hardware_runner.py",
+    "tests/test_openwrt_smoke_test.py",
+    "tests/test_proto_integrity.py",
+    "tests/test_protocol_context_builder.py",
+    "tests/test_protocol_fuzzer.py",
+    "tests/test_protocol_generator_cache.py",
+    "tests/test_pw_bridge_console.py",
+    "tests/test_qemu_runner.py",
+    "tests/test_renode_qemu_pw_emu.py",
+    "tests/test_renode_runner.py",
+    "tests/test_runtime_dependency_sync.py",
+    "tests/test_serial_coverage_hardened.py",
+    "tests/test_simavr_runner.py",
+    "tests/test_simavr_stack_metrics.py",
+    "tests/test_sync_feed_overlay.py",
+]
+
+bridge_pytest_test(
+    name = "mcubridge_unit_tests",
+    size = "medium",
+    shard_count = 4,
+    data = glob(["scripts/*.py"]),
+    tests = glob(
+        ["tests/test_*.py"],
+        exclude = REPO_AUDIT_TESTS,
+    ),
+    deps = [
+        ":mcubridge_py",
+        ":mcubridge_tests_support",
+        "//tools:tools_audit_py",
+        "//tools:tools_core_py",
+        "//tools:tools_emulation_core_py",
+        "@bridge_pypi//dirty_equals",
+        "@bridge_pypi//httpx",
+        "@bridge_pypi//hypothesis",
+        "@bridge_pypi//packaging",
+    ],
+)
+
+bridge_pytest_test(
+    name = "mcubridge_protocol_codegen_tests",
+    data = [
+        "//:VERSION",
+        "//tools/protocol:cloud_gateway.proto",
+        "//tools/protocol:config_schema.proto",
+        "//tools/protocol:gateway/gateway_control.proto",
+        "//tools/protocol:mcu_wire.proto",
+    ],
+    tests = [
+        "tests/test_mcu_dispatch_codegen.py",
+        "tests/test_protocol_context_builder.py",
+        "tests/test_protocol_generator_cache.py",
+    ],
+    deps = [
+        ":mcubridge_py",
+        ":mcubridge_tests_support",
+        "//tools/protocol:generate_lib",
+        "@bridge_pypi//hypothesis",
+        "@bridge_pypi//jinja2",
+    ],
+)

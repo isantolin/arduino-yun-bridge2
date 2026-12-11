@@ -1,0 +1,97 @@
+load("@pigweed//pw_build:python.bzl", "pw_py_library")
+load("//tools/testing:pytest.bzl", "bridge_pytest_test")
+
+package(default_visibility = ["//visibility:public"])
+
+pw_py_library(
+    name = "tools_core_py",
+    srcs = [
+        "__init__.py",
+        "arduino_core_metadata.py",
+        "boards.py",
+        "ensure_mcp_servers.py",
+        "export_chatgpt_skills.py",
+    ],
+    deps = [
+        "@bridge_pypi//parse",
+        "@bridge_pypi//typer",
+    ],
+)
+
+pw_py_library(
+    name = "tools_ci_py",
+    srcs = glob(
+        ["ci/*.py"],
+    ),
+    deps = [
+        ":tools_core_py",
+        "@bridge_pypi//coverage",
+        "@bridge_pypi//pyelftools",
+        "@bridge_pypi//pytest",
+        "@bridge_pypi//typer",
+    ],
+)
+
+pw_py_library(
+    name = "tools_audit_py",
+    srcs = glob(["audit/*.py"]),
+    deps = [
+        ":tools_core_py",
+        "//mcubridge:mcubridge_py",
+        "@bridge_pypi//esprima",
+        "@bridge_pypi//httpx",
+        "@bridge_pypi//packaging",
+        "@bridge_pypi//protobuf",
+        "@bridge_pypi//pyyaml",
+        "@bridge_pypi//tenacity",
+        "@bridge_pypi//typer",
+        "@bridge_pypi//vulture",
+    ],
+)
+
+pw_py_library(
+    name = "tools_emulation_pki_py",
+    srcs = [
+        "emulation/__init__.py",
+        "emulation/emulation_pki.py",
+    ],
+    deps = [
+        "@bridge_pypi//cryptography",
+    ],
+)
+
+pw_py_library(
+    name = "tools_emulation_core_py",
+    srcs = [
+        "console/__init__.py",
+        "console/pw_bridge_console.py",
+        "emulation/__init__.py",
+        "emulation/emulation_pki.py",
+        "emulation/emulation_runner.py",
+        "emulation/process_utils.py",
+        "emulation/pw_emu_runner.py",
+        "emulation/stack_metrics.py",
+    ],
+    deps = [
+        ":tools_audit_py",
+        ":tools_ci_py",
+        ":tools_core_py",
+        "//mcubridge:mcubridge_py",
+        "@bridge_pypi//cryptography",
+        "@bridge_pypi//pigweed",
+        "@bridge_pypi//protobuf",
+        "@bridge_pypi//pyserial",
+        "@bridge_pypi//structlog",
+        "@bridge_pypi//tenacity",
+        "@bridge_pypi//typer",
+    ],
+)
+
+bridge_pytest_test(
+    name = "tools_ci_tests",
+    tests = glob(["ci/tests/test_*.py"]),
+    deps = [
+        ":tools_ci_py",
+        ":tools_core_py",
+    ],
+)

@@ -122,10 +122,7 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
     missing = sorted(required - generated.keys())
     missing.extend(str(path) for path in generated.values() if not path.is_file())
     if missing:
-        raise FileNotFoundError(
-            "Bazel protocol generation did not produce required artifacts: "
-            + ", ".join(missing)
-        )
+        raise FileNotFoundError("Bazel protocol generation did not produce required artifacts: " + ", ".join(missing))
 
     for name, source in generated.items():
         destination = proto_dir / name
@@ -630,9 +627,7 @@ def expected_generation_outputs(args: Any, *, repo_root: Path = REPO_ROOT) -> li
     outputs = list(explicit_outputs)
     if args.cpp:
         for stem in ("config_schema", "mcu_wire"):
-            outputs.extend(
-                (args.cpp.parent / f"{stem}.pb.h", args.cpp.parent / f"{stem}.pb.c")
-            )
+            outputs.extend((args.cpp.parent / f"{stem}.pb.h", args.cpp.parent / f"{stem}.pb.c"))
         outputs.append(repo_root / "mcubridge-library-arduino/src/protocol/mcu_wire.rpc.pb.h")
 
     if args.py or args.py_client:

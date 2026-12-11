@@ -11,6 +11,16 @@ on:
       - main
     paths:
       - '1_compile.sh'
+      - '.bazelversion'
+      - '.bazelrc'
+      - 'BUILD.bazel'
+      - 'MODULE.bazel'
+      - 'MODULE.bazel.lock'
+      - 'tools/bazel/**'
+      - 'tools/protocol/BUILD.bazel'
+      - 'tools/protocol/protocol_codegen.bzl'
+      - 'mcubridge-library-arduino/BUILD.bazel'
+      - 'third_party/avr_pigweed_port'
       - 'mcubridge/Makefile'
       - 'mcubridge/mcubridge/**'
       - 'mcubridge/tokens.csv'

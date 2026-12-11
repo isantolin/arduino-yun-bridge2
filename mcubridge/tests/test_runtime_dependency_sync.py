@@ -461,15 +461,15 @@ def test_fetch_bcr_latest_version_skips_yanked_and_prerelease(
 
 def test_check_bzlmod_versions_checks_root_and_submodule_modules(tmp_path: Path) -> None:
     (tmp_path / "MODULE.bazel").write_text(
-        'bazel_dep(name = "rules_python", version = "2.4.6")\\n'
-        'bazel_dep(name = "avr_pigweed_port", version = "0.1.0")\\n',
+        'bazel_dep(name = "rules_python", version = "2.4.6")\n'
+        'bazel_dep(name = "avr_pigweed_port", version = "0.1.0")\n',
         encoding="utf-8",
     )
     port_module = tmp_path / "third_party" / "avr_pigweed_port" / "MODULE.bazel"
     port_module.parent.mkdir(parents=True)
     port_module.write_text(
-        'bazel_dep(name = "nanopb", version = "0.4.9")\\n'
-        'bazel_dep(name = "avr_libstdcpp", version = "0.1.0")\\n',
+        'bazel_dep(name = "nanopb", version = "0.4.9")\n'
+        'bazel_dep(name = "avr_libstdcpp", version = "0.1.0")\n',
         encoding="utf-8",
     )
     latest_versions = {
@@ -483,8 +483,8 @@ def test_check_bzlmod_versions_checks_root_and_submodule_modules(tmp_path: Path)
     outdated = sync_runtime_deps.check_bzlmod_versions(tmp_path, fetch_latest=fetch_latest)
 
     assert outdated == [
-        ("nanopb (third_party/avr_pigweed_port/MODULE.bazel)", "0.4.9", "0.4.9.3"),
         ("rules_python (MODULE.bazel)", "2.4.6", "2.5.2"),
+        ("nanopb (third_party/avr_pigweed_port/MODULE.bazel)", "0.4.9", "0.4.9.3"),
     ]
 
 
@@ -494,22 +494,22 @@ def test_check_external_versions_checks_arduino_core_api_and_avr_libstdcpp_git_p
     arduino_commit = "a" * 40
     avr_stl_commit = "b" * 40
     (tmp_path / "MODULE.bazel").write_text(
-        'git_repository(\\n'
-        '    name = "arduino_core_api",\\n'
-        '    remote = "https://github.com/arduino/ArduinoCore-API.git",\\n'
-        f'    commit = "{arduino_commit}",\\n'
-        '    build_file = "//tools/bazel:arduino_core_api.BUILD",\\n'
-        ')\\n',
+        'git_repository(\n'
+        '    name = "arduino_core_api",\n'
+        '    remote = "https://github.com/arduino/ArduinoCore-API.git",\n'
+        f'    commit = "{arduino_commit}",\n'
+        '    build_file = "//tools/bazel:arduino_core_api.BUILD",\n'
+        ')\n',
         encoding="utf-8",
     )
     stl_module = tmp_path / "third_party" / "avr_pigweed_port" / "tools" / "bazel" / "avr_libstdcpp_module" / "MODULE.bazel"
     stl_module.parent.mkdir(parents=True)
     stl_module.write_text(
-        'git_repository(\\n'
-        '    name = "avr_libstdcpp_source",\\n'
-        '    remote = "https://github.com/modm-io/avr-libstdcpp.git",\\n'
-        f'    commit = "{avr_stl_commit}",\\n'
-        ')\\n',
+        'git_repository(\n'
+        '    name = "avr_libstdcpp_source",\n'
+        '    remote = "https://github.com/modm-io/avr-libstdcpp.git",\n'
+        f'    commit = "{avr_stl_commit}",\n'
+        ')\n',
         encoding="utf-8",
     )
     latest = {
@@ -550,8 +550,8 @@ def test_update_feeds_syncs_mapped_dev_dependency(
     makefile = tmp_path / "python3-packaging" / "Makefile"
     makefile.parent.mkdir(parents=True)
     makefile.write_text(
-        "PKG_VERSION:=26.3\\nPKG_HASH:=old-hash\\n"
-        "include $(TOPDIR)/feeds/packages/lang/python/pypi.mk\\n",
+        "PKG_VERSION:=26.3\nPKG_HASH:=old-hash\n"
+        "include $(TOPDIR)/feeds/packages/lang/python/pypi.mk\n",
         encoding="utf-8",
     )
     monkeypatch.setattr(sync_runtime_deps, "FEEDS_DIR", tmp_path)

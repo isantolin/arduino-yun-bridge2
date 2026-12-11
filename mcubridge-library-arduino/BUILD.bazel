@@ -213,7 +213,7 @@ cc_library(
             "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_timer_headers",
             "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer",
             "//tools/arduino_stub",
-            "@pigweed//pw_transfer:pw_transfer_avr",
+            "@avr_pigweed_port//pw_transfer_avr",
         ],
         ":avr_target": [
             # The AVR port owns the sole pinned libstdc++ integration. Make it
@@ -229,7 +229,7 @@ cc_library(
             "@arduino_avr_core//:core",
             "@arduino_avr_core//:spi",
             "@arduino_avr_core//:eeprom",
-            "@pigweed//pw_transfer:pw_transfer_avr",
+            "@avr_pigweed_port//pw_transfer_avr",
         ],
         ":esp32s3_target": [
             ":nano_esp32_build_config",
@@ -245,7 +245,7 @@ cc_library(
             "@avr_pigweed_port//pw_chrono_mcu:pw_chrono_esp32s3_system_clock",
             "@avr_pigweed_port//:esp32s3_arduino_core",
             "@avr_pigweed_port//:esp32s3_sdk_headers",
-            "@pigweed//pw_transfer:pw_transfer_avr",
+            "@avr_pigweed_port//pw_transfer_avr",
         ],
         "//conditions:default": [],
     }),
@@ -353,7 +353,7 @@ cc_library(
         ":bridge_lib",
         "@arduino_avr_core//:core",
         "@pigweed//pw_stream",
-        "@pigweed//pw_transfer:pw_transfer_avr",
+        "@avr_pigweed_port//pw_transfer_avr",
     ],
     target_compatible_with = select({
         ":avr_target": [],

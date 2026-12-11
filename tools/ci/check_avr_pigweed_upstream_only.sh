@@ -17,24 +17,32 @@ if [[ -z "${PORT_BZLMOD_SHA}" || "${PORT_CHECKOUT_SHA}" != "${PORT_BZLMOD_SHA}" 
   exit 1
 fi
 
-[[ -f "${PORT_MODULE}" && -f "${PORT_PATCHES}/0000-avr-libstdcpp-headers.patch" &&
-   -f "${PORT_PATCHES}/0001-avr-pw-transfer-and-protobuf.patch" &&
-   -f "${PORT_PATCHES}/0002-avr-bzlmod-repository-mapping.patch" &&
-   -f "${PORT_PATCHES}/0003b-avr-pw-transfer-bazel-targets.patch" &&
-   -f "${PORT_PATCHES}/0003c-cooperative-transfer-registration.patch" &&
-   -f "${PORT_PATCHES}/0004-avr-pw-string-vsnprintf.patch" ]] || {
+[[ -f "${PORT_MODULE}" &&
+   -f "${PORT_PATCHES}/0001-avr-16bit-freestanding-fixes.patch" &&
+   -f "${PORT_PATCHES}/0002-pw-transfer-cooperative-mode.patch" ]] || {
   echo "ERROR: AVR port is missing one or more canonical Pigweed patches." >&2
   exit 1
 }
+for removed_patch in \
+  "0000-avr-libstdcpp-headers.patch" \
+  "0002-avr-bzlmod-repository-mapping.patch" \
+  "0003b-avr-pw-transfer-bazel-targets.patch" \
+  "0003c-cooperative-transfer-registration.patch" \
+  "0004-avr-pw-string-vsnprintf.patch"; do
+  [[ ! -e "${PORT_PATCHES}/${removed_patch}" ]] || {
+    echo "ERROR: superseded Pigweed patch remains in AVR port: ${removed_patch}" >&2
+    exit 1
+  }
+done
 grep -Fq 'bazel_dep(name = "pigweed", version = "0.0.1")' "${MODULE}"
 grep -Fq 'remote = "https://pigweed.googlesource.com/pigweed/pigweed.git"' "${MODULE}"
 grep -Fq 'commit = "247492d08e49dc912bc60e855b57c542a84257df"' "${MODULE}"
-grep -Fq '"//third_party/avr_pigweed_port/patches:0000-avr-libstdcpp-headers.patch"' "${MODULE}"
-grep -Fq '"//third_party/avr_pigweed_port/patches:0001-avr-pw-transfer-and-protobuf.patch"' "${MODULE}"
-grep -Fq '"//third_party/avr_pigweed_port/patches:0002-avr-bzlmod-repository-mapping.patch"' "${MODULE}"
-grep -Fq '"//third_party/avr_pigweed_port/patches:0003b-avr-pw-transfer-bazel-targets.patch"' "${MODULE}"
-grep -Fq '"//third_party/avr_pigweed_port/patches:0003c-cooperative-transfer-registration.patch"' "${MODULE}"
-grep -Fq '"//third_party/avr_pigweed_port/patches:0004-avr-pw-string-vsnprintf.patch"' "${MODULE}"
+grep -Fq '"//third_party/avr_pigweed_port/patches:0001-avr-16bit-freestanding-fixes.patch"' "${MODULE}"
+grep -Fq '"//third_party/avr_pigweed_port/patches:0002-pw-transfer-cooperative-mode.patch"' "${MODULE}"
+grep -Fq '"@avr_pigweed_port//tools/bazel/avr_toolchain:avr_toolchain_linux_x86"' "${MODULE}" || {
+  echo "ERROR: Bridge does not register the port AVR toolchain wrapping avr_libstdcpp headers." >&2
+  exit 1
+}
 
 # Bzlmod root overrides are intentionally declared by each standalone root:
 # dependency-module overrides are ignored when the port is consumed by Bridge.
@@ -159,16 +167,20 @@ PORT_CLOCK_CONFIG="${PORT_ROOT}/pw_chrono_mcu/public_overrides/pw_chrono_backend
   echo "ERROR: shared MCU SystemClock configuration is missing from the AVR port." >&2
   exit 1
 }
-[[ ! -e "${PORT_ROOT}/pw_chrono_avr/public_overrides/pw_chrono_backend/system_clock_config.h" &&
+[[ ! -e "${PORT_ROOT}/pw_chrono_avr" &&
    ! -e "${ROOT_DIR}/tools/pw_chrono_arduino" ]] || {
   echo "ERROR: duplicate AVR/Bridge SystemClock configuration remains outside pw_chrono_mcu." >&2
+  exit 1
+}
+grep -Fq 'Counter32Extender' "${PORT_ROOT}/pw_chrono_mcu/src/system_clock_arduino.cpp" || {
+  echo "ERROR: Arduino SystemClock backend must reuse pw_chrono_mcu::Counter32Extender." >&2
   exit 1
 }
 grep -Fq '@avr_pigweed_port//pw_chrono_mcu:pw_chrono_mcu_system_clock_arduino' "${ROOT_DIR}/BUILD.bazel" || {
   echo "ERROR: Bridge does not consume the port-owned Arduino SystemClock backend." >&2
   exit 1
 }
-if grep -A8 -F 'name = "pw_chrono_cooperative_system_timer"' "${PORT_CHRONO_BUILD}" | grep -Fq '//pw_chrono_avr:pw_chrono_avr_system_clock'; then
+if grep -A8 -F 'name = "pw_chrono_cooperative_system_timer"' "${PORT_CHRONO_BUILD}" | grep -Fq ':pw_chrono_avr_system_clock'; then
   echo "ERROR: cooperative timer is coupled to a concrete AVR clock backend." >&2
   exit 1
 fi
@@ -313,8 +325,8 @@ for duplicate in \
     exit 1
   }
 done
-grep -Fq '"@pigweed//pw_transfer:pw_transfer_avr"' "${BRIDGE_BUILD}" || {
-  echo "ERROR: Bridge does not consume canonical upstream pw_transfer target." >&2
+grep -Fq '"@avr_pigweed_port//pw_transfer_avr"' "${BRIDGE_BUILD}" || {
+  echo "ERROR: Bridge does not consume canonical port-wrapped pw_transfer target." >&2
   exit 1
 }
 if grep -R -n -E 'BRIDGE_ATOMIC_BLOCK|memory_fence' "${ROOT_DIR}/mcubridge-library-arduino/src"; then

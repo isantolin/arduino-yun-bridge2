@@ -72,7 +72,7 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
             "cquery",
             "--include_aspects",
             "--output=files",
-            "deps(//tools/protocol:mcu_wire_nanopb_rpc)",
+            "deps(//tools/protocol:config_schema_nanopb) union deps(//tools/protocol:mcu_wire_nanopb_rpc)",
         ],
         check=True,
         capture_output=True,
@@ -133,7 +133,11 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
     missing = sorted(required - generated.keys())
     missing.extend(str(path) for path in generated.values() if not path.is_file())
     if missing:
-        raise FileNotFoundError("Bazel protocol generation did not produce required artifacts: " + ", ".join(missing))
+        raise FileNotFoundError(
+            "Bazel protocol generation did not produce required artifacts: "
+            + ", ".join(missing)
+            + f"\nNanopb cquery outputs:\n{query.stdout}"
+        )
 
     for name, source in generated.items():
         destination = proto_dir / name

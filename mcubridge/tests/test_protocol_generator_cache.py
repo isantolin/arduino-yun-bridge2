@@ -105,7 +105,9 @@ def test_bazel_protocol_outputs_are_staged_for_arduino_cli(tmp_path: Path, monke
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text("# generated\n", encoding="utf-8")
 
-    query_output = "\n".join(f"bazel-out/k8-fastbuild/bin/tools/protocol/{name}" for name in nanopb_files)
+    query_output = "action 'NanopbProto'\\n  Outputs: [" + ", ".join(
+        f"bazel-out/k8-fastbuild/bin/tools/protocol/{name}" for name in nanopb_files
+    ) + "]\\n"
 
     def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         if command[1] == "build":
@@ -116,7 +118,7 @@ def test_bazel_protocol_outputs_are_staged_for_arduino_cli(tmp_path: Path, monke
             assert command[2] == "bazel-bin"
             return subprocess.CompletedProcess(command, 0, stdout=str(bazel_bin) + "\n", stderr="")
         if command[1] == "aquery":
-            assert "--output=files" in command
+            assert "--output=text" in command
             assert "--include_aspects" in command
             assert "config_schema_nanopb" in command[-1]
             assert "mcu_wire_nanopb_rpc" in command[-1]

@@ -33,6 +33,7 @@ REQUIREMENTS_PATH = ROOT / "requirements" / "runtime.txt"
 DEV_REQUIREMENTS_PATH = ROOT / "requirements" / "dev.txt"
 BOOTSTRAP_REQUIREMENTS_PATH = ROOT / "requirements" / "bootstrap.txt"
 SDK_BUILD_REQUIREMENTS_PATH = ROOT / "requirements" / "sdk-build.txt"
+OPENWRT_REQUIREMENTS_PATH = ROOT / "requirements" / "openwrt.txt"
 PYPROJECT_PATH = ROOT / "pyproject.toml"
 MAKEFILE_PATH = ROOT / "mcubridge" / "Makefile"
 FEEDS_DIR = ROOT / "feeds"
@@ -383,6 +384,29 @@ def write_sdk_build_requirements(dev_deps: Sequence[DevDepEntry], *, dry_run: bo
         "",
     ]
     return _write_if_changed(SDK_BUILD_REQUIREMENTS_PATH, "\n".join(lines), dry_run=dry_run)
+
+
+
+def write_openwrt_requirements(
+    deps: Sequence[DepEntry],
+    dev_deps: Sequence[DevDepEntry],
+    *,
+    dry_run: bool = False,
+) -> bool:
+    """Render only Python packages represented by OpenWrt feed packages."""
+    specs = {
+        dep["pip"]
+        for dep in (*deps, *dev_deps)
+        if dep.get("openwrt") and dep.get("pip")
+    }
+    lines = [
+        "# Generated from requirements/runtime.toml; do not edit.",
+        *sorted(specs, key=str.lower),
+        "",
+    ]
+    return _write_if_changed(
+        OPENWRT_REQUIREMENTS_PATH, "\\n".join(lines), dry_run=dry_run
+    )
 
 
 def update_tox_dev_deps(
@@ -1105,6 +1129,10 @@ def main(
         (write_dev_requirements(dev_deps, deps, dry_run=no_write), DEV_REQUIREMENTS_PATH),
         (write_bootstrap_requirements(dev_deps, dry_run=no_write), BOOTSTRAP_REQUIREMENTS_PATH),
         (write_sdk_build_requirements(dev_deps, dry_run=no_write), SDK_BUILD_REQUIREMENTS_PATH),
+        (
+            write_openwrt_requirements(deps, dev_deps, dry_run=no_write),
+            OPENWRT_REQUIREMENTS_PATH,
+        ),
         (update_makefile(deps, dry_run=no_write), MAKEFILE_PATH),
         (update_pyproject(deps, dry_run=no_write), PYPROJECT_PATH),
         (

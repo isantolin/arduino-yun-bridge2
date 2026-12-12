@@ -437,12 +437,10 @@ fi
 awk '
   /bazel (build|cquery).*--config=samd21/ {
     in_samd_command = 1
-    command = $0
-  }
-  in_samd_command && NR > FNR {
-    command = command " " $0
+    command = ""
   }
   in_samd_command {
+    command = command " " $0
     if (command ~ /(^|[[:space:]])\/\/mcubridge-library-arduino:bridge_lib([[:space:]]|$)/ ||
         command ~ /(^|[[:space:]])\/\/mcubridge-library-arduino:bridge_firmware[^[:space:]]*/) {
       print "ERROR: SAMD21 production Bridge target is enabled: " command > "/dev/stderr"

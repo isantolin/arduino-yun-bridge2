@@ -2,9 +2,13 @@ load("@rules_cc//cc:defs.bzl", "cc_library")
 
 cc_library(
     name = "samd21_pigweed_portable_probe",
-    srcs = ["samd21_toolchain_probe.cc"],
+    srcs = [
+        "samd21_device_probe.cc",
+        "samd21_toolchain_probe.cc",
+    ],
     target_compatible_with = ["//platforms:samd21_mcu"],
     deps = [
+        "@arduino_samd_cmsis//:samd21g18a_cmsis",
         "@pigweed//pw_containers:vector",
         "@pigweed//pw_function",
         "@pigweed//pw_hdlc",

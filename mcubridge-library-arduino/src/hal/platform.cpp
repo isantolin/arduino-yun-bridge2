@@ -128,9 +128,13 @@ struct LinkEpochUpdate {
   bool write_slot_a;
 };
 
-LinkEpochUpdate next_link_epoch(uint64_t slot_a, uint64_t slot_b) {
-  if (slot_a == UINT64_MAX) slot_a = 0U;
-  if (slot_b == UINT64_MAX) slot_b = 0U;
+LinkEpochUpdate next_link_epoch(uint64_t slot_a, uint64_t slot_b,
+                                bool erased_pair_is_initial) {
+  const bool erased_a = slot_a == UINT64_MAX;
+  const bool erased_b = slot_b == UINT64_MAX;
+  if (erased_a && erased_b && !erased_pair_is_initial) return {0U, false};
+  if (erased_a) slot_a = 0U;
+  if (erased_b) slot_b = 0U;
   const uint64_t current = std::max(slot_a, slot_b);
   if (current >= UINT64_MAX - 1U) return {0U, false};
   return {current + 1U, slot_a <= slot_b};
@@ -146,7 +150,7 @@ uint64_t linkBootEpoch() {
   uint64_t slot_b = 0U;
   EEPROM.get(slot_a_address, slot_a);
   EEPROM.get(slot_b_address, slot_b);
-  const LinkEpochUpdate update = next_link_epoch(slot_a, slot_b);
+  const LinkEpochUpdate update = next_link_epoch(slot_a, slot_b, true);
   EEPROM.put(update.write_slot_a ? slot_a_address : slot_b_address,
              update.next);
   return update.next;
@@ -164,7 +168,7 @@ uint64_t samd_link_boot_epoch() {
   loaded = true;
   const uint64_t slot_a = link_epoch_slot_a.read();
   const uint64_t slot_b = link_epoch_slot_b.read();
-  const LinkEpochUpdate update = next_link_epoch(slot_a, slot_b);
+  const LinkEpochUpdate update = next_link_epoch(slot_a, slot_b, false);
   if (update.next == 0U) return 0U;
   if (update.write_slot_a) {
     link_epoch_slot_a.write(update.next);
@@ -315,11 +319,12 @@ bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
   }
   return internal::fillCounterNonce(secret, epoch, handshakes, out);
 }
+bool hasHardwareSerial1() { return true; }
 void fillBoardName(rpc_pb_Capabilities& caps) {
   constexpr char name[] = "Arduino Zero SAMD21G18A";
   copyBoardName(caps, name, sizeof(name) - 1U);
 }
-bool hasHardwareSerial1() { return true; }
+
 [[noreturn]] void enterBootloader() {
   ::noInterrupts();
   if ((WDT->CTRL.reg & WDT_CTRL_ALWAYSON) == 0U) {

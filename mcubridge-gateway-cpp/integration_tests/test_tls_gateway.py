@@ -926,13 +926,13 @@ class GatewayTlsIdentityTests(unittest.TestCase):
             max_retries=2,
             max_lifetime_retries=2,
         )
-        transfer_errors: list[BaseException] = []
+        transfer_errors: list[Exception] = []
         client_closed = False
 
         def run_interrupted_transfer() -> None:
             try:
                 transfer_manager.write(2, b"x" * (256 * 1024))
-            except BaseException as exc:  # surfaced by assertions below
+            except (PwTransferError, OSError, RuntimeError) as exc:  # surfaced by assertions below
                 transfer_errors.append(exc)
 
         worker = threading.Thread(target=run_interrupted_transfer, daemon=True)

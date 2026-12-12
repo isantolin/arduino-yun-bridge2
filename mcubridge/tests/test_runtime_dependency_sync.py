@@ -291,9 +291,7 @@ def test_update_tox_dev_deps_makes_tox_consume_generated_manifests(
 
     assert sync_runtime_deps.update_tox_dev_deps([], [])
     updated = tox_file.read_text(encoding="utf-8")
-    assert (
-        "[testenv]\ndeps =\n    -r requirements/runtime.txt\n    -r requirements/dev.txt\n" in updated
-    )
+    assert "[testenv]\ndeps =\n    -r requirements/runtime.txt\n    -r requirements/dev.txt\n" in updated
     assert "black==" not in updated
     assert "mypy-protobuf==" not in updated
     assert "ruff==" not in updated
@@ -846,15 +844,9 @@ def test_toolchain_versions_are_synchronized_from_runtime_manifest(
 
     assert sync_toolchains.update_toolchain_files(tmp_path, manifest)
     assert (tmp_path / ".bazelversion").read_text(encoding="utf-8") == "9.4.0\n"
-    assert "bazelisk-version: 1.32.0" in (
-        tmp_path / ".github/workflows/ci.yml"
-    ).read_text(encoding="utf-8")
-    assert 'default: "1.76.0"' in (
-        tmp_path / ".github/actions/setup-buf/action.yml"
-    ).read_text(encoding="utf-8")
-    arduino = (tmp_path / "tools/ci/install_arduino_cli.sh").read_text(
-        encoding="utf-8"
-    )
+    assert "bazelisk-version: 1.32.0" in (tmp_path / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert 'default: "1.76.0"' in (tmp_path / ".github/actions/setup-buf/action.yml").read_text(encoding="utf-8")
+    arduino = (tmp_path / "tools/ci/install_arduino_cli.sh").read_text(encoding="utf-8")
     assert 'readonly VERSION="1.7.0"' in arduino
     assert 'readonly SHA256="arduino-hash"' in arduino
     assert 'ESP32_CORE_VERSION="${ESP32_CORE_VERSION:-4.1.0}"' in (
@@ -868,9 +860,7 @@ def test_toolchain_versions_are_synchronized_from_runtime_manifest(
 def test_ci_apt_groups_are_derived_from_runtime_manifest() -> None:
     import tomllib
 
-    manifest = tomllib.loads(
-        sync_runtime_deps.MANIFEST_PATH.read_text(encoding="utf-8")
-    )
+    manifest = tomllib.loads(sync_runtime_deps.MANIFEST_PATH.read_text(encoding="utf-8"))
     assert print_manifest_group.get_group_values(manifest, "apt", "static-analysis") == [
         "clang-tidy",
         "cppcheck",
@@ -883,14 +873,8 @@ def test_ci_apt_groups_are_derived_from_runtime_manifest() -> None:
         "libsdl2-2.0-0",
         "libslirp0",
     ]
-    assert "build-essential" in print_manifest_group.get_group_values(
-        manifest, "apt", "gateway-build"
-    )
+    assert "build-essential" in print_manifest_group.get_group_values(manifest, "apt", "gateway-build")
     assert "unzip" in print_manifest_group.get_group_values(manifest, "apt", "publish")
     assert print_manifest_group.get_group_values(manifest, "apt", "tox") == ["libreadline-dev"]
-    assert print_manifest_group.get_group_values(manifest, "arduino-core", "avr") == [
-        "arduino:avr@1.8.6"
-    ]
-    assert print_manifest_group.get_group_values(manifest, "arduino-library", "wifinina") == [
-        "WiFiNINA@2.1.1"
-    ]
+    assert print_manifest_group.get_group_values(manifest, "arduino-core", "avr") == ["arduino:avr@1.8.6"]
+    assert print_manifest_group.get_group_values(manifest, "arduino-library", "wifinina") == ["WiFiNINA@2.1.1"]

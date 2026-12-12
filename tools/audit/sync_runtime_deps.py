@@ -19,7 +19,6 @@ import typer
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.version import InvalidVersion, Version
 
-
 ROOT = Path(__file__).resolve().parents[2]
 VERSION_PATH = ROOT / "VERSION"
 ECOSYSTEM_VERSION = VERSION_PATH.read_text(encoding="utf-8").strip() if VERSION_PATH.exists() else "2.8.8"
@@ -50,8 +49,6 @@ BLOCK_END = "# AUTO-GENERATED RUNTIME DEPENDS END"
 CPP_BLOCK_START = "# --- [AUTO-GENERATED C++ DEPENDENCIES BEGIN] ---"
 CPP_BLOCK_END = "# --- [AUTO-GENERATED C++ DEPENDENCIES END] ---"
 
-SYSTEM_ONLY_PACKAGES = {"uci", "ubus"}
-BUILD_ONLY_PACKAGES = {"jinja2", "xxd", "black"}
 BCR_IGNORED_MODULES = {"pigweed", "avr_pigweed_port", "avr_libstdcpp"}
 # Pigweed 247492d08e49 pins its Python plugin runtime to protobuf 7.36.2.
 # Protobuf Bzlmod 37.0 generates Python code requiring runtime 7.37.0, so
@@ -182,20 +179,39 @@ def load_manifest() -> ManifestData:
     cpp_names = [entry["name"] for entry in normalized_cpp]
     duplicate_cpp_names = sorted(name for name in set(cpp_names) if cpp_names.count(name) > 1)
     if duplicate_cpp_names:
-        raise ManifestError(
-            "Duplicate C++ dependency names: " + ", ".join(duplicate_cpp_names)
-        )
+        raise ManifestError("Duplicate C++ dependency names: " + ", ".join(duplicate_cpp_names))
 
     return ManifestData(runtime=normalized_runtime, cpp=normalized_cpp, dev=normalized_dev)
 
 
+def _requirement_exclusions() -> tuple[set[str], set[str]]:
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from tools.audit.render_requirements import BUILD_ONLY, SYSTEM_ONLY
+
+    return BUILD_ONLY, SYSTEM_ONLY
+
+
+def _render_requirement_manifest(
+    key: str,
+    deps: Sequence[DepEntry] = (),
+    dev_deps: Sequence[DevDepEntry] = (),
+) -> str:
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from tools.audit.render_requirements import render as render_requirement_manifests
+
+    return render_requirement_manifests({"dependency": list(deps), "dev_dependency": list(dev_deps)})[key]
+
+
 def collect_pip_specs(deps: Sequence[DepEntry], *, gateway: bool = False) -> list[str]:
+    build_only, system_only = _requirement_exclusions()
     specs = {
         dep["pip"]
         for dep in deps
-        if dep.get("pip") and dep["name"] not in BUILD_ONLY_PACKAGES and (gateway or dep.get("edge", True))
+        if dep.get("pip") and dep["name"] not in build_only and (gateway or dep.get("edge", True))
     }
-    return sorted(s for s in specs if not any(s.startswith(p) for p in SYSTEM_ONLY_PACKAGES))
+    return sorted(s for s in specs if not any(s.startswith(p) for p in system_only))
 
 
 def collect_bazel_pip_specs(deps: Sequence[DepEntry], dev_deps: Sequence[DevDepEntry]) -> list[str]:
@@ -204,10 +220,11 @@ def collect_bazel_pip_specs(deps: Sequence[DepEntry], dev_deps: Sequence[DevDepE
 
 
 def collect_openwrt_packages(deps: Sequence[DepEntry], *, edge_only: bool = False) -> list[str]:
+    build_only, _ = _requirement_exclusions()
     return [
         dep["openwrt"]
         for dep in deps
-        if dep.get("openwrt") and dep["name"] not in BUILD_ONLY_PACKAGES and (not edge_only or dep.get("edge", True))
+        if dep.get("openwrt") and dep["name"] not in build_only and (not edge_only or dep.get("edge", True))
     ]
 
 
@@ -246,8 +263,11 @@ def sync_metadata(
 
 
 def write_requirements(deps: Sequence[DepEntry], *, dry_run: bool = False) -> bool:
-    lines = ["# Generated from requirements/runtime.toml; do not edit.", *collect_pip_specs(deps)]
-    return _write_if_changed(REQUIREMENTS_PATH, "\n".join(lines) + "\n", dry_run=dry_run)
+    return _write_if_changed(
+        REQUIREMENTS_PATH,
+        _render_requirement_manifest("runtime", deps),
+        dry_run=dry_run,
+    )
 
 
 def update_pyproject(deps: Sequence[DepEntry], *, dry_run: bool = False) -> bool:
@@ -332,52 +352,29 @@ def write_dev_requirements(
     dry_run: bool = False,
 ) -> bool:
     """Render all development and CI Python tools from runtime.toml."""
-    specs = {
-        dep["pip"]
-        for dep in dev_deps
-        if dep.get("pip") and not dep.get("bootstrap", False)
-    }
-    specs.update(
-        dep["pip"]
-        for dep in runtime_deps
-        if dep.get("pip") and dep["name"] in BUILD_ONLY_PACKAGES
+    return _write_if_changed(
+        DEV_REQUIREMENTS_PATH,
+        _render_requirement_manifest("dev", runtime_deps, dev_deps),
+        dry_run=dry_run,
     )
-    lines = [
-        "# Generated from requirements/runtime.toml; do not edit.",
-        *sorted(specs, key=str.lower),
-        "",
-    ]
-    return _write_if_changed(DEV_REQUIREMENTS_PATH, "\n".join(lines), dry_run=dry_run)
 
 
 def write_bootstrap_requirements(dev_deps: Sequence[DevDepEntry], *, dry_run: bool = False) -> bool:
     """Render the minimal CI bootstrap tools selected in runtime.toml."""
-    specs = {
-        dep["pip"]
-        for dep in dev_deps
-        if dep.get("pip") and dep.get("bootstrap", False)
-    }
-    lines = [
-        "# Generated from requirements/runtime.toml; do not edit.",
-        *sorted(specs, key=str.lower),
-        "",
-    ]
-    return _write_if_changed(BOOTSTRAP_REQUIREMENTS_PATH, "\n".join(lines), dry_run=dry_run)
+    return _write_if_changed(
+        BOOTSTRAP_REQUIREMENTS_PATH,
+        _render_requirement_manifest("bootstrap", dev_deps=dev_deps),
+        dry_run=dry_run,
+    )
 
 
 def write_sdk_build_requirements(dev_deps: Sequence[DevDepEntry], *, dry_run: bool = False) -> bool:
     """Render pinned packages injected into the OpenWrt SDK host Python."""
-    specs = {
-        dep["pip"]
-        for dep in dev_deps
-        if dep.get("pip") and dep.get("sdk_build", False)
-    }
-    lines = [
-        "# Generated from requirements/runtime.toml; do not edit.",
-        *sorted(specs, key=str.lower),
-        "",
-    ]
-    return _write_if_changed(SDK_BUILD_REQUIREMENTS_PATH, "\n".join(lines), dry_run=dry_run)
+    return _write_if_changed(
+        SDK_BUILD_REQUIREMENTS_PATH,
+        _render_requirement_manifest("sdk-build", dev_deps=dev_deps),
+        dry_run=dry_run,
+    )
 
 
 def write_openwrt_requirements(
@@ -387,18 +384,10 @@ def write_openwrt_requirements(
     dry_run: bool = False,
 ) -> bool:
     """Render only Python packages represented by OpenWrt feed packages."""
-    specs = {
-        dep["pip"]
-        for dep in (*deps, *dev_deps)
-        if dep.get("openwrt") and dep.get("pip")
-    }
-    lines = [
-        "# Generated from requirements/runtime.toml; do not edit.",
-        *sorted(specs, key=str.lower),
-        "",
-    ]
     return _write_if_changed(
-        OPENWRT_REQUIREMENTS_PATH, "\n".join(lines), dry_run=dry_run
+        OPENWRT_REQUIREMENTS_PATH,
+        _render_requirement_manifest("openwrt", deps, dev_deps),
+        dry_run=dry_run,
     )
 
 

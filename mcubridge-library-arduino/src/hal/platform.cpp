@@ -412,6 +412,8 @@ void fillBoardName(rpc_pb_Capabilities& caps) {
 
 #else  // BRIDGE_PLATFORM_HOST
 
+// The wire protocol defines no dedicated host architecture; host builds
+// intentionally emulate the 32-bit SAMD capability profile.
 uint8_t rpcArch() { return rpc::RPC_ARCH_SAMD; }
 bool isValidDigitalOutputPin(uint32_t pin) {
   return isValidDigitalPin(pin) &&

@@ -462,8 +462,8 @@ jobs:
   # ═══════════════════════════════════════════════════════════════════════════
 
 
-  # Validate the upstream ARMv6-M compiler independently of Bridge firmware.
-  # This deliberately does not build or link any SAMD hardware backend.
+  # Validate the upstream ARMv6-M toolchain, official Arduino core and the
+  # consolidated SAMD21 HAL provider. Production firmware remains disabled.
   samd21-toolchain:
     name: SAMD21 Pigweed Portable API Compile
     runs-on: ubuntu-26.04
@@ -483,9 +483,13 @@ jobs:
       - name: Compile upstream Pigweed portable APIs for ARMv6-M
         run: |
           set -euo pipefail
-          bazel build --config=samd21 //tools/bazel:samd21_pigweed_portable_probe
+          bazel build --config=samd21 \
+            //tools/bazel:samd21_pigweed_portable_probe \
+            //tools/bazel:samd21_boot_probe_elf \
+            //tools/bazel:samd21_arduino_core_compile \
+            //mcubridge-library-arduino:samd21_hal_backend_compile
           bazel cquery --config=samd21 \
-            'deps(//tools/bazel:samd21_pigweed_portable_probe)' \
+            'deps(//tools/bazel:samd21_pigweed_portable_probe) union deps(//tools/bazel:samd21_arduino_core_compile) union deps(//mcubridge-library-arduino:samd21_hal_backend_compile)' \
             --output=label > "$RUNNER_TEMP/samd21-dependency-graph.txt"
           if grep -q 'avr_pigweed_port' "$RUNNER_TEMP/samd21-dependency-graph.txt"; then
             echo "::error::SAMD21 portable graph must not depend on avr_pigweed_port"

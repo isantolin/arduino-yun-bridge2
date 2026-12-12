@@ -65,7 +65,9 @@ def render(data: dict[str, Any]) -> dict[str, str]:
         and entry.get("edge", True)
     ]
     build_only_entries = [entry for entry in runtime if entry.get("name") in BUILD_ONLY]
-    dev_entries = [*dev, *build_only_entries]
+    dev_entries = [
+        entry for entry in dev if not entry.get("bootstrap", False)
+    ] + build_only_entries
     bootstrap_entries = [entry for entry in dev if entry.get("bootstrap", False)]
     sdk_build_entries = [entry for entry in dev if entry.get("sdk_build", False)]
 

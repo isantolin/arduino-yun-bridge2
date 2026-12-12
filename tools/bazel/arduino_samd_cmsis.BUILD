@@ -40,6 +40,7 @@ cc_library(
     copts = [
         "-mcpu=cortex-m0plus",
         "-mthumb",
+        "-Wno-error",
     ],
     defines = [
         "ARDUINO_ARCH_SAMD",

@@ -11,6 +11,9 @@ cc_library(
     name = "arduino_core_api",
     srcs = glob(["api/*.cpp"]),
     hdrs = glob(["api/**/*.h"]),
-    copts = ["-std=c++11"],
+    copts = [
+        "-std=c++11",
+        "-Wno-error",
+    ],
     includes = [".", "api"],
 )

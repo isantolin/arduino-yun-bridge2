@@ -244,4 +244,7 @@ git_repository(
     remote = "https://github.com/arduino/ArduinoCore-API.git",
     commit = "0f4e57ea193a00163ae59f0f0ff478feae7eb5db",
     build_file = "//tools/bazel:arduino_core_api.BUILD",
+    patch_cmds = [
+        "python3 -c 'from pathlib import Path; p = Path(\"api/Common.h\"); s = p.read_text(); old = \"int atexit(void (*func)()) __attribute__((weak));\"; new = \"#ifdef __cplusplus\\nint atexit(void (*func)()) noexcept __attribute__((weak));\\n#else\\nint atexit(void (*func)()) __attribute__((weak));\\n#endif\"; assert old in s; p.write_text(s.replace(old, new, 1))'",
+    ],
 )

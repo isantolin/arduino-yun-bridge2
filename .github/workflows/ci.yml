@@ -58,6 +58,7 @@ jobs:
             requirements/runtime.txt
             requirements/dev.txt
             requirements/bootstrap.txt
+            requirements/sdk-build.txt
           if-no-files-found: error
           retention-days: 1
       - uses: bazel-contrib/setup-bazel@0.19.2

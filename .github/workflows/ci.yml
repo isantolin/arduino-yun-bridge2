@@ -43,7 +43,7 @@ jobs:
         run: python tools/audit/render_requirements.py
       - name: Install pinned runtime, development, and bootstrap dependencies
         run: |
-          python -m pip install -r requirements/runtime.txt -r requirements/dev.txt -r requirements/bootstrap.txt
+          python -m pip install -r requirements/runtime.txt -r requirements/dev.txt
       - name: Generate and validate runtime dependency lockfile
         run: |
           python tools/audit/sync_runtime_deps.py --check

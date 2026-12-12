@@ -278,9 +278,12 @@ check_python_module() {
     local module="$1"
     python3 -c "import ${module}" >/dev/null 2>&1 && return 0
     if auto_install_python_module "$module" && python3 -c "import ${module}" >/dev/null 2>&1; then return 0; fi
-    # Fallback to pip install if apt module fails
-    python3 -m pip install "$module" >/dev/null 2>&1 && return 0
-    echo "[ERROR] Missing required Python module '${module}'." >&2
+    # Local builds may bootstrap missing host modules; CI --skip-host-deps is
+    # validation-only and must never mutate the runner's Python environment.
+    if [ "$INSTALL_HOST_DEPS" = "1" ]; then
+        python3 -m pip install "$module" >/dev/null 2>&1 && return 0
+    fi
+    echo "[ERROR] Missing required Python module '${module}'. Install host tools before running with --skip-host-deps." >&2
     exit 1
 }
 
@@ -290,7 +293,7 @@ check_python_module "packaging"
 check_python_module "typer"
 check_python_module "tenacity"
 check_python_module "mypy_protobuf"
-check_python_module "patch_ng" || python3 -m pip install "patch-ng" >/dev/null 2>&1 || true
+check_python_module "patch_ng"
 
 # --- PROTOCOL & DEPS SYNC ---
 PYTHON_BIN="${PYTHON_EXE:-python3}"
@@ -303,6 +306,10 @@ if ! "$PYTHON_BIN" -c "from pw_rpc.descriptors import Service" >/dev/null 2>&1; 
     PIGWEED_REQUIREMENT="$("$PYTHON_BIN" "$REPO_ROOT/tools/audit/sync_runtime_deps.py" --print-pip | grep -m1 '^pigweed==' || true)"
     if [ -z "$PIGWEED_REQUIREMENT" ]; then
         echo "[ERROR] Pigweed is missing from requirements/runtime.toml." >&2
+        exit 1
+    fi
+    if [ "$INSTALL_HOST_DEPS" != "1" ]; then
+        echo "[ERROR] Missing host Pigweed dependency ($PIGWEED_REQUIREMENT); CI must provision it before --skip-host-deps." >&2
         exit 1
     fi
     echo "[INFO] Installing host protocol generator from manifest: $PIGWEED_REQUIREMENT"

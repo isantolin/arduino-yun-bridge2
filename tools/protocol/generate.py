@@ -74,11 +74,18 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
             "--output=files",
             "deps(//tools/protocol:config_schema_nanopb) union deps(//tools/protocol:mcu_wire_nanopb_rpc)",
         ],
-        check=True,
+        check=False,
         capture_output=True,
         text=True,
         cwd=repo_root,
     )
+    if query.returncode:
+        raise RuntimeError(
+            "Bazel failed to inspect Nanopb aspect actions "
+            f"(exit {query.returncode}).\n"
+            f"stdout:\n{query.stdout}\n"
+            f"stderr:\n{query.stderr}"
+        )
     nanopb_names = {
         "config_schema.pb.h",
         "config_schema.pb.c",

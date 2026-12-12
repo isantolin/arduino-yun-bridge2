@@ -131,9 +131,12 @@ struct LinkEpochUpdate {
 LinkEpochUpdate next_link_epoch(uint64_t slot_a, uint64_t slot_b) {
   if (slot_a == UINT64_MAX) slot_a = 0U;
   if (slot_b == UINT64_MAX) slot_b = 0U;
-  return {std::max(slot_a, slot_b) + 1U, slot_a <= slot_b};
+  const uint64_t current = std::max(slot_a, slot_b);
+  if (current >= UINT64_MAX - 1U) return {0U, false};
+  return {current + 1U, slot_a <= slot_b};
 }
 
+#if defined(BRIDGE_PLATFORM_AVR)
 uint64_t linkBootEpoch() {
   constexpr int slot_a_address = static_cast<int>(
       E2END + 1U - bridge::config::LINK_EPOCH_EEPROM_RESERVED_BYTES);
@@ -148,6 +151,7 @@ uint64_t linkBootEpoch() {
              update.next);
   return update.next;
 }
+#endif
 
 #if defined(BRIDGE_PLATFORM_SAMD)
 FlashStorage(link_epoch_slot_a, uint64_t);
@@ -220,8 +224,10 @@ bool isValidDigitalPin(uint32_t pin) {
 
 #if !defined(BRIDGE_PLATFORM_AVR)
 bool hasPhysicalEeprom() { return false; }
-bool hasHardwareSerial1() { return false; }
 void initStackCanary() {}
+#endif
+#if !defined(BRIDGE_PLATFORM_AVR) && !defined(BRIDGE_PLATFORM_SAMD)
+bool hasHardwareSerial1() { return false; }
 #endif
 
 #if defined(BRIDGE_PLATFORM_AVR)

@@ -365,7 +365,6 @@ def write_bootstrap_requirements(dev_deps: Sequence[DevDepEntry], *, dry_run: bo
     return _write_if_changed(BOOTSTRAP_REQUIREMENTS_PATH, "\\n".join(lines), dry_run=dry_run)
 
 
-
 def write_sdk_build_requirements(dev_deps: Sequence[DevDepEntry], *, dry_run: bool = False) -> bool:
     """Render pinned packages injected into the OpenWrt SDK host Python."""
     specs = {

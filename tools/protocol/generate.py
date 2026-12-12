@@ -522,9 +522,14 @@ def build_protocol_context(spec_or_pb: Any, version: str) -> dict[str, Any]:
     return consts_ctx | ops_ctx | cfg_ctx
 
 
-def load_spec_from_proto(proto_path: Path, pb_module: Any = None) -> dict[str, Any]:
+def load_spec_from_proto(
+    proto_path: Path,
+    pb_module: Any = None,
+    *,
+    python_module_dir: Path | None = None,
+) -> dict[str, Any]:
     if pb_module is None:
-        proto_dir = str(proto_path.parent)
+        proto_dir = str(python_module_dir or proto_path.parent)
         if proto_dir not in sys.path:
             sys.path.insert(0, proto_dir)
         for mod_name in (
@@ -831,7 +836,7 @@ def _build_template_contexts(context: dict[str, Any]) -> dict[str, dict[str, Any
 
 def render_bundle(bundle_dir: Path, pb2_dir: Path, proto_file: Path, version: str) -> None:
     """Render templates and sanitized Python bindings into a Bazel output bundle."""
-    proto_spec = load_spec_from_proto(proto_file)
+    proto_spec = load_spec_from_proto(proto_file, python_module_dir=pb2_dir)
     context = build_protocol_context(proto_spec, version)
     template_contexts = _build_template_contexts(context)
     gen = JinjaGenerator()

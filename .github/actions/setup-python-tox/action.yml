@@ -39,13 +39,14 @@ runs:
           requirements/ci-build-common.txt
           requirements/ci-openwrt-build.txt
           requirements/ci-publish.txt
+          requirements/ci-coverage.txt
           tox.ini
 
     - name: Cache tox environments
       uses: actions/cache@v6
       with:
         path: .tox
-        key: tox-${{ runner.os }}-py${{ inputs.python-version }}-${{ inputs.cache-suffix }}-${{ hashFiles('tox.ini', 'pyproject.toml', 'requirements/runtime.toml', 'requirements/runtime.txt', 'requirements/ci-tools.txt', 'requirements/ci-manifest-tools.txt', 'requirements/ci-build-common.txt', 'requirements/ci-openwrt-build.txt', 'requirements/ci-publish.txt') }}
+        key: tox-${{ runner.os }}-py${{ inputs.python-version }}-${{ inputs.cache-suffix }}-${{ hashFiles('tox.ini', 'pyproject.toml', 'requirements/runtime.toml', 'requirements/runtime.txt', 'requirements/ci-tools.txt', 'requirements/ci-manifest-tools.txt', 'requirements/ci-build-common.txt', 'requirements/ci-openwrt-build.txt', 'requirements/ci-publish.txt', 'requirements/ci-coverage.txt') }}
         restore-keys: |
           tox-${{ runner.os }}-py${{ inputs.python-version }}-${{ inputs.cache-suffix }}-
           tox-${{ runner.os }}-py${{ inputs.python-version }}-

@@ -118,7 +118,9 @@ def test_bazel_protocol_outputs_are_staged_for_arduino_cli(tmp_path: Path, monke
         if command[1] == "cquery":
             assert "--output=files" in command
             assert "--include_aspects" in command
+            assert "config_schema_nanopb" in command[-1]
             assert "mcu_wire_nanopb_rpc" in command[-1]
+            assert " union " in command[-1]
             return subprocess.CompletedProcess(command, 0, stdout=query_output, stderr="")
         raise AssertionError(f"Unexpected Bazel command: {command}")
 

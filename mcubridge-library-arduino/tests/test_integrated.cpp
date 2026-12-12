@@ -83,6 +83,33 @@ TEST(Integrated, TransferClientReadStartsAndCancelsOnSharedThread) {
 
   EXPECT_TRUE(completion_called);
   EXPECT_EQ(completion_status, pw::Status::Cancelled());
+
+  // A cancelled client operation must release the shared transfer thread so
+  // the next sequential read can start and be cancelled independently.
+  g_test_stream.tx_buf.clear();
+  std::array<pw::ByteSpan::element_type, 32> second_output_bytes{};
+  pw::stream::MemoryWriter second_output(
+      pw::ByteSpan(second_output_bytes.data(), second_output_bytes.size()));
+  bool second_completion_called = false;
+  pw::Status second_completion_status = pw::Status::Internal();
+  auto second_transfer = Bridge.transferClient().Read(
+      1U, second_output,
+      [&second_completion_called, &second_completion_status](
+          pw::Status status) {
+        second_completion_status = status;
+        second_completion_called = true;
+      });
+  ASSERT_TRUE(second_transfer.ok());
+
+  Bridge.process();
+  EXPECT_GT(g_test_stream.tx_buf.len, 0U);
+  second_transfer.value().Cancel();
+  for (size_t poll = 0; poll < 4U && !second_completion_called; ++poll) {
+    Bridge.process();
+  }
+
+  EXPECT_TRUE(second_completion_called);
+  EXPECT_EQ(second_completion_status, pw::Status::Cancelled());
 }
 
 TEST(Integrated, Components) {

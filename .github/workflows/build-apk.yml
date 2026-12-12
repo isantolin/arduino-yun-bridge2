@@ -69,7 +69,7 @@ jobs:
             tools/audit/render_requirements.py
             pyproject.toml
       - name: Synchronize manifest-owned toolchain pins
-        run: python3 tools/audit/sync_toolchains.py
+        run: python3 tools/audit/sync_toolchains.py --check
 
       - name: Set up Bazel
         uses: bazel-contrib/setup-bazel@0.19.2
@@ -112,7 +112,7 @@ jobs:
         run: |
           python3 tools/audit/render_requirements.py
           python3 -m pip install -r requirements/runtime.txt -r requirements/dev.txt
-          python3 tools/audit/sync_runtime_deps.py
+          python3 tools/audit/sync_runtime_deps.py --check
           python3 tools/audit/render_requirements.py --check
       - name: Install Host Dependencies
         run: bash tools/ci/install_ci_apt_group.sh openwrt-build

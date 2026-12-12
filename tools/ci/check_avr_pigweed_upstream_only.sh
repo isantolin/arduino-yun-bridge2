@@ -417,7 +417,7 @@ grep -Fq 'name = "samd21_boot_probe"' "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {
   echo "ERROR: SAMD21 official startup/linker probe is missing." >&2
   exit 1
 }
-grep -Fq 'bazel build --config=samd21 \\' "${ROOT_DIR}/.github/workflows/ci.yml" || {
+grep -Fq 'bazel build --config=samd21' "${ROOT_DIR}/.github/workflows/ci.yml" || {
   echo "ERROR: CI does not build the SAMD21 validation targets." >&2
   exit 1
 }

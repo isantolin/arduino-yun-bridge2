@@ -1079,7 +1079,7 @@ jobs:
           cache-scope: all
           core-groups: avr
           install-espressif-core: "true"
-          libraries: WiFiNINA
+          library-groups: wifinina
       - name: Set up centralized runtime and development dependencies
         uses: ./.github/actions/setup-runtime-dependencies
       - name: Install Renode

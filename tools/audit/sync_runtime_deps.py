@@ -367,7 +367,7 @@ def write_bootstrap_requirements(dev_deps: Sequence[DevDepEntry], *, dry_run: bo
         *sorted(specs, key=str.lower),
         "",
     ]
-    return _write_if_changed(BOOTSTRAP_REQUIREMENTS_PATH, "\\n".join(lines), dry_run=dry_run)
+    return _write_if_changed(BOOTSTRAP_REQUIREMENTS_PATH, "\n".join(lines), dry_run=dry_run)
 
 
 def write_sdk_build_requirements(dev_deps: Sequence[DevDepEntry], *, dry_run: bool = False) -> bool:
@@ -382,7 +382,7 @@ def write_sdk_build_requirements(dev_deps: Sequence[DevDepEntry], *, dry_run: bo
         *sorted(specs, key=str.lower),
         "",
     ]
-    return _write_if_changed(SDK_BUILD_REQUIREMENTS_PATH, "\\n".join(lines), dry_run=dry_run)
+    return _write_if_changed(SDK_BUILD_REQUIREMENTS_PATH, "\n".join(lines), dry_run=dry_run)
 
 
 def update_tox_dev_deps(

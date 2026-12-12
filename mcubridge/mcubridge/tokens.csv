@@ -1,20 +1,55 @@
+	Busy CBs: %8x
+	Call ID:  %8u
+	Channel:  %8u
+	Cleanup:  %8s
+	Client:   %8d
+	Endpoint: %p
+	Method:   %08x
+	on_error: %8d
+	on_next:  %8d
+	Service:  %08x
+	State:    %8x
+	Type:     %8d
+	Wrapped:  %8d
+  Channel: %u
+  ID     : %08x
+  Method : %08x
+  Payload: %u B
+  Service: %08x
+  Status : %s
+  Type   : %s (%d)
+"
+}"
 007b1e46,          ,"","{"
 007d1ec4,          ,"","}"
 010a44a2,          ,"","Transfer %u write of %u B chunk failed with status %u; aborting with DATA_LOSS"
 0140640f,          ,"","Received client stream packet for %u:%08x/%08x, which doesn't have a client stream"
+02727e4e,          ,"metrics","wcet_max_us"
 02a79f76,          ,"","Failed to decode transfer chunk: %d"
 02e505ad,          ,"","Receive transfer %u timed out waiting for chunk; resending parameters"
+04ac312f,          ,"metrics","pw_transfer_server_duration_ms"
+077045ca,          ,"metrics","rx_frames"
+07724648,          ,"metrics","tx_frames"
 08522a0f,          ,"","Transfer %u sending final chunk with remaining_bytes=0"
+09b4f482,          ,"metrics","safe_state_entries"
+0c6a2c31,          ,"metrics","free_memory_bytes"
+0ca0a4b2,          ,"metrics","pw_transfer_server_failures"
+0cdd8a68,          ,"metrics","pw_transfer_server_starts"
 0cf36440,          ,"","Local transfer timing configuration: chunk_timeout=%ums, max_retries=%u, interchunk_delay=%uus"
+0d27d8f6,          ,"metrics","pw_transfer_server_aborts"
+0df35475,          ,"metrics","pw_transfer_server_completions"
+0e4c6110,          ,"metrics","stack_used_bytes"
 0faaff18,          ,"","Transfer %u completed with status %u"
 0fef9088,          ,"","Canceling transfer."
 12f9c3fb,          ,"","Transfer %u seek to %u failed with status %u"
+13032285,          ,"","backend::DoInit() failed"
 133550b0,          ,"","Transfer %u expected offset %u, received %u; entering recovery state"
 1d03e1fd,          ,"","Transfer %u sending chunk offset=%u size=%u (skipped %d or more, %d/s)"
 1f6c196b,          ,"","Starting transfer for resource %u"
 22908a29,          ,"","Nanopb protobuf decode failed"
 28f3823b,          ,"","Received multiple completion requests for %u:%08x/%08x"
 2ae1dece,          ,"","%s ""$#%08lx"": %u%s"
+2b070a54,          ,"","backend::DoFinal() failed"
 2bd1b03d,          ,"","Timeout occurred in INACTIVE state"
 2d4a0d96,          ,"","Received a request completion packet for %u:%08x/%08x, which is not apending call"
 2e993eea,          ,"","Received completion request packet for %u:%08x/%08x, but completion request callbacks are disabled (PW_RPC_COMPLETION_REQUEST_CALLBACK is 0). The client call may be waiting for an action that the server cannot complete. The server should be compiled with completion callbacks to support services that require them."
@@ -27,11 +62,8 @@
 3ef2bc13,          ,"","Transmit transfer %lu timed out waiting for new parameters."
 3f8b7123,          ,"","Transfer %u waiting for offset %u, ignoring %u"
 3feabc16,          ,"","Chunk received, type: %u, session id: %u, protocol version: %u,
-resource id: %u, desired session id: %d, offset: %u, size: %u,
-window end offset: %u, remaining bytes: %d, status: %d (skipped %d, %d/s)"
 40847f6c,          ,"","Chunk received, type: %u, session id: %u, protocol version: %u,
-resource id: %u, desired session id: %d, offset: %u, size: %u,
-window end offset: %u, remaining bytes: %d, status: %d (skipped %d or more, %d/s)"
+40f0f38f,          ,"metrics","bridge"
 41186133,          ,"","Transfer %u received parameters type=CONTINUE offset=%u window_end_offset=%u (skipped %d or more, %d/s)"
 4b890b97,          ,"","Transfer %lu received duplicate chunk with offset %u"
 50caba92,          ,"","RPC client received stream message for an unknown call"
@@ -39,13 +71,12 @@ window end offset: %u, remaining bytes: %d, status: %d (skipped %d or more, %d/s
 5c5e9707,          ,"","Transmit transfer %u timed out waiting for initial parameters"
 5eaa37d5,          ,"","Failed to encode final chunk for transfer %u"
 5f211a58,          ,"","Transfer %lu failed to receive a chunk after %u retries (lifetime %u)."
+6049c244,          ,"","The backend is not ready/initialized"
 611c5109,          ,"","Transfer %lu tried to start on protocol version %d, but peer only supports legacy"
 64cca1e1,          ,"","Transfer %lu: ignoring continuation packet for transfer window that has already been sent"
 660d824e,          ,"","ResourceStatusCallback invoked without an active responder"
 66a4529f,          ,"","pw_rpc server unable to handle packet of type %u"
 66abb209,          ,"","Chunk sent, type: %u, session id: %u, protocol version: %u,
-resource id: %u, desired session id: %d, offset: %u, size: %u,
-window end offset: %u, remaining bytes: %d, status: %d (skipped %d, %d/s)"
 6738f552,          ,"","Transfer %lu received more data than what was requested (%u received for %u pending); attempting to recover."
 683d5f13,          ,"","Walker stalled: metric at cursor 0x%llx is too large."
 6a385e36,          ,"","Channel %u failed to send packet with status %u"
@@ -70,6 +101,7 @@ window end offset: %u, remaining bytes: %d, status: %d (skipped %d, %d/s)"
 8c72e6cc,          ,"","%s ""$#%08lx"": %s%s"
 9181eb27,          ,"","Received SERVER_STREAM for RPC without a server stream"
 92a63809,          ,"","Received %lu-byte frame; frame must be at least 6 bytes"
+98e7feae,          ,"","backend::DoUpdate() failed"
 9c37c7bb,          ,"","Starting %s transfer %u for resource %u with offset %u"
 9fb4d5b6,          ,"","MetricService::Walk failed to send response: %s"
 a1a538e5,          ,"","Failed to send final chunk for transfer %u"
@@ -98,36 +130,13 @@ d60e7ccf,          ,"","Received stream packet for %u:%08x/%08x before the callb
 d72b405f,          ,"","%s ""$#%08lx"": ""$#%08lx""%s"
 deb0f886,          ,"","Receive transfer %lu was configured to use protocol version %d but received a chunk with version %d"
 e0b1835f,          ,"","Chunk sent, type: %u, session id: %u, protocol version: %u,
-resource id: %u, desired session id: %d, offset: %u, size: %u,
-window end offset: %u, remaining bytes: %d, status: %d (skipped %d or more, %d/s)"
+e0bd229f,          ,"","Digest output buffer is too small"
 e2f843f9,          ,"","Transfer %u received parameters type=CONTINUE offset=%u window_end_offset=%u (skipped %d, %d/s)"
 e3b46b8e,          ,"","Transfer %lu: received an empty retransmit request, but there is still data to send; aborting with RESOURCE_EXHAUSTED"
 e6015486,          ,"","Packet {
-  Type   : %s (%d)
-  Channel: %u
-  Service: %08x
-  Method : %08x
-  ID     : %08x
-  Payload: %u B
-  Status : %s
-}"
 e613d1ee,          ,"","Transfer %u received expected offset %u, resuming transfer"
 e832a2bd,          ,"","%s ""$#%08lx"": %d%s"
 e876a3ae,          ,"","Call %p
-	Endpoint: %p
-	Call ID:  %8u
-	Channel:  %8u
-	Service:  %08x
-	Method:   %08x
-	State:    %8x
-	Cleanup:  %8s
-	Busy CBs: %8x
-	Type:     %8d
-	Client:   %8d
-	Wrapped:  %8d
-	on_error: %8d
-	on_next:  %8d
-"
 ebf29582,          ,"","BRIDGE_FLOW_XOFF"
 eeacf5f1,          ,"","Nanopb protobuf encode failed"
 f5732117,          ,"","Client %s stream terminated with status %d"
@@ -138,15 +147,11 @@ f8b1781e,          ,"","FinalizeWrite() for transfer %u failed with status %u; a
 f8fb875b,          ,"","RPC client received a packet for an unregistered channel: %lu"
 fbae1550,          ,"","Client call %u for %u:%08x/%08x completed with status %s"
 fcf5f432,          ,"","Transfer %lu transmitter sent invalid end offset of %u, greater than receiver offset %u"
-02727e4e,          ,"metrics","wcet_max_us"
-04ac312f,          ,"metrics","pw_transfer_server_duration_ms"
-077045ca,          ,"metrics","rx_frames"
-07724648,          ,"metrics","tx_frames"
-09b4f482,          ,"metrics","safe_state_entries"
-0c6a2c31,          ,"metrics","free_memory_bytes"
-0ca0a4b2,          ,"metrics","pw_transfer_server_failures"
-0cdd8a68,          ,"metrics","pw_transfer_server_starts"
-0d27d8f6,          ,"metrics","pw_transfer_server_aborts"
-0df35475,          ,"metrics","pw_transfer_server_completions"
-0e4c6110,          ,"metrics","stack_used_bytes"
-40f0f38f,          ,"metrics","bridge"
+resource id: %u, desired session id: %d, offset: %u, size: %u,
+resource id: %u, desired session id: %d, offset: %u, size: %u,
+resource id: %u, desired session id: %d, offset: %u, size: %u,
+resource id: %u, desired session id: %d, offset: %u, size: %u,
+window end offset: %u, remaining bytes: %d, status: %d (skipped %d, %d/s)"
+window end offset: %u, remaining bytes: %d, status: %d (skipped %d or more, %d/s)"
+window end offset: %u, remaining bytes: %d, status: %d (skipped %d, %d/s)"
+window end offset: %u, remaining bytes: %d, status: %d (skipped %d or more, %d/s)"

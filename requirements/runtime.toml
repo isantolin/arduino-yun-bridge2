@@ -358,6 +358,70 @@ pip = "gcovr==8.9"
 bazel = false
 rationale = "C++ code coverage analysis utility parsing gcov instrumentation data"
 
+
+[[dev_dependency]]
+name = "tox"
+pip = "tox==4.68.3"
+bootstrap = true
+rationale = "Tox environment orchestrator used by CI; installed from the generated bootstrap manifest"
+
+[[dev_dependency]]
+name = "tox-uv"
+pip = "tox-uv==1.38.0"
+bootstrap = true
+rationale = "UV provisioning backend for tox environments"
+
+[[dev_dependency]]
+name = "nanopb"
+pip = "nanopb==0.4.9.1"
+check_latest = false
+rationale = "Pinned Python generator matching the Nanopb C runtime and Pigweed protocol generation"
+
+[[dev_dependency]]
+name = "pdm-backend"
+pip = "pdm-backend==2.5.0"
+rationale = "Pinned PEP 517 backend used by OpenWrt Python package builds"
+
+[[dev_dependency]]
+name = "hatchling"
+pip = "hatchling==1.33.0"
+rationale = "Pinned PEP 517 backend used by OpenWrt Python package builds"
+
+[[dev_dependency]]
+name = "maturin"
+pip = "maturin==1.16.0"
+rationale = "Pinned Rust extension package builder used by OpenWrt feed builds"
+
+[[dev_dependency]]
+name = "setuptools-rust"
+pip = "setuptools-rust==1.14.0"
+rationale = "Pinned setuptools integration for Rust-backed OpenWrt Python packages"
+
+[[dev_dependency]]
+name = "build"
+pip = "build==1.6.1"
+rationale = "PEP 517 frontend for building source and wheel distributions"
+
+[[dev_dependency]]
+name = "installer"
+pip = "installer==1.1.0"
+rationale = "Pinned wheel installation utility used by OpenWrt package build tooling"
+
+[[dev_dependency]]
+name = "patch-ng"
+pip = "patch-ng==1.19.1"
+rationale = "Pinned patch parser required by OpenWrt build tooling"
+
+[[dev_dependency]]
+name = "twine"
+pip = "twine==7.0.0"
+rationale = "Pinned package upload and distribution validation client"
+
+[[dev_dependency]]
+name = "wheel"
+pip = "wheel==0.48.0"
+rationale = "Pinned wheel build utility for Python package distribution"
+
 [toolchain.renode]
 version = "1.17.1"
 url = "https://github.com/renode/renode/releases/download/v{version}/renode-{version}.linux-portable.tar.gz"

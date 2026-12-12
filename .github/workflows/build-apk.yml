@@ -66,11 +66,7 @@ jobs:
           cache: 'pip'
           cache-dependency-path: |
             requirements/runtime.toml
-            requirements/ci-tools.txt
-            requirements/ci-manifest-tools.txt
-            requirements/ci-build-common.txt
-            requirements/ci-openwrt-build.txt
-            requirements/ci-openwrt-verify.txt
+            tools/audit/render_requirements.py
             pyproject.toml
 
       - name: Set up Bazel
@@ -110,10 +106,13 @@ jobs:
         with:
           components: rust-src
 
-      - name: Install Host Dependencies
+      - name: Render and install centralized Python dependencies
         run: |
-          bash tools/ci/install_ci_apt_group.sh openwrt-build
-          python3 -m pip install -r requirements/ci-openwrt-build.txt
+          python3 tools/audit/render_requirements.py
+          python3 -m pip install -r requirements/runtime.txt -r requirements/dev.txt
+          python3 tools/audit/sync_runtime_deps.py
+      - name: Install Host Dependencies
+        run: bash tools/ci/install_ci_apt_group.sh openwrt-build
 
       - name: Set up pinned Buf CLI
         uses: ./.github/actions/setup-buf
@@ -170,10 +169,12 @@ jobs:
             sys-apks
           key: ${{ runner.os }}-openwrt-qemu-images-25.12.6
 
-      - name: Install Verification Dependencies
+      - name: Render and install centralized Python dependencies
         run: |
-          bash tools/ci/install_ci_apt_group.sh openwrt-verify
-          python -m pip install -r requirements/ci-openwrt-verify.txt
+          python3 tools/audit/render_requirements.py
+          python3 -m pip install -r requirements/runtime.txt -r requirements/dev.txt
+      - name: Install Verification Dependencies
+        run: bash tools/ci/install_ci_apt_group.sh openwrt-verify
 
       - name: Download APK Artifacts
         uses: actions/download-artifact@v8

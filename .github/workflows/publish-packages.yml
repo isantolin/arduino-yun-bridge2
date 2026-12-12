@@ -30,7 +30,7 @@ jobs:
         run: |
           python tools/audit/render_requirements.py
           python -m pip install -r requirements/runtime.txt -r requirements/dev.txt
-          python tools/audit/sync_runtime_deps.py
+          python tools/audit/sync_runtime_deps.py --check
           python tools/audit/render_requirements.py --check
 
       - name: Set up Bazel

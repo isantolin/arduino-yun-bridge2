@@ -91,13 +91,14 @@ def update_toolchain_files(
                 matches = [
                     index for index, line in enumerate(lines) if line.startswith(prefix)
                 ]
-                if len(matches) != 1:
+                multiple_allowed = prefix == "          bazelisk-version:"
+                if not matches or (len(matches) != 1 and not multiple_allowed):
                     raise ValueError(
-                        f"Expected one {prefix!r} pin in {path}, found {len(matches)}"
+                        f"Expected one or more {prefix!r} pins in {path}, found {len(matches)}"
                     )
-                index = matches[0]
-                newline = "\n" if lines[index].endswith("\n") else ""
-                lines[index] = new_line + newline
+                for index in matches:
+                    newline = "\n" if lines[index].endswith("\n") else ""
+                    lines[index] = new_line + newline
             updated = "".join(lines)
         if updated == original:
             continue

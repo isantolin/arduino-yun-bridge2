@@ -46,12 +46,9 @@ void forceSafeState() {
       continue;
     } else if (bridge::config::SAFE_START_PINS_ENABLED &&
                isValidDigitalOutputPin(pin)) {
-      pw::digital_io::ArduinoDigitalOut output(
-          pin, pw::digital_io::State::kInactive);
-      (void)output.Enable();
+      platform::configureDigitalPin(pin, true, false, false);
     } else {
-      pw::digital_io::ArduinoDigitalIn input(pin, true);
-      (void)input.Enable();
+      platform::configureDigitalPin(pin, false, false, true);
     }
   }
 }

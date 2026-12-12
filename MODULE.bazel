@@ -232,6 +232,6 @@ register_toolchains(
 git_repository(
     name = "arduino_core_api",
     remote = "https://github.com/arduino/ArduinoCore-API.git",
-    commit = "cd91833d90b4fe50e428021ba5051e2b7ceafc84",
+    commit = "0f4e57ea193a00163ae59f0f0ff478feae7eb5db",
     build_file = "//tools/bazel:arduino_core_api.BUILD",
 )

@@ -9,6 +9,7 @@ extern uint32_t __bss_end__;
 
 void Reset_Handler(void);
 void Default_Handler(void);
+int main(void);
 
 #define SAMD21_WEAK_IRQ(name) \
   void name(void) __attribute__((weak, alias("Default_Handler")))

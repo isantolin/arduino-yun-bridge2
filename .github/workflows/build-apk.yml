@@ -33,6 +33,7 @@ on:
       - 'tools/protocol/**'
       - 'tools/ci/apt_update_with_fallback.sh'
       - '.github/workflows/build-apk.yml'
+      - '.github/actions/setup-buf/action.yml'
   workflow_dispatch:
 
 concurrency:

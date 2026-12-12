@@ -6,9 +6,7 @@ from packaging.requirements import Requirement
 from typer.testing import CliRunner
 
 from tools.audit import (
-    print_apt_group,
-    print_arduino_core_group,
-    print_arduino_library_group,
+    print_manifest_group,
     render_requirements,
     sync_runtime_deps,
     sync_toolchains,
@@ -875,11 +873,11 @@ def test_ci_apt_groups_are_derived_from_runtime_manifest() -> None:
     manifest = tomllib.loads(
         sync_runtime_deps.MANIFEST_PATH.read_text(encoding="utf-8")
     )
-    assert print_apt_group.get_group_packages(manifest, "static-analysis") == [
+    assert print_manifest_group.get_group_values(manifest, "apt", "static-analysis") == [
         "clang-tidy",
         "cppcheck",
     ]
-    assert print_apt_group.get_group_packages(manifest, "fleet-mesh") == [
+    assert print_manifest_group.get_group_values(manifest, "apt", "fleet-mesh") == [
         "avr-libc",
         "gcc-avr",
         "libgcrypt20",
@@ -887,14 +885,14 @@ def test_ci_apt_groups_are_derived_from_runtime_manifest() -> None:
         "libsdl2-2.0-0",
         "libslirp0",
     ]
-    assert "build-essential" in print_apt_group.get_group_packages(
-        manifest, "gateway-build"
+    assert "build-essential" in print_manifest_group.get_group_values(
+        manifest, "apt", "gateway-build"
     )
-    assert "unzip" in print_apt_group.get_group_packages(manifest, "publish")
-    assert print_apt_group.get_group_packages(manifest, "tox") == ["libreadline-dev"]
-    assert print_arduino_core_group.get_group_cores(manifest, "avr") == [
+    assert "unzip" in print_manifest_group.get_group_values(manifest, "apt", "publish")
+    assert print_manifest_group.get_group_values(manifest, "apt", "tox") == ["libreadline-dev"]
+    assert print_manifest_group.get_group_values(manifest, "arduino-core", "avr") == [
         "arduino:avr@1.8.6"
     ]
-    assert print_arduino_library_group.get_group_libraries(manifest, "wifinina") == [
+    assert print_manifest_group.get_group_values(manifest, "arduino-library", "wifinina") == [
         "WiFiNINA@2.1.1"
     ]

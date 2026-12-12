@@ -868,6 +868,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - uses: ./.github/actions/setup-bazel
+        with:
+          verify-lockfile: "true"
       - name: Download canonical generated protocol sources
         uses: actions/download-artifact@v8
         with:
@@ -937,6 +940,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - uses: ./.github/actions/setup-bazel
+        with:
+          verify-lockfile: "true"
       - name: Download canonical generated protocol sources
         uses: actions/download-artifact@v8
         with:
@@ -955,28 +961,15 @@ jobs:
           cache-suffix: qemu-esp32
       - name: Install QEMU runtime dependencies
         run: bash tools/ci/install_ci_apt_group.sh qemu-runtime
-      - name: Cache Espressif QEMU
-        id: cache-qemu-esp32
-        uses: actions/cache@v6
-        with:
-          path: /opt/qemu-esp32
-          key: qemu-xtensa-softmmu-9.2.2-20261109-x86_64
-      - name: Install Espressif QEMU
-        if: steps.cache-qemu-esp32.outputs.cache-hit != 'true'
+      - name: Provision hermetic Espressif QEMU via Bazel
         run: |
-          QEMU_URL="https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20261109/qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz"
-          if curl -fsSL -o /tmp/qemu-esp32.tar.xz "$QEMU_URL"; then
-            sudo mkdir -p /opt/qemu-esp32
-            sudo tar -xf /tmp/qemu-esp32.tar.xz -C /opt/qemu-esp32 --strip-components=1
-            rm -f /tmp/qemu-esp32.tar.xz
-          else
-            echo "::warning::Failed to download Espressif QEMU. Fallback to skip mode."
-          fi
-      - name: Add QEMU to PATH
-        run: |
-          if [ -d "/opt/qemu-esp32/bin" ]; then
-            echo "/opt/qemu-esp32/bin" >> "$GITHUB_PATH"
-          fi
+          set -euo pipefail
+          bazel build @espressif_qemu_linux_amd64//:qemu_bundle
+          qemu_rel="$(bazel cquery --output=files @espressif_qemu_linux_amd64//:qemu_bundle | grep '/qemu-system-xtensa$' | head -n 1)"
+          qemu_bin="$(bazel info execution_root)/${qemu_rel}"
+          [ -x "$qemu_bin" ] || qemu_bin="$(bazel info output_base)/${qemu_rel}"
+          test -x "$qemu_bin"
+          echo "$(dirname "$qemu_bin")" >> "$GITHUB_PATH"
       - name: Download QEMU UART0 Bridge firmware
         uses: actions/download-artifact@v8
         with:
@@ -1072,28 +1065,15 @@ jobs:
           [ -x "$renode_bin" ] || renode_bin="$(bazel info output_base)/${renode_rel}"
           test -x "$renode_bin"
           echo "$(dirname "$renode_bin")" >> "$GITHUB_PATH"
-      - name: Cache Espressif QEMU
-        id: cache-qemu-esp32
-        uses: actions/cache@v6
-        with:
-          path: /opt/qemu-esp32
-          key: qemu-xtensa-softmmu-9.2.2-20261109-x86_64
-      - name: Install Espressif QEMU
-        if: steps.cache-qemu-esp32.outputs.cache-hit != 'true'
+      - name: Provision hermetic Espressif QEMU via Bazel
         run: |
-          QEMU_URL="https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20261109/qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz"
-          if curl -fsSL -o /tmp/qemu-esp32.tar.xz "$QEMU_URL"; then
-            sudo mkdir -p /opt/qemu-esp32
-            sudo tar -xf /tmp/qemu-esp32.tar.xz -C /opt/qemu-esp32 --strip-components=1
-            rm -f /tmp/qemu-esp32.tar.xz
-          else
-            echo "::warning::Failed to download Espressif QEMU."
-          fi
-      - name: Add QEMU to PATH
-        run: |
-          if [ -d "/opt/qemu-esp32/bin" ]; then
-            echo "/opt/qemu-esp32/bin" >> "$GITHUB_PATH"
-          fi
+          set -euo pipefail
+          bazel build @espressif_qemu_linux_amd64//:qemu_bundle
+          qemu_rel="$(bazel cquery --output=files @espressif_qemu_linux_amd64//:qemu_bundle | grep '/qemu-system-xtensa$' | head -n 1)"
+          qemu_bin="$(bazel info execution_root)/${qemu_rel}"
+          [ -x "$qemu_bin" ] || qemu_bin="$(bazel info output_base)/${qemu_rel}"
+          test -x "$qemu_bin"
+          echo "$(dirname "$qemu_bin")" >> "$GITHUB_PATH"
       - name: Download standalone Gateway binary
         uses: actions/download-artifact@v7
         with:

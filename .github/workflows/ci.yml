@@ -113,6 +113,28 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  protocol-nanopb-compile-validation:
+    name: Nanopb Protocol C++ Compile Validation
+    runs-on: ubuntu-26.04
+    needs: [prepare-runtime]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-version: 1.31.0
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
+      - name: Verify the pinned Bzlmod lockfile
+        run: bazel mod deps --lockfile_mode=error
+      - name: Compile Nanopb protocol probe
+        run: bazel build //tools/protocol:protocol_nanopb_compile_probe
+
   tox-checks:
     name: Tox (${{ matrix.env }})
     runs-on: ubuntu-26.04
@@ -587,8 +609,6 @@ jobs:
         run: |
           bazel build --config=arduino_host \
             @pigweed//pw_transfer:pw_transfer_avr
-      - name: Compile Nanopb protocol probe
-        run: bazel build //tools/protocol:protocol_nanopb_compile_probe
       - name: Run Hermetic Bazel Python & Protocol Tests
         run: |
           bazel test --test_output=errors \

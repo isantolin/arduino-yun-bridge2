@@ -1,3 +1,0 @@
-# Pinned tools shared by GitHub Actions jobs.
-tox==4.68.3
-tox-uv==1.38.0

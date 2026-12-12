@@ -376,6 +376,7 @@ rationale = "UV provisioning backend for tox environments"
 [[dev_dependency]]
 name = "nanopb"
 pip = "nanopb==0.4.9.1"
+bazel = false
 check_latest = false
 rationale = "Pinned Python generator matching the Nanopb C runtime and Pigweed protocol generation"
 

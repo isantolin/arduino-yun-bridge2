@@ -35,13 +35,6 @@ runs:
           requirements/runtime.toml
           requirements/runtime.txt
           requirements/dev.txt
-          requirements/ci-tools.txt
-          requirements/ci-manifest-tools.txt
-          requirements/ci-build-common.txt
-          requirements/ci-openwrt-build.txt
-          requirements/ci-publish.txt
-          requirements/ci-coverage.txt
-          requirements/ci-openwrt-verify.txt
           tox.ini
 
     - name: Cache tox environments
@@ -62,7 +55,7 @@ runs:
     - name: Install pip + tox + tox-uv
       shell: bash
       run: |
-        python -m pip install -r requirements/ci-tools.txt
+        python -m pip install -r requirements/bootstrap.txt
 
     - name: Set up Buf CLI
       if: inputs.install-buf == 'true'

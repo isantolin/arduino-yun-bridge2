@@ -198,6 +198,7 @@ cc_library(
     hdrs = [":protocol_cpp_headers"],
     strip_include_prefix = "bundle/cpp",
     include_prefix = "protocol",
+    deps = [":protocol_headers"],
 )
 
 cc_library(

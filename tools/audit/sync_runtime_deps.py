@@ -1121,6 +1121,10 @@ def main(
             changed_paths.append(rel_str)
 
     fail = bool(check and changed_paths)
+    if check and changed_paths:
+        print("Out-of-sync dependency files:")
+        for path in changed_paths:
+            print(f"  {path}")
     if dry_run:
         if changed_paths:
             print("[dry-run] The following files/manifests would be modified:")

@@ -43,6 +43,7 @@ on:
       - '.github/actions/setup-buf/action.yml'
       - '.github/actions/setup-protoc/action.yml'
       - '.github/actions/setup-python-tox/action.yml'
+      - '.github/actions/setup-runtime-dependencies/action.yml'
   workflow_dispatch:
 
 concurrency:

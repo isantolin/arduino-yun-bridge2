@@ -129,8 +129,7 @@ jobs:
       - name: Pre-download Python feed dependencies to bypass PyPI mirror issues
         run: |
           mkdir -p dl
-          pip download --no-binary=:all: --no-deps -d dl -r requirements/runtime.txt
-          pip download --no-binary=:all: --no-deps -d dl -r requirements/dev.txt
+          pip download --no-binary=:all: --no-deps -d dl -r requirements/openwrt.txt
 
       - name: Compile Packages
         env:

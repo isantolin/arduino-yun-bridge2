@@ -32,6 +32,7 @@ on:
       - 'tools/audit/sync_runtime_deps.py'
       - 'tools/protocol/**'
       - 'tools/ci/apt_update_with_fallback.sh'
+      - 'tools/ci/install_ci_apt_group.sh'
       - '.github/workflows/build-apk.yml'
       - '.github/actions/setup-buf/action.yml'
   workflow_dispatch:

@@ -71,7 +71,7 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
             "bazel",
             "aquery",
             "--include_aspects",
-            "--output=files",
+            "--output=text",
             "deps(//tools/protocol:config_schema_nanopb) union deps(//tools/protocol:mcu_wire_nanopb_rpc)",
         ],
         check=False,
@@ -104,17 +104,25 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
         ).stdout.strip()
     )
     generated_cpp: dict[str, Path] = {}
-    for raw_path in query.stdout.splitlines():
-        path = Path(raw_path.strip())
-        if path.name not in nanopb_names:
+    # aquery's text output lists each action's declared outputs on an
+    # "Outputs:" line. Unlike cquery, this includes outputs created by
+    # aspects; unlike the unsupported "files" format, it is supported by
+    # the pinned Bazel version.
+    for line in query.stdout.splitlines():
+        if not line.lstrip().startswith("Outputs:"):
             continue
-        if path.is_absolute():
-            source = path
-        elif path.parts[:1] == ("bazel-out",) and len(path.parts) > 3:
-            source = bazel_bin.joinpath(*path.parts[3:])
-        else:
-            continue
-        generated_cpp[path.name] = source
+        outputs = line.split(":", 1)[1]
+        for raw_path in re.findall(r"(?:bazel-out/|/)[^\\s,\\]\\[]+", outputs):
+            path = Path(raw_path)
+            if path.name not in nanopb_names:
+                continue
+            if path.is_absolute():
+                source = path
+            elif path.parts[:1] == ("bazel-out",) and len(path.parts) > 3:
+                source = bazel_bin.joinpath(*path.parts[3:])
+            else:
+                continue
+            generated_cpp[path.name] = source
     generated_python = {
         name: bazel_bin / "tools" / "protocol" / "py_proto" / name
         for name in (

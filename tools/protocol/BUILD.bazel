@@ -191,6 +191,15 @@ printf '#include "../mcu_wire.rpc.pb.h"\\n' > $(RULEDIR)/protocol/mcu_wire.rpc.p
 """,
 )
 
+# Export application-generated C++ protocol headers under the same
+# protocol/ include prefix consumed by Bridge.cpp and the HAL providers.
+cc_library(
+    name = "protocol_cpp_headers",
+    hdrs = [":protocol_cpp_headers"],
+    strip_include_prefix = "bundle/cpp",
+    include_prefix = "protocol",
+)
+
 cc_library(
     name = "protocol_headers",
     hdrs = [":protocol_header_shims"],

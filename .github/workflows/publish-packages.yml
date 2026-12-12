@@ -32,15 +32,13 @@ jobs:
         with:
           bazelisk-version: 1.31.0
 
-      - name: Install System Dependencies & protoc
-        run: |
-          bash tools/ci/apt_update_with_fallback.sh && sudo apt-get install -y unzip
-          PROTOC_VERSION=28.3
-          PROTOC_ZIP=protoc-${PROTOC_VERSION}-linux-x86_64.zip
-          curl -OL https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/${PROTOC_ZIP}
-          sudo unzip -o ${PROTOC_ZIP} -d /usr/local
-          rm -f ${PROTOC_ZIP}
-          protoc --version
+      - name: Install System Dependencies
+        run: bash tools/ci/apt_update_with_fallback.sh unzip
+
+      - name: Set up pinned protoc
+        uses: ./.github/actions/setup-protoc
+        with:
+          version: "28.3"
           if ! command -v buf >/dev/null 2>&1; then
             sudo npm install -g --allow-scripts=@bufbuild/buf @bufbuild/buf
           fi

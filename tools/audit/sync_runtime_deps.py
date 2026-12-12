@@ -1073,6 +1073,7 @@ def main(
     check: Annotated[bool, typer.Option("--check", help="Exit with status 1 if files would change")] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Show whether files would change without writing")] = False,
     check_latest: Annotated[bool, typer.Option("--check-latest", help="Check PyPI/GitHub for outdated pins")] = False,
+    skip_network: Annotated[bool, typer.Option("--skip-network", help="Skip network hash verification while synchronizing local outputs")] = False,
     strict_external: Annotated[
         bool, typer.Option("--strict-external", help="Fail when external/native-mechanism dependencies are outdated")
     ] = False,
@@ -1104,7 +1105,12 @@ def main(
         (update_makefile(deps, dry_run=no_write), MAKEFILE_PATH),
         (update_pyproject(deps, dry_run=no_write), PYPROJECT_PATH),
         (
-            update_feeds(deps, dev_deps=dev_deps, dry_run=no_write, verify_hashes=check_latest or not no_write),
+            update_feeds(
+                deps,
+                dev_deps=dev_deps,
+                dry_run=no_write,
+                verify_hashes=check_latest or (not no_write and not skip_network),
+            ),
             FEEDS_DIR,
         ),
         (update_cpp_install_script(cpp_deps, dry_run=no_write), ARDUINO_INSTALL_SCRIPT_PATH),

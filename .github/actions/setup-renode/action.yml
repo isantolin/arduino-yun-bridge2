@@ -4,6 +4,20 @@ description: Install the checksum-pinned Renode toolchain from requirements/runt
 runs:
   using: composite
   steps:
+    - name: Cache checksum-pinned Renode
+      id: renode-cache
+      uses: actions/cache@v6
+      with:
+        path: ${{ runner.temp }}/renode
+        key: renode-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements/runtime.toml', 'tools/ci/install_renode.py') }}
+
     - name: Install pinned Renode
+      if: steps.renode-cache.outputs.cache-hit != 'true'
       shell: bash
       run: python3 tools/ci/install_renode.py --destination "$RUNNER_TEMP/renode"
+
+    - name: Add cached Renode to PATH
+      shell: bash
+      run: |
+        test -x "$RUNNER_TEMP/renode/renode"
+        echo "$RUNNER_TEMP/renode" >> "$GITHUB_PATH"

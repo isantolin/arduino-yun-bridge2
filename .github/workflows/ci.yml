@@ -167,7 +167,7 @@ jobs:
         if: matrix.env == 'cppcheck' || matrix.env == 'lint'
         run: bash tools/ci/install_ci_apt_group.sh static-analysis
       - name: Set up Arduino CLI and AVR core
-        if: matrix.env == 'cppcheck' || matrix.env == 'lint'
+        if: matrix.env == 'cppcheck'
         uses: ./.github/actions/setup-arduino-environment
         with:
           cache-scope: avr
@@ -641,11 +641,6 @@ jobs:
         with:
           install-buf: "false"
           cache-suffix: emulation-build
-      - name: Set up Arduino CLI and AVR core
-        uses: ./.github/actions/setup-arduino-environment
-        with:
-          cache-scope: avr
-          core-groups: avr
       - name: Compile both host emulators and SimAVR runner once
         run: |
           set -euo pipefail
@@ -660,9 +655,13 @@ jobs:
           install -m 0755 "$simavr_runner" build/emulation-artifacts/simavr_pty_runner
       - name: Generate the AVR board metadata required by the emulation runner
         run: |
+          set -euo pipefail
           mkdir -p build/emulation-artifacts
+          bazel build @arduino_avr_core//:core_metadata_files
+          avr_boards="$(bazel cquery --output=files @arduino_avr_core//:core_metadata_files | grep '/boards\.txt$' | head -n 1)"
           .tox/protocol/bin/python tools/arduino_core_metadata.py \
             --fqbn arduino:avr:mega \
+            --core-root "$(dirname "$avr_boards")" \
             --json-output build/emulation-artifacts/arduino_core_metadata.json
           test -s build/emulation-artifacts/arduino_core_metadata.json
       - name: Upload shared emulator binaries and board metadata

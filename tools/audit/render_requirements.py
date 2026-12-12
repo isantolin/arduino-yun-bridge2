@@ -51,7 +51,8 @@ def render(data: dict[str, Any]) -> dict[str, str]:
         raise ValueError("runtime.toml dependency and dev_dependency entries must be arrays")
 
     runtime_entries = [
-        entry for entry in runtime
+        entry
+        for entry in runtime
         if entry.get("name") not in BUILD_ONLY
         and entry.get("name") not in SYSTEM_ONLY
         and entry.get("pip", "").strip()
@@ -80,7 +81,9 @@ def render(data: dict[str, Any]) -> dict[str, str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="fail if generated manifests are stale")
+    parser.add_argument(
+        "--check", action="store_true", help="fail if generated manifests are stale"
+    )
     args = parser.parse_args()
 
     try:

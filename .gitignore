@@ -99,6 +99,7 @@ nohup.out
 # Auto-generated Python runtime dependency lockfiles (tools/sync_runtime_deps.py)
 requirements/runtime.txt
 requirements/dev.txt
+requirements/bootstrap.txt
 mcubridge-gateway/requirements.txt
 
 # Auto-generated Protocol bindings (Exempt for CI reproducibility)
@@ -166,3 +167,17 @@ bazel-*
 .compile_commands/
 /.toolchains/
 /qemu-logs/
+
+requirements/ci-manifest-tools.txt
+
+requirements/ci-build-common.txt
+
+requirements/ci-openwrt-build.txt
+
+requirements/ci-openwrt-verify.txt
+
+requirements/ci-publish.txt
+
+requirements/ci-coverage.txt
+
+requirements/ci-tools.txt

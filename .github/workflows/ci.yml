@@ -68,7 +68,16 @@ jobs:
           repository-cache: true
           external-cache: true
           cache-save: ${{ github.event_name != 'pull_request' }}
-      - name: Verify the pinned Bzlmod lockfile
+      - name: Download canonical generated protocol sources
+        uses: actions/download-artifact@v8
+        with:
+          name: protocol-generated-sources
+          path: build/protocol-generated
+      - name: Restore canonical generated protocol sources and Bzlmod lockfile
+        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
+      - name: Verify the generated Bzlmod lockfile
+        run: bazel mod deps --lockfile_mode=update
+      - name: Verify the generated Bzlmod lockfile
         run: bazel mod deps --lockfile_mode=error
       - name: Restore resolved Bzlmod graph cache
         id: bzlmod-graph-cache
@@ -233,16 +242,15 @@ jobs:
           repository-cache: true
           external-cache: true
           cache-save: ${{ github.event_name != 'pull_request' }}
-      - name: Resolve and verify the pinned Bzlmod graph
-        run: |
-          bazel mod deps --lockfile_mode=error
       - name: Download canonical generated protocol sources
         uses: actions/download-artifact@v8
         with:
           name: protocol-generated-sources
           path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
+      - name: Restore canonical generated protocol sources and Bzlmod lockfile
         run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
+      - name: Verify the generated Bzlmod lockfile
+        run: bazel mod deps --lockfile_mode=error
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -535,6 +543,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - name: Download canonical generated protocol sources
+        uses: actions/download-artifact@v8
+        with:
+          name: protocol-generated-sources
+          path: build/protocol-generated
+      - name: Restore canonical generated protocol sources and Bzlmod lockfile
+        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0

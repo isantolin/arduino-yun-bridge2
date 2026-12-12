@@ -4,7 +4,7 @@
 set -euo pipefail
 
 group="${1:-}"
-packages_output="$(python3 tools/audit/print_apt_group.py "$group")"
+packages_output="$(python3 tools/audit/print_manifest_group.py apt "$group")"
 if [ -z "$packages_output" ]; then
   echo "CI APT package group '$group' is empty." >&2
   exit 2

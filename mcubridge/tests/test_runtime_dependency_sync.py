@@ -5,7 +5,7 @@ import pytest
 from packaging.requirements import Requirement
 from typer.testing import CliRunner
 
-from tools.audit import sync_runtime_deps
+from tools.audit import render_requirements, sync_runtime_deps
 
 
 def test_write_requirements_dry_run_does_not_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -272,49 +272,43 @@ def test_update_workflows_preserves_action_inputs_and_updates_literal_pins(
     assert workflow_file.read_text(encoding="utf-8") == "PROTOC_VERSION=36.2\nprotobuf==7.36.2\n"
 
 
-def test_update_tox_dev_deps_syncs_build_only_runtime_and_dev_pins_without_prefix_collision(
+def test_update_tox_dev_deps_makes_tox_consume_generated_manifests(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tox_file = tmp_path / "tox.ini"
     tox_file.write_text(
-        "deps =\n    black==26.0.0\n    mypy-protobuf==5.0.0\n    types-protobuf==7.30.0\n",
+        "[testenv]\ndeps =\n    black==26.0.0\n    mypy-protobuf==5.0.0\n"
+        "[testenv:lint]\ndeps =\n    ruff==0.1.0\ncommands =\n    ruff check .\n",
         encoding="utf-8",
     )
     monkeypatch.setattr(sync_runtime_deps, "TOX_PATH", tox_file)
 
-    dev_deps: list[sync_runtime_deps.DevDepEntry] = [
-        {"name": "mypy-protobuf", "pip": "mypy-protobuf==5.1.0", "rationale": "", "check_latest": True},
-        {
-            "name": "types-protobuf",
-            "pip": "types-protobuf==7.35.1",
-            "bazel": False,
-            "rationale": "",
-            "check_latest": True,
-        },
-    ]
-    runtime_deps: list[sync_runtime_deps.DepEntry] = [
-        {
-            "name": "black",
-            "openwrt": "",
-            "pip": "black==26.12.0",
-            "check_latest": True,
-            "gateway": False,
-            "edge": True,
-        },
-        {
-            "name": "protobuf",
-            "openwrt": "python3-protobuf",
-            "pip": "protobuf==7.36.2",
-            "check_latest": True,
-            "gateway": True,
-            "edge": True,
-        },
-    ]
+    assert sync_runtime_deps.update_tox_dev_deps([], [])
+    updated = tox_file.read_text(encoding="utf-8")
+    assert "[testenv]\ndeps =\n    -r requirements/runtime.txt\n    -r requirements/dev.txt\n" in updated
+    assert "black==" not in updated
+    assert "mypy-protobuf==" not in updated
+    assert "ruff==" not in updated
+    assert "commands =\n    ruff check ." in updated
 
-    assert sync_runtime_deps.update_tox_dev_deps(dev_deps, runtime_deps)
-    expected = "deps =\n    black==26.12.0\n    mypy-protobuf==5.1.0\n    types-protobuf==7.35.1\n"
-    assert tox_file.read_text(encoding="utf-8") == expected
+
+def test_generated_requirement_groups_come_from_one_manifest() -> None:
+    import tomllib
+
+    data = tomllib.loads(sync_runtime_deps.MANIFEST_PATH.read_text(encoding="utf-8"))
+    rendered = render_requirements.render(data)
+
+    assert "tox==4.68.3" in rendered["bootstrap"]
+    assert "tox-uv==1.38.0" in rendered["bootstrap"]
+    assert "esptool==5.7.0" in rendered["dev"]
+    assert "twine==7.0.0" in rendered["dev"]
+    assert "nanopb==0.4.9.1" in rendered["dev"]
+    assert "nanopb==0.4.9.1" not in rendered["runtime"]
+    assert "Cython" not in rendered["sdk-build"]
+    assert "cython==3.3.2" in rendered["sdk-build"]
+    assert "pdm-backend==2.5.0" in rendered["sdk-build"]
+    assert "requirements/ci-" not in rendered["dev"]
 
 
 def test_sync_runtime_deps_user_agent_reflects_ecosystem_version() -> None:

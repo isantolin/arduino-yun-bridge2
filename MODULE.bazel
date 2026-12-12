@@ -225,3 +225,13 @@ use_repo(
 register_toolchains(
     "@pigweed//pw_toolchain/arm_clang:arm_clang_cc_toolchain_cortex-m0plus",
 )
+
+
+# ArduinoCore-API is the official hardware-independent API shared by the SAMD
+# core. Keep it as a separate pinned dependency instead of vendoring API code.
+git_repository(
+    name = "arduino_core_api",
+    remote = "https://github.com/arduino/ArduinoCore-API.git",
+    commit = "cd91833d90b4fe50e428021ba5051e2b7ceafc84",
+    build_file = "//tools/bazel:arduino_core_api.BUILD",
+)

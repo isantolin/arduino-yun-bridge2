@@ -785,6 +785,7 @@ def test_toolchain_versions_are_synchronized_from_runtime_manifest(tmp_path: Pat
     manifest.parent.mkdir(parents=True)
     manifest.write_text(
         '[toolchain.bazel]\nversion = "9.4.0"\n'
+        '[toolchain.bazelisk]\nversion = "1.32.0"\n'
         '[toolchain.buf]\nversion = "1.76.0"\n'
         '[toolchain.arduino_cli]\nversion = "1.7.0"\nsha256 = "arduino-hash"\n'
         '[toolchain.esp32_core]\nversion = "4.1.0"\n'
@@ -793,6 +794,7 @@ def test_toolchain_versions_are_synchronized_from_runtime_manifest(tmp_path: Pat
     )
     files = {
         ".bazelversion": "9.3.3\n",
+        ".github/workflows/ci.yml": "steps:\n          bazelisk-version: 1.31.0\n",
         ".github/actions/setup-buf/action.yml": 'inputs:\n  version:\n    default: "1.75.0"\n',
         "tools/ci/install_arduino_cli.sh": 'readonly VERSION="1.6.0"\nreadonly SHA256="old"\n',
         "tools/ci/install_espressif_core.sh": 'ESP32_CORE_VERSION="${ESP32_CORE_VERSION:-4.0.0}"\n',
@@ -805,6 +807,7 @@ def test_toolchain_versions_are_synchronized_from_runtime_manifest(tmp_path: Pat
 
     assert sync_toolchains.update_toolchain_files(tmp_path, manifest)
     assert (tmp_path / ".bazelversion").read_text(encoding="utf-8") == "9.4.0\n"
+    assert "bazelisk-version: 1.32.0" in (tmp_path / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     assert 'default: "1.76.0"' in (tmp_path / ".github/actions/setup-buf/action.yml").read_text(encoding="utf-8")
     arduino = (tmp_path / "tools/ci/install_arduino_cli.sh").read_text(encoding="utf-8")
     assert 'readonly VERSION="1.7.0"' in arduino

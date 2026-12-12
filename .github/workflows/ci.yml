@@ -1218,7 +1218,7 @@ jobs:
           .tox/protocol/bin/pytest mcubridge-gateway-cpp/integration_tests -vv --timeout=30 --timeout-method=thread
       - name: Generate Gateway Coverage Report
         run: |
-          python -m pip install "gcovr==8.9"
+          python -m pip install -r requirements/ci-coverage.txt
           mkdir -p coverage/gateway
           EXECUTION_ROOT="$(bazel info execution_root)"
           BAZEL_BIN="$(bazel info bazel-bin)"

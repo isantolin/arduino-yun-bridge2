@@ -113,6 +113,7 @@ jobs:
           python3 tools/audit/render_requirements.py
           python3 -m pip install -r requirements/runtime.txt -r requirements/dev.txt
           python3 tools/audit/sync_runtime_deps.py
+          python3 tools/audit/render_requirements.py --check
       - name: Install Host Dependencies
         run: bash tools/ci/install_ci_apt_group.sh openwrt-build
 

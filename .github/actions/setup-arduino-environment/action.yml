@@ -56,7 +56,7 @@ runs:
         set -euo pipefail
         while IFS= read -r group; do
           [[ -z "$group" ]] && continue
-          cores="$(python3 tools/audit/print_arduino_core_group.py "$group")"
+          cores="$(python3 tools/audit/print_manifest_group.py arduino-core "$group")"
           while IFS= read -r core; do
             [[ -z "$core" ]] && continue
             arduino-cli core install "$core"
@@ -77,7 +77,7 @@ runs:
         set -euo pipefail
         while IFS= read -r group; do
           [[ -z "$group" ]] && continue
-          libraries="$(python3 tools/audit/print_arduino_library_group.py "$group")"
+          libraries="$(python3 tools/audit/print_manifest_group.py arduino-library "$group")"
           while IFS= read -r library; do
             [[ -z "$library" ]] && continue
             arduino-cli lib install "$library"

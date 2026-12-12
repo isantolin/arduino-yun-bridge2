@@ -865,6 +865,24 @@ def check_external_versions(
             "espressif/arduino-esp32",
         ),
         (
+            "Bazel CLI (.bazelversion)",
+            root / ".bazelversion",
+            r"^([0-9][0-9.]+)$",
+            "bazelbuild/bazel",
+        ),
+        (
+            "Bazelisk (workflow setup)",
+            root / ".github" / "workflows" / "ci.yml",
+            r"(?m)^          bazelisk-version: ([0-9.]+)$",
+            "bazelbuild/bazelisk",
+        ),
+        (
+            "Buf CLI (setup-buf)",
+            root / ".github" / "actions" / "setup-buf" / "action.yml",
+            r"(?m)^    default: \"([^\"]+)\"$",
+            "bufbuild/buf",
+        ),
+        (
             "rules_cc (MODULE.bazel)",
             root / "MODULE.bazel",
             r'bazel_dep\(name = "rules_cc", version = "([^"]+)"\)',

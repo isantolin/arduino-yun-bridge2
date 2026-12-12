@@ -2,6 +2,14 @@ load("@rules_cc//cc:defs.bzl", "cc_library")
 
 package(default_visibility = ["//visibility:public"])
 
+# ArduinoCore-samd's cores/arduino/*.c and headers include <samd.h>, which
+# Arduino's CMSIS-Atmel package provides as a thin dispatcher to <samd21.h>.
+genrule(
+    name = "samd_compat_header",
+    outs = ["samd_compat_include/samd.h"],
+    cmd = "printf '#ifndef _SAMD_H_\\n#define _SAMD_H_\\n#include <samd21.h>\\n#endif\\n' > $@",
+)
+
 # Device and Cortex-M0+ CMSIS headers shipped with the official Arduino SAMD
 # core's Atmel SAMD21 support files. Keep the external source pinned in
 # MODULE.bazel; no local copies of vendor register definitions are maintained.
@@ -10,8 +18,9 @@ cc_library(
     hdrs = glob([
         "bootloaders/mzero/Bootloader_D21/src/ASF/sam0/utils/cmsis/samd21/include/**/*.h",
         "bootloaders/mzero/Bootloader_D21/src/ASF/thirdparty/CMSIS/Include/*.h",
-    ]),
+    ]) + [":samd_compat_header"],
     includes = [
+        "samd_compat_include",
         "bootloaders/mzero/Bootloader_D21/src/ASF/sam0/utils/cmsis/samd21/include",
         "bootloaders/mzero/Bootloader_D21/src/ASF/thirdparty/CMSIS/Include",
     ],
@@ -43,9 +52,13 @@ cc_library(
         "-Wno-error",
     ],
     defines = [
+        "ARDUINO=10819",
         "ARDUINO_ARCH_SAMD",
+        "ARDUINO_SAMD_ZERO",
         "__SAMD21G18A__",
-        "ARDUINO_SAMD_VARIANT_COMPLIANCE=10606",
+        "F_CPU=48000000L",
+        "USB_VID=0x2341",
+        "USB_PID=0x804d",
     ],
     deps = [
         "@arduino_core_api//:arduino_core_api",

@@ -56,7 +56,7 @@ void writePwm(uint8_t pin, uint8_t duty) {
 
 uint8_t rpcArch() { return rpc::RPC_ARCH_SAMD; }
 
-bool isValidDigitalPin(uint32_t pin) { return pin < NUM_DIGITAL_PINS; }
+bool isValidDigitalPin(uint32_t pin) { return pin < digitalPinCount(); }
 
 bool isValidDigitalOutputPin(uint32_t pin) { return isValidDigitalPin(pin); }
 

@@ -133,7 +133,7 @@ void applySafetyPin(uint8_t pin, SafetyPinState state) {
 void fillCapabilities(rpc_pb_Capabilities& caps) {
   caps.ver = rpc::PROTOCOL_VERSION;
   caps.arch = platform::rpcArch();
-  caps.dig = NUM_DIGITAL_PINS;
+  caps.dig = digitalPinCount();
   caps.ana = NUM_ANALOG_INPUTS;
   caps.watchdog = bridge::config::ENABLE_WATCHDOG;
   platform::fillBoardName(caps);

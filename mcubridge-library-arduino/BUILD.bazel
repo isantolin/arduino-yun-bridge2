@@ -28,7 +28,10 @@ config_setting(
 # support until the remaining services/peripherals are integrated and linked.
 cc_library(
     name = "samd21_hal_backend_compile",
-    srcs = ["src/hal/backends/platform_samd.cpp"],
+    srcs = [
+        "src/hal/backends/platform_samd.cpp",
+        "src/hal/backends/pin_count_arduino.cpp",
+    ],
     copts = [
         "-mcpu=cortex-m0plus",
         "-mthumb",

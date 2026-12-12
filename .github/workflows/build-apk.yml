@@ -34,6 +34,7 @@ on:
       - 'tools/audit/sync_toolchains.py'
       - 'tools/audit/print_apt_group.py'
       - 'tools/audit/print_arduino_core_group.py'
+      - 'tools/audit/print_arduino_library_group.py'
       - 'tools/protocol/**'
       - 'tools/ci/apt_update_with_fallback.sh'
       - 'tools/ci/install_ci_apt_group.sh'

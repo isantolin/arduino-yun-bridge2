@@ -40,8 +40,10 @@ jobs:
         with:
           version: "28.3"
 
-      - name: Install Python packaging tools
-        run: python -m pip install --upgrade pip -r requirements/ci-publish.txt
+      - name: Render and install centralized Python dependencies
+        run: |
+          python tools/audit/render_requirements.py
+          python -m pip install -r requirements/runtime.txt -r requirements/dev.txt
 
       - name: Set up pinned Buf CLI
         uses: ./.github/actions/setup-buf

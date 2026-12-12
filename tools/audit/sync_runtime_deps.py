@@ -25,6 +25,7 @@ ECOSYSTEM_VERSION = VERSION_PATH.read_text(encoding="utf-8").strip() if VERSION_
 USER_AGENT = f"McuBridge-DepsSync/{ECOSYSTEM_VERSION}"
 MANIFEST_PATH = ROOT / "requirements" / "runtime.toml"
 REQUIREMENTS_PATH = ROOT / "requirements" / "runtime.txt"
+DEV_REQUIREMENTS_PATH = ROOT / "requirements" / "dev.txt"
 PYPROJECT_PATH = ROOT / "pyproject.toml"
 MAKEFILE_PATH = ROOT / "mcubridge" / "Makefile"
 FEEDS_DIR = ROOT / "feeds"
@@ -316,20 +317,58 @@ def update_cpp_install_script(cpp_deps: Sequence[_CppDepEntry], *, dry_run: bool
     return changed
 
 
-def update_tox_dev_deps(
-    dev_deps: Sequence[DevDepEntry], runtime_deps: Sequence[DepEntry] = (), *, dry_run: bool = False
+def write_dev_requirements(
+    dev_deps: Sequence[DevDepEntry],
+    runtime_deps: Sequence[DepEntry] = (),
+    *,
+    dry_run: bool = False,
 ) -> bool:
-    """Synchronize pinned versions in tox.ini with manifest declarations."""
+    """Render all development and CI Python tools from runtime.toml."""
+    specs = {
+        dep["pip"]
+        for dep in dev_deps
+        if dep.get("pip")
+    }
+    specs.update(
+        dep["pip"]
+        for dep in runtime_deps
+        if dep.get("pip") and dep["name"] in BUILD_ONLY_PACKAGES
+    )
+    lines = [
+        "# Generated from requirements/runtime.toml; do not edit.",
+        *sorted(specs, key=str.lower),
+        "",
+    ]
+    return _write_if_changed(DEV_REQUIREMENTS_PATH, "\\n".join(lines), dry_run=dry_run)
+
+
+def update_tox_dev_deps(
+    dev_deps: Sequence[DevDepEntry],
+    runtime_deps: Sequence[DepEntry] = (),
+    *,
+    dry_run: bool = False,
+) -> bool:
+    """Make tox consume generated runtime/dev requirements; keep no package pins in tox.ini."""
     if not TOX_PATH.exists():
         return False
     content = TOX_PATH.read_text(encoding="utf-8")
-    new_content = content
-    managed_deps = (*dev_deps, *(dep for dep in runtime_deps if dep["name"] in BUILD_ONLY_PACKAGES))
-    for spec in [dep["pip"] for dep in managed_deps if dep.get("pip")]:
-        name, version = _parse_pip_spec(spec)
-        if name and version:
-            new_content = re.sub(rf"(?m)^([ \t]*){re.escape(name)}==[^\s\n]+", rf"\g<1>{name}=={version}", new_content)
-    return _write_if_changed(TOX_PATH, new_content, dry_run=dry_run)
+    sections = re.split(r"(?=^\\[)", content, flags=re.MULTILINE)
+    rendered: list[str] = []
+    for index, section in enumerate(sections):
+        if not section.strip():
+            rendered.append(section)
+            continue
+        if section.startswith("[testenv]"):
+            section = re.sub(
+                r"(?ms)^deps\\s*=.*?(?=^\\[|\\Z)",
+                "deps =\\n    -r requirements/runtime.txt\\n    -r requirements/dev.txt\\n",
+                section,
+                count=1,
+            )
+        elif section.startswith("[testenv:"):
+            section = re.sub(r"(?ms)^deps\\s*=.*?(?=^[^\\s#].*?=|^\\[|\\Z)", "", section, count=1)
+        rendered.append(section)
+    return _write_if_changed(TOX_PATH, "".join(rendered), dry_run=dry_run)
 
 
 def _parse_pip_spec(spec: str) -> tuple[str, str]:
@@ -998,6 +1037,7 @@ def main(
     changed_paths = [str(p.relative_to(ROOT)) for p in sync_metadata(version_str, ROOT, dry_run=no_write)]
     updates = [
         (write_requirements(deps, dry_run=no_write), REQUIREMENTS_PATH),
+        (write_dev_requirements(dev_deps, deps, dry_run=no_write), DEV_REQUIREMENTS_PATH),
         (update_makefile(deps, dry_run=no_write), MAKEFILE_PATH),
         (update_pyproject(deps, dry_run=no_write), PYPROJECT_PATH),
         (

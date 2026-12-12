@@ -142,8 +142,6 @@ def test_link_cipher_property_round_trip(
     host_nonce=st.binary(max_size=protocol.HANDSHAKE_NONCE_LENGTH - 1),
     mcu_nonce=st.binary(min_size=16, max_size=16),
 )
-def test_link_key_derivation_rejects_truncated_host_nonce_property(
-    host_nonce: bytes, mcu_nonce: bytes
-) -> None:
+def test_link_key_derivation_rejects_truncated_host_nonce_property(host_nonce: bytes, mcu_nonce: bytes) -> None:
     with pytest.raises(ValueError, match="nonce has an invalid length"):
         derive_link_keys(b"non-empty-secret", host_nonce, mcu_nonce)

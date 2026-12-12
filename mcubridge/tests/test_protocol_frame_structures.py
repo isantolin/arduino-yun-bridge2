@@ -117,7 +117,6 @@ def test_validate_config_discrete_boundaries() -> None:
     assert cfg.serial_shared_secret == b""
 
 
-
 def test_get_ssl_context() -> None:
     cfg = config_schema_pb2.RuntimeConfig(cloud_tls=False)
     assert structures.get_ssl_context(cfg) is None

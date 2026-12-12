@@ -74,3 +74,7 @@ build:esp32s3_target --@pigweed//pw_log:backend_impl=@avr_pigweed_port//pw_log_a
 build:esp32s3_target --@pigweed//pw_assert:check_backend_impl=@pigweed//pw_build:empty_cc_library
 build:esp32s3_target --@pigweed//pw_chrono:system_clock_backend=@avr_pigweed_port//pw_chrono_mcu:pw_chrono_esp32s3_system_clock
 build:esp32s3_target --@pigweed//pw_chrono:system_timer_backend=@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer_esp32s3
+
+# Static musl Linux platforms for portable mcubridge-gateway-cpp OCI images.
+build:linux_musl --platforms=//platforms:linux_x86_64_musl
+build:linux_musl_arm64 --platforms=//platforms:linux_arm64_musl

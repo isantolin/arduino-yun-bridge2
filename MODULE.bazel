@@ -262,3 +262,33 @@ exports_files(["bin/bloaty"])
         "https://chrome-infra-packages.appspot.com/dl/fuchsia/third_party/3pp/bloaty/linux-amd64/+/version:2@4a601b636e2347322d0371c8bf8ca5eaeaca4bac",
     ],
 )
+
+# Hermetic static musl C/C++ toolchain for portable Linux gateway OCI images.
+# Scoped to //platforms:musl_libc so host, AVR, SAMD21, and ESP32-S3 toolchains remain unaffected.
+bazel_dep(name = "toolchains_musl", version = "0.2.0", dev_dependency = True)
+toolchains_musl = use_extension(
+    "@toolchains_musl//:toolchains_musl.bzl",
+    "toolchains_musl",
+    dev_dependency = True,
+)
+toolchains_musl.config(
+    extra_target_compatible_with = ["//platforms:musl_libc"],
+)
+use_repo(toolchains_musl, "musl_toolchains_hub")
+register_toolchains("@musl_toolchains_hub//:all", dev_dependency = True)
+
+# Hermetic Renode portable distribution for SAMD21/fleet emulation on Linux x86_64.
+http_archive(
+    name = "renode_linux_amd64",
+    build_file_content = """
+package(default_visibility = ["//visibility:public"])
+filegroup(
+    name = "renode_bundle",
+    srcs = glob(["**"]),
+)
+""",
+    sha256 = "ac94177678f0ad8f76f0a95bb1b8ad666b448d9a71545b1a06c80b3a847f8d9c",
+    urls = [
+        "https://github.com/renode/renode/releases/download/v1.17.1/renode-1.17.1.linux-portable.tar.gz",
+    ],
+)

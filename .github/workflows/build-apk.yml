@@ -67,9 +67,9 @@ jobs:
           cache-dependency-path: |
             requirements/runtime.toml
             tools/audit/render_requirements.py
+            pyproject.toml
       - name: Synchronize manifest-owned toolchain pins
         run: python3 tools/audit/sync_toolchains.py
-            pyproject.toml
 
       - name: Set up Bazel
         uses: bazel-contrib/setup-bazel@0.19.2

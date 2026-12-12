@@ -38,7 +38,7 @@ def update_toolchain_files(
             root / "tools/ci/install_arduino_cli.sh",
             None,
             {
-                "readonly VERSION=": 'readonly VERSION="' + get("arduino_cli", "version") + '"',
+                "readonly VERSION:": "readonly VERSION:",,
                 "readonly SHA256=": 'readonly SHA256="' + get("arduino_cli", "sha256") + '"',
             },
         ),
@@ -62,8 +62,13 @@ def update_toolchain_files(
         bazelisk_line = '          bazelisk-version: ' + get("bazelisk", "version")
         for workflow in sorted(workflow_dir.glob("*.yml")):
             content = workflow.read_text(encoding="utf-8")
-            if any(line.startswith("          bazelisk-version:") for line in content.splitlines()):
-                targets.append((workflow, None, {"          bazelisk-version:": bazelisk_line}))
+            if any(
+                line.startswith("          bazelisk-version:")
+                for line in content.splitlines()
+            ):
+                targets.append(
+                    (workflow, None, {"          bazelisk-version:": bazelisk_line})
+                )
 
     changed = False
     for path, replacement, line_updates in targets:
@@ -75,9 +80,13 @@ def update_toolchain_files(
         else:
             lines = original.splitlines(keepends=True)
             for prefix, new_line in line_updates.items():
-                matches = [index for index, line in enumerate(lines) if line.startswith(prefix)]
+                matches = [
+                    index for index, line in enumerate(lines) if line.startswith(prefix)
+                ]
                 if len(matches) != 1:
-                    raise ValueError(f"Expected one {prefix!r} pin in {path}, found {len(matches)}")
+                    raise ValueError(
+                        f"Expected one {prefix!r} pin in {path}, found {len(matches)}"
+                    )
                 index = matches[0]
                 newline = "\n" if lines[index].endswith("\n") else ""
                 lines[index] = new_line + newline

@@ -26,7 +26,9 @@ PIN_RE = re.compile(r"^([A-Za-z0-9_.-]+)(?:\[[^]]+\])?==([^;\s]+)$")
 def _spec_name(spec: str) -> str:
     match = PIN_RE.fullmatch(spec.strip())
     if not match:
-        raise ValueError(f"Dependency must use an exact version pin (name==version): {spec!r}")
+        raise ValueError(
+            f"Dependency must use an exact version pin (name==version): {spec!r}"
+        )
     return re.sub(r"[-_.]+", "-", match.group(1)).lower()
 
 
@@ -39,7 +41,9 @@ def _unique_specs(entries: list[dict[str, Any]], *, label: str) -> list[str]:
         name = _spec_name(spec)
         previous = by_name.get(name)
         if previous and previous != spec:
-            raise ValueError(f"Conflicting {label} pins for {name}: {previous!r} and {spec!r}")
+            raise ValueError(
+                f"Conflicting {label} pins for {name}: {previous!r} and {spec!r}"
+            )
         by_name[name] = spec
     return sorted(by_name.values(), key=str.lower)
 
@@ -48,7 +52,9 @@ def render(data: dict[str, Any]) -> dict[str, str]:
     runtime = data.get("dependency", [])
     dev = data.get("dev_dependency", [])
     if not isinstance(runtime, list) or not isinstance(dev, list):
-        raise ValueError("runtime.toml dependency and dev_dependency entries must be arrays")
+        raise ValueError(
+            "runtime.toml dependency and dev_dependency entries must be arrays"
+        )
 
     runtime_entries = [
         entry
@@ -105,7 +111,10 @@ def main() -> int:
             path.write_text(expected, encoding="utf-8")
 
     if args.check and stale:
-        print("Generated dependency manifests are stale: " + ", ".join(stale), file=sys.stderr)
+        print(
+            "Generated dependency manifests are stale: " + ", ".join(stale),
+            file=sys.stderr,
+        )
         return 1
     if stale:
         print("Generated dependency manifests: " + ", ".join(stale))

@@ -855,3 +855,4 @@ def test_ci_apt_groups_are_derived_from_runtime_manifest() -> None:
         manifest, "gateway-build"
     )
     assert "unzip" in print_apt_group.get_group_packages(manifest, "publish")
+    assert print_apt_group.get_group_packages(manifest, "tox") == ["libreadline-dev"]

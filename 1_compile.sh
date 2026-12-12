@@ -702,7 +702,7 @@ cd "$SDK_DIR" || { echo "[ERROR] Cannot enter SDK dir $SDK_DIR"; exit 1; }
 
 # Build the SDK's host Python first so we can install build backends into it.
 # python3-typer needs pdm.backend, python3-cryptography needs maturin, python3-uvloop needs Cython.
-# Modern packages require setuptools>=82 and wheel>=0.46.3.
+# SDK Python build tools are installed from the pinned sdk-build.txt manifest.
 echo "[BUILD] Pre-building SDK host Python3..."
 set -o pipefail
 make package/feeds/packages/python3/host/compile -j$(nproc) 2>&1 | tail -5

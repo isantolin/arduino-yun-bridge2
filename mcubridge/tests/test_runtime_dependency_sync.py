@@ -5,7 +5,7 @@ import pytest
 from packaging.requirements import Requirement
 from typer.testing import CliRunner
 
-from tools.audit import render_requirements, sync_runtime_deps, sync_toolchains
+from tools.audit import print_apt_group, render_requirements, sync_runtime_deps, sync_toolchains
 
 
 def test_write_requirements_dry_run_does_not_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -824,3 +824,23 @@ def test_toolchain_versions_are_synchronized_from_runtime_manifest(
     bloaty = (tmp_path / "tools/ci/install_bloaty.sh").read_text(encoding="utf-8")
     assert 'readonly BLOATY_TAG="version:2@new-tag"' in bloaty
     assert 'readonly SHA256="bloaty-hash"' in bloaty
+
+
+def test_ci_apt_groups_are_derived_from_runtime_manifest() -> None:
+    import tomllib
+
+    manifest = tomllib.loads(sync_runtime_deps.MANIFEST_PATH.read_text(encoding="utf-8"))
+    assert print_apt_group.get_group_packages(manifest, "static-analysis") == [
+        "clang-tidy",
+        "cppcheck",
+    ]
+    assert print_apt_group.get_group_packages(manifest, "fleet-mesh") == [
+        "avr-libc",
+        "gcc-avr",
+        "libgcrypt20",
+        "libpixman-1-0",
+        "libslirp0",
+        "libsdl2-2.0-0",
+    ]
+    assert "build-essential" in print_apt_group.get_group_packages(manifest, "gateway-build")
+    assert "unzip" in print_apt_group.get_group_packages(manifest, "publish")

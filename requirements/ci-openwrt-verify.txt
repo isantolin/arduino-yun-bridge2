@@ -1,3 +1,0 @@
-# Python tools for the isolated OpenWrt QEMU smoke-test runner.
--r ci-manifest-tools.txt
-pexpect==4.9.0

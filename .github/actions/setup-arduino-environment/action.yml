@@ -25,7 +25,6 @@ runs:
         mkdir -p "$GITHUB_WORKSPACE/bin"
         BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
         echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
-        echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_ENV"
         export PATH="$GITHUB_WORKSPACE/bin:$PATH"
 
     - name: Update Arduino package indexes
@@ -38,7 +37,6 @@ runs:
           curl --fail --show-error --location --retry 5 --retry-all-errors \
             https://downloads.arduino.cc/packages/package_index.tar.bz2 \
             | tar -xjf - -C "$HOME/.arduino15"
-          arduino-cli core update-index
         fi
 
     - name: Install requested Arduino cores

@@ -74,11 +74,20 @@ jobs:
         with:
           path: MODULE.bazel.lock
           key: bzlmod-lock-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '.bazelversion', 'requirements/runtime.toml', 'tools/bazel/**', 'third_party/avr_pigweed_port/**') }}
-      - name: Generate Bzlmod lockfile on cache miss
-        if: steps.bzlmod-lock-cache.outputs.cache-hit != 'true'
-        run: bazel mod deps --lockfile_mode=update
+      - name: Generate or refresh Bzlmod lockfile
+        run: |
+          if [ "${{ steps.bzlmod-lock-cache.outputs.cache-hit }}" != "true" ] || ! bazel mod deps --lockfile_mode=error; then
+            bazel mod deps --lockfile_mode=update
+          fi
       - name: Verify generated Bzlmod lockfile
         run: bazel mod deps --lockfile_mode=error
+      - name: Upload verified Bzlmod lockfile
+        uses: actions/upload-artifact@v7
+        with:
+          name: bzlmod-lockfile
+          path: MODULE.bazel.lock
+          if-no-files-found: error
+          retention-days: 1
       - name: Restore resolved Bzlmod graph cache
         id: bzlmod-graph-cache
         uses: actions/cache@v6
@@ -138,12 +147,11 @@ jobs:
           repository-cache: true
           external-cache: true
           cache-save: ${{ github.event_name != 'pull_request' }}
-      - name: Restore Bzlmod lockfile cache
-        id: bzlmod-lock-cache
-        uses: actions/cache@v6
+      - name: Download verified Bzlmod lockfile
+        uses: actions/download-artifact@v8
         with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lock-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '.bazelversion', 'requirements/runtime.toml', 'tools/bazel/**', 'third_party/avr_pigweed_port/**') }}
+          name: bzlmod-lockfile
+          path: .
       - name: Verify the pinned Bzlmod lockfile
         run: bazel mod deps --lockfile_mode=error
       - name: Compile Nanopb protocol probe
@@ -254,12 +262,11 @@ jobs:
           path: build/protocol-generated
       - name: Restore canonical generated protocol sources
         run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - name: Restore Bzlmod lockfile cache
-        id: bzlmod-lock-cache
-        uses: actions/cache@v6
+      - name: Download verified Bzlmod lockfile
+        uses: actions/download-artifact@v8
         with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lock-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '.bazelversion', 'requirements/runtime.toml', 'tools/bazel/**', 'third_party/avr_pigweed_port/**') }}
+          name: bzlmod-lockfile
+          path: .
       - name: Verify the generated Bzlmod lockfile
         run: bazel mod deps --lockfile_mode=error
       - name: Download runtime dependency lockfile
@@ -376,12 +383,11 @@ jobs:
           repository-cache: true
           external-cache: true
           cache-save: ${{ github.event_name != 'pull_request' }}
-      - name: Restore Bzlmod lockfile cache
-        id: bzlmod-lock-cache
-        uses: actions/cache@v6
+      - name: Download verified Bzlmod lockfile
+        uses: actions/download-artifact@v8
         with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lock-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '.bazelversion', 'requirements/runtime.toml', 'tools/bazel/**', 'third_party/avr_pigweed_port/**') }}
+          name: bzlmod-lockfile
+          path: .
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
           bazel mod deps --lockfile_mode=error
@@ -455,12 +461,11 @@ jobs:
           repository-cache: true
           external-cache: true
           cache-save: ${{ github.event_name != 'pull_request' }}
-      - name: Restore Bzlmod lockfile cache
-        id: bzlmod-lock-cache
-        uses: actions/cache@v6
+      - name: Download verified Bzlmod lockfile
+        uses: actions/download-artifact@v8
         with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lock-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '.bazelversion', 'requirements/runtime.toml', 'tools/bazel/**', 'third_party/avr_pigweed_port/**') }}
+          name: bzlmod-lockfile
+          path: .
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
           bazel mod deps --lockfile_mode=error
@@ -581,12 +586,11 @@ jobs:
           repository-cache: true
           external-cache: true
           cache-save: ${{ github.event_name != 'pull_request' }}
-      - name: Restore Bzlmod lockfile cache
-        id: bzlmod-lock-cache
-        uses: actions/cache@v6
+      - name: Download verified Bzlmod lockfile
+        uses: actions/download-artifact@v8
         with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lock-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '.bazelversion', 'requirements/runtime.toml', 'tools/bazel/**', 'third_party/avr_pigweed_port/**') }}
+          name: bzlmod-lockfile
+          path: .
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
           bazel mod deps --lockfile_mode=error
@@ -631,12 +635,11 @@ jobs:
           repository-cache: true
           external-cache: true
           cache-save: ${{ github.event_name != 'pull_request' }}
-      - name: Restore Bzlmod lockfile cache
-        id: bzlmod-lock-cache
-        uses: actions/cache@v6
+      - name: Download verified Bzlmod lockfile
+        uses: actions/download-artifact@v8
         with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lock-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '.bazelversion', 'requirements/runtime.toml', 'tools/bazel/**', 'third_party/avr_pigweed_port/**') }}
+          name: bzlmod-lockfile
+          path: .
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
           bazel mod deps --lockfile_mode=error
@@ -709,12 +712,11 @@ jobs:
           repository-cache: true
           external-cache: true
           cache-save: ${{ github.event_name != 'pull_request' }}
-      - name: Restore Bzlmod lockfile cache
-        id: bzlmod-lock-cache
-        uses: actions/cache@v6
+      - name: Download verified Bzlmod lockfile
+        uses: actions/download-artifact@v8
         with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lock-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '.bazelversion', 'requirements/runtime.toml', 'tools/bazel/**', 'third_party/avr_pigweed_port/**') }}
+          name: bzlmod-lockfile
+          path: .
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
           bazel mod deps --lockfile_mode=error
@@ -1225,12 +1227,11 @@ jobs:
           repository-cache: true
           external-cache: true
           cache-save: ${{ github.event_name != 'pull_request' }}
-      - name: Restore Bzlmod lockfile cache
-        id: bzlmod-lock-cache
-        uses: actions/cache@v6
+      - name: Download verified Bzlmod lockfile
+        uses: actions/download-artifact@v8
         with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lock-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '.bazelversion', 'requirements/runtime.toml', 'tools/bazel/**', 'third_party/avr_pigweed_port/**') }}
+          name: bzlmod-lockfile
+          path: .
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
           bazel mod deps --lockfile_mode=error

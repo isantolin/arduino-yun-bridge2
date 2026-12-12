@@ -1377,8 +1377,7 @@ jobs:
 
       - name: Generate Coverage Summary
         run: |
-          python -m pip install --upgrade pip setuptools
-          python -m pip install -r requirements/runtime.txt coverage
+          python -m pip install -r requirements/runtime.txt -r requirements/ci-coverage.txt
           echo "## 📊 Test & Coverage Summary" >> "$GITHUB_STEP_SUMMARY"
           if [ -f coverage/python/.coverage ]; then
             echo "### 🐍 Python Coverage (coverage.py native)" >> "$GITHUB_STEP_SUMMARY"

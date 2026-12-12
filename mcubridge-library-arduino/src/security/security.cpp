@@ -20,6 +20,8 @@
 #include <algorithm>
 #include <array>
 #include <pw_assert/assert.h>
+#include <pw_bytes/span.h>
+#include <pw_crypto/sha256.h>
 #include <pw_span/span.h>
 #if defined(__xtensa__)
 #pragma GCC diagnostic push
@@ -30,7 +32,6 @@
 #include <wolfssl/wolfcrypt/hmac.h>
 #include <wolfssl/wolfcrypt/kdf.h>
 #include <wolfssl/wolfcrypt/misc.h>
-#include <wolfssl/wolfcrypt/sha256.h>
 #if defined(__xtensa__)
 #pragma GCC diagnostic pop
 #endif
@@ -479,13 +480,12 @@ static constexpr std::array<uint8_t, RPC_AEAD_TAG_SIZE> kat_aead_tag PROGMEM = {
   const auto sha_msg = copy_progmem(kat_sha256_msg);
   const auto sha_expected = copy_progmem(kat_sha256_expected);
   std::array<uint8_t, RPC_SHA256_DIGEST_SIZE> digest = {};
-  wc_Sha256 sha;
-  wc_InitSha256(&sha);
-  wc_Sha256Update(&sha, sha_msg.data(), static_cast<word32>(sha_msg.size()));
-  wc_Sha256Final(&sha, digest.data());
-  wc_Sha256Free(&sha);
-  const bool ok =
+  const auto hash_status = pw::crypto::sha256::Hash(
+      pw::as_bytes(pw::span<const uint8_t>(sha_msg.data(), sha_msg.size())),
+      pw::as_writable_bytes(pw::span<uint8_t>(digest)));
+  const bool digest_matches =
       std::equal(digest.begin(), digest.end(), sha_expected.begin());
+  const bool ok = combine_ok(hash_status.ok(), digest_matches);
   secure_zero(pw::span<uint8_t>(digest));
   return ok;
 }

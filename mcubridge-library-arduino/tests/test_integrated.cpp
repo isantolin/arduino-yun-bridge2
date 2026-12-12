@@ -1,6 +1,7 @@
 #define BRIDGE_ENABLE_TEST_INTERFACE 1
 
 #include <array>
+#include <pw_stream/memory_stream.h>
 
 #include "Bridge.h"
 #include "BridgeTestInterface.h"
@@ -48,6 +49,40 @@ TEST(Integrated, BridgeCore) {
 
   accessor.feedHdlcBytes(pw::span<const uint8_t>(frame_buf.data(), frame_len));
   EXPECT_TRUE(Bridge.isSynchronized());
+}
+
+TEST(Integrated, TransferClientReadStartsAndCancelsOnSharedThread) {
+  g_test_stream.clear();
+  reset_bridge_core(Bridge, g_test_stream, 0, "");
+  auto& accessor = bridge::test::TestAccessor::create(Bridge);
+  accessor.setSynchronized();
+
+  std::array<pw::ByteSpan::element_type, 32> output_bytes{};
+  pw::stream::MemoryWriter output(
+      pw::ByteSpan(output_bytes.data(), output_bytes.size()));
+  bool completion_called = false;
+  pw::Status completion_status = pw::Status::Internal();
+
+  // Gateway resource 1 is its in-memory transfer buffer. The fake host stream
+  // has no remote peer, so cancel after the initial request is polled. This
+  // exercises the real Client::Read lifecycle without adding a thread or
+  // leaving a retry running after the test.
+  auto transfer = Bridge.transferClient().Read(
+      1U, output, [&completion_called, &completion_status](pw::Status status) {
+        completion_status = status;
+        completion_called = true;
+      });
+  ASSERT_TRUE(transfer.ok());
+
+  Bridge.process();
+  EXPECT_GT(g_test_stream.tx_buf.len, 0U);
+  transfer.value().Cancel();
+  for (size_t poll = 0; poll < 4U && !completion_called; ++poll) {
+    Bridge.process();
+  }
+
+  EXPECT_TRUE(completion_called);
+  EXPECT_EQ(completion_status, pw::Status::Cancelled());
 }
 
 TEST(Integrated, Components) {

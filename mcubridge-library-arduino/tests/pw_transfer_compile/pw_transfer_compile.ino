@@ -12,7 +12,8 @@
 namespace {
 
 constexpr uint32_t kLocalResourceId = 0x1001;
-constexpr uint32_t kRemoteResourceId = 0x1002;
+// Gateway resource 1 is its bounded in-memory transfer resource.
+constexpr uint32_t kRemoteResourceId = 1U;
 
 std::array<pw::ByteSpan::element_type, 32> resource_bytes{};
 pw::stream::MemoryReader resource_reader{
@@ -26,9 +27,10 @@ pw::stream::MemoryWriter client_output{
 
 void OnClientReadComplete(pw::Status status) { (void)status; }
 
-// Retain a real upstream Client::Read call in this compile-only sketch. It is
-// not started during normal execution because Bridge's one Thread<1, 1> may
-// serve or initiate a transfer at a time, never both concurrently.
+// Retain the public Client::Read call as a firmware compile gate. This
+// compile-only sketch has no live Gateway peer; the host integration suite
+// separately starts and cancels a real read on Bridge's shared cooperative
+// Thread<1, 1>.
 void StartRemoteRead() {
   auto result = Bridge.transferClient().Read(kRemoteResourceId, client_output,
                                              OnClientReadComplete);

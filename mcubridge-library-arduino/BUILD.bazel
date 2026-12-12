@@ -88,6 +88,19 @@ cc_library(
     includes = ["wolfssl_cfg"],
 )
 
+# Pigweed's SHA-256 facade uses wolfCrypt's existing context and implementation.
+# The header supplies the facade's NativeSha256Context for this selected backend.
+cc_library(
+    name = "pw_crypto_wolfcrypt_backend",
+    srcs = ["src/security/pw_crypto_wolfcrypt_backend.cpp"],
+    hdrs = ["src/pw_crypto/sha256_backend.h"],
+    strip_include_prefix = "src",
+    deps = [
+        "@pigweed//pw_crypto:sha256.facade",
+        "@wolfssl//:wolfssl",
+    ],
+)
+
 # Re-export the Port-owned board header through a generated local C++ header
 # so Bazel propagates its include directory to every sandboxed source compile.
 genrule(
@@ -184,6 +197,7 @@ cc_library(
         "@pigweed//pw_containers:intrusive_forward_list",
         "@pigweed//pw_containers:vector",
         "@pigweed//pw_function",
+        "@pigweed//pw_crypto:sha256",
         "@pigweed//pw_hdlc",
         "@pigweed//pw_hdlc:rpc_channel_output",
         "@pigweed//pw_log",

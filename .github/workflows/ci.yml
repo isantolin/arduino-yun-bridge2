@@ -36,7 +36,9 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: requirements/runtime.toml
+          cache-dependency-path: |
+            requirements/runtime.toml
+            requirements/ci-manifest-tools.txt
       - name: Install dependency manifest tooling
         run: python -m pip install -r requirements/ci-manifest-tools.txt
       - name: Generate and validate runtime dependency lockfile

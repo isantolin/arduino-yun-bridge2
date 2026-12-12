@@ -66,6 +66,7 @@ cc_library(
         "ARDUINO_SAMD_ZERO",
         "__SAMD21G18A__",
         "F_CPU=48000000L",
+        "USBCON",
         "USB_VID=0x2341",
         "USB_PID=0x804d",
     ],

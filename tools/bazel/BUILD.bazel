@@ -1,4 +1,4 @@
-load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 
 # Minimal bootable SAMD21G18A image: validates the real ARM linker path,
 # vector-table placement, data/BSS symbols, and bootloader-reserved flash.

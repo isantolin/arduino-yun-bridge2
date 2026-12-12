@@ -29,6 +29,12 @@ config_setting(
 cc_library(
     name = "samd21_hal_backend_compile",
     srcs = ["src/hal/platform.cpp"],
+    hdrs = [
+        "src/config/bridge_config.h",
+        "src/hal/hal.h",
+        "src/hal/hal_internal.h",
+        "src/security/security.h",
+    ],
     copts = [
         "-mcpu=cortex-m0plus",
         "-mthumb",

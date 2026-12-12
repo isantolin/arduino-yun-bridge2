@@ -410,8 +410,8 @@ def update_tox_dev_deps(
         updated_section = section
         if updated_section.startswith("[testenv]"):
             updated_section = re.sub(
-                r"(?ms)^deps\s*=.*?(?=^\[|\Z)",
-                "deps =\n    -r requirements/runtime.txt\n    -r requirements/dev.txt\n",
+                r"(?ms)^deps\s*=[^\n]*(?:\n[ \t]+[^\n]*)*",
+                "deps =\n    -r requirements/runtime.txt\n    -r requirements/dev.txt",
                 updated_section,
                 count=1,
             )
@@ -862,7 +862,7 @@ def check_external_versions(
         (
             "arduino-cli (install_arduino_cli.sh)",
             root / "tools" / "ci" / "install_arduino_cli.sh",
-            r'^readonly VERSION="([^"]+)"',
+            r'^(?:readonly\s+)?VERSION="([^"]+)"',
             "arduino/arduino-cli",
         ),
         (

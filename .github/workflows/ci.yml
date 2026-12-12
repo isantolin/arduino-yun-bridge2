@@ -70,8 +70,7 @@ jobs:
           cache-save: ${{ github.event_name != 'pull_request' }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
+          bazel mod deps --lockfile_mode=error
           mkdir -p build
           bazel mod graph --output=json > build/bzlmod-graph.json
           python tools/audit/sync_runtime_deps.py --check --check-latest --strict-external --bzlmod-graph build/bzlmod-graph.json
@@ -205,8 +204,7 @@ jobs:
           cache-save: ${{ github.event_name != 'pull_request' }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
+          bazel mod deps --lockfile_mode=error
       - name: Download canonical generated protocol sources
         uses: actions/download-artifact@v8
         with:
@@ -330,8 +328,7 @@ jobs:
           cache-save: ${{ github.event_name != 'pull_request' }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
+          bazel mod deps --lockfile_mode=error
       - name: Compile and link Bridge firmware with the canonical port-owned toolchain
         run: >-
           bazel build --verbose_failures --config=esp32s3_target
@@ -404,8 +401,7 @@ jobs:
           cache-save: ${{ github.event_name != 'pull_request' }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
+          bazel mod deps --lockfile_mode=error
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -518,8 +514,7 @@ jobs:
           cache-save: ${{ github.event_name != 'pull_request' }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
+          bazel mod deps --lockfile_mode=error
       - name: Compile upstream Pigweed portable APIs for ARMv6-M
         run: |
           set -euo pipefail
@@ -563,8 +558,7 @@ jobs:
           cache-save: ${{ github.event_name != 'pull_request' }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
+          bazel mod deps --lockfile_mode=error
       - uses: ./.github/actions/setup-ccache
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
@@ -584,6 +578,8 @@ jobs:
         run: |
           bazel build --config=arduino_host \
             @pigweed//pw_transfer:pw_transfer_avr
+      - name: Compile Nanopb protocol probe
+        run: bazel build //tools/protocol:protocol_nanopb_compile_probe
       - name: Run Hermetic Bazel Python & Protocol Tests
         run: |
           bazel test --test_output=errors \
@@ -636,8 +632,7 @@ jobs:
           cache-save: ${{ github.event_name != 'pull_request' }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
+          bazel mod deps --lockfile_mode=error
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -1147,8 +1142,7 @@ jobs:
           cache-save: ${{ github.event_name != 'pull_request' }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
+          bazel mod deps --lockfile_mode=error
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:

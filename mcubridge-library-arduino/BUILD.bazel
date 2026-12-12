@@ -522,3 +522,40 @@ pw_cc_test(
        "@pigweed//pw_unit_test",
     ],
 )
+
+genrule(
+    name = "arduino_library_bundle",
+    srcs = [
+        "library.properties",
+        "@avr_pigweed_port//:arduino_library_export",
+    ] + glob([
+        "src/**",
+        "examples/**",
+    ]),
+    outs = ["arduino_library_bundle.tar.gz"],
+    cmd = """
+set -euo pipefail
+stage=$$(mktemp -d)
+trap 'rm -rf "$$stage"' EXIT
+export_dir="$(location @avr_pigweed_port//:arduino_library_export)"
+lib_root="$$(dirname "$(location library.properties)")"
+cp -RL "$$export_dir/PigweedAVR" "$$stage/PigweedAVR"
+cp -RL "$$export_dir/Nanopb" "$$stage/Nanopb"
+mkdir -p "$$stage/McuBridge"
+cp -L "$$lib_root/library.properties" "$$stage/McuBridge/"
+cp -RL "$$lib_root/src" "$$stage/McuBridge/"
+cp -RL "$$lib_root/examples" "$$stage/McuBridge/"
+tar -czf "$@" -C "$$stage" McuBridge PigweedAVR Nanopb
+""",
+)
+
+test_suite(
+    name = "host_tests",
+    tests = [
+        ":test_bridge_core",
+        ":test_hal_weak_defaults",
+    ] + [
+        ":{}".format(suite)
+        for suite in HOST_TEST_SUITES
+    ],
+)

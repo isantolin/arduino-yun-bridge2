@@ -244,17 +244,15 @@ jobs:
           bazel build --strategy=CppLink=local --sandbox_debug --verbose_failures --config=avr
           //mcubridge-library-arduino:avr_examples
           //mcubridge-library-arduino:pw_transfer_compile_probe
+          //mcubridge-library-arduino:arduino_library_bundle
           @avr_pigweed_port//:avr_stdlib_probe_mega2560
-          @avr_pigweed_port//:arduino_library_export
       - name: Stage standalone Arduino library export
         run: |
           set -euo pipefail
-          export_dir="$(bazel cquery --config=avr --output=files @avr_pigweed_port//:arduino_library_export | head -n 1)"
-          test -d "$export_dir/PigweedAVR"
-          test -d "$export_dir/Nanopb"
+          bundle="$(bazel cquery --config=avr --output=files //mcubridge-library-arduino:arduino_library_bundle | head -n 1)"
+          test -s "$bundle"
           mkdir -p build/arduino-library-export
-          cp -a "$export_dir/PigweedAVR" build/arduino-library-export/PigweedAVR
-          cp -a "$export_dir/Nanopb" build/arduino-library-export/Nanopb
+          cp "$bundle" build/arduino-library-export/arduino_library_bundle.tar.gz
       - name: Upload standalone Arduino library export
         uses: actions/upload-artifact@v7
         with:
@@ -301,6 +299,15 @@ jobs:
           --skip-build
           --examples
           --examples-dir arduino-logs/bazel/arduino-avr-mega
+      - name: Export hermetic Bloaty binary for firmware profiling
+        run: |
+          set -euo pipefail
+          bazel build @bloaty_linux_amd64//:bin/bloaty
+          bloaty_bin="$(bazel cquery --output=files @bloaty_linux_amd64//:bin/bloaty | head -n 1)"
+          mkdir -p arduino-logs/bazel/bin
+          cp "$bloaty_bin" arduino-logs/bazel/bin/bloaty
+          chmod 0755 arduino-logs/bazel/bin/bloaty
+          arduino-logs/bazel/bin/bloaty --version
       - name: Upload Bazel AVR firmware reports
         uses: actions/upload-artifact@v7
         with:
@@ -438,10 +445,9 @@ jobs:
           name: arduino-library-export
           path: build/arduino-library-export
       - name: Verify standalone PigweedAVR and McuBridge Arduino library export
-        env:
-          ARDUINO_LIBRARY_EXPORT_DIR: ${{ github.workspace }}/build/arduino-library-export
         run: |
-          bash mcubridge-library-arduino/tools/install.sh "$HOME/Arduino/libraries"
+          mkdir -p "$HOME/Arduino/libraries"
+          tar -xzf build/arduino-library-export/arduino_library_bundle.tar.gz -C "$HOME/Arduino/libraries"
           for req in \
             "$HOME/Arduino/libraries/Nanopb/src/pb.h" \
             "$HOME/Arduino/libraries/McuBridge/src/Bridge.h" \
@@ -481,22 +487,12 @@ jobs:
           python3 tools/ci/check_token_database.py \
             --bundled mcubridge/mcubridge/tokens.csv \
             --firmware arduino-logs/bazel/arduino-avr-mega/BridgeControl/tokens.csv
-      - name: Cache Bloaty (Pigweed pw_bloat)
-        if: always()
-        uses: actions/cache@v6
-        with:
-          path: ${{ github.workspace }}/bin/bloaty
-          key: bloaty-${{ runner.os }}-${{ hashFiles('tools/ci/install_bloaty.sh') }}
-      - name: Install Bloaty (Pigweed pw_bloat)
-        if: always()
-        run: |
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_bloaty.sh
-          echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
-          export PATH="$GITHUB_WORKSPACE/bin:$PATH"
       - name: Profile Memory Usage
         if: always()
         run: |
           mkdir -p arduino-logs
+          chmod 0755 "$GITHUB_WORKSPACE/arduino-logs/bazel/bin/bloaty"
+          export PATH="$GITHUB_WORKSPACE/arduino-logs/bazel/bin:$PATH"
           tox -e arduino-profile -- arduino-logs/bazel/arduino-avr-mega --output arduino-logs/symbol_profile.md
           tox -e arduino-profile -- arduino-logs/bazel/arduino-avr-mega/BridgeControl --output arduino-logs/bazel_mega2560_bridge_profile.md
           if ! grep -q "Pigweed Size Report (pw_bloat)" arduino-logs/bazel_mega2560_bridge_profile.md; then

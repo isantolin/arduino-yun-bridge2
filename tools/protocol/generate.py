@@ -951,9 +951,6 @@ def main(
         raise typer.BadParameter("--spec is required unless --bundle-dir is provided")
 
     args = GenerationArgs(spec=spec_file, cpp=cpp, py=py, py_client=py_client)
-    install_sh = REPO_ROOT / "mcubridge-library-arduino" / "tools" / "install.sh"
-    if install_sh.is_file():
-        install_sh.chmod(0o755)
     gen = JinjaGenerator()
 
     proto_path = _resolve_proto_path(args.spec)

@@ -99,7 +99,7 @@ grep -Fq 'PB_CONVERT_DOUBLE_FLOAT 1' "${PORT_ROOT}/tools/export_arduino_library.
   exit 1
 }
 if grep -R -n -E 'nanopb_c|nanopb_core|NANOPB_CORE_FILES|NANOPB_VERSION|install_nanopb_core' \
-  "${MODULE}" "${BRIDGE_BUILD}" "${ROOT_DIR}/mcubridge-library-arduino/tools/install.sh" \
+  "${MODULE}" "${BRIDGE_BUILD}" \
   "${ROOT_DIR}/requirements/runtime.toml" "${ROOT_DIR}/tools/audit/sync_runtime_deps.py"; then
   echo "ERROR: a second Bridge-local Nanopb runtime remains." >&2
   exit 1
@@ -280,8 +280,7 @@ if grep -n -E 'ETL|etl|Embedded_Template_Library|@etl' \
     "${ROOT_DIR}/MODULE.bazel" \
     "${ROOT_DIR}/mcubridge-library-arduino/BUILD.bazel" \
     "${ROOT_DIR}/mcubridge-library-arduino/library.properties" \
-    "${ROOT_DIR}/tools/ci/run_clang_tidy.sh" \
-    "${ROOT_DIR}/mcubridge-library-arduino/tools/install.sh" \
+    "${ROOT_DIR}/tools/ci/run_clang_tidy.py" \
     "${ROOT_DIR}/tools/protocol/templates/rpc_protocol.h.j2" \
     "${ROOT_DIR}/tools/arduino_stub/BUILD.bazel" \
     "${ROOT_DIR}/requirements/runtime.toml" \

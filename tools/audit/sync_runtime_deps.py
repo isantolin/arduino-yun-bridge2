@@ -33,7 +33,6 @@ PYPROJECT_PATH = ROOT / "pyproject.toml"
 MAKEFILE_PATH = ROOT / "mcubridge" / "Makefile"
 FEEDS_DIR = ROOT / "feeds"
 TOX_PATH = ROOT / "tox.ini"
-ARDUINO_INSTALL_SCRIPT_PATH = ROOT / "mcubridge-library-arduino" / "tools" / "install.sh"
 
 VERSION_TARGETS: tuple[tuple[str, str, str, int], ...] = (
     ("pyproject.toml", r'version\s*=\s*"[^"]+"', 'version = "{version}"', 1),
@@ -46,8 +45,6 @@ VERSION_TARGETS: tuple[tuple[str, str, str, int], ...] = (
 
 BLOCK_START = "# AUTO-GENERATED RUNTIME DEPENDS BEGIN"
 BLOCK_END = "# AUTO-GENERATED RUNTIME DEPENDS END"
-CPP_BLOCK_START = "# --- [AUTO-GENERATED C++ DEPENDENCIES BEGIN] ---"
-CPP_BLOCK_END = "# --- [AUTO-GENERATED C++ DEPENDENCIES END] ---"
 
 BCR_IGNORED_MODULES = {"pigweed", "avr_pigweed_port", "avr_libstdcpp"}
 # Pigweed 247492d08e49 pins its Python plugin runtime to protobuf 7.36.2.
@@ -307,42 +304,6 @@ def _update_makefile(
 
 def update_makefile(deps: Sequence[DepEntry], *, dry_run: bool = False) -> bool:
     return _update_makefile(MAKEFILE_PATH, deps, edge_only=True, dry_run=dry_run)
-
-
-def update_cpp_install_script(cpp_deps: Sequence[_CppDepEntry], *, dry_run: bool = False) -> bool:
-    """Synchronize C++ dependency versions into Arduino install.sh script."""
-    if not ARDUINO_INSTALL_SCRIPT_PATH.exists():
-        return False
-    content = ARDUINO_INSTALL_SCRIPT_PATH.read_text(encoding="utf-8")
-    if CPP_BLOCK_START not in content or CPP_BLOCK_END not in content:
-        return False
-
-    var_map = {
-        "wolfssl": "WOLFSSL_VERSION",
-        "flashstorage_samd": "FLASH_STORAGE_VERSION",
-    }
-    # Archives downloaded as release zips must carry a pinned digest.
-    sha_map = {
-        "wolfssl": "WOLFSSL_SHA256",
-        "flashstorage_samd": "FLASH_STORAGE_SHA256",
-    }
-    lines: list[str] = []
-    for dep in cpp_deps:
-        var_name = var_map.get(dep["name"])
-        if not var_name:
-            continue
-        val = f"{dep['ref_type']}/{dep['version']}" if dep["ref_type"] == "heads" else dep["version"]
-        lines.append(f'{var_name}="{val}"')
-        if dep["name"] in sha_map:
-            if not dep["sha256"]:
-                raise ManifestError(f"{dep['name']} must have a pinned SHA-256 archive digest")
-            lines.append(f'{sha_map[dep["name"]]}="{dep["sha256"]}"')
-
-    new_content = _replace_marked_block(content, CPP_BLOCK_START, CPP_BLOCK_END, "\n".join(lines))
-    changed = _write_if_changed(ARDUINO_INSTALL_SCRIPT_PATH, new_content, dry_run=dry_run)
-    if not dry_run:
-        ARDUINO_INSTALL_SCRIPT_PATH.chmod(0o755)
-    return changed
 
 
 def write_dev_requirements(
@@ -1119,7 +1080,6 @@ def main(
             ),
             FEEDS_DIR,
         ),
-        (update_cpp_install_script(cpp_deps, dry_run=no_write), ARDUINO_INSTALL_SCRIPT_PATH),
         (
             update_toolchain_files(ROOT, MANIFEST_PATH, dry_run=no_write),
             ROOT / "requirements" / "runtime.toml",

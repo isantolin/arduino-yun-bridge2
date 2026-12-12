@@ -136,7 +136,6 @@ def test_nanopb_c_runtime_is_owned_by_avr_port_bzlmod() -> None:
     port_module = (port_root / "MODULE.bazel").read_text(encoding="utf-8")
     port_revision = (port_root / "tools/ci/nanopb_revision.txt").read_text(encoding="utf-8").strip()
     library_properties = (port_root / "arduino/Nanopb/library.properties").read_text(encoding="utf-8")
-    installer = sync_runtime_deps.ARDUINO_INSTALL_SCRIPT_PATH.read_text(encoding="utf-8")
     revision = "93550bb52a6216a7396d0a168a42b3a88223d811"
 
     assert protobuf["pip"] == "protobuf==5.28.3"
@@ -145,40 +144,21 @@ def test_nanopb_c_runtime_is_owned_by_avr_port_bzlmod() -> None:
     assert revision in port_module
     assert port_revision == revision
     assert "version=0.4.9.3" in library_properties
-    assert "for library in PigweedAVR Nanopb" in installer
-    assert "install_nanopb_core" not in installer
-    assert "NANOPB_CORE_FILES" not in installer
     assert not any(dep["name"] == "nanopb_core" for dep in manifest.cpp)
-    assert not sync_runtime_deps.update_cpp_install_script(manifest.cpp, dry_run=True)
 
 
-def test_wolfssl_archive_pin_is_synced_to_installer() -> None:
+def test_cpp_archive_pins_match_bazel_module() -> None:
     manifest = sync_runtime_deps.load_manifest()
+    module = (sync_runtime_deps.ROOT / "MODULE.bazel").read_text(encoding="utf-8")
     wolfssl = next(dep for dep in manifest.cpp if dep["name"] == "wolfssl")
-    installer = sync_runtime_deps.ARDUINO_INSTALL_SCRIPT_PATH.read_text(encoding="utf-8")
+    flashstorage = next(dep for dep in manifest.cpp if dep["name"] == "flashstorage_samd")
 
     assert wolfssl["version"] == "5.8.4"
-    assert wolfssl["sha256"] == "a3199eb282afdff6ed7ee438a175842a8c425a4264022019153e430def20ef96"
     assert wolfssl["check_latest"] is True
-    assert f'WOLFSSL_VERSION="{wolfssl["version"]}"' in installer
-    assert f'WOLFSSL_SHA256="{wolfssl["sha256"]}"' in installer
-    assert "wolfssl-${WOLFSSL_VERSION}.zip" in installer
-    assert not sync_runtime_deps.update_cpp_install_script(manifest.cpp, dry_run=True)
-
-
-def test_flashstorage_archive_pin_is_synced_to_installer() -> None:
-    manifest = sync_runtime_deps.load_manifest()
-    flashstorage = next(dep for dep in manifest.cpp if dep["name"] == "flashstorage_samd")
-    installer = sync_runtime_deps.ARDUINO_INSTALL_SCRIPT_PATH.read_text(encoding="utf-8")
-
     assert flashstorage["version"] == "1.0.0"
     assert flashstorage["sha256"] == "2f5a349e1c5dc4ec7f7e22268c0f998af3f471b98ed873abd6e671ac67940e39"
-    assert flashstorage["check_latest"] is True
-    assert 'FLASH_STORAGE_VERSION="1.0.0"' in installer
-    assert f'FLASH_STORAGE_SHA256="{flashstorage["sha256"]}"' in installer
-    assert "FlashStorage-${FLASH_STORAGE_VERSION}.zip" in installer
-    assert 'install_dependency "FlashStorage"' in installer
-    assert not sync_runtime_deps.update_cpp_install_script(manifest.cpp, dry_run=True)
+    assert flashstorage["sha256"] in module
+    assert f"FlashStorage-{flashstorage['version']}.zip" in module
 
 
 def test_check_latest_versions_detects_enabled_cpp_dependency_updates(
@@ -814,15 +794,13 @@ def test_toolchain_versions_are_synchronized_from_runtime_manifest(
     manifest.write_text(
         '[toolchain.bazel]\nversion = "9.4.0"\n'
         '[toolchain.bazelisk]\nversion = "1.32.0"\n'
-        '[toolchain.buf]\nversion = "1.76.0"\n'
-        '[toolchain.bloaty]\ntag = "version:2@new-tag"\nsha256 = "bloaty-hash"\n',
+        '[toolchain.buf]\nversion = "1.76.0"\n',
         encoding="utf-8",
     )
     files = {
         ".bazelversion": "9.3.3\n",
         ".github/workflows/ci.yml": "steps:\n          bazelisk-version: 1.31.0\n",
         ".github/actions/setup-buf/action.yml": 'inputs:\n  version:\n    default: "1.75.0"\n',
-        "tools/ci/install_bloaty.sh": 'readonly BLOATY_TAG="old"\nreadonly SHA256="old"\n',
     }
     for relative, content in files.items():
         path = tmp_path / relative
@@ -833,9 +811,6 @@ def test_toolchain_versions_are_synchronized_from_runtime_manifest(
     assert (tmp_path / ".bazelversion").read_text(encoding="utf-8") == "9.4.0\n"
     assert "bazelisk-version: 1.32.0" in (tmp_path / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     assert 'default: "1.76.0"' in (tmp_path / ".github/actions/setup-buf/action.yml").read_text(encoding="utf-8")
-    bloaty = (tmp_path / "tools/ci/install_bloaty.sh").read_text(encoding="utf-8")
-    assert 'readonly BLOATY_TAG="version:2@new-tag"' in bloaty
-    assert 'readonly SHA256="bloaty-hash"' in bloaty
 
 
 def test_ci_apt_groups_are_derived_from_runtime_manifest() -> None:

@@ -31,14 +31,6 @@ def update_toolchain_files(root: Path, manifest_path: Path, *, dry_run: bool = F
             None,
             {"    default: ": '    default: "' + get("buf", "version") + '"'},
         ),
-        (
-            root / "tools/ci/install_bloaty.sh",
-            None,
-            {
-                "readonly BLOATY_TAG=": ('readonly BLOATY_TAG="' + get("bloaty", "tag") + '"'),
-                "readonly SHA256=": ('readonly SHA256="' + get("bloaty", "sha256") + '"'),
-            },
-        ),
     ]
 
     workflow_dir = root / ".github" / "workflows"

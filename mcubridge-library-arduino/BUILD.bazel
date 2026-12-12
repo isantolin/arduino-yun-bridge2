@@ -95,12 +95,13 @@ HOST_DEFINES = [
     "BRIDGE_ENABLE_SPI=1",
 ]
 
-# Identical AVR-port targets shared by every supported Bridge configuration.
-AVR_PORT_COMMON_SRCS = [
+# Arduino API adapters currently hosted by avr_pigweed_port.
+# They are consumed only by Host, AVR and ESP32; SAMD21 must never select them.
+ARDUINO_ADAPTER_SRCS = [
     "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr_sources",
     "@avr_pigweed_port//pw_spi_avr:pw_spi_avr_sources",
 ]
-AVR_PORT_COMMON_DEPS = [
+ARDUINO_ADAPTER_DEPS = [
     "@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr",
     "@avr_pigweed_port//pw_analog_avr:pw_analog_avr",
     "@avr_pigweed_port//pw_spi_avr:pw_spi_avr",
@@ -175,7 +176,12 @@ cc_library(
         "src/services/Mailbox.cpp",
         "src/services/Process.cpp",
         "src/services/SPIService.cpp",
-    ] + AVR_PORT_COMMON_SRCS + select({
+    ] + select({
+        ":host_target": ARDUINO_ADAPTER_SRCS,
+        ":avr_target": ARDUINO_ADAPTER_SRCS,
+        ":esp32s3_target": ARDUINO_ADAPTER_SRCS,
+        "//conditions:default": [],
+    }) + select({
         ":avr_target": [
             "@avr_pigweed_port//pw_platform_avr:pw_platform_avr_sources",
         ],
@@ -236,9 +242,9 @@ cc_library(
         "@pigweed//pw_string:util",
         "@pigweed//pw_tokenizer",
     ] + select({
-        ":host_target": AVR_PORT_COMMON_DEPS,
-        ":avr_target": AVR_PORT_COMMON_DEPS,
-        ":esp32s3_target": AVR_PORT_COMMON_DEPS,
+        ":host_target": ARDUINO_ADAPTER_DEPS,
+        ":avr_target": ARDUINO_ADAPTER_DEPS,
+        ":esp32s3_target": ARDUINO_ADAPTER_DEPS,
         "//conditions:default": [],
     }) + select({
         ":samd21_target": [],

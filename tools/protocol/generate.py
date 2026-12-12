@@ -52,12 +52,26 @@ if MISSING_DEPS:
     sys.exit(1)
 
 
+def _summarize_aquery_outputs(stdout: str, *, max_lines: int = 40) -> str:
+    """Return a bounded diagnostic snippet from Bazel aquery text output."""
+    output_lines = [line.strip() for line in stdout.splitlines() if line.lstrip().startswith("Outputs:")]
+    if not output_lines:
+        lines = stdout.splitlines()
+        if len(lines) <= max_lines:
+            return stdout.strip()
+        return "\n".join([*lines[:max_lines], f"... ({len(lines) - max_lines} more lines omitted)"])
+    if len(output_lines) <= max_lines:
+        return "\n".join(output_lines)
+    return "\n".join([*output_lines[:max_lines], f"... ({len(output_lines) - max_lines} more output lines omitted)"])
+
+
 def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
     """Build Pigweed/Python proto targets and stage their generated outputs."""
     labels = (
         "//tools/protocol:config_schema_nanopb",
         "//tools/protocol:mcu_wire_nanopb",
         "//tools/protocol:mcu_wire_nanopb_rpc",
+        "//tools/protocol:protocol_nanopb_compile_probe",
         "//tools/protocol:protocol_py_proto",
     )
     subprocess.run(
@@ -66,13 +80,18 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
         cwd=repo_root,
     )
 
+    aquery_expr = (
+        'filter("^//tools/protocol:", '
+        "deps(//tools/protocol:config_schema_nanopb, 2) union "
+        "deps(//tools/protocol:mcu_wire_nanopb_rpc, 2))"
+    )
     query = subprocess.run(
         [
             "bazel",
             "aquery",
             "--include_aspects",
             "--output=text",
-            "deps(//tools/protocol:config_schema_nanopb) union deps(//tools/protocol:mcu_wire_nanopb_rpc)",
+            aquery_expr,
         ],
         check=False,
         capture_output=True,
@@ -80,11 +99,10 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
         cwd=repo_root,
     )
     if query.returncode:
+        stderr_tail = "\n".join(query.stderr.splitlines()[-40:])
         raise RuntimeError(
-            "Bazel failed to inspect Nanopb aspect actions "
-            f"(exit {query.returncode}).\n"
-            f"stdout:\n{query.stdout}\n"
-            f"stderr:\n{query.stderr}"
+            f"Bazel failed to inspect Nanopb aspect actions (exit {query.returncode}).\n"
+            f"stderr (tail):\n{stderr_tail}"
         )
     nanopb_names = {
         "config_schema.pb.h",
@@ -122,7 +140,9 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
                 source = bazel_bin.joinpath(*path.parts[3:])
             else:
                 continue
-            generated_cpp[path.name] = source
+            existing = generated_cpp.get(path.name)
+            if existing is None or (source.is_file() and not existing.is_file()):
+                generated_cpp[path.name] = source
     generated_python = {
         name: bazel_bin / "tools" / "protocol" / "py_proto" / name
         for name in (
@@ -148,10 +168,11 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
     missing = sorted(required - generated.keys())
     missing.extend(str(path) for path in generated.values() if not path.is_file())
     if missing:
+        summary = _summarize_aquery_outputs(query.stdout)
         raise FileNotFoundError(
             "Bazel protocol generation did not produce required artifacts: "
             + ", ".join(missing)
-            + f"\nNanopb aquery action outputs:\n{query.stdout}"
+            + f"\nNanopb aquery action outputs (summary):\n{summary}"
         )
 
     for name, source in generated.items():

@@ -491,6 +491,9 @@ rationale = "Pinned SDK host-Python build dependency required by OpenWrt package
 [toolchain.bazel]
 version = "9.3.3"
 
+[toolchain.bazelisk]
+version = "1.31.0"
+
 [toolchain.buf]
 version = "1.75.0"
 

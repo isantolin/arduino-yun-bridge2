@@ -5,7 +5,7 @@ import pytest
 from packaging.requirements import Requirement
 from typer.testing import CliRunner
 
-from tools.audit import render_requirements, sync_runtime_deps
+from tools.audit import render_requirements, sync_runtime_deps, sync_toolchains
 
 
 def test_write_requirements_dry_run_does_not_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -778,3 +778,40 @@ def testread_module_graph_versions_rejects_malformed_graph(tmp_path: Path) -> No
 
     with pytest.raises(sync_runtime_deps.ManifestError, match="Cannot read Bazel module graph"):
         sync_runtime_deps.read_module_graph_versions(graph)
+
+
+def test_toolchain_versions_are_synchronized_from_runtime_manifest(tmp_path: Path) -> None:
+    manifest = tmp_path / "requirements" / "runtime.toml"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(
+        '[toolchain.bazel]\nversion = "9.4.0"\n'
+        '[toolchain.buf]\nversion = "1.76.0"\n'
+        '[toolchain.arduino_cli]\nversion = "1.7.0"\nsha256 = "arduino-hash"\n'
+        '[toolchain.esp32_core]\nversion = "4.1.0"\n'
+        '[toolchain.bloaty]\ntag = "version:2@new-tag"\nsha256 = "bloaty-hash"\n',
+        encoding="utf-8",
+    )
+    files = {
+        ".bazelversion": "9.3.3\n",
+        ".github/actions/setup-buf/action.yml": 'inputs:\n  version:\n    default: "1.75.0"\n',
+        "tools/ci/install_arduino_cli.sh": 'readonly VERSION="1.6.0"\nreadonly SHA256="old"\n',
+        "tools/ci/install_espressif_core.sh": 'ESP32_CORE_VERSION="${ESP32_CORE_VERSION:-4.0.0}"\n',
+        "tools/ci/install_bloaty.sh": 'readonly BLOATY_TAG="old"\nreadonly SHA256="old"\n',
+    }
+    for relative, content in files.items():
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+    assert sync_toolchains.update_toolchain_files(tmp_path, manifest)
+    assert (tmp_path / ".bazelversion").read_text(encoding="utf-8") == "9.4.0\n"
+    assert 'default: "1.76.0"' in (tmp_path / ".github/actions/setup-buf/action.yml").read_text(encoding="utf-8")
+    arduino = (tmp_path / "tools/ci/install_arduino_cli.sh").read_text(encoding="utf-8")
+    assert 'readonly VERSION="1.7.0"' in arduino
+    assert 'readonly SHA256="arduino-hash"' in arduino
+    assert 'ESP32_CORE_VERSION="${ESP32_CORE_VERSION:-4.1.0}"' in (
+        tmp_path / "tools/ci/install_espressif_core.sh"
+    ).read_text(encoding="utf-8")
+    bloaty = (tmp_path / "tools/ci/install_bloaty.sh").read_text(encoding="utf-8")
+    assert 'readonly BLOATY_TAG="version:2@new-tag"' in bloaty
+    assert 'readonly SHA256="bloaty-hash"' in bloaty

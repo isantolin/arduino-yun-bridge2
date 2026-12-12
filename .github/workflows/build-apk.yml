@@ -125,7 +125,7 @@ jobs:
         run: |
           mkdir -p dl
           pip download --no-binary=:all: --no-deps -d dl -r requirements/runtime.txt
-          pip download --no-binary=:all: --no-deps -d dl "setuptools==84.2.1"
+          pip download --no-binary=:all: --no-deps -d dl -r requirements/dev.txt
 
       - name: Compile Packages
         run: |

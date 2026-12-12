@@ -897,7 +897,7 @@ jobs:
         uses: ./.github/actions/setup-arduino-environment
         with:
           cache-scope: samd
-          libraries: WiFiNINA
+          library-groups: wifinina
       - name: Install Renode
         uses: ./.github/actions/setup-renode
       - name: Download standalone Gateway binary

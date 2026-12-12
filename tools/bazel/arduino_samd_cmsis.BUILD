@@ -17,11 +17,13 @@ cc_library(
     name = "samd21g18a_cmsis",
     hdrs = glob([
         "bootloaders/mzero/Bootloader_D21/src/ASF/sam0/utils/cmsis/samd21/include/**/*.h",
+        "bootloaders/mzero/Bootloader_D21/src/ASF/sam0/utils/cmsis/samd21/source/*.h",
         "bootloaders/mzero/Bootloader_D21/src/ASF/thirdparty/CMSIS/Include/*.h",
     ]) + [":samd_compat_header"],
     includes = [
         "samd_compat_include",
         "bootloaders/mzero/Bootloader_D21/src/ASF/sam0/utils/cmsis/samd21/include",
+        "bootloaders/mzero/Bootloader_D21/src/ASF/sam0/utils/cmsis/samd21/source",
         "bootloaders/mzero/Bootloader_D21/src/ASF/thirdparty/CMSIS/Include",
     ],
     defines = ["__SAMD21G18A__"],
@@ -68,6 +70,7 @@ cc_library(
         "cores/arduino",
         "variants/arduino_zero",
         "bootloaders/mzero/Bootloader_D21/src/ASF/sam0/utils/cmsis/samd21/include",
+        "bootloaders/mzero/Bootloader_D21/src/ASF/sam0/utils/cmsis/samd21/source",
         "bootloaders/mzero/Bootloader_D21/src/ASF/thirdparty/CMSIS/Include",
     ],
     visibility = ["//visibility:public"],

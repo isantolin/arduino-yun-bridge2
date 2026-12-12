@@ -9,6 +9,7 @@ from tools.arduino_core_metadata import (
     metadata_from_properties,
     metadata_header,
     read_metadata_json,
+    resolve_core_metadata_from_core_dir,
     write_header,
     write_metadata_json,
 )
@@ -127,3 +128,17 @@ def test_metadata_resolves_transitive_macro_definitions(tmp_path: Path) -> None:
         i2c_sda=11,
         i2c_scl=12,
     )
+
+
+def test_metadata_resolves_directly_from_core_dir(tmp_path: Path) -> None:
+    _core_files(tmp_path)
+    (tmp_path / "boards.txt").write_text(
+        "mega.build.f_cpu=16000000L\n"
+        "mega.build.variant=mega\n"
+        "mega.menu.cpu.atmega2560=ATmega2560\n"
+        "mega.menu.cpu.atmega2560.build.mcu=atmega2560\n",
+        encoding="utf-8",
+    )
+
+    metadata = resolve_core_metadata_from_core_dir("arduino:avr:mega", tmp_path)
+    assert metadata == MEGA_METADATA

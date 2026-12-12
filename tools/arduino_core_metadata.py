@@ -156,6 +156,62 @@ def metadata_from_properties(fqbn: str, output: str) -> ArduinoCoreMetadata:
     )
 
 
+def resolve_core_metadata_from_core_dir(fqbn: str, core_dir: Path) -> ArduinoCoreMetadata:
+    """Resolve board metadata directly from a pinned Arduino core directory without arduino-cli."""
+    fqbn_parts = fqbn.split(":")
+    if len(fqbn_parts) < 3 or not fqbn_parts[2]:
+        raise ValueError(f"Invalid Arduino FQBN: {fqbn!r}")
+    board_id = fqbn_parts[2]
+    selected_menus: dict[str, str] = {}
+    if len(fqbn_parts) >= 4 and fqbn_parts[3]:
+        for item in fqbn_parts[3].split(","):
+            menu_key, sep, menu_val = item.partition("=")
+            if sep and menu_key and menu_val:
+                selected_menus[menu_key.strip()] = menu_val.strip()
+
+    boards_txt = core_dir / "boards.txt"
+    if not boards_txt.is_file():
+        raise ValueError(f"Arduino core boards.txt not found: {boards_txt}")
+
+    board_prefix = f"{board_id}."
+    menu_prefix = f"{board_id}.menu."
+    raw_props: dict[str, str] = {}
+    default_menus: dict[str, str] = {}
+    for line in boards_txt.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        key, sep, value = stripped.partition("=")
+        if not sep or not key.startswith(board_prefix):
+            continue
+        raw_props[key] = value.strip()
+        if key.startswith(menu_prefix):
+            menu_rest = key.removeprefix(menu_prefix).split(".")
+            if len(menu_rest) == 2:
+                menu_name, option_name = menu_rest
+                default_menus.setdefault(menu_name, option_name)
+
+    props: dict[str, str] = {}
+    build_prefix = f"{board_id}.build."
+    for key, value in raw_props.items():
+        if key.startswith(build_prefix):
+            props[key.removeprefix(board_prefix)] = value
+
+    for menu_name, default_opt in default_menus.items():
+        chosen_opt = selected_menus.get(menu_name, default_opt)
+        opt_build_prefix = f"{board_id}.menu.{menu_name}.{chosen_opt}.build."
+        for key, value in raw_props.items():
+            if key.startswith(opt_build_prefix):
+                props["build." + key.removeprefix(opt_build_prefix)] = value
+
+    variant_name = props.get("build.variant", "")
+    if not variant_name:
+        raise ValueError(f"Board {board_id!r} in {boards_txt} omits build.variant")
+    props["build.variant.path"] = str(core_dir / "variants" / variant_name)
+    serialized = "\n".join(f"{k}={v}" for k, v in sorted(props.items()))
+    return metadata_from_properties(fqbn, serialized)
+
+
 def resolve_core_metadata(fqbn: str) -> ArduinoCoreMetadata:
     try:
         result = subprocess.run(
@@ -249,6 +305,10 @@ app = typer.Typer(help=__doc__, add_completion=False)
 def main_cmd(
     fqbn: Annotated[str | None, typer.Option("--fqbn", help="Target Arduino board FQBN")] = None,
     host_test: Annotated[bool, typer.Option("--host-test", help="Use host test FQBN (arduino:avr:uno)")] = False,
+    core_root: Annotated[
+        Path | None,
+        typer.Option("--core-root", help="Resolve metadata from a local Arduino core directory instead of arduino-cli"),
+    ] = None,
     header_path: Annotated[Path | None, typer.Option("--write-header", help="Write C++ header to path")] = None,
     json_path: Annotated[Path | None, typer.Option("--json-output", help="Write JSON metadata to path")] = None,
 ) -> None:
@@ -270,7 +330,11 @@ def main_cmd(
 
     target_fqbn = HOST_TEST_FQBN if host_test else cast(str, fqbn)
     try:
-        metadata = resolve_core_metadata(target_fqbn)
+        metadata = (
+            resolve_core_metadata_from_core_dir(target_fqbn, core_root)
+            if core_root is not None
+            else resolve_core_metadata(target_fqbn)
+        )
         if header_path is not None:
             write_header(metadata, header_path)
         if json_path is not None:

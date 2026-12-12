@@ -780,7 +780,9 @@ def testread_module_graph_versions_rejects_malformed_graph(tmp_path: Path) -> No
         sync_runtime_deps.read_module_graph_versions(graph)
 
 
-def test_toolchain_versions_are_synchronized_from_runtime_manifest(tmp_path: Path) -> None:
+def test_toolchain_versions_are_synchronized_from_runtime_manifest(
+    tmp_path: Path,
+) -> None:
     manifest = tmp_path / "requirements" / "runtime.toml"
     manifest.parent.mkdir(parents=True)
     manifest.write_text(
@@ -807,8 +809,12 @@ def test_toolchain_versions_are_synchronized_from_runtime_manifest(tmp_path: Pat
 
     assert sync_toolchains.update_toolchain_files(tmp_path, manifest)
     assert (tmp_path / ".bazelversion").read_text(encoding="utf-8") == "9.4.0\n"
-    assert "bazelisk-version: 1.32.0" in (tmp_path / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert 'default: "1.76.0"' in (tmp_path / ".github/actions/setup-buf/action.yml").read_text(encoding="utf-8")
+    assert "bazelisk-version: 1.32.0" in (
+        tmp_path / ".github/workflows/ci.yml"
+    ).read_text(encoding="utf-8")
+    assert 'default: "1.76.0"' in (
+        tmp_path / ".github/actions/setup-buf/action.yml"
+    ).read_text(encoding="utf-8")
     arduino = (tmp_path / "tools/ci/install_arduino_cli.sh").read_text(encoding="utf-8")
     assert 'readonly VERSION="1.7.0"' in arduino
     assert 'readonly SHA256="arduino-hash"' in arduino

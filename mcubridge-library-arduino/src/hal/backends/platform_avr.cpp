@@ -5,6 +5,7 @@
 #include <Arduino.h>
 #include <EEPROM.h>
 #include <pw_bytes/endian.h>
+#include <pw_digital_io_avr/digital_io.h>
 #include <pw_platform_avr/platform.h>
 #include <stdint.h>
 
@@ -49,6 +50,19 @@ bool isValidDigitalPin(uint32_t pin) { return pin < digitalPinCount(); }
 bool isValidDigitalOutputPin(uint32_t pin) { return isValidDigitalPin(pin); }
 
 bool isReservedSerialPin(uint32_t pin) { return pin < 2U; }
+
+void configureDigitalPin(uint8_t pin, bool output, bool initial_high,
+                          bool pullup) {
+  if (output) {
+    pw::digital_io::ArduinoDigitalOut digital_out(
+        pin, initial_high ? pw::digital_io::State::kActive
+                          : pw::digital_io::State::kInactive);
+    (void)digital_out.Enable();
+    return;
+  }
+  pw::digital_io::ArduinoDigitalIn digital_in(pin, pullup);
+  (void)digital_in.Enable();
+}
 
 bool hasPhysicalEeprom() { return E2END > 0U; }
 

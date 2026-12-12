@@ -1,7 +1,5 @@
 #include "hal.h"
 
-#include <pw_digital_io_avr/digital_io.h>
-
 #include <string_view>
 
 #include "config/bridge_config.h"
@@ -37,19 +35,13 @@ void forceSafeState() {
   for (uint8_t pin = 0; pin < pin_count; ++pin) {
     if (!isValidDigitalPin(pin)) continue;
     if (pin == PIN_SPI_SS) {
-      pw::digital_io::ArduinoDigitalOut output(pin,
-                                               pw::digital_io::State::kActive);
-      (void)output.Enable();
+      platform::configureDigitalPin(pin, true, true, false);
     } else if (pin == PIN_SPI_SCK || pin == PIN_SPI_MOSI) {
-      pw::digital_io::ArduinoDigitalOut output(
-          pin, pw::digital_io::State::kInactive);
-      (void)output.Enable();
+      platform::configureDigitalPin(pin, true, false, false);
     } else if (pin == PIN_SPI_MISO) {
-      pw::digital_io::ArduinoDigitalIn input(pin, false);
-      (void)input.Enable();
+      platform::configureDigitalPin(pin, false, false, false);
     } else if (pin == PIN_WIRE_SDA || pin == PIN_WIRE_SCL) {
-      pw::digital_io::ArduinoDigitalIn input(pin, true);
-      (void)input.Enable();
+      platform::configureDigitalPin(pin, false, false, true);
     } else if (isReservedSerialPin(pin)) {
       continue;
     } else if (bridge::config::SAFE_START_PINS_ENABLED &&
@@ -133,15 +125,11 @@ void applySafetyPin(uint8_t pin, SafetyPinState state) {
   if (state == SafetyPinState::SAFE_PIN_LOW ||
       state == SafetyPinState::SAFE_PIN_HIGH) {
     if (!isValidDigitalOutputPin(pin)) return;
-    pw::digital_io::ArduinoDigitalOut output(
-        pin, state == SafetyPinState::SAFE_PIN_HIGH
-                 ? pw::digital_io::State::kActive
-                 : pw::digital_io::State::kInactive);
-    (void)output.Enable();
+    platform::configureDigitalPin(
+        pin, true, state == SafetyPinState::SAFE_PIN_HIGH, false);
   } else {
-    pw::digital_io::ArduinoDigitalIn input(
-        pin, state == SafetyPinState::SAFE_PIN_INPUT_PULLUP);
-    (void)input.Enable();
+    platform::configureDigitalPin(
+        pin, false, false, state == SafetyPinState::SAFE_PIN_INPUT_PULLUP);
   }
 }
 

@@ -15,6 +15,8 @@ void writePwm(uint8_t pin, uint8_t duty);
 bool isValidDigitalPin(uint32_t pin);
 bool isValidDigitalOutputPin(uint32_t pin);
 bool isReservedSerialPin(uint32_t pin);
+// Configure a pin in its fail-safe state using the selected platform backend.
+void configureDigitalPin(uint8_t pin, bool output, bool initial_high, bool pullup);
 bool hasPhysicalEeprom();
 void watchdogKick();
 uint32_t getFreeMemory();

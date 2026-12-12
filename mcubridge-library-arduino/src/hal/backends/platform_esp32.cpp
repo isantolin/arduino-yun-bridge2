@@ -42,6 +42,16 @@ bool isReservedSerialPin(uint32_t pin) {
   return false;
 }
 
+void configureDigitalPin(uint8_t pin, bool output, bool initial_high,
+                          bool pullup) {
+  if (output) {
+    ::digitalWrite(pin, initial_high ? HIGH : LOW);
+    ::pinMode(pin, OUTPUT);
+    return;
+  }
+  ::pinMode(pin, pullup ? INPUT_PULLUP : INPUT);
+}
+
 bool hasPhysicalEeprom() { return false; }
 
 void watchdogKick() { (void)esp_task_wdt_reset(); }

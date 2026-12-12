@@ -7,7 +7,7 @@ import argparse
 import sys
 import tomllib
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "requirements" / "runtime.toml"
@@ -24,16 +24,18 @@ def get_group_values(data: dict[str, Any], kind: str, group: str) -> list[str]:
     if kind not in _GROUPS:
         raise ValueError(f"Unknown manifest group type: {kind}")
     table, value_key, group_key = _GROUPS[kind]
-    entries = data.get(table, [])
-    if not isinstance(entries, list):
+    raw_entries = data.get(table, [])
+    if not isinstance(raw_entries, list):
         raise ValueError(f"{table} must be an array of tables")
 
     values: set[str] = set()
-    for entry in entries:
-        if not isinstance(entry, dict):
+    for raw_entry in cast(list[object], raw_entries):
+        if not isinstance(raw_entry, dict):
             continue
+        entry = cast(dict[str, Any], raw_entry)
         if kind == "apt":
-            matches = group in entry.get(group_key, [])
+            raw_groups = entry.get(group_key, [])
+            matches = isinstance(raw_groups, list) and group in cast(list[object], raw_groups)
             value = str(entry.get(value_key, "")).strip()
         else:
             matches = entry.get(group_key) == group

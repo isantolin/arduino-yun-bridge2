@@ -19,10 +19,6 @@ import typer
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.version import InvalidVersion, Version
 
-try:
-    from tools.audit.sync_toolchains import update_toolchain_files
-except ModuleNotFoundError:
-    from sync_toolchains import update_toolchain_files
 
 ROOT = Path(__file__).resolve().parents[2]
 VERSION_PATH = ROOT / "VERSION"
@@ -134,7 +130,6 @@ def load_manifest() -> ManifestData:
         DepEntry(
             name=entry.get("name") or entry.get("openwrt", "").strip() or "(unnamed)",
             openwrt=entry.get("openwrt", "").strip(),
-            bootstrap=bool(entry.get("bootstrap", False)),
             pip=entry.get("pip", "").strip(),
             bazel=bool(entry.get("bazel", True)),
             check_latest=bool(entry.get("check_latest", True)),
@@ -355,7 +350,6 @@ def write_dev_requirements(
     return _write_if_changed(DEV_REQUIREMENTS_PATH, "\n".join(lines), dry_run=dry_run)
 
 
-
 def write_bootstrap_requirements(dev_deps: Sequence[DevDepEntry], *, dry_run: bool = False) -> bool:
     """Render the minimal CI bootstrap tools selected in runtime.toml."""
     specs = {
@@ -384,7 +378,6 @@ def write_sdk_build_requirements(dev_deps: Sequence[DevDepEntry], *, dry_run: bo
         "",
     ]
     return _write_if_changed(SDK_BUILD_REQUIREMENTS_PATH, "\n".join(lines), dry_run=dry_run)
-
 
 
 def write_openwrt_requirements(
@@ -421,20 +414,21 @@ def update_tox_dev_deps(
     content = TOX_PATH.read_text(encoding="utf-8")
     sections = re.split(r"(?=^\[)", content, flags=re.MULTILINE)
     rendered: list[str] = []
-    for index, section in enumerate(sections):
+    for section in sections:
         if not section.strip():
             rendered.append(section)
             continue
-        if section.startswith("[testenv]"):
-            section = re.sub(
+        updated_section = section
+        if updated_section.startswith("[testenv]"):
+            updated_section = re.sub(
                 r"(?ms)^deps\s*=.*?(?=^\[|\Z)",
                 "deps =\n    -r requirements/runtime.txt\n    -r requirements/dev.txt\n",
-                section,
+                updated_section,
                 count=1,
             )
-        elif section.startswith("[testenv:"):
-            section = re.sub(r"(?ms)^deps\s*=.*?(?=^[^\s#].*?=|^\[|\Z)", "", section, count=1)
-        rendered.append(section)
+        elif updated_section.startswith("[testenv:"):
+            updated_section = re.sub(r"(?ms)^deps\s*=.*?(?=^[^\s#].*?=|^\[|\Z)", "", updated_section, count=1)
+        rendered.append(updated_section)
     return _write_if_changed(TOX_PATH, "".join(rendered), dry_run=dry_run)
 
 
@@ -1123,6 +1117,10 @@ def main(
 
     no_write = check or dry_run
     version_str = VERSION_PATH.read_text(encoding="utf-8").strip() if VERSION_PATH.is_file() else ECOSYSTEM_VERSION
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from tools.audit.sync_toolchains import update_toolchain_files
+
     changed_paths = [str(p.relative_to(ROOT)) for p in sync_metadata(version_str, ROOT, dry_run=no_write)]
     updates = [
         (write_requirements(deps, dry_run=no_write), REQUIREMENTS_PATH),

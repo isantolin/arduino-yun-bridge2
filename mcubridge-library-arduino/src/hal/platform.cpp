@@ -108,10 +108,9 @@ void setLogSink(LogSink sink) {
 
 }  // namespace bridge::hal
 
-namespace bridge::hal::platform {
-namespace {
-
 #if !defined(BRIDGE_PLATFORM_ESP32)
+namespace bridge::hal::internal {
+
 bool fillCounterNonce(pw::span<const uint8_t> secret,
                       uint64_t boot_epoch,
                       uint64_t& handshake_counter,
@@ -130,7 +129,11 @@ bool fillCounterNonce(pw::span<const uint8_t> secret,
   return true;
 }
 
+}  // namespace bridge::hal::internal
 #endif
+
+namespace bridge::hal::platform {
+namespace {
 
 #if !defined(BRIDGE_PLATFORM_AVR)
 void copyBoardName(rpc_pb_Capabilities& caps, const char* name,
@@ -289,7 +292,7 @@ bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
     epoch = linkBootEpoch();
     epoch_loaded = true;
   }
-  return fillCounterNonce(secret, epoch, handshakes, out);
+  return internal::fillCounterNonce(secret, epoch, handshakes, out);
 }
 void fillBoardName(rpc_pb_Capabilities& caps) {
   pw::platform::avr::CopyBoardName(caps.board_name, sizeof(caps.board_name));
@@ -338,7 +341,7 @@ bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
     rpc::security::secure_zero(out);
     return false;
   }
-  return fillCounterNonce(secret, epoch, handshakes, out);
+  return internal::fillCounterNonce(secret, epoch, handshakes, out);
 }
 bool hasHardwareSerial1() { return true; }
 void fillBoardName(rpc_pb_Capabilities& caps) {
@@ -449,7 +452,7 @@ bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
     return false;
   }
   static uint64_t handshakes = 0U;
-  return fillCounterNonce(secret, 0U, handshakes, out);
+  return internal::fillCounterNonce(secret, 0U, handshakes, out);
 }
 void fillBoardName(rpc_pb_Capabilities& caps) {
 #if defined(BRIDGE_HOST_BOARD_METADATA_SAMD)

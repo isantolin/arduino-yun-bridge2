@@ -34,4 +34,10 @@ bool run_sram_scratch_probe(bool corrupt_primary, bool corrupt_complement);
 // host-only test overrides.
 bool run_power_on_self_tests_impl();
 
+// Shared counter-based nonce derivation used by AVR, SAMD, host, and tests.
+bool fillCounterNonce(pw::span<const uint8_t> secret,
+                      uint64_t boot_epoch,
+                      uint64_t& handshake_counter,
+                      pw::span<uint8_t> out);
+
 }  // namespace bridge::hal::internal

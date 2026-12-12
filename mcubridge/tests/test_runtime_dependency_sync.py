@@ -31,7 +31,7 @@ def test_write_requirements_dry_run_does_not_write(tmp_path: Path, monkeypatch: 
     assert not requirements_path.exists()
     assert sync_runtime_deps.write_requirements(deps)
     assert requirements_path.read_text(encoding="utf-8") == (
-        "# Generated via tools/audit/sync_runtime_deps.py; do not edit.\nsample==1.2.3\n"
+        "# Generated from requirements/runtime.toml; do not edit.\nsample==1.2.3\n"
     )
 
 
@@ -716,22 +716,19 @@ def test_update_feeds_syncs_mapped_dev_dependency(
     assert "PKG_HASH:=c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a" in updated
 
 
-
 def test_update_feeds_skip_network_mode_updates_versions_without_fetching_hashes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     makefile = tmp_path / "python3-packaging" / "Makefile"
     makefile.parent.mkdir(parents=True)
-    makefile.write_text(
-        "PKG_VERSION:=26.3\nPKG_HASH:=old-hash\n", encoding="utf-8"
-    )
+    makefile.write_text("PKG_VERSION:=26.3\nPKG_HASH:=old-hash\n", encoding="utf-8")
     monkeypatch.setattr(sync_runtime_deps, "FEEDS_DIR", tmp_path)
-    monkeypatch.setattr(
-        sync_runtime_deps,
-        "fetch_pypi_sdist_hash",
-        lambda *_: pytest.fail("network hash lookup should be skipped"),
-    )
+
+    def _unexpected_hash(_pkg: str, _ver: str) -> str:
+        pytest.fail("network hash lookup should be skipped")
+
+    monkeypatch.setattr(sync_runtime_deps, "fetch_pypi_sdist_hash", _unexpected_hash)
     dev_deps: list[sync_runtime_deps.DevDepEntry] = [
         {
             "name": "packaging",
@@ -746,6 +743,7 @@ def test_update_feeds_skip_network_mode_updates_versions_without_fetching_hashes
     updated = makefile.read_text(encoding="utf-8")
     assert "PKG_VERSION:=26.4" in updated
     assert "PKG_HASH:=old-hash" in updated
+
 
 def test_manifest_explicitly_monitors_selected_development_dependencies() -> None:
     manifest = sync_runtime_deps.load_manifest()

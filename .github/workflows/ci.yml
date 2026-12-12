@@ -93,6 +93,7 @@ jobs:
             luci-app-mcubridge/htdocs/luci-static/resources/view/mcubridge/config_schema.json
             mcubridge/scripts/defaults.sh
             tools/protocol/.mcubridge.proto.hash
+            MODULE.bazel.lock
           )
           tar --exclude='__pycache__' --exclude='*.pyc' \
             -czf build/protocol-generated.tar.gz "${protocol_paths[@]}"

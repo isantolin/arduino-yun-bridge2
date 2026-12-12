@@ -482,7 +482,9 @@ jobs:
       - name: Compile upstream Pigweed portable APIs for ARMv6-M
         run: |
           set -euo pipefail
-          bazel build --config=samd21 //tools/bazel:samd21_pigweed_portable_probe
+          bazel build --config=samd21 \
+            //tools/bazel:samd21_pigweed_portable_probe \
+            //tools/bazel:samd21_boot_probe_elf
           bazel cquery --config=samd21 \
             'deps(//tools/bazel:samd21_pigweed_portable_probe)' \
             --output=label > "$RUNNER_TEMP/samd21-dependency-graph.txt"

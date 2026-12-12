@@ -1,5 +1,39 @@
 load("@rules_cc//cc:defs.bzl", "cc_library")
 
+# Minimal bootable SAMD21G18A image: validates the real ARM linker path,
+# vector-table placement, data/BSS symbols, and bootloader-reserved flash.
+cc_binary(
+    name = "samd21_boot_probe",
+    srcs = ["samd21_boot_probe.c"],
+    copts = [
+        "-mcpu=cortex-m0plus",
+        "-mthumb",
+        "-ffreestanding",
+        "-fno-builtin",
+        "-fdata-sections",
+        "-ffunction-sections",
+        "-fno-unwind-tables",
+        "-fno-asynchronous-unwind-tables",
+    ],
+    linkopts = [
+        "-mcpu=cortex-m0plus",
+        "-mthumb",
+        "-nostdlib",
+        "-Wl,-T,$(location :samd21_boot_probe.ld)",
+        "-Wl,--gc-sections",
+        "-Wl,--build-id=none",
+    ],
+    additional_linker_inputs = [":samd21_boot_probe.ld"],
+    target_compatible_with = ["//platforms:samd21_mcu"],
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "samd21_boot_probe_elf",
+    srcs = [":samd21_boot_probe"],
+    visibility = ["//visibility:public"],
+)
+
 cc_library(
     name = "samd21_pigweed_portable_probe",
     srcs = [

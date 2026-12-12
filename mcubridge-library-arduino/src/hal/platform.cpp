@@ -3,18 +3,20 @@
 // Bazel is authoritative in CI and firmware builds. Keep only this narrow
 // fallback for independent Arduino CLI example builds.
 #if !defined(BRIDGE_PLATFORM_AVR) && !defined(BRIDGE_PLATFORM_ESP32) && \
-    !defined(BRIDGE_PLATFORM_HOST)
+    !defined(BRIDGE_PLATFORM_HOST) && !defined(BRIDGE_PLATFORM_SAMD)
 #if defined(ARDUINO_ARCH_AVR)
 #define BRIDGE_PLATFORM_AVR 1
 #elif defined(ARDUINO_ARCH_ESP32)
 #define BRIDGE_PLATFORM_ESP32 1
+#elif defined(ARDUINO_ARCH_SAMD)
+#define BRIDGE_PLATFORM_SAMD 1
 #else
 #error "Select a supported Bridge platform through Bazel or Arduino architecture"
 #endif
 #endif
 
 #if (defined(BRIDGE_PLATFORM_AVR) + defined(BRIDGE_PLATFORM_ESP32) + \
-     defined(BRIDGE_PLATFORM_HOST)) != 1
+     defined(BRIDGE_PLATFORM_HOST) + defined(BRIDGE_PLATFORM_SAMD)) != 1
 #error "Select exactly one Bridge platform"
 #endif
 
@@ -33,6 +35,7 @@
 #include <pw_assert_avr/assert_avr.h>
 #include <pw_log_avr/log_avr.h>
 #include <pw_platform_avr/platform.h>
+#include <pw_digital_io_avr/digital_io.h>
 
 #elif defined(BRIDGE_PLATFORM_ESP32)
 
@@ -42,6 +45,13 @@
 #include <freertos/task.h>
 #include <pw_assert_nano_esp32.h>
 #include <pw_log_avr/log_avr.h>
+
+#elif defined(BRIDGE_PLATFORM_SAMD)
+
+#include <FlashStorage.h>
+#include <sam.h>
+
+extern "C" char __end__;
 
 #elif defined(BRIDGE_PLATFORM_HOST)
 
@@ -70,6 +80,8 @@ namespace bridge::hal {
 uint8_t digitalPinCount() {
 #if defined(BRIDGE_PLATFORM_AVR)
   return pw::platform::avr::DigitalPinCount();
+#elif defined(BRIDGE_PLATFORM_SAMD)
+  return static_cast<uint8_t>(PIN_SPI_SS + 1U);
 #else
   return NUM_DIGITAL_PINS;
 #endif
@@ -86,7 +98,13 @@ void installPanicHook(void (*hook)(int)) {
 #endif
 }
 
-void setLogSink(LogSink sink) { pw_log_avr_SetLogSink(sink); }
+void setLogSink(LogSink sink) {
+#if defined(BRIDGE_PLATFORM_AVR) || defined(BRIDGE_PLATFORM_ESP32) || defined(BRIDGE_PLATFORM_HOST)
+  pw_log_avr_SetLogSink(sink);
+#else
+  (void)sink;
+#endif
+}
 
 }  // namespace bridge::hal
 
@@ -103,7 +121,7 @@ void copyBoardName(rpc_pb_Capabilities& caps, const char* name,
 }
 #endif
 
-#if defined(BRIDGE_PLATFORM_AVR)
+#if defined(BRIDGE_PLATFORM_AVR) || defined(BRIDGE_PLATFORM_SAMD)
 
 struct LinkEpochUpdate {
   uint64_t next;
@@ -131,6 +149,31 @@ uint64_t linkBootEpoch() {
   return update.next;
 }
 
+#if defined(BRIDGE_PLATFORM_SAMD)
+FlashStorage(link_epoch_slot_a, uint64_t);
+FlashStorage(link_epoch_slot_b, uint64_t);
+
+uint64_t samd_link_boot_epoch() {
+  static bool loaded = false;
+  static uint64_t epoch = 0U;
+  if (loaded) return epoch;
+  loaded = true;
+  const uint64_t slot_a = link_epoch_slot_a.read();
+  const uint64_t slot_b = link_epoch_slot_b.read();
+  const LinkEpochUpdate update = next_link_epoch(slot_a, slot_b);
+  if (update.next == 0U) return 0U;
+  if (update.write_slot_a) {
+    link_epoch_slot_a.write(update.next);
+    if (link_epoch_slot_a.read() != update.next) return 0U;
+  } else {
+    link_epoch_slot_b.write(update.next);
+    if (link_epoch_slot_b.read() != update.next) return 0U;
+  }
+  epoch = update.next;
+  return epoch;
+}
+#endif
+
 #endif
 
 }  // namespace
@@ -138,6 +181,27 @@ uint64_t linkBootEpoch() {
 #if !defined(BRIDGE_PLATFORM_ESP32)
 bool isValidDigitalPin(uint32_t pin) { return pin < digitalPinCount(); }
 #endif
+
+void configureDigitalPin(uint8_t pin, bool output, bool initial_high, bool pullup) {
+#if defined(BRIDGE_PLATFORM_AVR)
+  if (output) {
+    pw::digital_io::ArduinoDigitalOut digital_out(
+        pin, initial_high ? pw::digital_io::State::kActive
+                          : pw::digital_io::State::kInactive);
+    (void)digital_out.Enable();
+  } else {
+    pw::digital_io::ArduinoDigitalIn digital_in(pin, pullup);
+    (void)digital_in.Enable();
+  }
+#else
+  if (output) {
+    ::digitalWrite(pin, initial_high ? HIGH : LOW);
+    ::pinMode(pin, OUTPUT);
+  } else {
+    ::pinMode(pin, pullup ? INPUT_PULLUP : INPUT);
+  }
+#endif
+}
 bool isReservedSerialPin(uint32_t pin) {
 #if defined(BRIDGE_PLATFORM_ESP32)
   (void)pin;
@@ -201,6 +265,64 @@ void fillBoardName(rpc_pb_Capabilities& caps) {
 bool hasHardwareSerial1() { return pw::platform::avr::HasHardwareSerial1(); }
 [[noreturn]] void enterBootloader() {
   pw::platform::avr::EnterAtmega2560Bootloader();
+}
+
+#elif defined(BRIDGE_PLATFORM_SAMD)
+
+uint8_t rpcArch() { return rpc::RPC_ARCH_SAMD; }
+bool isValidDigitalOutputPin(uint32_t pin) { return isValidDigitalPin(pin); }
+void watchdogKick() {
+  WDT->CLEAR.reg = WDT_CLEAR_CLEAR_KEY;
+  while (WDT->STATUS.bit.SYNCBUSY != 0U) {}
+}
+uint32_t getFreeMemory() {
+  const uint32_t heap_end = reinterpret_cast<uint32_t>(&__end__);
+  const uint32_t sp = static_cast<uint32_t>(__get_MSP());
+  return sp > heap_end ? sp - heap_end : 0U;
+}
+bool checkStackBoundary() { return getFreeMemory() > 0U; }
+StackWatermark getStackWatermark() { return {0U, 0U}; }
+bool runSramScratchProbe() { return internal::run_sram_scratch_probe(false, false); }
+void initWatchdog() {
+  if constexpr (bridge::config::ENABLE_WATCHDOG) {
+    if ((WDT->CTRL.reg & WDT_CTRL_ALWAYSON) == 0U) {
+      WDT->CONFIG.reg = WDT_CONFIG_PER_11;
+      while (WDT->STATUS.bit.SYNCBUSY != 0U) {}
+      WDT->CTRL.reg |= WDT_CTRL_ENABLE;
+      while (WDT->STATUS.bit.SYNCBUSY != 0U) {}
+    }
+    watchdogKick();
+  }
+}
+bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
+  static bool epoch_loaded = false;
+  static uint64_t epoch = 0U;
+  static uint64_t handshakes = 0U;
+  if (!epoch_loaded) {
+    epoch = samd_link_boot_epoch();
+    epoch_loaded = true;
+  }
+  if (epoch == 0U) {
+    rpc::security::secure_zero(out);
+    return false;
+  }
+  return internal::fillCounterNonce(secret, epoch, handshakes, out);
+}
+void fillBoardName(rpc_pb_Capabilities& caps) {
+  constexpr char name[] = "Arduino Zero SAMD21G18A";
+  copyBoardName(caps, name, sizeof(name) - 1U);
+}
+bool hasHardwareSerial1() { return true; }
+[[noreturn]] void enterBootloader() {
+  ::noInterrupts();
+  if ((WDT->CTRL.reg & WDT_CTRL_ALWAYSON) == 0U) {
+    WDT->CONFIG.reg = WDT_CONFIG_PER_0;
+    while (WDT->STATUS.bit.SYNCBUSY != 0U) {}
+    WDT->CTRL.reg |= WDT_CTRL_ENABLE;
+    while (WDT->STATUS.bit.SYNCBUSY != 0U) {}
+  }
+  watchdogKick();
+  for (;;) {}
 }
 
 #elif defined(BRIDGE_PLATFORM_ESP32)

@@ -48,10 +48,10 @@ runs:
         fi
 
     - name: Install requested Arduino cores
-      if: inputs.cores != ''
+      if: inputs.core-groups != ''
       shell: bash
       env:
-        ARDUINO_CORES: ${{ inputs.cores }}
+        ARDUINO_CORE_GROUPS: ${{ inputs.core-groups }}
       run: |
         set -euo pipefail
         while IFS= read -r group; do

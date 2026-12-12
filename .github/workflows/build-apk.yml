@@ -86,10 +86,10 @@ jobs:
         with:
           bazelisk-version: 1.31.0
           bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}
+          disk-cache: ${{ github.workflow }}-${{ github.job }}
           repository-cache: true
           external-cache: true
-          cache-save: ${{ github.event_name != 'pull_request' }}
+          cache-save: true
 
       # Cache layer 1: Downloaded source tarballs (very stable, survives build script changes)
       - name: Cache Downloads

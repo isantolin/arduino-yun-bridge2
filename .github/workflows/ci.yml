@@ -64,10 +64,10 @@ jobs:
         with:
           bazelisk-version: 1.31.0
           bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}
+          disk-cache: ${{ github.workflow }}-${{ github.job }}
           repository-cache: true
           external-cache: true
-          cache-save: ${{ github.event_name != 'pull_request' }}
+          cache-save: true
       - name: Restore Bzlmod lockfile cache
         id: bzlmod-lock-cache
         uses: actions/cache@v6
@@ -143,10 +143,10 @@ jobs:
         with:
           bazelisk-version: 1.31.0
           bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}
+          disk-cache: ${{ github.workflow }}-${{ github.job }}
           repository-cache: true
           external-cache: true
-          cache-save: ${{ github.event_name != 'pull_request' }}
+          cache-save: true
       - name: Download verified Bzlmod lockfile
         uses: actions/download-artifact@v8
         with:
@@ -251,10 +251,10 @@ jobs:
         with:
           bazelisk-version: 1.31.0
           bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}
+          disk-cache: ${{ github.workflow }}-${{ github.job }}
           repository-cache: true
           external-cache: true
-          cache-save: ${{ github.event_name != 'pull_request' }}
+          cache-save: true
       - name: Download canonical generated protocol sources
         uses: actions/download-artifact@v8
         with:
@@ -379,10 +379,10 @@ jobs:
         with:
           bazelisk-version: 1.31.0
           bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}
+          disk-cache: ${{ github.workflow }}-${{ github.job }}
           repository-cache: true
           external-cache: true
-          cache-save: ${{ github.event_name != 'pull_request' }}
+          cache-save: true
       - name: Download verified Bzlmod lockfile
         uses: actions/download-artifact@v8
         with:
@@ -457,10 +457,10 @@ jobs:
         with:
           bazelisk-version: 1.31.0
           bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}
+          disk-cache: ${{ github.workflow }}-${{ github.job }}
           repository-cache: true
           external-cache: true
-          cache-save: ${{ github.event_name != 'pull_request' }}
+          cache-save: true
       - name: Download verified Bzlmod lockfile
         uses: actions/download-artifact@v8
         with:
@@ -582,10 +582,10 @@ jobs:
         with:
           bazelisk-version: 1.31.0
           bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}
+          disk-cache: ${{ github.workflow }}-${{ github.job }}
           repository-cache: true
           external-cache: true
-          cache-save: ${{ github.event_name != 'pull_request' }}
+          cache-save: true
       - name: Download verified Bzlmod lockfile
         uses: actions/download-artifact@v8
         with:
@@ -631,10 +631,10 @@ jobs:
         with:
           bazelisk-version: 1.31.0
           bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}
+          disk-cache: ${{ github.workflow }}-${{ github.job }}
           repository-cache: true
           external-cache: true
-          cache-save: ${{ github.event_name != 'pull_request' }}
+          cache-save: true
       - name: Download verified Bzlmod lockfile
         uses: actions/download-artifact@v8
         with:
@@ -708,10 +708,10 @@ jobs:
         with:
           bazelisk-version: 1.31.0
           bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}
+          disk-cache: ${{ github.workflow }}-${{ github.job }}
           repository-cache: true
           external-cache: true
-          cache-save: ${{ github.event_name != 'pull_request' }}
+          cache-save: true
       - name: Download verified Bzlmod lockfile
         uses: actions/download-artifact@v8
         with:
@@ -895,10 +895,10 @@ jobs:
         with:
           bazelisk-version: 1.31.0
           bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}
+          disk-cache: ${{ github.workflow }}-${{ github.job }}
           repository-cache: true
           external-cache: true
-          cache-save: ${{ github.event_name != 'pull_request' }}
+          cache-save: true
       - uses: ./.github/actions/setup-ccache
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
@@ -1142,10 +1142,10 @@ jobs:
         with:
           bazelisk-version: 1.31.0
           bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}
+          disk-cache: ${{ github.workflow }}-${{ github.job }}
           repository-cache: true
           external-cache: true
-          cache-save: ${{ github.event_name != 'pull_request' }}
+          cache-save: true
       - uses: ./.github/actions/setup-ccache
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
@@ -1223,10 +1223,10 @@ jobs:
         with:
           bazelisk-version: 1.31.0
           bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}
+          disk-cache: ${{ github.workflow }}-${{ github.job }}
           repository-cache: true
           external-cache: true
-          cache-save: ${{ github.event_name != 'pull_request' }}
+          cache-save: true
       - name: Download verified Bzlmod lockfile
         uses: actions/download-artifact@v8
         with:

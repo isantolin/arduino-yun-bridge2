@@ -50,6 +50,7 @@ jobs:
           test -s requirements/runtime.txt
           test -s requirements/dev.txt
           test -s requirements/bootstrap.txt
+          test -s requirements/sdk-build.txt
       - name: Upload runtime dependency lockfile
         uses: actions/upload-artifact@v7
         with:

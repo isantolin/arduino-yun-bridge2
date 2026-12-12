@@ -865,6 +865,288 @@ def check_external_versions(
             "espressif/arduino-esp32",
         ),
         (
+            "Bazel CLI (.bazelversion)",
+            root / ".bazelversion",
+            r"^([0-9][0-9.]+)$",
+            "bazelbuild/bazel",
+        ),
+        (
+            "Buf CLI (setup-buf)",
+            root / ".github" / "actions" / "setup-buf" / "action.yml",
+            r'(?m)^    default: "([^"]+)"
+    )
+    for label, path, pattern, gh_repo in script_checks:
+        pinned = _extract_regex_group(path, pattern)
+        if not pinned:
+            continue
+        latest = version_fetcher(gh_repo)
+        if latest and _is_version_newer(pinned.lstrip("v"), latest.lstrip("v")):
+            outdated.append((label, pinned, latest))
+
+    gitmodules_path = root / ".gitmodules"
+    if gitmodules_path.is_file():
+        gm_text = gitmodules_path.read_text(encoding="utf-8")
+        for sub_match in re.finditer(
+            r'\[submodule "([^"]+)"\]\s+path = ([^\n]+)\s+url = https://github\.com/([^/]+/[^/\s]+?)(?:\.git)?\s',
+            gm_text,
+        ):
+            sub_path = sub_match.group(2).strip()
+            gh_repo = sub_match.group(3).strip()
+            head_file = root / ".git" / "modules" / sub_path / "HEAD"
+            if not head_file.is_file():
+                continue
+            pinned_sha = head_file.read_text(encoding="utf-8").strip()
+            if len(pinned_sha) != 40:
+                continue
+            latest_sha = commit_fetcher(gh_repo)
+            if latest_sha and latest_sha != pinned_sha:
+                contains_latest = ancestry_checker(gh_repo, latest_sha, pinned_sha)
+                if contains_latest is False:
+                    outdated.append((f"{sub_path} (.gitmodules)", pinned_sha[:8], latest_sha[:8]))
+                elif contains_latest is None:
+                    sys.stderr.write(
+                        f"[WARN] Could not verify whether {sub_path} pin {pinned_sha[:8]} "
+                        f"contains latest {gh_repo}@main {latest_sha[:8]}; skipping ancestry check\\n"
+                    )
+
+    # These two source pins are Git repositories rather than Bzlmod releases.
+    # Check upstream master so future native-library updates are reported.
+    native_pins = {
+        "arduino_core_api": "arduino/ArduinoCore-API",
+        "avr_libstdcpp_source": "modm-io/avr-libstdcpp",
+    }
+    module_files = [root / "MODULE.bazel"]
+    third_party = root / "third_party"
+    if third_party.is_dir():
+        module_files.extend(third_party.rglob("MODULE.bazel"))
+    for module_file in sorted(set(module_files)):
+        if not module_file.is_file():
+            continue
+        module_text = module_file.read_text(encoding="utf-8")
+        for block_match in re.finditer(r"git_repository\s*\((.*?)\n\)", module_text, re.DOTALL):
+            block = block_match.group(1)
+            name_match = re.search(r'name\s*=\s*"([^"]+)"', block)
+            if not name_match or name_match.group(1) not in native_pins:
+                continue
+            name = name_match.group(1)
+            commit_match = re.search(r'commit\s*=\s*"([0-9a-f]{40})"', block)
+            if not commit_match:
+                continue
+            pinned_sha = commit_match.group(1)
+            gh_repo = native_pins[name]
+            latest_sha = native_commit_fetcher(gh_repo, "master")
+            if latest_sha and latest_sha != pinned_sha:
+                contains_latest = ancestry_checker(gh_repo, latest_sha, pinned_sha)
+                if contains_latest is False:
+                    outdated.append(
+                        (f"{name} ({module_file.relative_to(root).as_posix()})", pinned_sha[:8], latest_sha[:8])
+                    )
+                elif contains_latest is None:
+                    sys.stderr.write(
+                        f"[WARN] Could not verify whether {name} pin {pinned_sha[:8]} contains "
+                        f"latest {gh_repo}@master {latest_sha[:8]}\n"
+                    )
+
+    return outdated
+
+
+def _to_apk_version(version: str) -> str:
+    """Convert Python pre-release notation to APK (Alpine) version notation."""
+    try:
+        if not Version(version).is_prerelease:
+            return version
+    except (InvalidVersion, TypeError) as exc:
+        sys.stderr.write(f"[DEBUG] Failed to parse version string '{version}': {exc}\n")
+    converted = re.sub(r"(\d)a(\d+)$", r"\1_alpha\2", version)
+    converted = re.sub(r"(\d)b(\d+)$", r"\1_beta\2", version)
+    converted = re.sub(r"(\d)rc(\d+)$", r"\1_rc\2", version)
+    return re.sub(r"\.dev(\d+)$", r"_pre\1", converted)
+
+
+def update_feeds(
+    deps: Sequence[DepEntry],
+    *,
+    dev_deps: Sequence[DevDepEntry] = (),
+    dry_run: bool = False,
+    verify_hashes: bool = False,
+) -> bool:
+    if not FEEDS_DIR.exists():
+        return False
+
+    feed_entries = [(dep.get("openwrt", ""), dep.get("pip", ""), dep["name"]) for dep in deps]
+    feed_entries.extend(
+        (dep.get("openwrt", ""), dep.get("pip", ""), dep["name"]) for dep in dev_deps if dep.get("openwrt")
+    )
+
+    any_updated = False
+    for openwrt_pkg, pip_spec, dependency_name in feed_entries:
+        pip_name, version = _parse_pip_spec(pip_spec)
+        makefile = FEEDS_DIR / openwrt_pkg / "Makefile"
+        if not openwrt_pkg.startswith("python3-") or not version or not makefile.exists():
+            continue
+
+        content = makefile.read_text(encoding="utf-8")
+        pkg_version = _to_apk_version(version)
+        new_content = re.sub(r"PKG_VERSION:=[^\n]+", f"PKG_VERSION:={pkg_version}", content)
+        if re.search(r"^\s*include\b.*\bpypi\.mk\b", content, re.MULTILINE):
+            for obsolete in (
+                "PYTHON3_PKG_WHEEL_VERSION",
+                "PKG_SOURCE",
+                "PKG_BUILD_DIR",
+                "PYPI_SOURCE_NAME",
+                "PYPI_SOURCE_NAME_VERSION",
+            ):
+                new_content = re.sub(rf"{obsolete}:=[^\n]+\n?", "", new_content)
+        else:
+            pkg_src = f"PKG_SOURCE:={pip_name}-{version}.tar.gz"
+            new_content = re.sub(r"PKG_SOURCE:=[^\n]+\.tar\.gz", pkg_src, new_content)
+            new_content = re.sub(
+                r"PKG_BUILD_DIR:=[^\n]+", f"PKG_BUILD_DIR:=$(BUILD_DIR)/pypi/{pip_name}-{version}", new_content
+            )
+
+        version_changed = new_content != content
+        if "PKG_HASH:=" in content and (
+            verify_hashes or version_changed or bool(re.search(r"PKG_HASH:=\s*$", content, re.MULTILINE))
+        ):
+            new_hash = fetch_pypi_sdist_hash(pip_name, version)
+            if new_hash:
+                new_content = re.sub(r"PKG_HASH:=[^\n]+", f"PKG_HASH:={new_hash}", new_content)
+
+        if _write_if_changed(makefile, new_content, dry_run=dry_run):
+            any_updated = True
+            if not dry_run:
+                sys.stderr.write(f"Updated {makefile} ({dependency_name}) to version {version}\n")
+    return any_updated
+
+
+def update_workflows(deps: Sequence[DepEntry], *, dry_run: bool = False) -> bool:
+    workflows_dir = ROOT / ".github" / "workflows"
+    actions_dir = ROOT / ".github" / "actions"
+    if not workflows_dir.exists():
+        return False
+
+    pb_dep = next((d for d in deps if d.get("name") == "protobuf"), None)
+    _, protobuf_pip_version = _parse_pip_spec(pb_dep.get("pip", "") if pb_dep else "")
+    if not protobuf_pip_version:
+        return False
+    parts = protobuf_pip_version.split(".")
+    is_modern_pb = len(parts) >= 3 and parts[0] in {"7", "6", "5", "4"}
+    protoc_version = f"{parts[1]}.{parts[2]}" if is_modern_pb else protobuf_pip_version
+
+    target_files = sorted(workflows_dir.glob("*.yml"))
+    if actions_dir.exists():
+        target_files.extend(sorted(actions_dir.glob("**/*.yml")))
+
+    any_updated = False
+    for wf in target_files:
+        content = wf.read_text(encoding="utf-8")
+        new_content = re.sub(r"""PROTOC_VERSION=(?!["']?\$\{\{)[^\n]+""", f"PROTOC_VERSION={protoc_version}", content)
+        new_content = re.sub(r"protobuf==\d+\.\d+(\.\d+)?", f"protobuf=={protobuf_pip_version}", new_content)
+        if "setup-protoc" in str(wf):
+            new_content = re.sub(r"(default:\s*['\"])\d+\.\d+(['\"])", rf"\g<1>{protoc_version}\g<2>", new_content)
+        if _write_if_changed(wf, new_content, dry_run=dry_run):
+            any_updated = True
+            if not dry_run:
+                sys.stderr.write(f"Updated {wf.name} (protoc={protoc_version}, protobuf={protobuf_pip_version})\n")
+    return any_updated
+
+
+cli = typer.Typer(help="Generate derived dependency files from the runtime manifest.", add_completion=False)
+
+
+@cli.command()
+def main(
+    check: Annotated[bool, typer.Option("--check", help="Exit with status 1 if files would change")] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Show whether files would change without writing")] = False,
+    check_latest: Annotated[bool, typer.Option("--check-latest", help="Check PyPI/GitHub for outdated pins")] = False,
+    strict_external: Annotated[
+        bool, typer.Option("--strict-external", help="Fail when external/native-mechanism dependencies are outdated")
+    ] = False,
+    print_openwrt: Annotated[bool, typer.Option("--print-openwrt", help="Print OpenWrt package names")] = False,
+    print_pip: Annotated[bool, typer.Option("--print-pip", help="Print pip requirement specifiers")] = False,
+    bzlmod_graph: Annotated[
+        Path | None,
+        typer.Option("--bzlmod-graph", help="JSON output captured from bazel mod graph --output=json"),
+    ] = None,
+) -> None:
+    manifest = load_manifest()
+    deps, cpp_deps, dev_deps = manifest.runtime, manifest.cpp, manifest.dev
+
+    if print_openwrt:
+        sys.stdout.write("\n".join(collect_openwrt_packages(deps)) + "\n")
+        raise SystemExit(0)
+    if print_pip:
+        sys.stdout.write("\n".join(collect_pip_specs(deps)) + "\n")
+        raise SystemExit(0)
+
+    no_write = check or dry_run
+    version_str = VERSION_PATH.read_text(encoding="utf-8").strip() if VERSION_PATH.is_file() else ECOSYSTEM_VERSION
+    changed_paths = [str(p.relative_to(ROOT)) for p in sync_metadata(version_str, ROOT, dry_run=no_write)]
+    updates = [
+        (write_requirements(deps, dry_run=no_write), REQUIREMENTS_PATH),
+        (write_dev_requirements(dev_deps, deps, dry_run=no_write), DEV_REQUIREMENTS_PATH),
+        (write_bootstrap_requirements(dev_deps, dry_run=no_write), BOOTSTRAP_REQUIREMENTS_PATH),
+        (write_sdk_build_requirements(dev_deps, dry_run=no_write), SDK_BUILD_REQUIREMENTS_PATH),
+        (update_makefile(deps, dry_run=no_write), MAKEFILE_PATH),
+        (update_pyproject(deps, dry_run=no_write), PYPROJECT_PATH),
+        (
+            update_feeds(deps, dev_deps=dev_deps, dry_run=no_write, verify_hashes=check_latest or not no_write),
+            FEEDS_DIR,
+        ),
+        (update_cpp_install_script(cpp_deps, dry_run=no_write), ARDUINO_INSTALL_SCRIPT_PATH),
+        (update_toolchain_files(ROOT, MANIFEST_PATH, dry_run=no_write), ROOT / "requirements" / "runtime.toml"),
+        (update_tox_dev_deps(dev_deps, deps, dry_run=no_write), TOX_PATH),
+        (update_workflows(deps, dry_run=no_write), ROOT / ".github" / "workflows"),
+    ]
+    for updated, path in updates:
+        rel_str = str(path.relative_to(ROOT))
+        if updated and rel_str not in changed_paths:
+            changed_paths.append(rel_str)
+
+    fail = bool(check and changed_paths)
+    if dry_run:
+        if changed_paths:
+            print("[dry-run] The following files/manifests would be modified:")
+            for path in changed_paths:
+                print(f"  {path}")
+        else:
+            print("[dry-run] All dependency manifests are up to date.")
+
+    if check_latest:
+        outdated = check_latest_versions(deps, cpp_deps, dev_deps)
+        if outdated:
+            print("Outdated dependencies:")
+            for name, pinned, latest in outdated:
+                print(f"  {name}: {pinned} -> {latest}")
+            fail = True
+        else:
+            print("All dependencies are up to date.")
+        bzlmod_outdated = check_bzlmod_versions(graph_path=bzlmod_graph)
+        if bzlmod_outdated:
+            print("Outdated Bzlmod dependencies:")
+            for name, pinned, latest in bzlmod_outdated:
+                print(f"  {name}: {pinned} -> {latest}")
+            fail = True
+        else:
+            print("All Bazel Central Registry dependencies are up to date.")
+        external_outdated = check_external_versions()
+        if external_outdated:
+            print("External/native-mechanism updates available:")
+            for name, pinned, latest in external_outdated:
+                print(f"  {name}: {pinned} -> {latest}")
+            if strict_external:
+                fail = True
+
+    if fail:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    cli()
+,
+            "bufbuild/buf",
+        ),
+        (
             "rules_cc (MODULE.bazel)",
             root / "MODULE.bazel",
             r'bazel_dep\(name = "rules_cc", version = "([^"]+)"\)',

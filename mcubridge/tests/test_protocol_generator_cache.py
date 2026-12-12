@@ -115,7 +115,7 @@ def test_bazel_protocol_outputs_are_staged_for_arduino_cli(tmp_path: Path, monke
         if command[1] == "info":
             assert command[2] == "bazel-bin"
             return subprocess.CompletedProcess(command, 0, stdout=str(bazel_bin) + "\n", stderr="")
-        if command[1] == "cquery":
+        if command[1] == "aquery":
             assert "--output=files" in command
             assert "--include_aspects" in command
             assert "config_schema_nanopb" in command[-1]

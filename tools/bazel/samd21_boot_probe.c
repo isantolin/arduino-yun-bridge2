@@ -7,6 +7,7 @@ extern uint32_t __data_end__;
 extern uint32_t __bss_start__;
 extern uint32_t __bss_end__;
 
+int main(void);
 void Reset_Handler(void);
 void Default_Handler(void);
 

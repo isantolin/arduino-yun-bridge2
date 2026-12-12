@@ -16,6 +16,7 @@ OUTPUTS = {
     "runtime": ROOT / "requirements" / "runtime.txt",
     "dev": ROOT / "requirements" / "dev.txt",
     "bootstrap": ROOT / "requirements" / "bootstrap.txt",
+    "sdk-build": ROOT / "requirements" / "sdk-build.txt",
 }
 BUILD_ONLY = {"jinja2", "xxd", "black"}
 SYSTEM_ONLY = {"uci", "ubus"}
@@ -59,6 +60,7 @@ def render(data: dict[str, Any]) -> dict[str, str]:
     build_only_entries = [entry for entry in runtime if entry.get("name") in BUILD_ONLY]
     dev_entries = [*dev, *build_only_entries]
     bootstrap_entries = [entry for entry in dev if entry.get("bootstrap", False)]
+    sdk_build_entries = [entry for entry in dev if entry.get("sdk_build", False)]
 
     return {
         "runtime": "# Generated from requirements/runtime.toml; do not edit.\n"

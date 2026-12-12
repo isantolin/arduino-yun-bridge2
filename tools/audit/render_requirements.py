@@ -17,6 +17,7 @@ OUTPUTS = {
     "dev": ROOT / "requirements" / "dev.txt",
     "bootstrap": ROOT / "requirements" / "bootstrap.txt",
     "sdk-build": ROOT / "requirements" / "sdk-build.txt",
+    "openwrt": ROOT / "requirements" / "openwrt.txt",
 }
 BUILD_ONLY = {"jinja2", "xxd", "black"}
 SYSTEM_ONLY = {"uci", "ubus"}
@@ -70,6 +71,11 @@ def render(data: dict[str, Any]) -> dict[str, str]:
     ] + build_only_entries
     bootstrap_entries = [entry for entry in dev if entry.get("bootstrap", False)]
     sdk_build_entries = [entry for entry in dev if entry.get("sdk_build", False)]
+    openwrt_entries = [
+        entry
+        for entry in [*runtime, *dev]
+        if entry.get("openwrt") and entry.get("pip", "").strip()
+    ]
 
     return {
         "runtime": "# Generated from requirements/runtime.toml; do not edit.\n"
@@ -83,6 +89,9 @@ def render(data: dict[str, Any]) -> dict[str, str]:
         + "\n",
         "sdk-build": "# Generated from requirements/runtime.toml; do not edit.\n"
         + "\n".join(_unique_specs(sdk_build_entries, label="SDK build"))
+        + "\n",
+        "openwrt": "# Generated from requirements/runtime.toml; do not edit.\n"
+        + "\n".join(_unique_specs(openwrt_entries, label="OpenWrt feeds"))
         + "\n",
     }
 

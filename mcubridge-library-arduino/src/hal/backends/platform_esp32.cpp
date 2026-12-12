@@ -17,14 +17,6 @@
 
 namespace bridge::hal::platform {
 
-uint32_t nowMicros() { return static_cast<uint32_t>(::micros()); }
-
-void delayMilliseconds(uint32_t milliseconds) { ::delay(milliseconds); }
-
-void writePwm(uint8_t pin, uint8_t duty) {
-  ::analogWrite(pin, static_cast<int>(duty));
-}
-
 uint8_t rpcArch() { return rpc::RPC_ARCH_ESP32; }
 
 bool isValidDigitalPin(uint32_t pin) {
@@ -40,16 +32,6 @@ bool isValidDigitalOutputPin(uint32_t pin) {
 bool isReservedSerialPin(uint32_t pin) {
   (void)pin;
   return false;
-}
-
-void configureDigitalPin(uint8_t pin, bool output, bool initial_high,
-                          bool pullup) {
-  if (output) {
-    ::digitalWrite(pin, initial_high ? HIGH : LOW);
-    ::pinMode(pin, OUTPUT);
-    return;
-  }
-  ::pinMode(pin, pullup ? INPUT_PULLUP : INPUT);
 }
 
 bool hasPhysicalEeprom() { return false; }
@@ -72,30 +54,7 @@ StackWatermark getStackWatermark() {
 }
 
 bool runSramScratchProbe() {
-  // Bounded stack scratch probe with volatile SRAM accesses. This does not
-  // sweep the heap or overwrite application-owned memory.
-  volatile uint8_t scratch[32];
-  constexpr uint8_t patterns[] = {0x00, 0xFF, 0x55, 0xAA};
-  for (uint8_t pattern : patterns) {
-    for (size_t i = 0; i < sizeof(scratch); ++i) {
-      scratch[i] = static_cast<uint8_t>(pattern ^ static_cast<uint8_t>(i));
-    }
-    for (size_t i = 0; i < sizeof(scratch); ++i) {
-      const uint8_t expected =
-          static_cast<uint8_t>(pattern ^ static_cast<uint8_t>(i));
-      if (scratch[i] != expected) return false;
-    }
-    const uint8_t inverse = static_cast<uint8_t>(~pattern);
-    for (size_t i = 0; i < sizeof(scratch); ++i) {
-      scratch[i] = static_cast<uint8_t>(inverse ^ static_cast<uint8_t>(i));
-    }
-    for (size_t i = 0; i < sizeof(scratch); ++i) {
-      const uint8_t expected =
-          static_cast<uint8_t>(inverse ^ static_cast<uint8_t>(i));
-      if (scratch[i] != expected) return false;
-    }
-  }
-  return true;
+  return internal::run_sram_scratch_probe();
 }
 
 void initWatchdog() {
@@ -138,11 +97,5 @@ bool hasHardwareSerial1() { return false; }
 }
 
 }  // namespace bridge::hal::platform
-
-namespace bridge::hal {
-bool run_power_on_self_tests() {
-  return internal::run_power_on_self_tests_impl();
-}
-}  // namespace bridge::hal
 
 #endif  // ARDUINO_ARCH_ESP32

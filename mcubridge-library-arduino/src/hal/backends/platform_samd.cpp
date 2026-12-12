@@ -30,14 +30,6 @@ uint32_t stack_pointer() { return static_cast<uint32_t>(__get_MSP()); }
 
 }  // namespace
 
-uint32_t nowMicros() { return static_cast<uint32_t>(::micros()); }
-
-void delayMilliseconds(uint32_t milliseconds) { ::delay(milliseconds); }
-
-void writePwm(uint8_t pin, uint8_t duty) {
-  ::analogWrite(pin, static_cast<int>(duty));
-}
-
 uint8_t rpcArch() { return rpc::RPC_ARCH_SAMD; }
 
 bool isValidDigitalPin(uint32_t pin) { return pin < digitalPinCount(); }
@@ -45,16 +37,6 @@ bool isValidDigitalPin(uint32_t pin) { return pin < digitalPinCount(); }
 bool isValidDigitalOutputPin(uint32_t pin) { return isValidDigitalPin(pin); }
 
 bool isReservedSerialPin(uint32_t pin) { return pin < 2U; }
-
-void configureDigitalPin(uint8_t pin, bool output, bool initial_high,
-                         bool pullup) {
-  if (output) {
-    ::digitalWrite(pin, initial_high ? HIGH : LOW);
-    ::pinMode(pin, OUTPUT);
-    return;
-  }
-  ::pinMode(pin, pullup ? INPUT_PULLUP : INPUT);
-}
 
 bool hasPhysicalEeprom() { return false; }
 
@@ -82,20 +64,7 @@ bool checkStackBoundary() { return getFreeMemory() > 0U; }
 StackWatermark getStackWatermark() { return {0U, 0U}; }
 
 bool runSramScratchProbe() {
-  volatile uint8_t scratch[32];
-  constexpr uint8_t patterns[] = {0x00U, 0xFFU, 0x55U, 0xAAU};
-  for (uint8_t pattern : patterns) {
-    for (size_t i = 0; i < sizeof(scratch); ++i) {
-      scratch[i] = static_cast<uint8_t>(pattern ^ static_cast<uint8_t>(i));
-    }
-    for (size_t i = 0; i < sizeof(scratch); ++i) {
-      if (scratch[i] !=
-          static_cast<uint8_t>(pattern ^ static_cast<uint8_t>(i))) {
-        return false;
-      }
-    }
-  }
-  return true;
+  return internal::run_sram_scratch_probe();
 }
 
 void initWatchdog() {
@@ -195,11 +164,5 @@ bool hasHardwareSerial1() { return true; }
 }
 
 }  // namespace bridge::hal::platform
-
-namespace bridge::hal {
-bool run_power_on_self_tests() {
-  return internal::run_power_on_self_tests_impl();
-}
-}  // namespace bridge::hal
 
 #endif  // ARDUINO_ARCH_SAMD

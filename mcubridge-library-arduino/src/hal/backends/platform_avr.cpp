@@ -132,10 +132,4 @@ bool hasHardwareSerial1() { return pw::platform::avr::HasHardwareSerial1(); }
 
 }  // namespace bridge::hal::platform
 
-namespace bridge::hal {
-bool run_power_on_self_tests() {
-  return internal::run_power_on_self_tests_impl();
-}
-}  // namespace bridge::hal
-
 #endif  // ARDUINO_ARCH_AVR

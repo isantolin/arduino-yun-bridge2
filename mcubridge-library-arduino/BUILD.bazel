@@ -30,6 +30,7 @@ cc_library(
     name = "samd21_hal_backend_compile",
     srcs = [
         "src/hal/backends/platform_samd.cpp",
+        "src/hal/backends/platform_arduino_common.cpp",
         "src/hal/backends/pin_count_arduino.cpp",
     ],
     copts = [
@@ -171,6 +172,7 @@ cc_library(
         ":host_target": [
             "//tools/bazel/host:diagnostics.cpp",
             "src/hal/backends/platform_host.cpp",
+            "src/hal/backends/platform_arduino_common.cpp",
             "src/hal/backends/pin_count_arduino.cpp",
         ],
         ":avr_target": [
@@ -181,6 +183,7 @@ cc_library(
         ":esp32s3_target": [
             "src/hal/backends/diagnostics_esp32.cpp",
             "src/hal/backends/platform_esp32.cpp",
+            "src/hal/backends/platform_arduino_common.cpp",
             "src/hal/backends/pin_count_arduino.cpp",
         ],
         "//conditions:default": [],

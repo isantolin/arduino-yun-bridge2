@@ -16,14 +16,6 @@
 
 namespace bridge::hal::platform {
 
-uint32_t nowMicros() { return static_cast<uint32_t>(::micros()); }
-
-void delayMilliseconds(uint32_t milliseconds) { ::delay(milliseconds); }
-
-void writePwm(uint8_t pin, uint8_t duty) {
-  ::analogWrite(pin, static_cast<int>(duty));
-}
-
 uint8_t rpcArch() { return rpc::RPC_ARCH_SAMD; }
 
 bool isValidDigitalPin(uint32_t pin) { return pin < digitalPinCount(); }
@@ -35,16 +27,6 @@ bool isValidDigitalOutputPin(uint32_t pin) {
 }
 
 bool isReservedSerialPin(uint32_t pin) { return pin < 2U; }
-
-void configureDigitalPin(uint8_t pin, bool output, bool initial_high,
-                          bool pullup) {
-  if (output) {
-    ::digitalWrite(pin, initial_high ? HIGH : LOW);
-    ::pinMode(pin, OUTPUT);
-    return;
-  }
-  ::pinMode(pin, pullup ? INPUT_PULLUP : INPUT);
-}
 
 bool hasPhysicalEeprom() { return false; }
 
@@ -74,47 +56,11 @@ StackWatermark getStackWatermark() {
 }
 
 bool runSramScratchProbe() {
-  // Bounded stack scratch probe: volatile accesses force real SRAM writes and
-  // reads. Address-varying and complementary patterns catch more than a
-  // constant fill, without sweeping or corrupting heap/application state.
-  volatile uint8_t march_probe[32];
-  constexpr uint8_t patterns[] = {0x00, 0xFF, 0x55, 0xAA};
-  bool corrupt_primary = bridge::test::fault::consume(
+  const bool corrupt_primary = bridge::test::fault::consume(
       bridge::test::fault::FaultPoint::BRIDGE_SRAM_PROBE_FAIL);
-  bool corrupt_complement = bridge::test::fault::consume(
+  const bool corrupt_complement = bridge::test::fault::consume(
       bridge::test::fault::FaultPoint::BRIDGE_SRAM_COMPLEMENT_FAIL);
-
-  for (size_t pattern_index = 0; pattern_index < sizeof(patterns);
-       ++pattern_index) {
-    const uint8_t pattern = patterns[pattern_index];
-    for (size_t i = 0; i < sizeof(march_probe); ++i) {
-      march_probe[i] = static_cast<uint8_t>(pattern ^ static_cast<uint8_t>(i));
-    }
-    for (size_t i = 0; i < sizeof(march_probe); ++i) {
-      const uint8_t expected =
-          static_cast<uint8_t>(pattern ^ static_cast<uint8_t>(i));
-      if (corrupt_primary && i == 0U) {
-        march_probe[i] = static_cast<uint8_t>(expected ^ 1U);
-        corrupt_primary = false;
-      }
-      if (march_probe[i] != expected) return false;
-    }
-
-    const uint8_t inverse = static_cast<uint8_t>(~pattern);
-    for (size_t i = 0; i < sizeof(march_probe); ++i) {
-      march_probe[i] = static_cast<uint8_t>(inverse ^ static_cast<uint8_t>(i));
-    }
-    for (size_t i = 0; i < sizeof(march_probe); ++i) {
-      const uint8_t expected =
-          static_cast<uint8_t>(inverse ^ static_cast<uint8_t>(i));
-      if (corrupt_complement && i == 0U) {
-        march_probe[i] = static_cast<uint8_t>(expected ^ 1U);
-        corrupt_complement = false;
-      }
-      if (march_probe[i] != expected) return false;
-    }
-  }
-  return true;
+  return internal::run_sram_scratch_probe(corrupt_primary, corrupt_complement);
 }
 
 void initWatchdog() {}
@@ -160,11 +106,5 @@ bool hasHardwareSerial1() { return false; }
 [[noreturn]] void enterBootloader() { ::exit(0); }
 
 }  // namespace bridge::hal::platform
-
-namespace bridge::hal {
-__attribute__((weak)) bool run_power_on_self_tests() {
-  return internal::run_power_on_self_tests_impl();
-}
-}  // namespace bridge::hal
 
 #endif  // !ARDUINO_ARCH_AVR && !ARDUINO_ARCH_ESP32

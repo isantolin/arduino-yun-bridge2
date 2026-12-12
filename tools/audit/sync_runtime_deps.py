@@ -1070,7 +1070,13 @@ def main(
     check: Annotated[bool, typer.Option("--check", help="Exit with status 1 if files would change")] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Show whether files would change without writing")] = False,
     check_latest: Annotated[bool, typer.Option("--check-latest", help="Check PyPI/GitHub for outdated pins")] = False,
-    skip_network: Annotated[bool, typer.Option("--skip-network", help="Skip network hash verification while synchronizing local outputs")] = False,
+    skip_network: Annotated[
+        bool,
+        typer.Option(
+            "--skip-network",
+            help="Skip network hash verification while synchronizing local outputs",
+        ),
+    ] = False,
     strict_external: Annotated[
         bool, typer.Option("--strict-external", help="Fail when external/native-mechanism dependencies are outdated")
     ] = False,

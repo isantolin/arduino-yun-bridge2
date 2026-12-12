@@ -94,7 +94,7 @@ version = "1.0.0"
     )
     monkeypatch.setattr(sync_runtime_deps, "MANIFEST_PATH", manifest_path)
 
-    with pytest.raises(sync_runtime_deps.ManifestError, match="Duplicate C\+\+ dependency names"):
+    with pytest.raises(sync_runtime_deps.ManifestError, match=r"Duplicate C\+\+ dependency names"):
         sync_runtime_deps.load_manifest()
 
 

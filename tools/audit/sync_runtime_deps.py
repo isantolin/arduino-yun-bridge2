@@ -19,6 +19,11 @@ import typer
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.version import InvalidVersion, Version
 
+try:
+    from tools.audit.sync_toolchains import update_toolchain_files
+except ModuleNotFoundError:
+    from sync_toolchains import update_toolchain_files
+
 ROOT = Path(__file__).resolve().parents[2]
 VERSION_PATH = ROOT / "VERSION"
 ECOSYSTEM_VERSION = VERSION_PATH.read_text(encoding="utf-8").strip() if VERSION_PATH.exists() else "2.8.8"
@@ -1085,6 +1090,7 @@ def main(
             FEEDS_DIR,
         ),
         (update_cpp_install_script(cpp_deps, dry_run=no_write), ARDUINO_INSTALL_SCRIPT_PATH),
+        (update_toolchain_files(ROOT, MANIFEST_PATH, dry_run=no_write), ROOT / "requirements" / "runtime.toml"),
         (update_tox_dev_deps(dev_deps, deps, dry_run=no_write), TOX_PATH),
         (update_workflows(deps, dry_run=no_write), ROOT / ".github" / "workflows"),
     ]

@@ -839,8 +839,8 @@ def test_ci_apt_groups_are_derived_from_runtime_manifest() -> None:
         "gcc-avr",
         "libgcrypt20",
         "libpixman-1-0",
-        "libslirp0",
         "libsdl2-2.0-0",
+        "libslirp0",
     ]
     assert "build-essential" in print_apt_group.get_group_packages(manifest, "gateway-build")
     assert "unzip" in print_apt_group.get_group_packages(manifest, "publish")

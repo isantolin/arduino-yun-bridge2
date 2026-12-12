@@ -648,7 +648,7 @@ jobs:
         uses: ./.github/actions/setup-arduino-environment
         with:
           cache-scope: avr
-          cores: arduino:avr
+          core-groups: avr
       - name: Compile both host emulators once
         run: |
           bazel build --config=arduino_host \
@@ -1077,7 +1077,7 @@ jobs:
         uses: ./.github/actions/setup-arduino-environment
         with:
           cache-scope: all
-          cores: arduino:avr
+          core-groups: avr
           install-espressif-core: "true"
           libraries: WiFiNINA
       - name: Set up centralized runtime and development dependencies

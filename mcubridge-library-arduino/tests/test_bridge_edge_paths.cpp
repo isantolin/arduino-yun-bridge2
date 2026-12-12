@@ -794,12 +794,16 @@ TEST_F(BridgeEdgePathsFixture, ArchitecturalExtensionsEdgePaths) {
   EXPECT_TRUE(caps.board_name[0] != '\0');
 
   // Exercise applySafetyPin all states and default
-  bridge::hal::applySafetyPin(10, bridge::hal::SafetyPinState::SAFE_PIN_LOW);
-  bridge::hal::applySafetyPin(10, bridge::hal::SafetyPinState::SAFE_PIN_HIGH);
-  bridge::hal::applySafetyPin(
-      10, bridge::hal::SafetyPinState::SAFE_PIN_INPUT_PULLUP);
-  bridge::hal::applySafetyPin(10, bridge::hal::SafetyPinState::SAFE_PIN_INPUT);
-  bridge::hal::applySafetyPin(10, static_cast<bridge::hal::SafetyPinState>(99));
+  EXPECT_TRUE(bridge::hal::applySafetyPin(
+      10, bridge::hal::SafetyPinState::SAFE_PIN_LOW));
+  EXPECT_TRUE(bridge::hal::applySafetyPin(
+      10, bridge::hal::SafetyPinState::SAFE_PIN_HIGH));
+  EXPECT_TRUE(bridge::hal::applySafetyPin(
+      10, bridge::hal::SafetyPinState::SAFE_PIN_INPUT_PULLUP));
+  EXPECT_TRUE(bridge::hal::applySafetyPin(
+      10, bridge::hal::SafetyPinState::SAFE_PIN_INPUT));
+  EXPECT_FALSE(bridge::hal::applySafetyPin(
+      10, static_cast<bridge::hal::SafetyPinState>(99)));
 
   // Safety pins registration and overflow
   Bridge.clearSafetyPins();
@@ -984,7 +988,8 @@ TEST_F(BridgeEdgePathsFixture, HostOutputCapabilityFaultsFailClosed) {
   resetArduinoStubPinStates();
   bridge::test::fault::enable(
       bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE);
-  bridge::hal::applySafetyPin(9U, bridge::hal::SafetyPinState::SAFE_PIN_HIGH);
+  EXPECT_FALSE(bridge::hal::applySafetyPin(
+      9U, bridge::hal::SafetyPinState::SAFE_PIN_HIGH));
   EXPECT_EQ(0xFF, g_arduino_stub_pin_states[9U].mode);
   EXPECT_EQ(0xFF, g_arduino_stub_pin_states[9U].value);
 
@@ -999,6 +1004,32 @@ TEST_F(BridgeEdgePathsFixture, HostOutputCapabilityFaultsFailClosed) {
   Bridge.enterSafeState();
   EXPECT_FALSE(Bridge.isSynchronized());
   Bridge.clearSafetyPins();
+}
+
+TEST_F(BridgeEdgePathsFixture, CounterNonceUsesSharedBoundedEncoding) {
+  constexpr std::array<uint8_t, 10> kSecret = {
+      0x10U, 0x21U, 0x32U, 0x43U, 0x54U,
+      0x65U, 0x76U, 0x87U, 0x98U, 0xA9U};
+  const pw::span<const uint8_t> secret(kSecret.data(), kSecret.size());
+  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> first_nonce{};
+  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> second_nonce{};
+  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH - 1U> short_nonce{};
+  uint64_t handshake_counter = 0U;
+
+  EXPECT_TRUE(bridge::hal::internal::fillCounterNonce(
+      secret, 7U, handshake_counter,
+      pw::span<uint8_t>(first_nonce.data(), first_nonce.size())));
+  EXPECT_EQ(handshake_counter, 1U);
+  EXPECT_TRUE(bridge::hal::internal::fillCounterNonce(
+      secret, 7U, handshake_counter,
+      pw::span<uint8_t>(second_nonce.data(), second_nonce.size())));
+  EXPECT_EQ(handshake_counter, 2U);
+  EXPECT_NE(first_nonce, second_nonce);
+
+  EXPECT_FALSE(bridge::hal::internal::fillCounterNonce(
+      secret, 7U, handshake_counter,
+      pw::span<uint8_t>(short_nonce.data(), short_nonce.size())));
+  EXPECT_EQ(handshake_counter, 2U);
 }
 
 TEST_F(BridgeEdgePathsFixture, AwaitSynchronizationSuccessAndTimeout) {

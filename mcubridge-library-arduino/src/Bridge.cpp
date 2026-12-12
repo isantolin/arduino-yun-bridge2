@@ -201,14 +201,7 @@ bool isValidDigitalOutputPin(uint32_t pin) {
 }
 
 void setPinRuntimeModeForSafety(
-    uint8_t pin, bridge::hal::SafetyPinState state,
-    bool output_capability_already_checked = false) {
-  if (!isValidDigitalPin(pin)) return;
-  if (!output_capability_already_checked &&
-      (state == bridge::hal::SafetyPinState::SAFE_PIN_LOW ||
-       state == bridge::hal::SafetyPinState::SAFE_PIN_HIGH) &&
-      !isValidDigitalOutputPin(pin))
-    return;
+    uint8_t pin, bridge::hal::SafetyPinState state) {
   switch (state) {
     case bridge::hal::SafetyPinState::SAFE_PIN_LOW:
       g_pin_runtime_modes.set(pin, PinRuntimeMode::kOutputLow);
@@ -231,7 +224,7 @@ void applyDefaultSafeStateToPinsAndRuntimeModes() {
     const uint8_t pin = static_cast<uint8_t>(index);
     bridge::hal::SafetyPinState state;
     if (!bridge::hal::applyDefaultSafetyPinState(pin, state)) continue;
-    setPinRuntimeModeForSafety(pin, state, true);
+    setPinRuntimeModeForSafety(pin, state);
   }
 }
 
@@ -1076,8 +1069,9 @@ void BridgeClass::enterSafeState() {
   _clearLinkSession();
   applyDefaultSafeStateToPinsAndRuntimeModes();
   for (const SafetyPinEntry& entry : _safety_pins) {
-    bridge::hal::applySafetyPin(entry.pin, entry.state);
-    setPinRuntimeModeForSafety(entry.pin, entry.state);
+    if (bridge::hal::applySafetyPin(entry.pin, entry.state)) {
+      setPinRuntimeModeForSafety(entry.pin, entry.state);
+    }
   }
   _setFlag(FLAG_TX_ENABLED, false);
   _setFlag(FLAG_SERIAL_XOFF, false);

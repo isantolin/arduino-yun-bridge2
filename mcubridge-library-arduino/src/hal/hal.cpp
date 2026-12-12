@@ -1,7 +1,9 @@
 #include "hal.h"
 
 #include <pw_digital_io_avr/digital_io.h>
+#include <pw_bytes/endian.h>
 
+#include <array>
 #include <cstddef>
 #include <string_view>
 
@@ -13,13 +15,13 @@
 
 namespace bridge::hal {
 
-uint32_t nowMicros() { return platform::nowMicros(); }
+uint32_t nowMicros() { return static_cast<uint32_t>(::micros()); }
 
-void delayMilliseconds(uint32_t milliseconds) {
-  platform::delayMilliseconds(milliseconds);
+void delayMilliseconds(uint32_t milliseconds) { ::delay(milliseconds); }
+
+void writePwm(uint8_t pin, uint8_t duty) {
+  ::analogWrite(pin, static_cast<int>(duty));
 }
-
-void writePwm(uint8_t pin, uint8_t duty) { platform::writePwm(pin, duty); }
 
 bool isValidDigitalPin(uint32_t pin) {
   return platform::isValidDigitalPin(pin);
@@ -35,19 +37,22 @@ bool isReservedSerialPin(uint32_t pin) {
 
 namespace {
 
-void configureSafetyPin(uint8_t pin, SafetyPinState state) {
+bool configureSafetyPin(uint8_t pin, SafetyPinState state) {
   if (state == SafetyPinState::SAFE_PIN_LOW ||
       state == SafetyPinState::SAFE_PIN_HIGH) {
     pw::digital_io::ArduinoDigitalOut output(
         pin, state == SafetyPinState::SAFE_PIN_HIGH
                  ? pw::digital_io::State::kActive
                  : pw::digital_io::State::kInactive);
-    (void)output.Enable();
-  } else {
+    return output.Enable().ok();
+  }
+  if (state == SafetyPinState::SAFE_PIN_INPUT ||
+      state == SafetyPinState::SAFE_PIN_INPUT_PULLUP) {
     pw::digital_io::ArduinoDigitalIn input(
         pin, state == SafetyPinState::SAFE_PIN_INPUT_PULLUP);
-    (void)input.Enable();
+    return input.Enable().ok();
   }
+  return false;
 }
 
 }  // namespace
@@ -55,6 +60,7 @@ void configureSafetyPin(uint8_t pin, SafetyPinState state) {
 bool applyDefaultSafetyPinState(uint8_t pin, SafetyPinState& applied_state) {
   if (!isValidDigitalPin(pin)) return false;
 
+  bool output_capability_checked = false;
   // Bus pins take precedence over the supervisor UART reservation.
   if (pin == PIN_SPI_SS) {
     applied_state = SafetyPinState::SAFE_PIN_HIGH;
@@ -66,17 +72,23 @@ bool applyDefaultSafetyPinState(uint8_t pin, SafetyPinState& applied_state) {
     applied_state = SafetyPinState::SAFE_PIN_INPUT_PULLUP;
   } else if (isReservedSerialPin(pin)) {
     return false;
-  } else if (bridge::config::SAFE_START_PINS_ENABLED &&
-             isValidDigitalOutputPin(pin)) {
-    applied_state = SafetyPinState::SAFE_PIN_LOW;
+  } else if (bridge::config::SAFE_START_PINS_ENABLED) {
+    output_capability_checked = true;
+    applied_state = isValidDigitalOutputPin(pin)
+                        ? SafetyPinState::SAFE_PIN_LOW
+                        : SafetyPinState::SAFE_PIN_INPUT_PULLUP;
   } else {
     applied_state = SafetyPinState::SAFE_PIN_INPUT_PULLUP;
   }
 
-  // The output-capability check above is authoritative. Configure directly
-  // so the result cannot diverge from what Bridge records in its metadata.
-  configureSafetyPin(pin, applied_state);
-  return true;
+  const bool requests_output =
+      applied_state == SafetyPinState::SAFE_PIN_LOW ||
+      applied_state == SafetyPinState::SAFE_PIN_HIGH;
+  if (requests_output && !output_capability_checked &&
+      !isValidDigitalOutputPin(pin)) {
+    return false;
+  }
+  return configureSafetyPin(pin, applied_state);
 }
 
 void forceSafeState() {
@@ -111,6 +123,23 @@ bool checkStackOverflow() {
 StackWatermark getStackWatermark() { return platform::getStackWatermark(); }
 
 namespace internal {
+bool fillCounterNonce(pw::span<const uint8_t> secret,
+                      uint64_t boot_epoch,
+                      uint64_t& handshake_counter,
+                      pw::span<uint8_t> out) {
+  if (out.size() != rpc::RPC_HANDSHAKE_NONCE_LENGTH) return false;
+  static_assert(rpc::RPC_HANDSHAKE_NONCE_LENGTH == sizeof(uint64_t) * 2U);
+
+  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> counter_block{};
+  const uint64_t counter = handshake_counter++;
+  pw::bytes::CopyInOrder(pw::endian::big, boot_epoch, counter_block.data());
+  pw::bytes::CopyInOrder(pw::endian::big, counter,
+                         counter_block.data() + sizeof(uint64_t));
+  return rpc::security::derive_mcu_nonce(
+      secret,
+      pw::span<const uint8_t>(counter_block.data(), counter_block.size()), out);
+}
+
 bool run_sram_scratch_probe(bool corrupt_primary, bool corrupt_complement) {
   constexpr std::size_t kScratchSize = 32U;
   volatile uint8_t scratch[kScratchSize];
@@ -167,14 +196,16 @@ bool run_power_on_self_tests_impl() {
 }
 }  // namespace internal
 
+__attribute__((weak)) bool run_power_on_self_tests() {
+  return internal::run_power_on_self_tests_impl();
+}
+
 void init() {
   initStackCanary();
   if constexpr (bridge::config::ENABLE_WATCHDOG) {
     platform::initWatchdog();
   }
 }
-
-uint64_t linkBootEpoch() { return platform::linkBootEpoch(); }
 
 bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
   return platform::fillLinkNonce(secret, out);
@@ -186,13 +217,14 @@ __attribute__((weak)) pw::Status removeFile(std::string_view) {
   return pw::Status::Unimplemented();
 }
 
-void applySafetyPin(uint8_t pin, SafetyPinState state) {
-  if (!isValidDigitalPin(pin)) return;
+bool applySafetyPin(uint8_t pin, SafetyPinState state) {
+  if (!isValidDigitalPin(pin)) return false;
   if ((state == SafetyPinState::SAFE_PIN_LOW ||
        state == SafetyPinState::SAFE_PIN_HIGH) &&
-      !isValidDigitalOutputPin(pin))
-    return;
-  configureSafetyPin(pin, state);
+      !isValidDigitalOutputPin(pin)) {
+    return false;
+  }
+  return configureSafetyPin(pin, state);
 }
 
 void fillCapabilities(rpc_pb_Capabilities& caps) {

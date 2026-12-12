@@ -16,14 +16,6 @@
 
 namespace bridge::hal::platform {
 
-uint32_t nowMicros() { return static_cast<uint32_t>(::micros()); }
-
-void delayMilliseconds(uint32_t milliseconds) { ::delay(milliseconds); }
-
-void writePwm(uint8_t pin, uint8_t duty) {
-  ::analogWrite(pin, static_cast<int>(duty));
-}
-
 uint8_t rpcArch() { return rpc::RPC_ARCH_ESP32; }
 
 bool isValidDigitalPin(uint32_t pin) {
@@ -78,8 +70,6 @@ void initWatchdog() {
   }
 }
 
-uint64_t linkBootEpoch() { return 0U; }
-
 bool fillLinkNonce(pw::span<const uint8_t>, pw::span<uint8_t> out) {
   if (out.size() != rpc::RPC_HANDSHAKE_NONCE_LENGTH) return false;
   esp_fill_random(out.data(), out.size());
@@ -105,10 +95,5 @@ bool hasHardwareSerial1() { return false; }
 
 }  // namespace bridge::hal::platform
 
-namespace bridge::hal {
-bool run_power_on_self_tests() {
-  return internal::run_power_on_self_tests_impl();
-}
-}  // namespace bridge::hal
 
 #endif  // ARDUINO_ARCH_ESP32

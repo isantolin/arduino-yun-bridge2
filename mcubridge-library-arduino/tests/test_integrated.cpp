@@ -54,62 +54,45 @@ TEST(Integrated, BridgeCore) {
 TEST(Integrated, TransferClientReadStartsAndCancelsOnSharedThread) {
   g_test_stream.clear();
   reset_bridge_core(Bridge, g_test_stream, 0, "");
-  auto& accessor = bridge::test::TestAccessor::create(Bridge);
-  accessor.setSynchronized();
+  bridge::test::TestAccessor::create(Bridge).setSynchronized();
 
-  std::array<pw::ByteSpan::element_type, 32> output_bytes{};
-  pw::stream::MemoryWriter output(
-      pw::ByteSpan(output_bytes.data(), output_bytes.size()));
-  bool completion_called = false;
-  pw::Status completion_status = pw::Status::Internal();
+  // Resource 1 is the Gateway's in-memory transfer buffer. The fake host
+  // stream has no remote peer, so each read is cancelled after its request is
+  // polled. Repeating the lifecycle verifies client reuse after cancellation.
+  const auto start_and_cancel_read = [](pw::stream::MemoryWriter& output) {
+    bool completion_called = false;
+    pw::Status completion_status = pw::Status::Internal();
+    auto transfer = Bridge.transferClient().Read(
+        1U, output, [&completion_called, &completion_status](pw::Status status) {
+          completion_status = status;
+          completion_called = true;
+        });
+    EXPECT_TRUE(transfer.ok());
+    if (!transfer.ok()) return false;
 
-  // Gateway resource 1 is its in-memory transfer buffer. The fake host stream
-  // has no remote peer, so cancel after the initial request is polled. This
-  // exercises the real Client::Read lifecycle without adding a thread or
-  // leaving a retry running after the test.
-  auto transfer = Bridge.transferClient().Read(
-      1U, output, [&completion_called, &completion_status](pw::Status status) {
-        completion_status = status;
-        completion_called = true;
-      });
-  ASSERT_TRUE(transfer.ok());
-
-  Bridge.process();
-  EXPECT_GT(g_test_stream.tx_buf.len, 0U);
-  transfer.value().Cancel();
-  for (size_t poll = 0; poll < 4U && !completion_called; ++poll) {
     Bridge.process();
-  }
+    EXPECT_GT(g_test_stream.tx_buf.len, 0U);
+    transfer.value().Cancel();
+    for (size_t poll = 0; poll < 4U && !completion_called; ++poll) {
+      Bridge.process();
+    }
+    EXPECT_TRUE(completion_called);
+    EXPECT_EQ(completion_status, pw::Status::Cancelled());
+    return completion_called &&
+           completion_status == pw::Status::Cancelled();
+  };
 
-  EXPECT_TRUE(completion_called);
-  EXPECT_EQ(completion_status, pw::Status::Cancelled());
+  std::array<pw::ByteSpan::element_type, 32> first_output_bytes{};
+  pw::stream::MemoryWriter first_output(
+      pw::ByteSpan(first_output_bytes.data(), first_output_bytes.size()));
+  EXPECT_TRUE(start_and_cancel_read(first_output));
 
-  // A cancelled client operation must release the shared transfer thread so
-  // the next sequential read can start and be cancelled independently.
+  // A cancelled operation must release the shared transfer thread.
   g_test_stream.tx_buf.clear();
   std::array<pw::ByteSpan::element_type, 32> second_output_bytes{};
   pw::stream::MemoryWriter second_output(
       pw::ByteSpan(second_output_bytes.data(), second_output_bytes.size()));
-  bool second_completion_called = false;
-  pw::Status second_completion_status = pw::Status::Internal();
-  auto second_transfer = Bridge.transferClient().Read(
-      1U, second_output,
-      [&second_completion_called, &second_completion_status](
-          pw::Status status) {
-        second_completion_status = status;
-        second_completion_called = true;
-      });
-  ASSERT_TRUE(second_transfer.ok());
-
-  Bridge.process();
-  EXPECT_GT(g_test_stream.tx_buf.len, 0U);
-  second_transfer.value().Cancel();
-  for (size_t poll = 0; poll < 4U && !second_completion_called; ++poll) {
-    Bridge.process();
-  }
-
-  EXPECT_TRUE(second_completion_called);
-  EXPECT_EQ(second_completion_status, pw::Status::Cancelled());
+  EXPECT_TRUE(start_and_cancel_read(second_output));
 }
 
 TEST(Integrated, Components) {

@@ -3,25 +3,15 @@
 #if !defined(ARDUINO_ARCH_AVR) && !defined(ARDUINO_ARCH_ESP32)
 
 #include <BridgeFaultInjection.h>
-#include <pw_bytes/endian.h>
 #include <stdlib.h>
 
 #include <algorithm>
-#include <array>
 
 #include "hal/hal_internal.h"
 #include "protocol/rpc_protocol.h"
 #include "security/security.h"
 
 namespace bridge::hal::platform {
-
-uint32_t nowMicros() { return static_cast<uint32_t>(::micros()); }
-
-void delayMilliseconds(uint32_t milliseconds) { ::delay(milliseconds); }
-
-void writePwm(uint8_t pin, uint8_t duty) {
-  ::analogWrite(pin, static_cast<int>(duty));
-}
 
 uint8_t rpcArch() { return rpc::RPC_ARCH_SAMD; }
 
@@ -71,8 +61,6 @@ bool runSramScratchProbe() {
 
 void initWatchdog() {}
 
-uint64_t linkBootEpoch() { return 0U; }
-
 bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
   if (out.size() != rpc::RPC_HANDSHAKE_NONCE_LENGTH) return false;
   // Host-only fault injection exercises the firmware's fail-closed handshake
@@ -83,15 +71,7 @@ bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
     return false;
   }
   static uint64_t handshakes = 0U;
-  static_assert(rpc::RPC_HANDSHAKE_NONCE_LENGTH == sizeof(uint64_t) * 2U);
-  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> counter_block{};
-  pw::bytes::CopyInOrder(pw::endian::big, uint64_t{0U}, counter_block.data());
-  pw::bytes::CopyInOrder(pw::endian::big, handshakes,
-                         counter_block.data() + sizeof(uint64_t));
-  ++handshakes;
-  return rpc::security::derive_mcu_nonce(
-      secret,
-      pw::span<const uint8_t>(counter_block.data(), counter_block.size()), out);
+  return internal::fillCounterNonce(secret, 0U, handshakes, out);
 }
 
 void fillBoardName(rpc_pb_Capabilities& caps) {
@@ -113,10 +93,5 @@ bool hasHardwareSerial1() { return false; }
 
 }  // namespace bridge::hal::platform
 
-namespace bridge::hal {
-__attribute__((weak)) bool run_power_on_self_tests() {
-  return internal::run_power_on_self_tests_impl();
-}
-}  // namespace bridge::hal
 
 #endif  // !ARDUINO_ARCH_AVR && !ARDUINO_ARCH_ESP32

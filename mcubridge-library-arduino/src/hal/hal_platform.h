@@ -9,9 +9,6 @@
 namespace bridge::hal::platform {
 
 uint8_t rpcArch();
-uint32_t nowMicros();
-void delayMilliseconds(uint32_t milliseconds);
-void writePwm(uint8_t pin, uint8_t duty);
 bool isValidDigitalPin(uint32_t pin);
 bool isValidDigitalOutputPin(uint32_t pin);
 bool isReservedSerialPin(uint32_t pin);
@@ -23,7 +20,6 @@ bool checkStackBoundary();
 StackWatermark getStackWatermark();
 bool runSramScratchProbe();
 void initWatchdog();
-uint64_t linkBootEpoch();
 bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out);
 void fillBoardName(rpc_pb_Capabilities& caps);
 bool hasHardwareSerial1();

@@ -146,12 +146,7 @@ cc_library(
             "@avr_pigweed_port//pw_platform_avr:pw_platform_avr_sources",
         ],
         "//conditions:default": [],
-    }) + select({
-        ":host_target": ["src/hal/backends/platform_host.cpp"],
-        ":avr_target": ["src/hal/backends/platform_avr.cpp"],
-        ":esp32s3_target": ["src/hal/backends/platform_esp32.cpp"],
-        "//conditions:default": [],
-    }),
+    }) + ["src/hal/platform.cpp"],
     hdrs = glob(
         [
             "src/**/*.h",
@@ -168,7 +163,9 @@ cc_library(
         "//conditions:default": [],
     }),
     defines = ["MCUBRIDGE_BAZEL_BUILD=1"] + select({
-        ":host_target": HOST_DEFINES,
+        ":host_target": HOST_DEFINES + ["BRIDGE_PLATFORM_HOST=1"],
+        ":avr_target": ["BRIDGE_PLATFORM_AVR=1"],
+        ":esp32s3_target": ["BRIDGE_PLATFORM_ESP32=1"],
         "//conditions:default": [],
     }),
     includes = [

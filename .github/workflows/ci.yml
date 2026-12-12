@@ -1257,6 +1257,7 @@ jobs:
           # beside Bazel's .gcno objects, which the Gateway gcovr step scans.
           bazel build \
             --strategy=CppCompile=local \
+            --disk_cache= \
             --collect_code_coverage \
             --instrument_test_targets \
             --instrumentation_filter='^//mcubridge-gateway-cpp[/:]' \
@@ -1304,6 +1305,7 @@ jobs:
           # Root gcovr at Bazel's execroot so generated source paths outside the checkout resolve.
           bazel build \
             --strategy=CppCompile=local \
+            --disk_cache= \
             --collect_code_coverage \
             --instrument_test_targets \
             --instrumentation_filter='^//mcubridge-gateway-cpp[/:]' \

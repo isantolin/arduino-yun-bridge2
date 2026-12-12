@@ -69,9 +69,8 @@ diff -u \
   echo "ERROR: Bridge and AVR port apply different Pigweed patch manifests or ordering." >&2
   exit 1
 }
-# The Nanopb C runtime and Arduino library are one pinned upstream source
-# owned by the AVR port. The Python generator stays on 0.4.9.1 because its
-# generated protobuf code must match the Bridge's Protobuf 5.28.3 runtime.
+# The Nanopb generator/runtime and Arduino library are one pinned upstream
+# source owned by the AVR port and consumed through Bzlmod only.
 PORT_NANOPB_REVISION="$(cat "${PORT_ROOT}/tools/ci/nanopb_revision.txt")"
 for module_file in "${MODULE}" "${PORT_MODULE}"; do
   grep -Fq 'bazel_dep(name = "nanopb", version = "0.4.9.3")' "${module_file}" || {
@@ -91,10 +90,10 @@ grep -Fq 'version=0.4.9.3' "${PORT_ROOT}/arduino/Nanopb/library.properties" || {
   echo "ERROR: exported Arduino Nanopb library is not aligned to 0.4.9.3." >&2
   exit 1
 }
-grep -Fq 'nanopb==0.4.9.1' "${ROOT_DIR}/requirements/runtime.toml" || {
-  echo "ERROR: Nanopb Python generator pin is not compatible with the pinned Protobuf runtime." >&2
+if grep -R -n -E 'nanopb==[0-9]' "${ROOT_DIR}/requirements/runtime.toml" "${ROOT_DIR}/tox.ini" "${ROOT_DIR}/.github/workflows/build-apk.yml" "${ROOT_DIR}/.github/workflows/publish-packages.yml"; then
+  echo "ERROR: redundant pip Nanopb generator dependency remains; Bzlmod owns the canonical generator/runtime." >&2
   exit 1
-}
+fi
 grep -Fq 'PB_CONVERT_DOUBLE_FLOAT 1' "${PORT_ROOT}/tools/export_arduino_library.py" || {
   echo "ERROR: AVR Nanopb double conversion is not owned by the port exporter." >&2
   exit 1
@@ -172,8 +171,12 @@ PORT_CLOCK_CONFIG="${PORT_ROOT}/pw_chrono_mcu/public_overrides/pw_chrono_backend
   echo "ERROR: duplicate AVR/Bridge SystemClock configuration remains outside pw_chrono_mcu." >&2
   exit 1
 }
-grep -Fq 'Counter32Extender' "${PORT_ROOT}/pw_chrono_mcu/src/system_clock_arduino.cpp" || {
-  echo "ERROR: Arduino SystemClock backend must reuse pw_chrono_mcu::Counter32Extender." >&2
+grep -Fq 'Counter32Extender' "${PORT_ROOT}/pw_chrono_mcu/src/system_clock_avr.cpp" || {
+  echo "ERROR: shared SystemClock backend must reuse pw_chrono_mcu::Counter32Extender." >&2
+  exit 1
+}
+[[ ! -e "${PORT_ROOT}/pw_chrono_mcu/src/system_clock_arduino.cpp" ]] || {
+  echo "ERROR: duplicate Arduino SystemClock translation unit remains in the AVR port." >&2
   exit 1
 }
 grep -Fq '@avr_pigweed_port//pw_chrono_mcu:pw_chrono_mcu_system_clock_arduino' "${ROOT_DIR}/BUILD.bazel" || {
@@ -359,84 +362,94 @@ for shared_file in \
     exit 1
   fi
 done
-# Platform-specific HAL primitives are selected by Bazel; common HAL code is architecture-neutral.
+# One platform translation unit contains the architecture-owned HAL
+# services. Bazel selects its implementation with exactly one platform define.
 [[ ! -e "${ROOT_DIR}/mcubridge-library-arduino/src/hal/ArchTraits.h" ]] || {
   echo "ERROR: macro-driven ArchTraits header remains in the common HAL." >&2
   exit 1
 }
-for platform_source in \
-  "src/hal/backends/platform_host.cpp" \
-  "src/hal/backends/platform_avr.cpp" \
-  "src/hal/backends/platform_esp32.cpp"; do
-  grep -Fq "${platform_source}" "${BRIDGE_BUILD}" || {
-    echo "ERROR: Bazel does not select the HAL platform source ${platform_source}." >&2
+grep -Fq '"src/hal/platform.cpp"' "${BRIDGE_BUILD}" || {
+  echo "ERROR: Bazel does not compile the consolidated HAL platform source." >&2
+  exit 1
+}
+for platform_define in \
+  'BRIDGE_PLATFORM_HOST=1' \
+  'BRIDGE_PLATFORM_AVR=1' \
+  'BRIDGE_PLATFORM_ESP32=1'; do
+  grep -Fq "${platform_define}" "${BRIDGE_BUILD}" || {
+    echo "ERROR: Bazel does not select HAL platform define ${platform_define}." >&2
     exit 1
   }
 done
-# SAMD21 remains an ARM toolchain platform only; no Bridge firmware backend
-# or Arduino SAMD build is claimed until Pigweed upstream provides the APIs.
-grep -Fq 'target_compatible_with = select({' "${BRIDGE_BUILD}" || {
-  echo "ERROR: SAMD21 Bridge firmware target is not explicitly marked unsupported." >&2
-  exit 1
-}
+for obsolete_source in \
+  "src/hal/backends/platform_host.cpp" \
+  "src/hal/backends/platform_avr.cpp" \
+  "src/hal/backends/platform_esp32.cpp"; do
+  [[ ! -e "${ROOT_DIR}/mcubridge-library-arduino/${obsolete_source}" ]] || {
+    echo "ERROR: duplicate HAL platform translation unit remains: ${obsolete_source}." >&2
+    exit 1
+  }
+done
+# SAMD21 uses its independent Cortex-M0+ toolchain and official Arduino
+# core. A compile-only HAL provider is allowed; the full Bridge firmware target
+# remains incompatible until all peripheral services and hardware tests pass.
 grep -Fq '":samd21_target": ["@platforms//:incompatible"]' "${BRIDGE_BUILD}" || {
-  echo "ERROR: SAMD21 Bridge firmware must remain incompatible until upstream support exists." >&2
+  echo "ERROR: SAMD21 production firmware must remain disabled pending full validation." >&2
   exit 1
 }
-if grep -E 'tools/bazel/samd21|pw_transfer_cooperative|arduino_stub_samd|ARDUINO_ARCH_SAMD=1' "${BRIDGE_BUILD}"; then
-  echo "ERROR: local SAMD backend or Arduino architecture define remains in the Bridge Bazel graph." >&2
+grep -Fq 'name = "samd21_hal_backend_compile"' "${BRIDGE_BUILD}" || {
+  echo "ERROR: consolidated SAMD21 HAL compile probe is missing." >&2
   exit 1
-fi
-[[ ! -d "${ROOT_DIR}/tools/bazel/samd21" && ! -d "${ROOT_DIR}/mcubridge-library-arduino/src/hal/backends/samd" ]] || {
-  echo "ERROR: local SAMD backend package must not exist." >&2
+}
+grep -Fq '"src/hal/platform.cpp"' "${BRIDGE_BUILD}" || {
+  echo "ERROR: SAMD21 must use the consolidated HAL platform source." >&2
   exit 1
 }
 grep -Fq '"@pigweed//pw_toolchain/arm_clang:arm_clang_cc_toolchain_cortex-m0plus"' "${MODULE}" || {
   echo "ERROR: upstream Cortex-M0+ toolchain is not registered." >&2
   exit 1
 }
-grep -Fq 'build:samd21 --platforms=//platforms:samd21' "${ROOT_DIR}/.bazelrc" || {
-  echo "ERROR: SAMD21 Bazel config does not select its ARM platform." >&2
-  exit 1
-}
-if grep -E '^build:samd21 .*(@pigweed//pw_(chrono|sys_io):.*backend|tools/bazel/samd21|@avr_pigweed_port)' "${ROOT_DIR}/.bazelrc"; then
-  echo "ERROR: SAMD21 Bazel config still selects a local hardware backend." >&2
-  exit 1
-fi
-grep -Fq '":samd21_mcu"' "${ROOT_DIR}/platforms/BUILD.bazel" || {
-  echo "ERROR: SAMD21 platform is not uniquely identified apart from generic Cortex-M0+." >&2
-  exit 1
-}
-# SAMD21 is Cortex-M0+ for portable API compilation only. Pigweed's
-# Cortex-M exception implementation is incompatible with this target, so do
-# not require or select those backend targets in this probe.
-if grep -E 'pw_cpu_exception(_cortex_m)?' "${ROOT_DIR}/tools/bazel/BUILD.bazel" "${ROOT_DIR}/platforms/BUILD.bazel"; then
-  echo "ERROR: SAMD21 portable probe must not select the incompatible Cortex-M exception backend." >&2
-  exit 1
-fi
 grep -Fq 'name = "samd21_pigweed_portable_probe"' "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {
-  echo "ERROR: SAMD21 Pigweed portable probe target is missing." >&2
+  echo "ERROR: SAMD21 portable Pigweed API probe is missing." >&2
   exit 1
 }
-grep -Fq 'target_compatible_with = ["//platforms:samd21_mcu"]' "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {
-  echo "ERROR: Pigweed portable compile probe is not scoped to SAMD21." >&2
+grep -Fq 'name = "samd21_boot_probe"' "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {
+  echo "ERROR: SAMD21 official startup/linker probe is missing." >&2
   exit 1
 }
-grep -Fq 'bazel build --config=samd21 //tools/bazel:samd21_pigweed_portable_probe' "${ROOT_DIR}/.github/workflows/ci.yml" || {
-  echo "ERROR: CI does not compile the upstream Pigweed portable APIs for SAMD21." >&2
+grep -Fq 'bazel build --config=samd21' "${ROOT_DIR}/.github/workflows/ci.yml" || {
+  echo "ERROR: CI does not build the SAMD21 validation targets." >&2
   exit 1
 }
 if grep -Fq '"ARDUINO_ARCH_SAMD=1"' "${ROOT_DIR}/tools/arduino_stub/BUILD.bazel"; then
   echo "ERROR: host emulation must not impersonate the SAMD architecture." >&2
   exit 1
 fi
-[[ ! -e "${ROOT_DIR}/tools/arduino_stub/include/FlashStorage.h" ]] || {
-  echo "ERROR: obsolete SAMD FlashStorage stub remains." >&2
-  exit 1
-}
-if grep -n -E 'arduino:samd|samd_toolchain_props|build_pigweed_archive_samd|PW_SAMD|bazel build --config=samd21.*bridge_lib|bazel cquery --config=samd21.*bridge_lib' \
+if grep -n -E '@arduino:samd([/:]|$)|samd_toolchain_props|build_pigweed_archive_samd|PW_SAMD' \
   "${ROOT_DIR}/.github/workflows/ci.yml" "${ROOT_DIR}/mcubridge-library-arduino/firmware.bzl" "${BRIDGE_BUILD}"; then
-  echo "ERROR: active Arduino SAMD firmware build path remains." >&2
+  echo "ERROR: legacy SAMD firmware/toolchain path remains enabled." >&2
   exit 1
 fi
-echo "PASS: Bridge resolves one pinned Pigweed source; SAMD21 remains ARM-toolchain-only without local backends."
+
+# Inspect complete multiline Bazel commands. The SAMD21 probes are expected;
+# only production Bridge firmware/library targets are forbidden until the
+# CMSIS peripheral implementation and hardware validation are complete.
+awk '
+  /bazel (build|cquery).*--config=samd21/ {
+    in_samd_command = 1
+    command = ""
+  }
+  in_samd_command {
+    command = command " " $0
+    if (command ~ /(^|[[:space:]])\/\/mcubridge-library-arduino:bridge_lib([[:space:]]|$)/ ||
+        command ~ /(^|[[:space:]])\/\/mcubridge-library-arduino:bridge_firmware[^[:space:]]*/) {
+      print "ERROR: SAMD21 production Bridge target is enabled: " command > "/dev/stderr"
+      exit 1
+    }
+    if ($0 !~ /\\[[:space:]]*$/) {
+      in_samd_command = 0
+      command = ""
+    }
+  }
+' "${ROOT_DIR}/.github/workflows/ci.yml" || exit 1
+echo "PASS: Bridge resolves one pinned Pigweed source; SAMD21 uses the consolidated compile-only HAL provider."

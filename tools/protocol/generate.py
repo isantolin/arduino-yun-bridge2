@@ -14,6 +14,7 @@ import functools
 import hashlib
 import importlib
 import importlib.util
+import os
 import re
 import shutil
 import subprocess
@@ -51,99 +52,137 @@ if MISSING_DEPS:
     sys.exit(1)
 
 
-def _resolve_cquery_output(rel_path: Path, repo_root: Path, exec_root: Path | None) -> tuple[Path, Path | None]:
-    candidate = repo_root / rel_path
-    if candidate.is_file():
-        return candidate, exec_root
-    if exec_root is None:
-        exec_root_result = subprocess.run(
-            ["bazel", "info", "execution_root"],
-            check=True,
-            capture_output=True,
-            text=True,
-            cwd=repo_root,
-        )
-        exec_root = Path(exec_root_result.stdout.strip())
-    return exec_root / rel_path, exec_root
+def _summarize_aquery_outputs(stdout: str, *, max_lines: int = 40) -> str:
+    """Return a bounded diagnostic snippet from Bazel aquery text output."""
+    output_lines = [line.strip() for line in stdout.splitlines() if line.lstrip().startswith("Outputs:")]
+    if not output_lines:
+        lines = stdout.splitlines()
+        if len(lines) <= max_lines:
+            return stdout.strip()
+        return "\n".join([*lines[:max_lines], f"... ({len(lines) - max_lines} more lines omitted)"])
+    if len(output_lines) <= max_lines:
+        return "\n".join(output_lines)
+    return "\n".join([*output_lines[:max_lines], f"... ({len(output_lines) - max_lines} more output lines omitted)"])
 
 
 def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
-    """Generate every protocol binding through the canonical Bazel/Pigweed graph."""
+    """Build Pigweed/Python proto targets and stage their generated outputs."""
     labels = (
-        "//tools/protocol:protocol_nanopb_sources",
+        "//tools/protocol:config_schema_nanopb",
+        "//tools/protocol:mcu_wire_nanopb",
+        "//tools/protocol:mcu_wire_nanopb_rpc",
+        "//tools/protocol:protocol_nanopb_compile_probe",
         "//tools/protocol:protocol_py_proto",
     )
-    subprocess.run(["bazel", "build", "--remote_download_outputs=all", *labels], check=True, cwd=repo_root)
-    cquery = subprocess.run(
-        ["bazel", "cquery", "--output=files", f"set({' '.join(labels)})"],
+    subprocess.run(
+        ["bazel", "build", "--remote_download_outputs=all", *labels],
         check=True,
+        cwd=repo_root,
+    )
+
+    aquery_expr = (
+        'filter("^//tools/protocol:", '
+        "deps(//tools/protocol:config_schema_nanopb, 2) union "
+        "deps(//tools/protocol:mcu_wire_nanopb_rpc, 2))"
+    )
+    query = subprocess.run(
+        [
+            "bazel",
+            "aquery",
+            "--include_aspects",
+            "--output=text",
+            aquery_expr,
+        ],
+        check=False,
         capture_output=True,
         text=True,
         cwd=repo_root,
     )
-
-    generated_names = {
+    if query.returncode:
+        stderr_tail = "\n".join(query.stderr.splitlines()[-40:])
+        raise RuntimeError(
+            f"Bazel failed to inspect Nanopb aspect actions (exit {query.returncode}).\n"
+            f"stderr (tail):\n{stderr_tail}"
+        )
+    nanopb_names = {
         "config_schema.pb.h",
         "config_schema.pb.c",
         "mcu_wire.pb.h",
         "mcu_wire.pb.c",
         "mcu_wire.rpc.pb.h",
-        "config_schema_pb2.py",
-        "config_schema_pb2.pyi",
-        "mcu_wire_pb2.py",
-        "mcu_wire_pb2.pyi",
-        "cloud_gateway_pb2.py",
-        "cloud_gateway_pb2.pyi",
-        "gateway_control_pb2.py",
-        "gateway_control_pb2.pyi",
     }
-    discovered: dict[str, Path] = {}
-    exec_root: Path | None = None
-    for raw_line in cquery.stdout.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        rel_path = Path(line)
-        if rel_path.name not in generated_names:
-            continue
-        source, exec_root = _resolve_cquery_output(rel_path, repo_root, exec_root)
-        if source.is_file():
-            discovered.setdefault(rel_path.name, source)
 
-    for name, source in discovered.items():
-        if name.endswith((".pb.h", ".pb.c", ".rpc.pb.h")):
-            destination = proto_dir / name
-        else:
-            destination_dir = proto_dir / "gateway" if name.startswith("gateway_control_") else proto_dir
-            destination = destination_dir / name
+    bazel_bin = Path(
+        subprocess.run(
+            ["bazel", "info", "bazel-bin"],
+            check=True,
+            capture_output=True,
+            text=True,
+            cwd=repo_root,
+        ).stdout.strip()
+    )
+    generated_cpp: dict[str, Path] = {}
+    # aquery's text output lists each action's declared outputs on an
+    # "Outputs:" line. Unlike cquery, this includes outputs created by
+    # aspects; unlike the unsupported "files" format, it is supported by
+    # the pinned Bazel version.
+    for line in query.stdout.splitlines():
+        if not line.lstrip().startswith("Outputs:"):
+            continue
+        outputs = line.split(":", 1)[1]
+        for raw_path in re.findall(r"(?:bazel-out/|/)[^\s,\]\[]+", outputs):
+            path = Path(raw_path)
+            if path.name not in nanopb_names:
+                continue
+            if path.is_absolute():
+                source = path
+            elif path.parts[:1] == ("bazel-out",) and len(path.parts) > 3:
+                source = bazel_bin.joinpath(*path.parts[3:])
+            else:
+                continue
+            existing = generated_cpp.get(path.name)
+            if existing is None or (source.is_file() and not existing.is_file()):
+                generated_cpp[path.name] = source
+    generated_python = {
+        name: bazel_bin / "tools" / "protocol" / "py_proto" / name
+        for name in (
+            "config_schema_pb2.py",
+            "config_schema_pb2.pyi",
+            "mcu_wire_pb2.py",
+            "mcu_wire_pb2.pyi",
+            "cloud_gateway_pb2.py",
+            "cloud_gateway_pb2.pyi",
+            "gateway/gateway_control_pb2.py",
+            "gateway/gateway_control_pb2.pyi",
+        )
+    }
+    generated = generated_cpp | generated_python
+    required = {
+        "config_schema.pb.h",
+        "config_schema.pb.c",
+        "mcu_wire.pb.h",
+        "mcu_wire.pb.c",
+        "mcu_wire.rpc.pb.h",
+        *generated_python.keys(),
+    }
+    missing = sorted(required - generated.keys())
+    missing.extend(str(path) for path in generated.values() if not path.is_file())
+    if missing:
+        summary = _summarize_aquery_outputs(query.stdout)
+        raise FileNotFoundError(
+            "Bazel protocol generation did not produce required artifacts: "
+            + ", ".join(missing)
+            + f"\nNanopb aquery action outputs (summary):\n{summary}"
+        )
+
+    for name, source in generated.items():
+        destination = proto_dir / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         if source.resolve() != destination.resolve():
             shutil.copy2(source, destination)
 
-    required = (
-        "config_schema.pb.h",
-        "config_schema.pb.c",
-        "mcu_wire.pb.h",
-        "mcu_wire.pb.c",
-        "mcu_wire.rpc.pb.h",
-        "config_schema_pb2.py",
-        "config_schema_pb2.pyi",
-        "mcu_wire_pb2.py",
-        "mcu_wire_pb2.pyi",
-        "cloud_gateway_pb2.py",
-        "cloud_gateway_pb2.pyi",
-        "gateway/gateway_control_pb2.py",
-        "gateway/gateway_control_pb2.pyi",
-    )
-    missing = [proto_dir / name for name in required if not (proto_dir / name).is_file()]
-    if missing:
-        raise FileNotFoundError(
-            "Bazel protocol generation did not produce required artifacts: "
-            + ", ".join(str(path) for path in missing)
-            + f"\ncquery stdout:\n{cquery.stdout}"
-        )
-    init_file = proto_dir / "gateway" / "__init__.py"
-    init_file.write_text('"""Generated Gateway protobuf package."""\n', encoding="utf-8")
+    gateway_init = proto_dir / "gateway" / "__init__.py"
+    gateway_init.write_text('"""Generated Gateway protobuf package."""\n', encoding="utf-8")
 
 
 @dataclass(frozen=True, slots=True)
@@ -533,9 +572,14 @@ def build_protocol_context(spec_or_pb: Any, version: str) -> dict[str, Any]:
     return consts_ctx | ops_ctx | cfg_ctx
 
 
-def load_spec_from_proto(proto_path: Path, pb_module: Any = None) -> dict[str, Any]:
+def load_spec_from_proto(
+    proto_path: Path,
+    pb_module: Any = None,
+    *,
+    python_module_dir: Path | None = None,
+) -> dict[str, Any]:
     if pb_module is None:
-        proto_dir = str(proto_path.parent)
+        proto_dir = str(python_module_dir or proto_path.parent)
         if proto_dir not in sys.path:
             sys.path.insert(0, proto_dir)
         for mod_name in (
@@ -642,14 +686,15 @@ def expected_generation_outputs(args: Any, *, repo_root: Path = REPO_ROOT) -> li
             outputs.extend((args.cpp.parent / f"{stem}.pb.h", args.cpp.parent / f"{stem}.pb.c"))
         outputs.append(repo_root / "mcubridge-library-arduino/src/protocol/mcu_wire.rpc.pb.h")
 
-    for output_dir in {path.parent for path in (args.py, args.py_client) if path}:
+    if args.py or args.py_client:
+        proto_dir = repo_root / "mcubridge" / "mcubridge" / "protocol"
         for stem in ("config_schema", "mcu_wire", "cloud_gateway"):
-            outputs.extend((output_dir / f"{stem}_pb2.py", output_dir / f"{stem}_pb2.pyi"))
+            outputs.extend((proto_dir / f"{stem}_pb2.py", proto_dir / f"{stem}_pb2.pyi"))
         outputs.extend(
             (
-                output_dir / "gateway" / "gateway_control_pb2.py",
-                output_dir / "gateway" / "gateway_control_pb2.pyi",
-                output_dir / "gateway" / "__init__.py",
+                proto_dir / "gateway" / "gateway_control_pb2.py",
+                proto_dir / "gateway" / "gateway_control_pb2.pyi",
+                proto_dir / "gateway" / "__init__.py",
             )
         )
 
@@ -800,31 +845,31 @@ def _dispatch_generated_file(
 
 def _dispatch_py_bindings(
     src_dir: Path,
-    py_targets: list[Path | None],
+    target_dir: Path,
     *,
     remove_src: bool = True,
 ) -> None:
+    """Place the generated Python bindings in the canonical mcubridge.protocol package."""
+    target_dir.mkdir(parents=True, exist_ok=True)
     for stem in ("config_schema", "mcu_wire", "cloud_gateway"):
-        _dispatch_generated_file(src_dir / f"{stem}_pb2.py", py_targets, _sanitize_pb2, remove_src=remove_src)
-        _dispatch_generated_file(src_dir / f"{stem}_pb2.pyi", py_targets, _sanitize_pb2, remove_src=remove_src)
+        for suffix in (".py", ".pyi"):
+            _dispatch_generated_file(
+                src_dir / f"{stem}_pb2{suffix}",
+                [target_dir],
+                _sanitize_pb2,
+                remove_src=remove_src,
+            )
 
-    gateway_src_dir = src_dir / "gateway"
-    gateway_targets: list[Path | None] = [target / "gateway" if target else None for target in py_targets]
-    for target in filter(None, gateway_targets):
-        target.mkdir(parents=True, exist_ok=True)
-        (target / "__init__.py").write_text('"""Pigweed Gateway protocol bindings."""\n', encoding="utf-8")
-    _dispatch_generated_file(
-        gateway_src_dir / "gateway_control_pb2.py",
-        gateway_targets,
-        _sanitize_gateway_pb2,
-        remove_src=remove_src,
-    )
-    _dispatch_generated_file(
-        gateway_src_dir / "gateway_control_pb2.pyi",
-        gateway_targets,
-        _sanitize_gateway_pb2,
-        remove_src=remove_src,
-    )
+    gateway_dir = target_dir / "gateway"
+    gateway_dir.mkdir(parents=True, exist_ok=True)
+    for suffix in (".py", ".pyi"):
+        _dispatch_generated_file(
+            src_dir / "gateway" / f"gateway_control_pb2{suffix}",
+            [gateway_dir],
+            _sanitize_gateway_pb2,
+            remove_src=remove_src,
+        )
+    (gateway_dir / "__init__.py").write_text('"""Generated Gateway protobuf package."""\n', encoding="utf-8")
 
 
 def _build_template_contexts(context: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -839,16 +884,16 @@ def _build_template_contexts(context: dict[str, Any]) -> dict[str, dict[str, Any
     }
 
 
-def render_bundle(bundle_dir: Path, pb2_dir: Path, version: str) -> None:
+def render_bundle(bundle_dir: Path, pb2_dir: Path, proto_file: Path, version: str) -> None:
     """Render templates and sanitized Python bindings into a Bazel output bundle."""
-    proto_spec = load_spec_from_proto(pb2_dir / "cloud_gateway.proto")
+    proto_spec = load_spec_from_proto(proto_file, python_module_dir=pb2_dir)
     context = build_protocol_context(proto_spec, version)
     template_contexts = _build_template_contexts(context)
     gen = JinjaGenerator()
 
     daemon_dir = bundle_dir / "daemon" / "mcubridge" / "protocol"
     client_dir = bundle_dir / "client" / "mcubridge_client"
-    _dispatch_py_bindings(pb2_dir, [daemon_dir, client_dir], remove_src=False)
+    _dispatch_py_bindings(pb2_dir, daemon_dir, remove_src=False)
 
     bundle_specs: list[tuple[str, str, Path, bool, bool]] = [
         ("rpc_protocol.h.j2", "common", bundle_dir / "cpp" / "rpc_protocol.h", False, False),
@@ -897,9 +942,9 @@ def main(
         sys.stderr.write(f"Warning: VERSION file not found at {resolved_version_file}, using fallback.\n")
 
     if bundle_dir is not None:
-        if pb2_dir is None:
-            raise typer.BadParameter("--pb2-dir is required when --bundle-dir is set")
-        render_bundle(bundle_dir, pb2_dir, version)
+        if pb2_dir is None or spec_file is None:
+            raise typer.BadParameter("--pb2-dir and --spec are required when --bundle-dir is set")
+        render_bundle(bundle_dir, pb2_dir, spec_file, version)
         return
 
     if spec_file is None:
@@ -916,6 +961,11 @@ def main(
         raise FileNotFoundError(f"Protocol specification not found: {proto_path}")
 
     up_to_date, hash_file, current_hash = check_incremental_build(args, version)
+    if os.environ.get("MCUBRIDGE_PROTOCOL_ARTIFACT_ONLY") == "1":
+        if not up_to_date:
+            raise RuntimeError("Restored protocol artifact is stale or incomplete; regenerate it in prepare-runtime.")
+        sys.stderr.write("Canonical protocol artifact verified; generation skipped.\n")
+        return
     if up_to_date:
         sys.stderr.write("Protocol bindings up-to-date, skipping generation.\n")
         return
@@ -925,6 +975,7 @@ def main(
     proto_spec = load_spec_from_proto(proto_path)
     context = build_protocol_context(proto_spec, version)
     py_targets = [args.py.parent if args.py else None, args.py_client.parent if args.py_client else None]
+    proto_package_dir = REPO_ROOT / "mcubridge" / "mcubridge" / "protocol"
     cpp_targets = [args.cpp.parent if args.cpp else None]
 
     for stem in ("config_schema", "mcu_wire"):
@@ -935,16 +986,8 @@ def main(
         _dispatch_generated_file(proto_path.parent / f"{stem}.pb.c", cpp_targets)
 
     _dispatch_generated_file(proto_path.parent / "mcu_wire.rpc.pb.h", cpp_targets)
-    _dispatch_py_bindings(proto_path.parent, py_targets)
-
-    gateway_proto_dir = proto_path.parent / "gateway"
-    for orphan_nanopb in (
-        gateway_proto_dir / "gateway_control.nanopb.h",
-        gateway_proto_dir / "gateway_control.nanopb.c",
-        proto_path.parent / "cloud_gateway.nanopb.h",
-        proto_path.parent / "cloud_gateway.nanopb.c",
-    ):
-        orphan_nanopb.unlink(missing_ok=True)
+    if any(py_targets):
+        _dispatch_py_bindings(proto_path.parent, proto_package_dir)
 
     template_contexts = _build_template_contexts(context)
     explicit_outputs = (args.cpp, args.py, args.py_client)

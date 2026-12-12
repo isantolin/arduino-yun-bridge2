@@ -75,7 +75,7 @@ def run_pw_bloat(elf_path: Path, baseline_elf: Path | None = None) -> str | None
         return None
 
     config_path = Path(__file__).parent / "bloaty_mcu.config"
-    cmd = [sys.executable, "-m", "pw_bloat", str(elf_path)]
+    cmd = ["pw", "bloat", str(elf_path)]
     if config_path.is_file():
         cmd.extend(["-c", str(config_path)])
     if baseline_elf and baseline_elf.is_file():

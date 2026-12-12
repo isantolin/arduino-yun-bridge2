@@ -26,15 +26,13 @@
 
 namespace bridge::hal {
 
-/**
- * @brief Monotonic millisecond timestamp sourced from pw::chrono::SystemClock.
- */
-// Microsecond counter for RPC timestamps and execution-time metrics.
+/** @brief Microsecond counter for RPC timestamps and execution-time metrics. */
 uint32_t nowMicros();
 void delayMilliseconds(uint32_t milliseconds);
 // PWM remains a HAL-owned peripheral until Pigweed exposes an upstream facade.
 void writePwm(uint8_t pin, uint8_t duty);
 
+/** @brief Monotonic millisecond timestamp sourced from pw::chrono::SystemClock. */
 inline uint32_t nowMillis() {
   const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
       pw::chrono::SystemClock::now().time_since_epoch());
@@ -51,6 +49,9 @@ using LogSink = void (*)(uint8_t level, const uint8_t* data, size_t size);
 void setLogSink(LogSink sink);
 
 uint8_t digitalPinCount();
+/**
+ * @brief Validate whether a pin number exists on the current board.
+ */
 bool isValidDigitalPin(uint32_t pin);
 bool isValidDigitalOutputPin(uint32_t pin);
 bool isReservedSerialPin(uint32_t pin);
@@ -65,12 +66,6 @@ void watchdog_kick();
  * @return Free bytes or default_free_memory if detection fails.
  */
 uint32_t getFreeMemory();
-
-/**
- * @brief Validate if a pin number is valid for the current board.
- * @param pin The pin number to validate.
- * @return true if valid, false otherwise.
- */
 
 /**
  * @brief Initialize hardware specific features (e.g. Watchdog).
@@ -101,9 +96,19 @@ enum class SafetyPinState : uint8_t {
 };
 
 /**
- * @brief Apply designated safe state to a specific pin.
+ * Resolve and apply the board's default safe state for a pin.
+ *
+ * Returns false for invalid pins and reserved serial pins that must remain
+ * unchanged. On success, applied_state is the state actually configured,
+ * including the input-pullup fallback when the pin cannot drive an output.
  */
-void applySafetyPin(uint8_t pin, SafetyPinState state);
+bool applyDefaultSafetyPinState(uint8_t pin, SafetyPinState& applied_state);
+
+/**
+ * @brief Apply designated safe state to a specific pin.
+ * @return true only when the requested state was successfully enabled.
+ */
+bool applySafetyPin(uint8_t pin, SafetyPinState state);
 
 /**
  * @brief [SIL-2] Value of the stack boundary sentinel canary.
@@ -152,20 +157,10 @@ bool run_power_on_self_tests();
 /**
  * @brief Fill `out` (16 bytes) with the MCU's handshake nonce (ADR-0005).
  *
- * ESP32 uses the hardware RNG. Other boards derive it from the shared secret
- * and a never-repeating counter block (linkBootEpoch() || handshake count),
- * so the value never repeats for the same secret.
+ * ESP32 uses its hardware RNG. AVR derives it from the shared secret, an
+ * EEPROM-backed boot epoch, and an in-boot handshake counter.
  */
 bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out);
-
-/**
- * @brief Return this boot's link epoch, persisted before the first nonce.
- *
- * AVR keeps it in the reserved EEPROM tail (incremented once per boot that
- * performs a handshake). Boards without persistent storage support return 0,
- * which keeps nonces unique within a boot only.
- */
-uint64_t linkBootEpoch();
 
 /**
  * @brief [SIL-2] Enter MCU bootloader. Flushes state and triggers a

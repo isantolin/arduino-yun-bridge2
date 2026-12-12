@@ -165,6 +165,8 @@ install_dependency() {
 # --- [AUTO-GENERATED C++ DEPENDENCIES BEGIN] ---
 WOLFSSL_VERSION="5.8.4"
 WOLFSSL_SHA256="a3199eb282afdff6ed7ee438a175842a8c425a4264022019153e430def20ef96"
+FLASH_STORAGE_VERSION="1.0.0"
+FLASH_STORAGE_SHA256="2f5a349e1c5dc4ec7f7e22268c0f998af3f471b98ed873abd6e671ac67940e39"
 # --- [AUTO-GENERATED C++ DEPENDENCIES END] ---
 
 # 1. Official Dependencies (Library Manager)
@@ -172,6 +174,10 @@ WOLFSSL_SHA256="a3199eb282afdff6ed7ee438a175842a8c425a4264022019153e430def20ef96
 
 WOLFSSL_URL="https://downloads.arduino.cc/libraries/github.com/wolfSSL/wolfssl-${WOLFSSL_VERSION}.zip"
 install_dependency "wolfssl" "$WOLFSSL_URL" "library.properties" "$LIB_DIR" "$WOLFSSL_SHA256"
+
+# SAMD21 uses two independent NVM rows for the persistent handshake epoch.
+FLASH_STORAGE_URL="https://downloads.arduino.cc/libraries/github.com/cmaglie/FlashStorage-${FLASH_STORAGE_VERSION}.zip"
+install_dependency "FlashStorage" "$FLASH_STORAGE_URL" "library.properties" "$LIB_DIR" "$FLASH_STORAGE_SHA256"
 WOLFSSL_LIB="$LIB_DIR/wolfssl"
 if [ ! -d "$WOLFSSL_LIB/src" ]; then
     echo "[ERROR] wolfssl source directory not found: $WOLFSSL_LIB/src" >&2

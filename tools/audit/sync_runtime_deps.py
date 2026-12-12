@@ -25,6 +25,10 @@ ECOSYSTEM_VERSION = VERSION_PATH.read_text(encoding="utf-8").strip() if VERSION_
 USER_AGENT = f"McuBridge-DepsSync/{ECOSYSTEM_VERSION}"
 MANIFEST_PATH = ROOT / "requirements" / "runtime.toml"
 REQUIREMENTS_PATH = ROOT / "requirements" / "runtime.txt"
+DEV_REQUIREMENTS_PATH = ROOT / "requirements" / "dev.txt"
+BOOTSTRAP_REQUIREMENTS_PATH = ROOT / "requirements" / "bootstrap.txt"
+SDK_BUILD_REQUIREMENTS_PATH = ROOT / "requirements" / "sdk-build.txt"
+OPENWRT_REQUIREMENTS_PATH = ROOT / "requirements" / "openwrt.txt"
 PYPROJECT_PATH = ROOT / "pyproject.toml"
 MAKEFILE_PATH = ROOT / "mcubridge" / "Makefile"
 FEEDS_DIR = ROOT / "feeds"
@@ -45,8 +49,6 @@ BLOCK_END = "# AUTO-GENERATED RUNTIME DEPENDS END"
 CPP_BLOCK_START = "# --- [AUTO-GENERATED C++ DEPENDENCIES BEGIN] ---"
 CPP_BLOCK_END = "# --- [AUTO-GENERATED C++ DEPENDENCIES END] ---"
 
-SYSTEM_ONLY_PACKAGES = {"uci", "ubus"}
-BUILD_ONLY_PACKAGES = {"jinja2", "nanopb", "xxd", "black"}
 BCR_IGNORED_MODULES = {"pigweed", "avr_pigweed_port", "avr_libstdcpp"}
 # Pigweed 247492d08e49 pins its Python plugin runtime to protobuf 7.36.2.
 # Protobuf Bzlmod 37.0 generates Python code requiring runtime 7.37.0, so
@@ -71,6 +73,7 @@ class DepEntry(TypedDict):
     name: str
     openwrt: str
     pip: str
+    bazel: NotRequired[bool]
     check_latest: bool
     gateway: bool
     edge: bool
@@ -92,9 +95,12 @@ class _CppDepEntry(TypedDict):
 class DevDepEntry(TypedDict):
     name: str
     pip: str
+    bazel: NotRequired[bool]
     rationale: str
     check_latest: bool
     openwrt: NotRequired[str]
+    bootstrap: NotRequired[bool]
+    sdk_build: NotRequired[bool]
 
 
 @dataclass(slots=True, frozen=True)
@@ -122,6 +128,7 @@ def load_manifest() -> ManifestData:
             name=entry.get("name") or entry.get("openwrt", "").strip() or "(unnamed)",
             openwrt=entry.get("openwrt", "").strip(),
             pip=entry.get("pip", "").strip(),
+            bazel=bool(entry.get("bazel", True)),
             check_latest=bool(entry.get("check_latest", True)),
             gateway=bool(entry.get("gateway", False)),
             edge=bool(entry.get("edge", True)),
@@ -160,29 +167,64 @@ def load_manifest() -> ManifestData:
         DevDepEntry(
             name=entry.get("name", "").strip(),
             pip=entry.get("pip", "").strip(),
+            bazel=bool(entry.get("bazel", True)),
             rationale=entry.get("rationale", "").strip(),
             check_latest=bool(entry.get("check_latest", True)),
             openwrt=entry.get("openwrt", "").strip(),
+            bootstrap=bool(entry.get("bootstrap", False)),
+            sdk_build=bool(entry.get("sdk_build", False)),
         )
         for entry in data.get("dev_dependency", [])
     ]
+    cpp_names = [entry["name"] for entry in normalized_cpp]
+    duplicate_cpp_names = sorted(name for name in set(cpp_names) if cpp_names.count(name) > 1)
+    if duplicate_cpp_names:
+        raise ManifestError("Duplicate C++ dependency names: " + ", ".join(duplicate_cpp_names))
+
     return ManifestData(runtime=normalized_runtime, cpp=normalized_cpp, dev=normalized_dev)
 
 
+def _requirement_exclusions() -> tuple[set[str], set[str]]:
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from tools.audit.render_requirements import BUILD_ONLY, SYSTEM_ONLY
+
+    return BUILD_ONLY, SYSTEM_ONLY
+
+
+def _render_requirement_manifest(
+    key: str,
+    deps: Sequence[DepEntry] = (),
+    dev_deps: Sequence[DevDepEntry] = (),
+) -> str:
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from tools.audit.render_requirements import render as render_requirement_manifests
+
+    return render_requirement_manifests({"dependency": list(deps), "dev_dependency": list(dev_deps)})[key]
+
+
 def collect_pip_specs(deps: Sequence[DepEntry], *, gateway: bool = False) -> list[str]:
+    build_only, system_only = _requirement_exclusions()
     specs = {
         dep["pip"]
         for dep in deps
-        if dep.get("pip") and dep["name"] not in BUILD_ONLY_PACKAGES and (gateway or dep.get("edge", True))
+        if dep.get("pip") and dep["name"] not in build_only and (gateway or dep.get("edge", True))
     }
-    return sorted(s for s in specs if not any(s.startswith(p) for p in SYSTEM_ONLY_PACKAGES))
+    return sorted(s for s in specs if not any(s.startswith(p) for p in system_only))
+
+
+def collect_bazel_pip_specs(deps: Sequence[DepEntry], dev_deps: Sequence[DevDepEntry]) -> list[str]:
+    """Return manifest-declared pip dependencies selected for Bazel."""
+    return sorted({dep["pip"] for dep in (*deps, *dev_deps) if dep.get("pip") and dep.get("bazel", True)})
 
 
 def collect_openwrt_packages(deps: Sequence[DepEntry], *, edge_only: bool = False) -> list[str]:
+    build_only, _ = _requirement_exclusions()
     return [
         dep["openwrt"]
         for dep in deps
-        if dep.get("openwrt") and dep["name"] not in BUILD_ONLY_PACKAGES and (not edge_only or dep.get("edge", True))
+        if dep.get("openwrt") and dep["name"] not in build_only and (not edge_only or dep.get("edge", True))
     ]
 
 
@@ -221,8 +263,11 @@ def sync_metadata(
 
 
 def write_requirements(deps: Sequence[DepEntry], *, dry_run: bool = False) -> bool:
-    lines = ["# Generated via tools/audit/sync_runtime_deps.py; do not edit.", *collect_pip_specs(deps)]
-    return _write_if_changed(REQUIREMENTS_PATH, "\n".join(lines) + "\n", dry_run=dry_run)
+    return _write_if_changed(
+        REQUIREMENTS_PATH,
+        _render_requirement_manifest("runtime", deps),
+        dry_run=dry_run,
+    )
 
 
 def update_pyproject(deps: Sequence[DepEntry], *, dry_run: bool = False) -> bool:
@@ -274,10 +319,12 @@ def update_cpp_install_script(cpp_deps: Sequence[_CppDepEntry], *, dry_run: bool
 
     var_map = {
         "wolfssl": "WOLFSSL_VERSION",
+        "flashstorage_samd": "FLASH_STORAGE_VERSION",
     }
     # Archives downloaded as release zips must carry a pinned digest.
     sha_map = {
         "wolfssl": "WOLFSSL_SHA256",
+        "flashstorage_samd": "FLASH_STORAGE_SHA256",
     }
     lines: list[str] = []
     for dep in cpp_deps:
@@ -298,19 +345,80 @@ def update_cpp_install_script(cpp_deps: Sequence[_CppDepEntry], *, dry_run: bool
     return changed
 
 
-def update_tox_dev_deps(
-    dev_deps: Sequence[DevDepEntry], runtime_deps: Sequence[DepEntry] = (), *, dry_run: bool = False
+def write_dev_requirements(
+    dev_deps: Sequence[DevDepEntry],
+    runtime_deps: Sequence[DepEntry] = (),
+    *,
+    dry_run: bool = False,
 ) -> bool:
-    """Synchronize pinned versions in tox.ini with manifest declarations."""
+    """Render all development and CI Python tools from runtime.toml."""
+    return _write_if_changed(
+        DEV_REQUIREMENTS_PATH,
+        _render_requirement_manifest("dev", runtime_deps, dev_deps),
+        dry_run=dry_run,
+    )
+
+
+def write_bootstrap_requirements(dev_deps: Sequence[DevDepEntry], *, dry_run: bool = False) -> bool:
+    """Render the minimal CI bootstrap tools selected in runtime.toml."""
+    return _write_if_changed(
+        BOOTSTRAP_REQUIREMENTS_PATH,
+        _render_requirement_manifest("bootstrap", dev_deps=dev_deps),
+        dry_run=dry_run,
+    )
+
+
+def write_sdk_build_requirements(dev_deps: Sequence[DevDepEntry], *, dry_run: bool = False) -> bool:
+    """Render pinned packages injected into the OpenWrt SDK host Python."""
+    return _write_if_changed(
+        SDK_BUILD_REQUIREMENTS_PATH,
+        _render_requirement_manifest("sdk-build", dev_deps=dev_deps),
+        dry_run=dry_run,
+    )
+
+
+def write_openwrt_requirements(
+    deps: Sequence[DepEntry],
+    dev_deps: Sequence[DevDepEntry],
+    *,
+    dry_run: bool = False,
+) -> bool:
+    """Render only Python packages represented by OpenWrt feed packages."""
+    return _write_if_changed(
+        OPENWRT_REQUIREMENTS_PATH,
+        _render_requirement_manifest("openwrt", deps, dev_deps),
+        dry_run=dry_run,
+    )
+
+
+def update_tox_dev_deps(
+    dev_deps: Sequence[DevDepEntry],
+    runtime_deps: Sequence[DepEntry] = (),
+    *,
+    dry_run: bool = False,
+) -> bool:
+    """Make tox consume generated runtime/dev requirements; keep no package pins in tox.ini."""
     if not TOX_PATH.exists():
         return False
     content = TOX_PATH.read_text(encoding="utf-8")
-    new_content = content
-    for spec in [d["pip"] for d in (*dev_deps, *runtime_deps) if d.get("pip")]:
-        name, version = _parse_pip_spec(spec)
-        if name and version:
-            new_content = re.sub(rf"(?m)^([ \t]*){re.escape(name)}==[^\s\n]+", rf"\g<1>{name}=={version}", new_content)
-    return _write_if_changed(TOX_PATH, new_content, dry_run=dry_run)
+    sections = re.split(r"(?=^\[)", content, flags=re.MULTILINE)
+    rendered: list[str] = []
+    for section in sections:
+        if not section.strip():
+            rendered.append(section)
+            continue
+        updated_section = section
+        if updated_section.startswith("[testenv]"):
+            updated_section = re.sub(
+                r"(?ms)^deps\s*=[^\n]*(?:\n[ \t]+[^\n]*)*",
+                "deps =\n    -r requirements/runtime.txt\n    -r requirements/dev.txt",
+                updated_section,
+                count=1,
+            )
+        elif updated_section.startswith("[testenv:"):
+            updated_section = re.sub(r"(?ms)^deps\s*=.*?(?=^[^\s#].*?=|^\[|\Z)", "", updated_section, count=1)
+        rendered.append(updated_section)
+    return _write_if_changed(TOX_PATH, "".join(rendered), dry_run=dry_run)
 
 
 def _parse_pip_spec(spec: str) -> tuple[str, str]:
@@ -754,7 +862,7 @@ def check_external_versions(
         (
             "arduino-cli (install_arduino_cli.sh)",
             root / "tools" / "ci" / "install_arduino_cli.sh",
-            r'^VERSION="([^"]+)"',
+            r'^(?:readonly\s+)?VERSION="([^"]+)"',
             "arduino/arduino-cli",
         ),
         (
@@ -762,6 +870,24 @@ def check_external_versions(
             root / "tools" / "ci" / "install_espressif_core.sh",
             r'^ESP32_CORE_VERSION="\$\{ESP32_CORE_VERSION:-([^}]+)\}"',
             "espressif/arduino-esp32",
+        ),
+        (
+            "Bazel CLI (.bazelversion)",
+            root / ".bazelversion",
+            r"^([0-9][0-9.]+)$",
+            "bazelbuild/bazel",
+        ),
+        (
+            "Bazelisk (workflow setup)",
+            root / ".github" / "workflows" / "ci.yml",
+            r"(?m)^          bazelisk-version: ([0-9.]+)$",
+            "bazelbuild/bazelisk",
+        ),
+        (
+            "Buf CLI (setup-buf)",
+            root / ".github" / "actions" / "setup-buf" / "action.yml",
+            r"(?m)^    default: \"([^\"]+)\"$",
+            "bufbuild/buf",
         ),
         (
             "rules_cc (MODULE.bazel)",
@@ -899,10 +1025,7 @@ def update_feeds(
                 r"PKG_BUILD_DIR:=[^\n]+", f"PKG_BUILD_DIR:=$(BUILD_DIR)/pypi/{pip_name}-{version}", new_content
             )
 
-        version_changed = new_content != content
-        if "PKG_HASH:=" in content and (
-            verify_hashes or version_changed or bool(re.search(r"PKG_HASH:=\s*$", content, re.MULTILINE))
-        ):
+        if "PKG_HASH:=" in content and verify_hashes:
             new_hash = fetch_pypi_sdist_hash(pip_name, version)
             if new_hash:
                 new_content = re.sub(r"PKG_HASH:=[^\n]+", f"PKG_HASH:={new_hash}", new_content)
@@ -954,6 +1077,13 @@ def main(
     check: Annotated[bool, typer.Option("--check", help="Exit with status 1 if files would change")] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Show whether files would change without writing")] = False,
     check_latest: Annotated[bool, typer.Option("--check-latest", help="Check PyPI/GitHub for outdated pins")] = False,
+    skip_network: Annotated[
+        bool,
+        typer.Option(
+            "--skip-network",
+            help="Skip network hash verification while synchronizing local outputs",
+        ),
+    ] = False,
     strict_external: Annotated[
         bool, typer.Option("--strict-external", help="Fail when external/native-mechanism dependencies are outdated")
     ] = False,
@@ -976,16 +1106,36 @@ def main(
 
     no_write = check or dry_run
     version_str = VERSION_PATH.read_text(encoding="utf-8").strip() if VERSION_PATH.is_file() else ECOSYSTEM_VERSION
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from tools.audit.sync_toolchains import update_toolchain_files
+
     changed_paths = [str(p.relative_to(ROOT)) for p in sync_metadata(version_str, ROOT, dry_run=no_write)]
     updates = [
         (write_requirements(deps, dry_run=no_write), REQUIREMENTS_PATH),
+        (write_dev_requirements(dev_deps, deps, dry_run=no_write), DEV_REQUIREMENTS_PATH),
+        (write_bootstrap_requirements(dev_deps, dry_run=no_write), BOOTSTRAP_REQUIREMENTS_PATH),
+        (write_sdk_build_requirements(dev_deps, dry_run=no_write), SDK_BUILD_REQUIREMENTS_PATH),
+        (
+            write_openwrt_requirements(deps, dev_deps, dry_run=no_write),
+            OPENWRT_REQUIREMENTS_PATH,
+        ),
         (update_makefile(deps, dry_run=no_write), MAKEFILE_PATH),
         (update_pyproject(deps, dry_run=no_write), PYPROJECT_PATH),
         (
-            update_feeds(deps, dev_deps=dev_deps, dry_run=no_write, verify_hashes=check_latest or not no_write),
+            update_feeds(
+                deps,
+                dev_deps=dev_deps,
+                dry_run=no_write,
+                verify_hashes=check_latest or (not no_write and not skip_network),
+            ),
             FEEDS_DIR,
         ),
         (update_cpp_install_script(cpp_deps, dry_run=no_write), ARDUINO_INSTALL_SCRIPT_PATH),
+        (
+            update_toolchain_files(ROOT, MANIFEST_PATH, dry_run=no_write),
+            ROOT / "requirements" / "runtime.toml",
+        ),
         (update_tox_dev_deps(dev_deps, deps, dry_run=no_write), TOX_PATH),
         (update_workflows(deps, dry_run=no_write), ROOT / ".github" / "workflows"),
     ]
@@ -995,6 +1145,10 @@ def main(
             changed_paths.append(rel_str)
 
     fail = bool(check and changed_paths)
+    if check and changed_paths:
+        print("Out-of-sync dependency files:")
+        for path in changed_paths:
+            print(f"  {path}")
     if dry_run:
         if changed_paths:
             print("[dry-run] The following files/manifests would be modified:")

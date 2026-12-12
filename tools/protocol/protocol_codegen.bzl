@@ -1,131 +1,7 @@
 """Declarative Starlark rules for MCU Bridge protocol code generation and staging."""
 
-load("@com_google_protobuf//bazel/common:proto_info.bzl", "ProtoInfo")
-
 def _join(*parts):
     return "/".join([p.strip("/") for p in parts if p])
-
-def _relativize(path, root):
-    prefix = root.rstrip("/") + "/"
-    return path[len(prefix):] if path.startswith(prefix) else path
-
-def _nanopb_source_bundle_impl(ctx):
-    out_prefix = ctx.attr.out_dir
-    opt_symlinks = []
-    for opt_file in ctx.files.options_files:
-        opt_link = ctx.actions.declare_file(_join(out_prefix, "_options", opt_file.basename))
-        ctx.actions.symlink(output = opt_link, target_file = opt_file)
-        opt_symlinks.append(opt_link)
-
-    outputs = []
-    out_root = None
-
-    for target in ctx.attr.protos:
-        proto_info = target[ProtoInfo]
-        target_outputs = []
-        for src in proto_info.direct_sources:
-            src_rel = _relativize(src.path, proto_info.proto_source_root)
-            stem = src_rel[:-len(".proto")]
-            for ext in (".pb.h", ".pb.c"):
-                out_file = ctx.actions.declare_file(_join(out_prefix, stem + ext))
-                if out_root == None:
-                    out_root = out_file.path[:-len(stem + ext)]
-                target_outputs.append(out_file)
-                outputs.append(out_file)
-
-        args = ctx.actions.args()
-        for inc in proto_info.transitive_proto_path.to_list():
-            args.add("-I{}".format(inc))
-        args.add("--plugin=protoc-gen-custom={}".format(ctx.executable._nanopb_plugin.path))
-        if opt_symlinks:
-            args.add("--custom_opt=-I{}".format(opt_symlinks[0].dirname))
-        args.add('--custom_opt=--library-include-format=#include "%s"')
-        args.add("--custom_out={}".format(out_root.rstrip("/")))
-        args.add_all(proto_info.direct_sources)
-
-        ctx.actions.run(
-            inputs = depset(
-                direct = proto_info.direct_sources + opt_symlinks,
-                transitive = [proto_info.transitive_sources, proto_info.transitive_descriptor_sets],
-            ),
-            outputs = target_outputs,
-            tools = [
-                ctx.attr._protoc[DefaultInfo].files_to_run,
-                ctx.attr._nanopb_plugin[DefaultInfo].files_to_run,
-            ],
-            executable = ctx.executable._protoc,
-            arguments = [args],
-            env = {
-                "NANOPB_PB2_NO_REBUILD": "1",
-                "NANOPB_PB2_TEMP_DIR": ctx.genfiles_dir.path,
-            },
-            mnemonic = "BridgeNanopbProto",
-            progress_message = "Generating Nanopb C/H sources for {}".format(target.label.name),
-        )
-
-    for target in ctx.attr.rpc_protos:
-        proto_info = target[ProtoInfo]
-        target_outputs = []
-        for src in proto_info.direct_sources:
-            src_rel = _relativize(src.path, proto_info.proto_source_root)
-            stem = src_rel[:-len(".proto")]
-            out_file = ctx.actions.declare_file(_join(out_prefix, stem + ".rpc.pb.h"))
-            if out_root == None:
-                out_root = out_file.path[:-len(stem + ".rpc.pb.h")]
-            target_outputs.append(out_file)
-            outputs.append(out_file)
-
-        args = ctx.actions.args()
-        for inc in proto_info.transitive_proto_path.to_list():
-            args.add("-I{}".format(inc))
-        args.add("--plugin=protoc-gen-custom={}".format(ctx.executable._pw_rpc_plugin.path))
-        args.add("--custom_opt=--no-legacy-namespace")
-        args.add("--custom_out={}".format(out_root.rstrip("/")))
-        args.add_all(proto_info.direct_sources)
-
-        ctx.actions.run(
-            inputs = depset(
-                direct = proto_info.direct_sources,
-                transitive = [proto_info.transitive_sources, proto_info.transitive_descriptor_sets],
-            ),
-            outputs = target_outputs,
-            tools = [
-                ctx.attr._protoc[DefaultInfo].files_to_run,
-                ctx.attr._pw_rpc_plugin[DefaultInfo].files_to_run,
-            ],
-            executable = ctx.executable._protoc,
-            arguments = [args],
-            mnemonic = "BridgePwRpcNanopbProto",
-            progress_message = "Generating pw_rpc Nanopb headers for {}".format(target.label.name),
-        )
-
-    return [DefaultInfo(files = depset(outputs))]
-
-protocol_nanopb_bundle = rule(
-    implementation = _nanopb_source_bundle_impl,
-    attrs = {
-        "options_files": attr.label_list(allow_files = [".options"]),
-        "out_dir": attr.string(default = "nanopb_bundle"),
-        "protos": attr.label_list(providers = [ProtoInfo], mandatory = True),
-        "rpc_protos": attr.label_list(providers = [ProtoInfo]),
-        "_nanopb_plugin": attr.label(
-            default = Label("@nanopb//:protoc-gen-nanopb"),
-            executable = True,
-            cfg = "exec",
-        ),
-        "_protoc": attr.label(
-            default = Label("@com_google_protobuf//:protoc"),
-            executable = True,
-            cfg = "exec",
-        ),
-        "_pw_rpc_plugin": attr.label(
-            default = Label("@pigweed//pw_rpc/py:plugin_nanopb"),
-            executable = True,
-            cfg = "exec",
-        ),
-    },
-    doc = "Generates Nanopb and pw_rpc C/C++ bindings directly as buildable outputs.",
-)
 
 def _protocol_py_proto_impl(ctx):
     out_prefix = ctx.attr.out_dir
@@ -211,8 +87,7 @@ def _protocol_render_bundle_impl(ctx):
     uci_files = _declare_bundle_files(ctx, _join(prefix, "uci"), ["mcubridge", "config_schema.json"])
     script_files = _declare_bundle_files(ctx, _join(prefix, "scripts"), ["defaults.sh"])
 
-    py_rel_files = [
-        "protocol.py",
+    pb_module_files = [
         "config_schema_pb2.py",
         "config_schema_pb2.pyi",
         "mcu_wire_pb2.py",
@@ -223,8 +98,12 @@ def _protocol_render_bundle_impl(ctx):
         "gateway/gateway_control_pb2.py",
         "gateway/gateway_control_pb2.pyi",
     ]
-    daemon_all = _declare_bundle_files(ctx, _join(prefix, "daemon/mcubridge/protocol"), py_rel_files)
-    client_all = _declare_bundle_files(ctx, _join(prefix, "client/mcubridge_client"), py_rel_files)
+    daemon_all = _declare_bundle_files(
+        ctx,
+        _join(prefix, "daemon/mcubridge/protocol"),
+        ["protocol.py"] + pb_module_files,
+    )
+    client_all = _declare_bundle_files(ctx, _join(prefix, "client/mcubridge_client"), ["protocol.py"])
 
     all_outputs = cpp_files + uci_files + script_files + daemon_all + client_all
     bundle_root = cpp_files[0].dirname[:-len("/cpp")]
@@ -237,22 +116,22 @@ def _protocol_render_bundle_impl(ctx):
     args = ctx.actions.args()
     args.add("--bundle-dir", bundle_root)
     args.add("--pb2-dir", pb2_root)
+    args.add("--spec", ctx.file.proto_spec.path)
     args.add("--version-file", ctx.file.version_file.path)
 
     ctx.actions.run(
-        inputs = ctx.files.raw_py_proto + ctx.files.templates + [ctx.file.version_file],
+        inputs = ctx.files.raw_py_proto + ctx.files.templates + [ctx.file.proto_spec, ctx.file.version_file],
         outputs = all_outputs,
         tools = [ctx.attr._generator[DefaultInfo].files_to_run],
         executable = ctx.executable._generator,
         arguments = [args],
         mnemonic = "BridgeProtocolRender",
-        progress_message = "Rendering protocol Jinja templates and sanitized Python bindings",
+        progress_message = "Rendering protocol templates and one shared Protobuf package",
     )
 
     daemon_py = [f for f in daemon_all if f.extension == "py"]
     daemon_pyi = [f for f in daemon_all if f.extension == "pyi"]
     client_py = [f for f in client_all if f.extension == "py"]
-    client_pyi = [f for f in client_all if f.extension == "pyi"]
 
     return [
         DefaultInfo(files = depset(all_outputs)),
@@ -263,7 +142,6 @@ def _protocol_render_bundle_impl(ctx):
             daemon_py = depset(daemon_py),
             daemon_pyi = depset(daemon_pyi),
             client_py = depset(client_py),
-            client_pyi = depset(client_pyi),
         ),
     ]
 
@@ -272,6 +150,7 @@ protocol_render_bundle = rule(
     attrs = {
         "out_dir": attr.string(default = "bundle"),
         "raw_py_proto": attr.label(mandatory = True),
+        "proto_spec": attr.label(allow_single_file = [".proto"], mandatory = True),
         "templates": attr.label_list(allow_files = [".j2"], mandatory = True),
         "version_file": attr.label(allow_single_file = True, mandatory = True),
         "_generator": attr.label(

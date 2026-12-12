@@ -14,6 +14,8 @@ build --@pigweed//pw_sys_io:backend=@pigweed//pw_sys_io_stdio
 build --@pigweed//pw_assert:assert_backend=@pigweed//pw_assert_basic
 build --@pigweed//pw_assert:check_backend=@pigweed//pw_assert_basic
 build --@pigweed//pw_assert:backend_impl=@pigweed//pw_assert_basic:impl
+# Route Pigweed's SHA-256 facade through the existing no-malloc wolfCrypt provider.
+build --@pigweed//pw_crypto:sha256_backend=//mcubridge-library-arduino:pw_crypto_wolfcrypt_backend
 
 # Reuse the canonical Arduino host platform so backend selection has one
 # owner for both CI builds and generated compile commands.

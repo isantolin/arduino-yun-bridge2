@@ -16,6 +16,7 @@ permissions:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  MCUBRIDGE_PROTOCOL_ARTIFACT_ONLY: "1"
   HYPOTHESIS_PROFILE: ci
 
 jobs:
@@ -35,44 +36,78 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: requirements/runtime.toml
-      - name: Install dependency manifest tooling
-        run: python -m pip install packaging==26.4 typer==0.29.3 tenacity==9.2.1 httpx==0.29.0
-      - name: Generate and validate runtime dependency lockfile
+          cache-dependency-path: |
+            requirements/runtime.toml
+            tools/audit/render_requirements.py
+      - name: Set up centralized runtime and development dependencies
+        uses: ./.github/actions/setup-runtime-dependencies
+      - name: Validate generated dependency artifacts
         run: |
-          python tools/audit/sync_runtime_deps.py
           test -s requirements/runtime.txt
+          test -s requirements/dev.txt
+          test -s requirements/bootstrap.txt
+          test -s requirements/sdk-build.txt
+          test -s requirements/openwrt.txt
       - name: Upload runtime dependency lockfile
         uses: actions/upload-artifact@v7
         with:
           name: runtime-dependencies
-          path: requirements/runtime.txt
+          path: |
+            requirements/runtime.txt
+            requirements/dev.txt
+            requirements/bootstrap.txt
+            requirements/sdk-build.txt
+            requirements/openwrt.txt
           if-no-files-found: error
           retention-days: 1
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
-      - name: Restore canonical Bzlmod lockfile cache
-        id: bzlmod-lockfile-cache
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
+      - name: Restore Bzlmod lockfile cache
+        id: bzlmod-lock-cache
         uses: actions/cache@v6
         with:
           path: MODULE.bazel.lock
-          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
-      - name: Resolve and verify the pinned Bzlmod graph
+          key: bzlmod-lock-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '.bazelversion', 'requirements/runtime.toml', 'tools/bazel/**', 'third_party/avr_pigweed_port/**') }}
+      - name: Generate or refresh Bzlmod lockfile
         run: |
-          if [[ "${{ steps.bzlmod-lockfile-cache.outputs.cache-hit }}" != "true" ]]; then
+          if [ "${{ steps.bzlmod-lock-cache.outputs.cache-hit }}" != "true" ] || ! bazel mod deps --lockfile_mode=error; then
             bazel mod deps --lockfile_mode=update
           fi
-          bazel mod deps --lockfile_mode=error
+      - name: Verify generated Bzlmod lockfile
+        run: bazel mod deps --lockfile_mode=error
+      - name: Upload verified Bzlmod lockfile
+        uses: actions/upload-artifact@v7
+        with:
+          name: bzlmod-lockfile
+          path: MODULE.bazel.lock
+          if-no-files-found: error
+          retention-days: 1
+      - name: Restore resolved Bzlmod graph cache
+        id: bzlmod-graph-cache
+        uses: actions/cache@v6
+        with:
+          path: build/bzlmod-graph.json
+          key: bzlmod-graph-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/avr_pigweed_port/MODULE.bazel', 'tools/audit/sync_runtime_deps.py', 'requirements/runtime.toml') }}
+      - name: Generate resolved Bzlmod graph on cache miss
+        if: steps.bzlmod-graph-cache.outputs.cache-hit != 'true'
+        run: |
           mkdir -p build
           bazel mod graph --output=json > build/bzlmod-graph.json
-          python tools/audit/sync_runtime_deps.py --check --check-latest --strict-external --bzlmod-graph build/bzlmod-graph.json
+      - name: Audit resolved Bzlmod graph
+        run: python tools/audit/sync_runtime_deps.py --check --check-latest --strict-external --bzlmod-graph build/bzlmod-graph.json
+      - uses: ./.github/actions/setup-buf
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "false"
           cache-suffix: protocol-codegen
       - name: Generate canonical Bazel protocol bindings
-        run: tox -e protocol
+        run: MCUBRIDGE_PROTOCOL_ARTIFACT_ONLY=0 tox -e protocol
       - name: Package canonical generated protocol sources
         run: |
           mkdir -p build
@@ -94,6 +129,33 @@ jobs:
           path: build/protocol-generated.tar.gz
           if-no-files-found: error
           retention-days: 1
+
+  protocol-nanopb-compile-validation:
+    name: Nanopb Protocol C++ Compile Validation
+    runs-on: ubuntu-26.04
+    needs: [prepare-runtime]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-version: 1.31.0
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
+      - name: Download verified Bzlmod lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: bzlmod-lockfile
+          path: .
+      - name: Verify the pinned Bzlmod lockfile
+        run: bazel mod deps --lockfile_mode=error
+      - name: Compile Nanopb protocol probe
+        run: bazel build //tools/protocol:protocol_nanopb_compile_probe
 
   tox-checks:
     name: Tox (${{ matrix.env }})
@@ -124,10 +186,6 @@ jobs:
       - name: Restore canonical generated protocol sources
         run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
 
-      - uses: ./.github/actions/setup-arduino-cache
-        if: matrix.env == 'cppcheck' || matrix.env == 'lint'
-        with:
-          cache-scope: avr
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -139,16 +197,13 @@ jobs:
           cache-suffix: ${{ matrix.env }}
       - name: Install Static Analysis Tools
         if: matrix.env == 'cppcheck' || matrix.env == 'lint'
-        run: bash tools/ci/apt_update_with_fallback.sh cppcheck clang-tidy
-      - name: Install Arduino CLI and AVR core metadata
+        run: bash tools/ci/install_ci_apt_group.sh static-analysis
+      - name: Set up Arduino CLI and AVR core
         if: matrix.env == 'cppcheck' || matrix.env == 'lint'
-        run: |
-          mkdir -p "$GITHUB_WORKSPACE/bin"
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
-          echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
-          export PATH="$GITHUB_WORKSPACE/bin:$PATH"
-          arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
-          arduino-cli core install arduino:avr
+        uses: ./.github/actions/setup-arduino-environment
+        with:
+          cache-scope: avr
+          core-groups: avr
       - name: Verify canonical Pigweed patches and AVR STL mapping
         if: matrix.env == 'lint'
         run: bash tools/ci/check_avr_pigweed_upstream_only.sh
@@ -195,15 +250,11 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
-      - name: Restore canonical Bzlmod lockfile cache
-        id: bzlmod-lockfile-cache
-        uses: actions/cache@v6
-        with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
-      - name: Resolve and verify the pinned Bzlmod graph
-        run: |
-          bazel mod deps --lockfile_mode=error
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
       - name: Download canonical generated protocol sources
         uses: actions/download-artifact@v8
         with:
@@ -211,6 +262,13 @@ jobs:
           path: build/protocol-generated
       - name: Restore canonical generated protocol sources
         run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
+      - name: Download verified Bzlmod lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: bzlmod-lockfile
+          path: .
+      - name: Verify the generated Bzlmod lockfile
+        run: bazel mod deps --lockfile_mode=error
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -282,7 +340,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - name: Cache pinned Xtensa ESP32-S3 toolchain
+        id: cache-xtensa
+        uses: actions/cache@v6
+        with:
+          path: .toolchains/xtensa-esp-elf
+          key: xtensa-${{ runner.os }}-${{ runner.arch }}-esp-16.2.0_20261109-085098d02d56c7b2
+
       - name: Provision pinned Xtensa ESP32-S3 toolchain
+        if: steps.cache-xtensa.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -293,6 +359,11 @@ jobs:
           echo "$expected_sha256  $archive" | sha256sum --check
           mkdir -p .toolchains/xtensa-esp-elf
           tar -xJf "$archive" --strip-components=1 -C .toolchains/xtensa-esp-elf
+
+      - name: Validate Xtensa ESP32-S3 toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
           test -x .toolchains/xtensa-esp-elf/bin/xtensa-esp-elf-g++
           test -s .toolchains/xtensa-esp-elf/lib/xtensa_esp32s3.so
           test -s .toolchains/xtensa-esp-elf/xtensa-esp-elf/include/c++/16.2.0/array
@@ -307,12 +378,16 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
-      - name: Restore canonical Bzlmod lockfile cache
-        id: bzlmod-lockfile-cache
-        uses: actions/cache@v6
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
+      - name: Download verified Bzlmod lockfile
+        uses: actions/download-artifact@v8
         with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
+          name: bzlmod-lockfile
+          path: .
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
           bazel mod deps --lockfile_mode=error
@@ -381,18 +456,19 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
-      - name: Restore canonical Bzlmod lockfile cache
-        id: bzlmod-lockfile-cache
-        uses: actions/cache@v6
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
+      - name: Download verified Bzlmod lockfile
+        uses: actions/download-artifact@v8
         with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
+          name: bzlmod-lockfile
+          path: .
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
           bazel mod deps --lockfile_mode=error
-      - uses: ./.github/actions/setup-arduino-cache
-        with:
-          cache-scope: avr
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -484,8 +560,8 @@ jobs:
   # ═══════════════════════════════════════════════════════════════════════════
 
 
-  # Validate the upstream ARMv6-M compiler independently of Bridge firmware.
-  # This deliberately does not build or link any SAMD hardware backend.
+  # Validate the upstream ARMv6-M toolchain, official Arduino core and the
+  # consolidated SAMD21 HAL provider. Production firmware remains disabled.
   samd21-toolchain:
     name: SAMD21 Pigweed Portable API Compile
     runs-on: ubuntu-26.04
@@ -495,24 +571,39 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - name: Download canonical generated protocol sources
+        uses: actions/download-artifact@v8
+        with:
+          name: protocol-generated-sources
+          path: build/protocol-generated
+      - name: Restore canonical generated protocol sources
+        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
-      - name: Restore canonical Bzlmod lockfile cache
-        id: bzlmod-lockfile-cache
-        uses: actions/cache@v6
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
+      - name: Download verified Bzlmod lockfile
+        uses: actions/download-artifact@v8
         with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
+          name: bzlmod-lockfile
+          path: .
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
           bazel mod deps --lockfile_mode=error
       - name: Compile upstream Pigweed portable APIs for ARMv6-M
         run: |
           set -euo pipefail
-          bazel build --config=samd21 //tools/bazel:samd21_pigweed_portable_probe
+          bazel build --config=samd21 \
+            //tools/bazel:samd21_pigweed_portable_probe \
+            //tools/bazel:samd21_boot_probe_elf \
+            //tools/bazel:samd21_arduino_core_compile \
+            //mcubridge-library-arduino:samd21_hal_backend_compile
           bazel cquery --config=samd21 \
-            'deps(//tools/bazel:samd21_pigweed_portable_probe)' \
+            'deps(//tools/bazel:samd21_pigweed_portable_probe) union deps(//tools/bazel:samd21_arduino_core_compile) union deps(//mcubridge-library-arduino:samd21_hal_backend_compile)' \
             --output=label > "$RUNNER_TEMP/samd21-dependency-graph.txt"
           if grep -q 'avr_pigweed_port' "$RUNNER_TEMP/samd21-dependency-graph.txt"; then
             echo "::error::SAMD21 portable graph must not depend on avr_pigweed_port"
@@ -539,12 +630,16 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
-      - name: Restore canonical Bzlmod lockfile cache
-        id: bzlmod-lockfile-cache
-        uses: actions/cache@v6
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
+      - name: Download verified Bzlmod lockfile
+        uses: actions/download-artifact@v8
         with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
+          name: bzlmod-lockfile
+          path: .
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
           bazel mod deps --lockfile_mode=error
@@ -560,7 +655,7 @@ jobs:
           cache-suffix: coverage
       - name: Install Build Tools
         run: |
-          bash tools/ci/apt_update_with_fallback.sh g++ make
+          bash tools/ci/install_ci_apt_group.sh avr-port-build
       - name: Enforce upstream Pigweed RPC and transfer
         run: bash tools/ci/check_avr_pigweed_upstream_only.sh
       - name: Build AVR port cooperative transfer target with Bazel
@@ -575,7 +670,7 @@ jobs:
             //mcubridge:mcubridge_protocol_codegen_tests \
             //mcubridge:mcubridge_unit_tests
       - name: Run All Tests with Coverage
-        run: tox -e coverage
+        run: MCUBRIDGE_PROTOCOL_ARTIFACT_ONLY=0 tox -e coverage
       - name: Upload Python Coverage
         if: always()
         uses: actions/upload-artifact@v7
@@ -612,12 +707,16 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
-      - name: Restore canonical Bzlmod lockfile cache
-        id: bzlmod-lockfile-cache
-        uses: actions/cache@v6
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
+      - name: Download verified Bzlmod lockfile
+        uses: actions/download-artifact@v8
         with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
+          name: bzlmod-lockfile
+          path: .
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
           bazel mod deps --lockfile_mode=error
@@ -630,24 +729,11 @@ jobs:
         with:
           install-buf: "false"
           cache-suffix: emulation-build
-      - uses: ./.github/actions/setup-arduino-cache
+      - name: Set up Arduino CLI and AVR core
+        uses: ./.github/actions/setup-arduino-environment
         with:
           cache-scope: avr
-      - name: Install Arduino CLI and AVR core
-        run: |
-          mkdir -p "$GITHUB_WORKSPACE/bin"
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
-          echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
-          export PATH="$GITHUB_WORKSPACE/bin:$PATH"
-          arduino-cli core update-index || {
-            mkdir -p "$HOME/.arduino15"
-            curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"
-          }
-          arduino-cli core install arduino:avr
-      - name: Verify canonical protocol artifact is current
-        run: |
-          tox -e protocol
-          git diff --exit-code
+          core-groups: avr
       - name: Compile both host emulators once
         run: |
           bazel build --config=arduino_host \
@@ -725,7 +811,7 @@ jobs:
           install-buf: "false"
           cache-suffix: emulation
       - name: Install Emulation Tools
-        run: bash tools/ci/apt_update_with_fallback.sh socat
+        run: bash tools/ci/install_ci_apt_group.sh emulation
       - name: Download shared emulator binaries and board metadata
         uses: actions/download-artifact@v8
         with:
@@ -773,7 +859,7 @@ jobs:
           install-buf: "false"
           cache-suffix: fuzz
       - name: Install Emulation Tools
-        run: bash tools/ci/apt_update_with_fallback.sh socat
+        run: bash tools/ci/install_ci_apt_group.sh emulation
       - name: Download shared emulator binaries
         uses: actions/download-artifact@v8
         with:
@@ -808,12 +894,11 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
-      - name: Restore canonical Bzlmod lockfile cache
-        id: bzlmod-lockfile-cache
-        uses: actions/cache@v6
-        with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
       - uses: ./.github/actions/setup-ccache
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
@@ -875,9 +960,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: ./.github/actions/setup-arduino-cache
-        with:
-          cache-scope: samd
       - name: Download canonical generated protocol sources
         uses: actions/download-artifact@v8
         with:
@@ -894,16 +976,13 @@ jobs:
         with:
           install-buf: "false"
           cache-suffix: renode
-      - name: Setup Arduino CLI & Tools
-        run: |
-          bash tools/ci/apt_update_with_fallback.sh gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
-          echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
-      - name: Install Arduino SAMD Core & Libraries
-        run: |
-          arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
-
-          arduino-cli lib install WiFiNINA
+      - name: Install ARM host toolchain
+        run: bash tools/ci/install_ci_apt_group.sh arm-toolchain
+      - name: Set up Arduino CLI and WiFiNINA library
+        uses: ./.github/actions/setup-arduino-environment
+        with:
+          cache-scope: samd
+          library-groups: wifinina
       - name: Install Renode
         uses: ./.github/actions/setup-renode
       - name: Download standalone Gateway binary
@@ -965,7 +1044,7 @@ jobs:
           install-buf: "false"
           cache-suffix: qemu-esp32
       - name: Install QEMU runtime dependencies
-        run: bash tools/ci/apt_update_with_fallback.sh libgcrypt20 libpixman-1-0 libsdl2-2.0-0 libslirp0
+        run: bash tools/ci/install_ci_apt_group.sh qemu-runtime
       - name: Cache Espressif QEMU
         id: cache-qemu-esp32
         uses: actions/cache@v6
@@ -1062,16 +1141,12 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
-      - name: Restore canonical Bzlmod lockfile cache
-        id: bzlmod-lockfile-cache
-        uses: actions/cache@v6
-        with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
       - uses: ./.github/actions/setup-ccache
-      - uses: ./.github/actions/setup-arduino-cache
-        with:
-          cache-scope: all
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -1081,19 +1156,17 @@ jobs:
         with:
           install-buf: "true"
           cache-suffix: fleet-mesh
-      - name: Setup System Packages & Tools
-        run: |
-          bash tools/ci/apt_update_with_fallback.sh libgcrypt20 libpixman-1-0 libsdl2-2.0-0 libslirp0 gcc-avr avr-libc
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
-          echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
-      - name: Install Arduino Cores & Libraries
-        run: |
-          arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
-          arduino-cli core install arduino:avr
-
-          bash tools/ci/install_espressif_core.sh
-          arduino-cli lib install WiFiNINA
-          python -m pip install pyserial esptool
+      - name: Install emulation system packages
+        run: bash tools/ci/install_ci_apt_group.sh fleet-mesh
+      - name: Set up Arduino AVR and ESP32 cores and libraries
+        uses: ./.github/actions/setup-arduino-environment
+        with:
+          cache-scope: all
+          core-groups: avr
+          install-espressif-core: "true"
+          library-groups: wifinina
+      - name: Set up centralized runtime and development dependencies
+        uses: ./.github/actions/setup-runtime-dependencies
       - name: Install Renode
         uses: ./.github/actions/setup-renode
       - name: Cache Espressif QEMU
@@ -1145,15 +1218,20 @@ jobs:
           path: build/protocol-generated
       - name: Restore canonical generated protocol sources
         run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
+      - uses: ./.github/actions/setup-ccache
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
-      - name: Restore canonical Bzlmod lockfile cache
-        id: bzlmod-lockfile-cache
-        uses: actions/cache@v6
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
+      - name: Download verified Bzlmod lockfile
+        uses: actions/download-artifact@v8
         with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
+          name: bzlmod-lockfile
+          path: .
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
           bazel mod deps --lockfile_mode=error
@@ -1166,10 +1244,10 @@ jobs:
         with:
           install-buf: "false"
           cache-suffix: gateway
+      - name: Set up centralized runtime and development dependencies
+        uses: ./.github/actions/setup-runtime-dependencies
       - name: Install Gateway build dependencies
-        run: bash tools/ci/apt_update_with_fallback.sh build-essential
-      - name: Generate daemon protocol bindings for Gateway tests
-        run: tox -e protocol
+        run: bash tools/ci/install_ci_apt_group.sh gateway-build
       - name: Run Gateway Pigweed native unit tests
         run: bazel test --test_output=errors //mcubridge-gateway-cpp:gateway_core_test
       - name: Record Gateway Pigweed unit-test coverage
@@ -1237,7 +1315,6 @@ jobs:
           .tox/protocol/bin/pytest mcubridge-gateway-cpp/integration_tests -vv --timeout=30 --timeout-method=thread
       - name: Generate Gateway Coverage Report
         run: |
-          python -m pip install "gcovr==8.9"
           mkdir -p coverage/gateway
           EXECUTION_ROOT="$(bazel info execution_root)"
           BAZEL_BIN="$(bazel info bazel-bin)"
@@ -1310,6 +1387,8 @@ jobs:
         with:
           install-buf: "false"
           cache-suffix: summary
+      - name: Set up centralized runtime and development dependencies
+        uses: ./.github/actions/setup-runtime-dependencies
 
       - name: Download Python Coverage
         uses: actions/download-artifact@v8
@@ -1396,8 +1475,6 @@ jobs:
 
       - name: Generate Coverage Summary
         run: |
-          python -m pip install --upgrade pip setuptools
-          python -m pip install -r requirements/runtime.txt coverage
           echo "## 📊 Test & Coverage Summary" >> "$GITHUB_STEP_SUMMARY"
           if [ -f coverage/python/.coverage ]; then
             echo "### 🐍 Python Coverage (coverage.py native)" >> "$GITHUB_STEP_SUMMARY"

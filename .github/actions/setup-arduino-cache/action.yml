@@ -16,6 +16,7 @@ runs:
         path: |
           ~/.arduino15
           ~/Arduino/libraries
-        key: arduino-${{ runner.os }}-cli-1.5.1-${{ inputs.cache-scope }}-${{ hashFiles('tools/ci/install_arduino_cli.sh', 'tools/ci/install_espressif_core.sh', 'mcubridge-library-arduino/tools/install.sh', 'requirements/runtime.toml') }}
+          bin/arduino-cli
+        key: arduino-${{ runner.os }}-cli-1.6.0-${{ inputs.cache-scope }}-${{ hashFiles('tools/ci/install_arduino_cli.sh', 'tools/ci/install_espressif_core.sh', 'mcubridge-library-arduino/tools/install.sh', 'requirements/runtime.toml') }}
         restore-keys: |
-          arduino-${{ runner.os }}-cli-1.5.1-${{ inputs.cache-scope }}-
+          arduino-${{ runner.os }}-cli-1.6.0-${{ inputs.cache-scope }}-

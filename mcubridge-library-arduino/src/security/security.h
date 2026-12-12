@@ -39,6 +39,10 @@ bool derive_session_keys(pw::span<const uint8_t> secret,
  * hardware RNG. Uniqueness comes from the counters; the keyed HMAC only
  * makes the value unpredictable without the secret.
  */
+bool derive_mcu_nonce_from_counters(pw::span<const uint8_t> secret,
+                                    uint64_t boot_epoch,
+                                    uint64_t handshake_counter,
+                                    pw::span<uint8_t> out_nonce);
 bool derive_mcu_nonce(pw::span<const uint8_t> secret,
                       pw::span<const uint8_t> counter_block,
                       pw::span<uint8_t> out_nonce);

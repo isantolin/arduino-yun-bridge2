@@ -8,12 +8,21 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("@rules_python//python/entry_points:py_console_script_binary.bzl", "py_console_script_binary")
 load(
     "//tools/protocol:protocol_codegen.bzl",
-    "protocol_nanopb_bundle",
     "protocol_py_proto_bundle",
     "protocol_render_bundle",
 )
 
 package(default_visibility = ["//visibility:public"])
+
+PROTOCOL_TEMPLATES = glob(["templates/*.j2"])
+PROTOCOL_GENERATOR_DEPS = [
+    "@bridge_pypi//black",
+    "@bridge_pypi//jinja2",
+    "@bridge_pypi//packaging",
+    "@bridge_pypi//pigweed",
+    "@bridge_pypi//protobuf",
+    "@bridge_pypi//typer",
+]
 
 pw_proto_filegroup(
     name = "config_schema_proto_and_options",
@@ -111,52 +120,26 @@ protocol_py_proto_bundle(
     ],
 )
 
-protocol_nanopb_bundle(
-    name = "protocol_nanopb_sources",
-    options_files = [
-        "config_schema.options",
-        "mcu_wire.options",
-    ],
-    protos = [
-        ":config_schema_proto",
-        ":mcu_wire_proto",
-    ],
-    rpc_protos = [":mcu_wire_proto"],
-)
-
 pw_py_library(
     name = "generate_lib",
     srcs = ["generate.py"],
-    data = glob(["templates/*.j2"]),
-    deps = [
-        "@bridge_pypi//black",
-        "@bridge_pypi//jinja2",
-        "@bridge_pypi//packaging",
-        "@bridge_pypi//pigweed",
-        "@bridge_pypi//protobuf",
-        "@bridge_pypi//typer",
-    ],
+    data = PROTOCOL_TEMPLATES,
+    deps = PROTOCOL_GENERATOR_DEPS,
 )
 
 pw_py_binary(
     name = "protocol_render_bin",
     srcs = ["generate.py"],
-    data = glob(["templates/*.j2"]),
+    data = PROTOCOL_TEMPLATES,
     main = "generate.py",
-    deps = [
-        "@bridge_pypi//black",
-        "@bridge_pypi//jinja2",
-        "@bridge_pypi//packaging",
-        "@bridge_pypi//pigweed",
-        "@bridge_pypi//protobuf",
-        "@bridge_pypi//typer",
-    ],
+    deps = PROTOCOL_GENERATOR_DEPS,
 )
 
 protocol_render_bundle(
     name = "protocol_bundle",
     raw_py_proto = ":protocol_py_proto",
-    templates = glob(["templates/*.j2"]),
+    proto_spec = ":cloud_gateway.proto",
+    templates = PROTOCOL_TEMPLATES,
     version_file = "//:VERSION",
 )
 
@@ -202,10 +185,20 @@ genrule(
     ],
     cmd = """
 mkdir -p $(RULEDIR)/protocol
-printf '#include <config_schema.pb.h>\n' > $(RULEDIR)/protocol/config_schema.pb.h
-printf '#include <mcu_wire.pb.h>\n' > $(RULEDIR)/protocol/mcu_wire.pb.h
-printf '#include <mcu_wire.rpc.pb.h>\n' > $(RULEDIR)/protocol/mcu_wire.rpc.pb.h
+printf '#include "../config_schema.pb.h"\\n' > $(RULEDIR)/protocol/config_schema.pb.h
+printf '#include "../mcu_wire.pb.h"\\n' > $(RULEDIR)/protocol/mcu_wire.pb.h
+printf '#include "../mcu_wire.rpc.pb.h"\\n' > $(RULEDIR)/protocol/mcu_wire.rpc.pb.h
 """,
+)
+
+# Export application-generated C++ protocol headers under the same
+# protocol/ include prefix consumed by Bridge.cpp and the HAL providers.
+cc_library(
+    name = "protocol_cpp_headers_cc",
+    hdrs = [":protocol_cpp_headers"],
+    strip_include_prefix = "bundle/cpp",
+    include_prefix = "protocol",
+    deps = [":protocol_headers"],
 )
 
 cc_library(

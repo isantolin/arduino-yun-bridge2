@@ -1,0 +1,85 @@
+name: Setup Arduino Environment
+description: Install the pinned Arduino CLI, requested cores, and libraries.
+
+inputs:
+  cache-scope:
+    description: Arduino cache scope (avr, samd, esp32, all, or shared).
+    required: false
+    default: shared
+  core-groups:
+    description: Newline-separated core group names resolved to pinned package IDs from runtime.toml.
+    required: false
+    default: ""
+  library-groups:
+    description: Newline-separated library group names resolved to pinned IDs from runtime.toml.
+    required: false
+    default: ""
+  install-espressif-core:
+    description: Install the pinned Espressif ESP32 core using the repository installer.
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-arduino-cache
+      with:
+        cache-scope: ${{ inputs.cache-scope }}
+
+    - name: Install and expose pinned Arduino CLI
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "$GITHUB_WORKSPACE/bin"
+        BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
+        echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
+        export PATH="$GITHUB_WORKSPACE/bin:$PATH"
+
+    - name: Update Arduino package indexes
+      if: inputs.core-groups != '' || inputs.install-espressif-core == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        if ! arduino-cli core update-index; then
+          mkdir -p "$HOME/.arduino15"
+          curl --fail --show-error --location --retry 5 --retry-all-errors \
+            https://downloads.arduino.cc/packages/package_index.tar.bz2 \
+            | tar -xjf - -C "$HOME/.arduino15"
+        fi
+
+    - name: Install requested Arduino cores
+      if: inputs.core-groups != ''
+      shell: bash
+      env:
+        ARDUINO_CORE_GROUPS: ${{ inputs.core-groups }}
+      run: |
+        set -euo pipefail
+        while IFS= read -r group; do
+          [[ -z "$group" ]] && continue
+          cores="$(python3 tools/audit/print_manifest_group.py arduino-core "$group")"
+          while IFS= read -r core; do
+            [[ -z "$core" ]] && continue
+            arduino-cli core install "$core"
+          done <<< "$cores"
+        done <<< "$ARDUINO_CORE_GROUPS"
+
+    - name: Install pinned Espressif ESP32 core
+      if: inputs.install-espressif-core == 'true'
+      shell: bash
+      run: bash tools/ci/install_espressif_core.sh
+
+    - name: Install requested Arduino libraries
+      if: inputs.library-groups != ''
+      shell: bash
+      env:
+        ARDUINO_LIBRARY_GROUPS: ${{ inputs.library-groups }}
+      run: |
+        set -euo pipefail
+        while IFS= read -r group; do
+          [[ -z "$group" ]] && continue
+          libraries="$(python3 tools/audit/print_manifest_group.py arduino-library "$group")"
+          while IFS= read -r library; do
+            [[ -z "$library" ]] && continue
+            arduino-cli lib install "$library"
+          done <<< "$libraries"
+        done <<< "$ARDUINO_LIBRARY_GROUPS"

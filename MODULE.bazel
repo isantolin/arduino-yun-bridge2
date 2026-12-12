@@ -116,7 +116,7 @@ git_override(
 git_override(
     module_name = "avr_pigweed_port",
     remote = "https://github.com/isantolin/avr_pigweed_port.git",
-    commit = "622cb28839758a5b818de7f921801a85112719c9",
+    commit = "4a31530676019818d46e3d7dc434447bf37964a7",
 )
 
 # Use the same upstream Nanopb source revision as the AVR port. This replaces
@@ -158,6 +158,26 @@ git_repository(
     remote = "https://github.com/arduino/ArduinoCore-avr.git",
     commit = "86df345b3cf46754a5db38fb983ec2808ce31303",
     build_file = "//tools/bazel:arduino_avr_core.BUILD",
+)
+
+# Consume the SAMD21 device/CMSIS headers from the official Arduino SAMD core.
+# This is a header-only architecture dependency; it does not pull AVR Port into
+# the ARM build graph or claim that the Arduino core is a complete Pigweed target.
+git_repository(
+    name = "arduino_samd_cmsis",
+    remote = "https://github.com/arduino/ArduinoCore-samd.git",
+    commit = "6cecaad43b1ecab694b9f53048e7fa0f7a8ce84e",
+    build_file = "//tools/bazel:arduino_samd_cmsis.BUILD",
+)
+
+# Approved SAMD21 persistent boot-epoch storage. Checksum comes from the
+# official Arduino library index; the two FlashStorage objects occupy two rows.
+http_archive(
+    name = "flashstorage_samd",
+    sha256 = "2f5a349e1c5dc4ec7f7e22268c0f998af3f471b98ed873abd6e671ac67940e39",
+    strip_prefix = "FlashStorage-1.0.0",
+    urls = ["https://downloads.arduino.cc/libraries/github.com/cmaglie/FlashStorage-1.0.0.zip"],
+    build_file = "//tools/bazel:flashstorage_samd.BUILD",
 )
 
 # Full upstream wolfSSL source is required for Linux TLS 1.3. The Arduino
@@ -214,4 +234,14 @@ use_repo(
 # independently of the AVR port.
 register_toolchains(
     "@pigweed//pw_toolchain/arm_clang:arm_clang_cc_toolchain_cortex-m0plus",
+)
+
+
+# ArduinoCore-API is the official hardware-independent API shared by the SAMD
+# core. Keep it as a separate pinned dependency instead of vendoring API code.
+git_repository(
+    name = "arduino_core_api",
+    remote = "https://github.com/arduino/ArduinoCore-API.git",
+    commit = "0f4e57ea193a00163ae59f0f0ff478feae7eb5db",
+    build_file = "//tools/bazel:arduino_core_api.BUILD",
 )

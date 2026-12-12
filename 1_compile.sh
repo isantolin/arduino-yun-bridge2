@@ -260,27 +260,16 @@ else
 fi
 
 # --- BOOTSTRAP PYTHON CHECKS ---
-auto_install_python_module() {
-    local module="$1"
-    local package="python3-${module}"
-    local prefix=()
-    if [ "$INSTALL_HOST_DEPS" != "1" ]; then return 1; fi
-    if [ "$EUID" -ne 0 ]; then
-        if command -v sudo >/dev/null 2>&1; then prefix=(sudo); else return 1; fi
-    fi
-    if [ -f /etc/debian_version ]; then
-        "${prefix[@]}" apt-get install -y "$package" && return 0
-    fi
-    return 1
-}
+if [ "$INSTALL_HOST_DEPS" = "1" ]; then
+    echo "[INFO] Rendering and installing Python dependencies from runtime.toml..."
+    python3 "$REPO_ROOT/tools/audit/render_requirements.py" || exit 1
+    python3 -m pip install -r "$REPO_ROOT/requirements/runtime.txt" -r "$REPO_ROOT/requirements/dev.txt" || exit 1
+fi
 
 check_python_module() {
     local module="$1"
     python3 -c "import ${module}" >/dev/null 2>&1 && return 0
-    if auto_install_python_module "$module" && python3 -c "import ${module}" >/dev/null 2>&1; then return 0; fi
-    # Fallback to pip install if apt module fails
-    python3 -m pip install "$module" >/dev/null 2>&1 && return 0
-    echo "[ERROR] Missing required Python module '${module}'." >&2
+    echo "[ERROR] Missing required Python module '${module}'. Provision Python tools from requirements/runtime.toml before compiling." >&2
     exit 1
 }
 
@@ -290,24 +279,20 @@ check_python_module "packaging"
 check_python_module "typer"
 check_python_module "tenacity"
 check_python_module "mypy_protobuf"
-check_python_module "patch_ng" || python3 -m pip install "patch-ng" >/dev/null 2>&1 || true
+check_python_module "patch_ng"
 
 # --- PROTOCOL & DEPS SYNC ---
 PYTHON_BIN="${PYTHON_EXE:-python3}"
-echo "[INFO] Synchronizing runtime dependency manifests..."
-"$PYTHON_BIN" "$REPO_ROOT/tools/audit/sync_runtime_deps.py" || exit 1
-
-# Pigweed is the source of pw_rpc; resolve its exact host pin from the runtime
-# manifest rather than duplicating a version in this bootstrap script.
-if ! "$PYTHON_BIN" -c "from pw_rpc.descriptors import Service" >/dev/null 2>&1; then
-    PIGWEED_REQUIREMENT="$("$PYTHON_BIN" "$REPO_ROOT/tools/audit/sync_runtime_deps.py" --print-pip | grep -m1 '^pigweed==' || true)"
-    if [ -z "$PIGWEED_REQUIREMENT" ]; then
-        echo "[ERROR] Pigweed is missing from requirements/runtime.toml." >&2
-        exit 1
-    fi
-    echo "[INFO] Installing host protocol generator from manifest: $PIGWEED_REQUIREMENT"
-    "$PYTHON_BIN" -m pip install "$PIGWEED_REQUIREMENT"
+if [ "${MCUBRIDGE_DEPS_ALREADY_SYNCED:-0}" = "1" ]; then
+    echo "[INFO] Runtime dependencies and toolchain pins were synchronized by the workflow."
+else
+    echo "[INFO] Synchronizing runtime dependency manifests..."
+    "$PYTHON_BIN" "$REPO_ROOT/tools/audit/sync_runtime_deps.py" || exit 1
 fi
+"$PYTHON_BIN" "$REPO_ROOT/tools/audit/render_requirements.py" --check || exit 1
+
+# The complete runtime manifest is provisioned before this script starts.
+# Do not install Pigweed ad hoc or maintain a second package pin here.
 "$PYTHON_BIN" -c "from pw_rpc.descriptors import Service" || {
     echo "[ERROR] Pigweed pw_rpc is unavailable after host dependency installation." >&2
     exit 1
@@ -722,7 +707,7 @@ cd "$SDK_DIR" || { echo "[ERROR] Cannot enter SDK dir $SDK_DIR"; exit 1; }
 
 # Build the SDK's host Python first so we can install build backends into it.
 # python3-typer needs pdm.backend, python3-cryptography needs maturin, python3-uvloop needs Cython.
-# Modern packages require setuptools>=82 and wheel>=0.46.3.
+# SDK Python build tools are installed from the pinned sdk-build.txt manifest.
 echo "[BUILD] Pre-building SDK host Python3..."
 set -o pipefail
 make package/feeds/packages/python3/host/compile -j$(nproc) 2>&1 | tail -5
@@ -733,8 +718,7 @@ _SDK_PY="$SDK_DIR/staging_dir/hostpkg/bin/python3"
 if [ -x "$_SDK_PY" ]; then
     echo "[INFO] Injecting build backends (and CFFI dependency) into SDK Python ($($_SDK_PY --version))..."
     "$_SDK_PY" -m pip install --no-cache-dir --ignore-installed --prefix "$SDK_DIR/staging_dir/hostpkg" \
-        "setuptools>=84.0.0" "wheel>=0.46.3" "build>=1.2.0" "installer>=0.7.0" \
-        "pdm-backend>=2.4.0" "maturin>=1.4" "Cython>=3.1" "hatchling" "hatch-vcs" "hatch-fancy-pypi-readme" "setuptools-rust" "setuptools-scm>=8.0" "vcs-versioning>=2.3.2" "cffi" 2>&1 | tail -5
+        -r "$REPO_ROOT/requirements/sdk-build.txt"
     # Clean up obsolete dist-info folders from previous base builds to avoid metadata version ambiguity
     find "$SDK_DIR/staging_dir/hostpkg/lib/python3.13/site-packages" -maxdepth 1 -type d -name 'wheel-0.4[0-5]*' -exec rm -rf {} + 2>/dev/null || true
     find "$SDK_DIR/staging_dir/hostpkg/lib/python3.13/site-packages" -maxdepth 1 -type d -name 'setuptools-[0-7]*' -exec rm -rf {} + 2>/dev/null || true

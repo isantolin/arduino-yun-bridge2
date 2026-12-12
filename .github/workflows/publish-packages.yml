@@ -26,21 +26,22 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: '3.14'
+      - name: Set up centralized runtime and development dependencies
+        uses: ./.github/actions/setup-runtime-dependencies
 
-      - name: Install System Dependencies & protoc
-        run: |
-          bash tools/ci/apt_update_with_fallback.sh && sudo apt-get install -y unzip
-          PROTOC_VERSION=28.3
-          PROTOC_ZIP=protoc-${PROTOC_VERSION}-linux-x86_64.zip
-          curl -OL https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/${PROTOC_ZIP}
-          sudo unzip -o ${PROTOC_ZIP} -d /usr/local
-          rm -f ${PROTOC_ZIP}
-          protoc --version
-          if ! command -v buf >/dev/null 2>&1; then
-            sudo npm install -g --allow-scripts=@bufbuild/buf @bufbuild/buf
-          fi
-          buf --version
-          python -m pip install --upgrade pip build twine setuptools wheel 'protobuf==5.28.3' 'nanopb==0.4.9.1' 'pigweed==0.0.24' jinja2 typer black mypy-protobuf packaging tenacity httpx
+      - name: Set up Bazel
+        uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-version: 1.31.0
+
+      - name: Install System Dependencies
+        run: bash tools/ci/install_ci_apt_group.sh publish
+
+      - name: Set up pinned protoc
+        uses: ./.github/actions/setup-protoc
+
+      - name: Set up pinned Buf CLI
+        uses: ./.github/actions/setup-buf
 
       - name: Generate Protocol Bindings
         run: |

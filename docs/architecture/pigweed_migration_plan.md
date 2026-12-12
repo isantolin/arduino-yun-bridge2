@@ -338,7 +338,7 @@ Esta sección agrega los pendientes verificados contra el HEAD actual de Bridge 
 
 ### 2. Eliminar selección de arquitectura del código común
 
-- **Estado en esta actualización:** `hal.cpp` ya no contiene selección de arquitectura; `ArchTraits.h` fue eliminado. Los archivos `platform_avr.cpp`, `platform_esp32.cpp` y `platform_host.cpp` se seleccionan en `mcubridge-library-arduino/BUILD.bazel` mediante `select()`; las guardas de macros quedan solo en esos archivos para compatibilidad con la compilación Arduino CLI de ejemplos. Pendiente CI verde y revisión de que no se compilen implementaciones duplicadas.
+- **Estado en esta actualización:** `hal.cpp` no contiene selección de arquitectura y `ArchTraits.h` fue eliminado. Las implementaciones AVR, ESP32 y host están consolidadas en `src/hal/platform.cpp`. Bazel selecciona una sola implementación mediante `BRIDGE_PLATFORM_AVR`, `BRIDGE_PLATFORM_ESP32` o `BRIDGE_PLATFORM_HOST`; un fallback mínimo a `ARDUINO_ARCH_AVR`/`ARDUINO_ARCH_ESP32` conserva la compilación Arduino CLI de ejemplos. Pendiente CI verde y validación de los tres grafos.
 - **Pendiente:** verificar en CI los tres grafos (host, AVR y ESP32-S3), revisar las acciones de compilación y confirmar que Bazel incluye exactamente un archivo de plataforma por target. Mantener en código común únicamente contratos realmente portables.
 - **Restricción:** no borrar indiscriminadamente todos los `#if`; conservar condicionales de compilación que sean necesarios por límites reales del lenguaje, SDK o cabeceras, pero no usarlos como un segundo sistema de selección de backends. No crear HAL alternativos ni backends paralelos cuando Pigweed upstream o el AVR port ya proporcionen la implementación.
 

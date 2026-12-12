@@ -1,4 +1,7 @@
-# Single source of truth for McuBridge daemon dependencies.
+# Single source of truth for runtime, development, CI, and toolchain dependencies.
+# Edit pins, system packages, and Arduino toolchains here; derived manifests are generated.
+# Run `python tools/audit/sync_runtime_deps.py` to synchronize all generated outputs.
+# Bazel includes pip entries by default; mark only exclusions with bazel = false.
 
 [[dependency]]
 name = "python3"
@@ -134,12 +137,6 @@ openwrt = "python3-black"
 pip = "black==26.12.0"
 rationale = "PEP 8 canonical code formatter required for generated code and development environments [BUILD-ONLY]"
 
-[[dependency]]
-name = "nanopb"
-openwrt = "nanopb"
-pip = "nanopb==0.4.9.1"
-check_latest = false
-rationale = "Nanopb Python generator pinned to 0.4.9.1 for Protobuf 5.28.3 code-generation compatibility; C runtime is supplied by AVR port Bzlmod 0.4.9.3 [BUILD-ONLY]"
 
 [[dependency]]
 name = "lmdb"
@@ -148,7 +145,7 @@ pip = "lmdb==3.0.0"
 rationale = "Ultra-fast memory-mapped C storage engine for persistent queues and key-value datastores"
 
 
-# =============================================================================
+# ========================================
 # C++ / Arduino Microcontroller Dependencies (SIL-2 Zero-Heap)
 # =============================================================================
 
@@ -161,6 +158,16 @@ check_file = "library.properties"
 check_latest = true
 sha256 = "a3199eb282afdff6ed7ee438a175842a8c425a4264022019153e430def20ef96"
 rationale = "GPL-3.0-or-later wolfCrypt unified cryptographic provider (HKDF-SHA256, HMAC-SHA256, and ChaCha20-Poly1305) across AVR, ESP32, and host"
+
+[[cpp_dependency]]
+name = "flashstorage_samd"
+github = "cmaglie/FlashStorage"
+ref_type = "tags"
+version = "1.0.0"
+check_file = "library.properties"
+check_latest = true
+sha256 = "2f5a349e1c5dc4ec7f7e22268c0f998af3f471b98ed873abd6e671ac67940e39"
+rationale = "SAMD21 persistent boot-epoch storage in independent NVM rows (ADR-0005); LGPL-2.1"
 
 
 
@@ -176,11 +183,13 @@ rationale = "Strict code coverage measurement and reporting tool"
 [[dev_dependency]]
 name = "pyright"
 pip = "pyright==1.1.414"
+bazel = false
 rationale = "Strict static type checker enforcing zero-warning type safety across the Python stack"
 
 [[dev_dependency]]
 name = "ruff"
 pip = "ruff==0.17.7"
+bazel = false
 rationale = "Fast Python linter and code quality validator"
 
 [[dev_dependency]]
@@ -202,29 +211,34 @@ rationale = "Static dead code scanner detecting unused functions, classes, and p
 [[dev_dependency]]
 name = "pyrefly"
 pip = "pyrefly==1.5.3"
+bazel = false
 rationale = "Fast Python type checker and LSP language server for strict type safety"
 
 [[dev_dependency]]
 name = "types-protobuf"
 pip = "types-protobuf==5.28.3.20241030"
+bazel = false
 check_latest = false
 rationale = "Type stubs for google.protobuf required by pyrefly [commanded by Pigweed]"
 
 [[dev_dependency]]
 name = "types-psutil"
 pip = "types-psutil==7.2.2.20261111"
+bazel = false
 check_latest = false
 rationale = "Type stubs for psutil process and telemetry APIs"
 
 [[dev_dependency]]
 name = "types-pexpect"
 pip = "types-pexpect==4.9.0.20260518"
+bazel = false
 check_latest = false
 rationale = "Type stubs for pexpect interactive QEMU automation"
 
 [[dev_dependency]]
 name = "types-pyserial"
 pip = "types-pyserial==3.5.0.20261030"
+bazel = false
 check_latest = false
 rationale = "Type stubs for pyserial transport and URL resolution APIs"
 
@@ -232,11 +246,13 @@ rationale = "Type stubs for pyserial transport and URL resolution APIs"
 [[dev_dependency]]
 name = "flake8"
 pip = "flake8==7.5.0"
+bazel = false
 rationale = "Style guide enforcement and PEP 8 linter"
 
 [[dev_dependency]]
 name = "semgrep"
 pip = "semgrep==1.189.0"
+bazel = false
 rationale = "Static AST analysis engine enforcing SIL-2 zero-suppression and deterministic coding rules"
 
 [[dev_dependency]]
@@ -266,7 +282,7 @@ rationale = "Strongly-typed pytest wrapper for unittest.mock"
 
 [[dev_dependency]]
 name = "hypothesis"
-pip = "hypothesis==6.173.0"
+pip = "hypothesis==6.173.2"
 check_latest = true
 rationale = "Property-based testing and state machine fuzzing engine"
 
@@ -311,6 +327,7 @@ rationale = "Formal YAML parser for workflow frontmatter and configuration audit
 [[dev_dependency]]
 name = "types-pyyaml"
 pip = "types-PyYAML==6.0.12.20261113"
+bazel = false
 check_latest = false
 rationale = "Type stubs for PyYAML workflow and configuration auditing"
 
@@ -318,6 +335,8 @@ rationale = "Type stubs for PyYAML workflow and configuration auditing"
 name = "setuptools"
 pip = "setuptools==84.2.1"
 rationale = "Core packaging and distribution utilities for Python environments"
+
+sdk_build = true
 
 [[dev_dependency]]
 name = "packaging"
@@ -328,6 +347,7 @@ rationale = "Standardized core utilities for Python package version parsing and 
 [[dev_dependency]]
 name = "clang-format"
 pip = "clang-format==23.1.5"
+bazel = false
 check_latest = true
 rationale = "Deterministic C++ and Arduino code formatter matching clang-format 23.x toolchain"
 
@@ -339,7 +359,344 @@ rationale = "Pytest plugin for measuring line and branch code coverage"
 [[dev_dependency]]
 name = "gcovr"
 pip = "gcovr==8.9"
+bazel = false
 rationale = "C++ code coverage analysis utility parsing gcov instrumentation data"
+
+
+[[dev_dependency]]
+name = "tox"
+pip = "tox==4.68.3"
+bootstrap = true
+rationale = "Tox environment orchestrator used by CI; installed from the generated bootstrap manifest"
+
+[[dev_dependency]]
+name = "tox-uv"
+pip = "tox-uv==1.38.1"
+bootstrap = true
+rationale = "UV provisioning backend for tox environments"
+
+[[dev_dependency]]
+name = "pdm-backend"
+pip = "pdm-backend==2.5.0"
+rationale = "Pinned PEP 517 backend used by OpenWrt Python package builds"
+
+sdk_build = true
+
+[[dev_dependency]]
+name = "hatchling"
+pip = "hatchling==1.33.0"
+rationale = "Pinned PEP 517 backend used by OpenWrt Python package builds"
+
+sdk_build = true
+
+[[dev_dependency]]
+name = "maturin"
+pip = "maturin==1.16.0"
+rationale = "Pinned Rust extension package builder used by OpenWrt feed builds"
+
+sdk_build = true
+
+[[dev_dependency]]
+name = "setuptools-rust"
+pip = "setuptools-rust==1.14.0"
+rationale = "Pinned setuptools integration for Rust-backed OpenWrt Python packages"
+
+sdk_build = true
+
+[[dev_dependency]]
+name = "build"
+pip = "build==1.6.1"
+rationale = "PEP 517 frontend for building source and wheel distributions"
+
+sdk_build = true
+
+[[dev_dependency]]
+name = "installer"
+pip = "installer==1.1.0"
+rationale = "Pinned wheel installation utility used by OpenWrt package build tooling"
+
+sdk_build = true
+
+[[dev_dependency]]
+name = "patch-ng"
+pip = "patch-ng==1.19.1"
+rationale = "Pinned patch parser required by OpenWrt build tooling"
+
+[[dev_dependency]]
+name = "twine"
+pip = "twine==7.0.0"
+rationale = "Pinned package upload and distribution validation client"
+
+[[dev_dependency]]
+name = "wheel"
+pip = "wheel==0.48.0"
+rationale = "Pinned wheel build utility for Python package distribution"
+
+
+sdk_build = true
+
+[[dev_dependency]]
+name = "esptool"
+pip = "esptool==5.7.0"
+rationale = "Pinned Espressif serial flashing and firmware provisioning utility used by ESP32 CI"
+
+
+[[dev_dependency]]
+name = "Cython"
+pip = "cython==3.3.2"
+sdk_build = true
+rationale = "Pinned SDK host-Python build dependency required by OpenWrt package backends"
+
+
+[[dev_dependency]]
+name = "hatch-vcs"
+pip = "hatch-vcs==0.5.0"
+sdk_build = true
+rationale = "Pinned SDK host-Python build dependency required by OpenWrt package backends"
+
+
+[[dev_dependency]]
+name = "hatch-fancy-pypi-readme"
+pip = "hatch-fancy-pypi-readme==25.1.0"
+sdk_build = true
+rationale = "Pinned SDK host-Python build dependency required by OpenWrt package backends"
+
+
+[[dev_dependency]]
+name = "setuptools-scm"
+pip = "setuptools-scm==10.3.4"
+sdk_build = true
+rationale = "Pinned SDK host-Python build dependency required by OpenWrt package backends"
+
+
+[[dev_dependency]]
+name = "vcs-versioning"
+pip = "vcs-versioning==2.6.0"
+sdk_build = true
+rationale = "Pinned SDK host-Python build dependency required by OpenWrt package backends"
+
+
+[[dev_dependency]]
+name = "cffi"
+pip = "cffi==2.1.1"
+sdk_build = true
+rationale = "Pinned SDK host-Python build dependency required by OpenWrt package backends"
+
+
+[[system_dependency]]
+name = "cppcheck"
+apt = "cppcheck"
+groups = ["static-analysis"]
+
+[[system_dependency]]
+name = "clang-tidy"
+apt = "clang-tidy"
+groups = ["static-analysis"]
+
+[[system_dependency]]
+name = "g++"
+apt = "g++"
+groups = ["avr-port-build"]
+
+[[system_dependency]]
+name = "make"
+apt = "make"
+groups = ["avr-port-build"]
+
+[[system_dependency]]
+name = "socat"
+apt = "socat"
+groups = ["emulation"]
+
+[[system_dependency]]
+name = "gcc-arm-none-eabi"
+apt = "gcc-arm-none-eabi"
+groups = ["arm-toolchain"]
+
+[[system_dependency]]
+name = "libnewlib-arm-none-eabi"
+apt = "libnewlib-arm-none-eabi"
+groups = ["arm-toolchain"]
+
+[[system_dependency]]
+name = "libstdc++-arm-none-eabi-newlib"
+apt = "libstdc++-arm-none-eabi-newlib"
+groups = ["arm-toolchain"]
+
+[[system_dependency]]
+name = "libgcrypt20"
+apt = "libgcrypt20"
+groups = ["qemu-runtime", "fleet-mesh"]
+
+[[system_dependency]]
+name = "libpixman-1-0"
+apt = "libpixman-1-0"
+groups = ["qemu-runtime", "fleet-mesh"]
+
+[[system_dependency]]
+name = "libsdl2-2.0-0"
+apt = "libsdl2-2.0-0"
+groups = ["qemu-runtime", "fleet-mesh"]
+
+[[system_dependency]]
+name = "libslirp0"
+apt = "libslirp0"
+groups = ["qemu-runtime", "fleet-mesh"]
+
+[[system_dependency]]
+name = "gcc-avr"
+apt = "gcc-avr"
+groups = ["fleet-mesh"]
+
+[[system_dependency]]
+name = "avr-libc"
+apt = "avr-libc"
+groups = ["fleet-mesh"]
+
+[[system_dependency]]
+name = "build-essential"
+apt = "build-essential"
+groups = ["gateway-build", "openwrt-build"]
+
+[[system_dependency]]
+name = "clang"
+apt = "clang"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "flex"
+apt = "flex"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "bison"
+apt = "bison"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "gawk"
+apt = "gawk"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "gcc-multilib"
+apt = "gcc-multilib"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "g++-multilib"
+apt = "g++-multilib"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "gettext"
+apt = "gettext"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "git"
+apt = "git"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "libncurses-dev"
+apt = "libncurses-dev"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "libssl-dev"
+apt = "libssl-dev"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "rsync"
+apt = "rsync"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "unzip"
+apt = "unzip"
+groups = ["openwrt-build", "publish"]
+
+[[system_dependency]]
+name = "zlib1g-dev"
+apt = "zlib1g-dev"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "file"
+apt = "file"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "wget"
+apt = "wget"
+groups = ["openwrt-build", "openwrt-verify"]
+
+[[system_dependency]]
+name = "zstd"
+apt = "zstd"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "protobuf-compiler"
+apt = "protobuf-compiler"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "rpm"
+apt = "rpm"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "qemu-system-mips"
+apt = "qemu-system-mips"
+groups = ["openwrt-verify"]
+
+[[system_dependency]]
+name = "e2fsprogs"
+apt = "e2fsprogs"
+groups = ["openwrt-verify"]
+
+[[system_dependency]]
+name = "ccache"
+apt = "ccache"
+groups = ["ccache"]
+
+[[system_dependency]]
+name = "libreadline-dev"
+apt = "libreadline-dev"
+groups = ["tox"]
+
+[[arduino_core]]
+name = "avr"
+package = "arduino:avr"
+version = "1.8.6"
+
+[[arduino_library]]
+name = "wifinina"
+package = "WiFiNINA"
+version = "2.1.1"
+
+[toolchain.bazel]
+version = "9.3.3"
+
+[toolchain.bazelisk]
+version = "1.31.0"
+
+[toolchain.buf]
+version = "1.76.0"
+
+[toolchain.arduino_cli]
+version = "1.6.0"
+sha256 = "321ee249f44c78053234fec0f36101092bc6021bf24939e15e0cc2449c5ed250"
+
+[toolchain.esp32_core]
+version = "4.0.0"
+
+[toolchain.bloaty]
+tag = "version:2@4a601b636e2347322d0371c8bf8ca5eaeaca4bac"
+sha256 = "86bb02aeeaf27afa47da8cf3de0452de124067f944377a19add7c92742ad7d40"
 
 [toolchain.renode]
 version = "1.17.1"

@@ -55,12 +55,10 @@ At system startup (`Bridge.begin()`), the HAL executes `bridge::hal::run_power_o
 4. **Final stack check**: Rechecks the stack sentinel and free-stack margin after the largest diagnostic frames return.
 5. **Safety Action**: If any POST or stack check fails, `enterSafeState()` is invoked immediately, disabling transmitters and driving I/O pins to a safe state.
 
-### 2.4 Continuous Stack Overflow Protection (Watermarking)
-* **Sentinel Canary**: A 32-bit sentinel (`STACK_CANARY_VALUE = 0x55AA55AA`) is placed at the current heap/stack boundary by the AVR platform implementation. Its validity depends on preserving the reserved boundary bytes; heap growth and the resulting free-space accounting must be covered by target tests.
-* **Runtime Verification**: On every execution cycle of `Bridge.process()`, `bridge::hal::checkStackOverflow()` verifies that:
-  - The stack canary has not been overwritten.
-  - Free stack margin is $\ge$ `MIN_STACK_MARGIN_BYTES` (64 bytes on AVR).
-* If corrupted, the system trips a safety interlock and enters `FAULT`.
+### 2.4 Stack Integrity Monitoring (Current Coverage)
+* **Boundary Sentinel**: On AVR, a 32-bit sentinel (`STACK_CANARY_VALUE = 0x55AA55AA`) is placed at the current heap/stack boundary by the AVR Port. Its four reserved bytes are included in the free-memory margin calculation.
+* **POST Verification**: `run_power_on_self_tests()` checks the boundary sentinel and minimum free-memory margin before and after the bounded diagnostics. The sentinel is initialized once, immediately before these checks, after Bridge startup resources have been registered.
+* **Runtime Limitation**: `BridgeClass::process()` does not currently call `checkStackOverflow()`. This release therefore does not claim continuous per-cycle stack-overflow detection or a runtime `FAULT` transition when the margin is later reduced. The watchdog is a separate mechanism and is not a substitute for stack-integrity monitoring.
 
 ### 2.5 Runtime Execution-Time Monitoring (Observed Maximum, Not WCET Proof)
 * Each `BridgeClass::process()` invocation measures elapsed time with `micros()` and updates `_wcet_max_micros`, exposed through `Bridge.getWcetMaxMicros()`.
@@ -71,7 +69,7 @@ At system startup (`Bridge.begin()`), the HAL executes `bridge::hal::run_power_o
 * **Watchdog Supervision**: Hardware watchdog timer enabled at 4-second timeout (`wdt_enable(WDTO_4S)` on AVR, `esp_task_wdt` on ESP32, and Procd watchdog in OpenWrt).
 * **Heartbeat Refreshes**: The watchdog is kicked solely if the FSM is alive and memory integrity passes.
 
-### 2.7 Zero-Copy Static Deserialization (Nanopb 0.4.9.1)
+### 2.7 Zero-Copy Static Deserialization (Nanopb 0.4.9.3)
 * **`pb_decode_noinit` Semantics**: Payloads crossing the RPC boundary are decoded directly into pre-allocated static structs without memory re-zeroing (`memset`), preventing CPU cycle exhaustion and stack thrashing on resource-constrained microcontrollers.
 * **Deterministic Bounds**: All variable-length fields are statically constrained via `.options` file definitions.
 

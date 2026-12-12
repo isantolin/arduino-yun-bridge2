@@ -11,6 +11,16 @@ on:
       - main
     paths:
       - '1_compile.sh'
+      - '.bazelversion'
+      - '.bazelrc'
+      - 'BUILD.bazel'
+      - 'MODULE.bazel'
+      - 'MODULE.bazel.lock'
+      - 'tools/bazel/**'
+      - 'tools/protocol/BUILD.bazel'
+      - 'tools/protocol/protocol_codegen.bzl'
+      - 'mcubridge-library-arduino/BUILD.bazel'
+      - 'third_party/avr_pigweed_port'
       - 'mcubridge/Makefile'
       - 'mcubridge/mcubridge/**'
       - 'mcubridge/tokens.csv'
@@ -20,9 +30,21 @@ on:
       - 'feeds/**'
       - 'requirements/**'
       - 'tools/audit/sync_runtime_deps.py'
+      - 'tools/audit/render_requirements.py'
+      - 'tools/audit/sync_toolchains.py'
+      - 'tools/audit/print_manifest_group.py'
       - 'tools/protocol/**'
       - 'tools/ci/apt_update_with_fallback.sh'
+      - 'tools/ci/install_ci_apt_group.sh'
+      - 'tools/ci/install_arduino_cli.sh'
+      - 'tools/ci/install_espressif_core.sh'
+      - 'tools/ci/install_bloaty.sh'
       - '.github/workflows/build-apk.yml'
+      - '.github/actions/setup-buf/action.yml'
+      - '.github/actions/setup-protoc/action.yml'
+      - '.github/actions/setup-python-tox/action.yml'
+      - '.github/actions/setup-arduino-environment/action.yml'
+      - '.github/actions/setup-runtime-dependencies/action.yml'
   workflow_dispatch:
 
 concurrency:
@@ -52,6 +74,22 @@ jobs:
         with:
           python-version: '3.14'
           cache: 'pip'
+          cache-dependency-path: |
+            requirements/runtime.toml
+            tools/audit/render_requirements.py
+            pyproject.toml
+      - name: Set up centralized runtime and development dependencies
+        uses: ./.github/actions/setup-runtime-dependencies
+
+      - name: Set up Bazel
+        uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-version: 1.31.0
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
 
       # Cache layer 1: Downloaded source tarballs (very stable, survives build script changes)
       - name: Cache Downloads
@@ -81,31 +119,19 @@ jobs:
           components: rust-src
 
       - name: Install Host Dependencies
-        run: |
-          bash tools/ci/apt_update_with_fallback.sh
-          sudo apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
-          gettext git libncurses-dev libssl-dev rsync unzip zlib1g-dev file wget zstd protobuf-compiler rpm
-          sudo npm install -g @bufbuild/buf
-          python3 -m pip install jinja2 pdm-backend hatchling "protobuf==5.28.3" "nanopb==0.4.9.1" maturin setuptools-rust black packaging typer tenacity "wheel>=0.46.3" "setuptools>=84.0.0" build installer patch-ng mypy-protobuf httpx
+        run: bash tools/ci/install_ci_apt_group.sh openwrt-build
 
-      - name: Generate runtime dependency lockfiles
-        run: |
-          python3 tools/audit/sync_runtime_deps.py
-
-      - name: Install Pigweed host protocol generator
-        run: |
-          PIGWEED_REQUIREMENT="$(python3 tools/audit/sync_runtime_deps.py --print-pip | grep '^pigweed==')"
-          test -n "$PIGWEED_REQUIREMENT"
-          python3 -m pip install "$PIGWEED_REQUIREMENT"
-          python3 -c "from pw_rpc.descriptors import Service; import google.protobuf; print('Pigweed pw_rpc host generator ready')"
+      - name: Set up pinned Buf CLI
+        uses: ./.github/actions/setup-buf
 
       - name: Pre-download Python feed dependencies to bypass PyPI mirror issues
         run: |
           mkdir -p dl
-          pip download --no-binary=:all: --no-deps -d dl -r requirements/runtime.txt
-          pip download --no-binary=:all: --no-deps -d dl "setuptools==84.2.1"
+          pip download --no-binary=:all: --no-deps -d dl -r requirements/openwrt.txt
 
       - name: Compile Packages
+        env:
+          MCUBRIDGE_DEPS_ALREADY_SYNCED: "1"
         run: |
           ./1_compile.sh --skip-host-deps
 
@@ -147,11 +173,10 @@ jobs:
             sys-apks
           key: ${{ runner.os }}-openwrt-qemu-images-25.12.6
 
+      - name: Set up centralized runtime and development dependencies
+        uses: ./.github/actions/setup-runtime-dependencies
       - name: Install Verification Dependencies
-        run: |
-          bash tools/ci/apt_update_with_fallback.sh
-          sudo apt-get install -y qemu-system-mips python3-pexpect wget e2fsprogs
-          pip install typer pexpect tenacity
+        run: bash tools/ci/install_ci_apt_group.sh openwrt-verify
 
       - name: Download APK Artifacts
         uses: actions/download-artifact@v8

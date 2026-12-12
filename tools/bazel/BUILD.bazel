@@ -1,10 +1,57 @@
-load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+
+# Minimal bootable SAMD21G18A image: validates the real ARM linker path,
+# vector-table placement, data/BSS symbols, and bootloader-reserved flash.
+cc_binary(
+    name = "samd21_boot_probe",
+    srcs = ["samd21_boot_probe.c"],
+    copts = [
+        "-mcpu=cortex-m0plus",
+        "-mthumb",
+        "-ffreestanding",
+        "-fno-builtin",
+        "-fdata-sections",
+        "-ffunction-sections",
+        "-fno-unwind-tables",
+        "-fno-asynchronous-unwind-tables",
+    ],
+    deps = ["@arduino_samd_cmsis//:samd21_arduino_core_compile"],
+    linkopts = [
+        "-mcpu=cortex-m0plus",
+        "-mthumb",
+        "-nostdlib",
+        "-Wl,-T,$(location @arduino_samd_cmsis//:samd21_zero_linker_script)",
+        "-Wl,--gc-sections",
+        "-Wl,--build-id=none",
+    ],
+    additional_linker_inputs = ["@arduino_samd_cmsis//:samd21_zero_linker_script"],
+    target_compatible_with = ["//platforms:samd21_mcu"],
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "samd21_boot_probe_elf",
+    srcs = [":samd21_boot_probe"],
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "samd21_arduino_core_compile",
+    actual = "@arduino_samd_cmsis//:samd21_arduino_core_compile",
+    visibility = ["//visibility:public"],
+)
 
 cc_library(
     name = "samd21_pigweed_portable_probe",
-    srcs = ["samd21_toolchain_probe.cc"],
+    srcs = [
+        "samd21_arduino_api_probe.cc",
+        "samd21_device_probe.cc",
+        "samd21_toolchain_probe.cc",
+    ],
     target_compatible_with = ["//platforms:samd21_mcu"],
     deps = [
+        "@arduino_core_api//:arduino_core_api",
+        "@arduino_samd_cmsis//:samd21g18a_cmsis",
         "@pigweed//pw_containers:vector",
         "@pigweed//pw_function",
         "@pigweed//pw_hdlc",

@@ -1,6 +1,7 @@
 #define BRIDGE_ENABLE_TEST_INTERFACE 1
 
 #include <array>
+#include <pw_stream/memory_stream.h>
 
 #include "Bridge.h"
 #include "BridgeTestInterface.h"
@@ -48,6 +49,52 @@ TEST(Integrated, BridgeCore) {
 
   accessor.feedHdlcBytes(pw::span<const uint8_t>(frame_buf.data(), frame_len));
   EXPECT_TRUE(Bridge.isSynchronized());
+}
+
+TEST(Integrated, TransferClientReadStartsAndCancelsOnSharedThread) {
+  g_test_stream.clear();
+  reset_bridge_core(Bridge, g_test_stream, 0, "");
+  bridge::test::TestAccessor::create(Bridge).setSynchronized();
+
+  // Resource 1 is the Gateway's in-memory transfer buffer. The fake host
+  // stream has no remote peer, so each read is cancelled after its request is
+  // polled. Repeating the lifecycle verifies client reuse after cancellation.
+  const auto start_and_cancel_read = [](pw::stream::MemoryWriter& output) {
+    struct CompletionState {
+      bool called = false;
+      pw::Status status = pw::Status::Internal();
+    } completion;
+    auto transfer = Bridge.transferClient().Read(
+        1U, output, [&completion](pw::Status status) {
+          completion.status = status;
+          completion.called = true;
+        });
+    EXPECT_TRUE(transfer.ok());
+    if (!transfer.ok()) return false;
+
+    Bridge.process();
+    EXPECT_GT(g_test_stream.tx_buf.len, 0U);
+    transfer.value().Cancel();
+    for (size_t poll = 0; poll < 4U && !completion.called; ++poll) {
+      Bridge.process();
+    }
+    EXPECT_TRUE(completion.called);
+    EXPECT_EQ(completion.status, pw::Status::Cancelled());
+    return completion.called &&
+           completion.status == pw::Status::Cancelled();
+  };
+
+  std::array<pw::ByteSpan::element_type, 32> first_output_bytes{};
+  pw::stream::MemoryWriter first_output(
+      pw::ByteSpan(first_output_bytes.data(), first_output_bytes.size()));
+  EXPECT_TRUE(start_and_cancel_read(first_output));
+
+  // A cancelled operation must release the shared transfer thread.
+  g_test_stream.tx_buf.clear();
+  std::array<pw::ByteSpan::element_type, 32> second_output_bytes{};
+  pw::stream::MemoryWriter second_output(
+      pw::ByteSpan(second_output_bytes.data(), second_output_bytes.size()));
+  EXPECT_TRUE(start_and_cancel_read(second_output));
 }
 
 TEST(Integrated, Components) {

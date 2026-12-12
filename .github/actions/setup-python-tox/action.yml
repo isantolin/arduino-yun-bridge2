@@ -11,7 +11,7 @@ inputs:
     required: false
     default: '3.14'
   install-system-deps:
-    description: 'Install system dependencies (libreadline-dev)'
+    description: 'Install the tox system dependency group declared in runtime.toml'
     required: false
     default: 'false'
   cache-suffix:
@@ -34,13 +34,17 @@ runs:
         cache-dependency-path: |
           requirements/runtime.toml
           requirements/runtime.txt
+          requirements/dev.txt
+          requirements/bootstrap.txt
+          requirements/sdk-build.txt
+          requirements/openwrt.txt
           tox.ini
 
     - name: Cache tox environments
       uses: actions/cache@v6
       with:
         path: .tox
-        key: tox-${{ runner.os }}-py${{ inputs.python-version }}-${{ inputs.cache-suffix }}-${{ hashFiles('tox.ini', 'pyproject.toml', 'requirements/runtime.toml', 'requirements/runtime.txt') }}
+        key: tox-${{ runner.os }}-py${{ inputs.python-version }}-${{ inputs.cache-suffix }}-${{ hashFiles('tox.ini', 'pyproject.toml', 'requirements/runtime.toml', 'requirements/runtime.txt', 'requirements/dev.txt', 'requirements/bootstrap.txt', 'requirements/sdk-build.txt', 'requirements/openwrt.txt') }}
         restore-keys: |
           tox-${{ runner.os }}-py${{ inputs.python-version }}-${{ inputs.cache-suffix }}-
           tox-${{ runner.os }}-py${{ inputs.python-version }}-
@@ -49,18 +53,13 @@ runs:
       if: inputs.install-system-deps == 'true'
       shell: bash
       run: |
-        bash tools/ci/apt_update_with_fallback.sh libreadline-dev
+        bash tools/ci/install_ci_apt_group.sh tox
 
     - name: Install pip + tox + tox-uv
       shell: bash
       run: |
-        python -m pip install --upgrade pip
-        python -m pip install tox tox-uv
+        python -m pip install -r requirements/bootstrap.txt
 
-    - name: Install Buf CLI
+    - name: Set up Buf CLI
       if: inputs.install-buf == 'true'
-      shell: bash
-      run: |
-        if ! command -v buf >/dev/null 2>&1; then
-          sudo npm install -g --allow-scripts=@bufbuild/buf @bufbuild/buf
-        fi
+      uses: ./.github/actions/setup-buf

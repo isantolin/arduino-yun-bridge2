@@ -15,6 +15,7 @@ McuBridge uses upstream Pigweed `pw_transfer` through the existing `pw_rpc` / HD
 - `Bridge.process()` polls the thread with a bounded event budget (`_transfer_thread.Poll(2)`) after receiving serial/HDLC packets.
 - Applications must not create another transfer thread or call `Poll()` themselves.
 - The cooperative role arbiter permits one active transfer role at a time. Client and server transfers can be reused sequentially, not simultaneously.
+- Host regression coverage starts `Bridge.transferClient().Read(1U, ...)` against the Gateway's real resource ID twice in sequence. Each operation is polled through the existing `Bridge.process()` path, cancelled, and checked for its completion callback. This validates start/cancel and reuse of the shared cooperative transfer role; it does not claim payload exchange against a live Gateway. No second transfer thread or test-only production worker is introduced.
 - Both currently supported target boards (Arduino Mega 2560 and Arduino Nano ESP32) expose the identical `pw_transfer` service and client API; smaller 2 KiB SRAM AVR boards remain excluded.
 
 The API is available across all supported targets:
@@ -83,8 +84,8 @@ As formalized in [ADR-0004](decisions/0004-linux-mpu-storage-ssot.md), the OpenW
 
 ## Validation and release gates
 
-- The port's upstream `pw_rpc`/`pw_transfer` foundation includes [PR #8](https://github.com/isantolin/avr_pigweed_port/pull/8), [PR #10](https://github.com/isantolin/avr_pigweed_port/pull/10), [PR #11](https://github.com/isantolin/avr_pigweed_port/pull/11), and [PR #12](https://github.com/isantolin/avr_pigweed_port/pull/12), merged as `026c5f6b4350e75641bc125d2098e53c7e2d317f`. The repository's current submodule pin is `a7bd16b568922de0ae3d68420390459e1288f295`, which carries AVR and ESP32-S3 Bazel/Arduino integration and stack watermark instrumentation. Both CRC32 CI configurations passed in PR #10; the Bridge PR's final-head matrix remains a separate release gate.
-- CI compiles both BridgeControl and a dedicated `pw_transfer` API sketch across the supported boards (default build, `pw_transfer` always enabled).
+- The port's upstream `pw_rpc`/`pw_transfer` foundation includes [PR #8](https://github.com/isantolin/avr_pigweed_port/pull/8), [PR #10](https://github.com/isantolin/avr_pigweed_port/pull/10), [PR #11](https://github.com/isantolin/avr_pigweed_port/pull/11), and [PR #12](https://github.com/isantolin/avr_pigweed_port/pull/12), merged as `026c5f6b4350e75641bc125d2098e53c7e2d317f`. The repository's current submodule pin is `4a31530676019818d46e3d7dc434447bf37964a7`, which carries AVR and ESP32-S3 Bazel/Arduino integration and stack watermark instrumentation. Both CRC32 CI configurations passed in PR #10; the Bridge PR's final-head matrix remains a separate release gate.
+- CI compiles both BridgeControl and a dedicated `pw_transfer` API sketch across the supported boards (default build, `pw_transfer` always enabled). The host integration suite also starts and cancels the MCU-side `Client.Read` operation on the single cooperative transfer thread.
 - The former three-node Fleet Mesh scenario included a Renode SAMD21 node and is paused with SAMD21 firmware support. Active firmware validation currently covers AVR Mega 2560 (`simavr`) and ESP32-S3 Nano ESP32 (`QEMU`); this does not replace a physical UART/HDLC test.
 - Fleet Mesh validates bounded upstream `pw_transfer` behavior, daemon reconnect, and MCU-to-Linux file upload. No test overwrites or exposes the AVR EEPROM application area. Physical UART/HDLC acceptance remains a separate hardware gate.
 - The port CI exercises upstream transfer reads/writes, retries, cancellation, timeout, bounded-queue saturation, and sequential role reuse under `simavr`.

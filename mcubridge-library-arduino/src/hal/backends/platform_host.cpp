@@ -1,13 +1,13 @@
-#include "hal/hal_platform.h"
+#include "hal/hal_internal.h"
 
 #if !defined(ARDUINO_ARCH_AVR) && !defined(ARDUINO_ARCH_ESP32)
 
 #include <BridgeFaultInjection.h>
+#include <pw_log_avr/log_avr.h>
 #include <stdlib.h>
 
 #include <algorithm>
 
-#include "hal/hal_internal.h"
 #include "protocol/rpc_protocol.h"
 #include "security/security.h"
 
@@ -93,5 +93,14 @@ bool hasHardwareSerial1() { return false; }
 
 }  // namespace bridge::hal::platform
 
+namespace bridge::hal {
+
+uint8_t digitalPinCount() { return NUM_DIGITAL_PINS; }
+
+void installPanicHook(void (*)(int)) {}
+
+void setLogSink(LogSink sink) { pw_log_avr_SetLogSink(sink); }
+
+}  // namespace bridge::hal
 
 #endif  // !ARDUINO_ARCH_AVR && !ARDUINO_ARCH_ESP32

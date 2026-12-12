@@ -1,18 +1,31 @@
-#include "hal/hal_platform.h"
+#include "hal/hal_internal.h"
 
 #if defined(ARDUINO_ARCH_ESP32)
 
 #include <Arduino.h>
 #include <esp_random.h>
 #include <esp_task_wdt.h>
+#include <pw_log_avr/log_avr.h>
+#include <pw_assert_nano_esp32.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
 #include <algorithm>
 
 #include "config/bridge_config.h"
-#include "hal/hal_internal.h"
 #include "protocol/rpc_protocol.h"
+
+namespace {
+
+void (*g_panic_hook)(int) = nullptr;
+
+void InvokePanicHook() {
+  if (g_panic_hook != nullptr) {
+    g_panic_hook(0);
+  }
+}
+
+}  // namespace
 
 namespace bridge::hal::platform {
 
@@ -95,5 +108,17 @@ bool hasHardwareSerial1() { return false; }
 
 }  // namespace bridge::hal::platform
 
+namespace bridge::hal {
+
+uint8_t digitalPinCount() { return NUM_DIGITAL_PINS; }
+
+void installPanicHook(void (*hook)(int)) {
+  g_panic_hook = hook;
+  pw_assert_nano_esp32_SetPanicHook(InvokePanicHook);
+}
+
+void setLogSink(LogSink sink) { pw_log_avr_SetLogSink(sink); }
+
+}  // namespace bridge::hal
 
 #endif  // ARDUINO_ARCH_ESP32

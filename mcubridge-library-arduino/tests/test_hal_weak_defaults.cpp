@@ -1,7 +1,6 @@
 #include <BridgeFaultInjection.h>
 
-#include "hal/hal.h"
-#include "hal/hal_platform.h"
+#include "hal/hal_internal.h"
 #include "protocol/mcu_wire.pb.h"
 #include "pw_unit_test/framework.h"
 

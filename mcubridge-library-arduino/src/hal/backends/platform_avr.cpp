@@ -1,16 +1,17 @@
-#include "hal/hal_platform.h"
+#include "hal/hal_internal.h"
 
 #if defined(ARDUINO_ARCH_AVR)
 
 #include <Arduino.h>
 #include <EEPROM.h>
 #include <pw_platform_avr/platform.h>
+#include <pw_assert_avr/assert_avr.h>
+#include <pw_log_avr/log_avr.h>
 #include <stdint.h>
 
 #include <algorithm>
 
 #include "config/bridge_config.h"
-#include "hal/hal_internal.h"
 #include "protocol/rpc_protocol.h"
 #include "security/security.h"
 
@@ -108,5 +109,16 @@ bool hasHardwareSerial1() { return pw::platform::avr::HasHardwareSerial1(); }
 
 }  // namespace bridge::hal::platform
 
+namespace bridge::hal {
+
+uint8_t digitalPinCount() { return pw::platform::avr::DigitalPinCount(); }
+
+void installPanicHook(void (*hook)(int)) {
+  pw_assert_avr_SetPanicHook(hook);
+}
+
+void setLogSink(LogSink sink) { pw_log_avr_SetLogSink(sink); }
+
+}  // namespace bridge::hal
 
 #endif  // ARDUINO_ARCH_AVR

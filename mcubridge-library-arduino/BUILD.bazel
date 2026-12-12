@@ -147,20 +147,11 @@ cc_library(
         ],
         "//conditions:default": [],
     }) + select({
-        ":host_target": [
-            "//tools/bazel/host:diagnostics.cpp",
-            "src/hal/backends/platform_host.cpp",
-        ],
-        ":avr_target": [
-            "src/hal/backends/diagnostics_avr.cpp",
-            "src/hal/backends/platform_avr.cpp",
-        ],
-        ":esp32s3_target": [
-            "src/hal/backends/diagnostics_esp32.cpp",
-            "src/hal/backends/platform_esp32.cpp",
-        ],
+        ":host_target": ["src/hal/backends/platform_host.cpp"],
+        ":avr_target": ["src/hal/backends/platform_avr.cpp"],
+        ":esp32s3_target": ["src/hal/backends/platform_esp32.cpp"],
         "//conditions:default": [],
-    }) + ["src/hal/backends/pin_count_arduino.cpp"],
+    }),
     hdrs = glob(
         [
             "src/**/*.h",
@@ -168,9 +159,8 @@ cc_library(
         ],
         allow_empty = True,
     ),
-    # Host diagnostics and feature defaults must never leak into MCU
-    # configurations. Firmware compilation gets its board configuration from
-    # the selected Bazel platform/toolchain.
+    # Bazel selects exactly one platform translation unit. It owns the
+    # platform services, diagnostics bridge and digital-pin count.
     copts = select({
         ":host_target": HOST_COPTS,
         ":avr_target": AVR_FIRMWARE_COPTS,

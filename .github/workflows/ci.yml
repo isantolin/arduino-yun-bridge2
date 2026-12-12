@@ -47,6 +47,7 @@ jobs:
       - name: Generate and validate runtime dependency lockfile
         run: |
           python tools/audit/sync_runtime_deps.py
+          python tools/audit/render_requirements.py --check
           test -s requirements/runtime.txt
           test -s requirements/dev.txt
           test -s requirements/bootstrap.txt

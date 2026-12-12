@@ -135,7 +135,7 @@ def _clang_supports_xtensa() -> bool:
     return probe.returncode == 0
 
 
-COMPILE_COMMAND_TARGETS = (
+COMPILE_COMMAND_TARGETS: tuple[str, ...] = (
     "//:gateway_compile_commands",
     "//:arduino_compile_commands",
     "//:avr_compile_commands",
@@ -144,7 +144,7 @@ XTENSA_CXX = ROOT / ".toolchains" / "xtensa-esp-elf" / "bin" / "xtensa-esp-elf-g
 
 
 def _refresh_compile_databases() -> None:
-    targets = list(COMPILE_COMMAND_TARGETS)
+    targets: list[str] = list(COMPILE_COMMAND_TARGETS)
     if XTENSA_CXX.is_file() and os.access(XTENSA_CXX, os.X_OK):
         targets.append("//:esp32s3_compile_commands")
     for target in targets:

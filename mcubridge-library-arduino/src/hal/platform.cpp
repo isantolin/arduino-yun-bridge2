@@ -111,6 +111,24 @@ void setLogSink(LogSink sink) {
 namespace bridge::hal::platform {
 namespace {
 
+bool fillCounterNonce(pw::span<const uint8_t> secret,
+                      uint64_t boot_epoch,
+                      uint64_t& handshake_counter,
+                      pw::span<uint8_t> out) {
+  if (out.size() != rpc::RPC_HANDSHAKE_NONCE_LENGTH ||
+      handshake_counter == UINT64_MAX) {
+    rpc::security::secure_zero(out);
+    return false;
+  }
+
+  if (!rpc::security::derive_mcu_nonce_from_counters(
+          secret, boot_epoch, handshake_counter, out)) {
+    return false;
+  }
+  ++handshake_counter;
+  return true;
+}
+
 #if !defined(BRIDGE_PLATFORM_AVR)
 void copyBoardName(rpc_pb_Capabilities& caps, const char* name,
                    size_t name_size) {
@@ -268,7 +286,7 @@ bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
     epoch = linkBootEpoch();
     epoch_loaded = true;
   }
-  return internal::fillCounterNonce(secret, epoch, handshakes, out);
+  return fillCounterNonce(secret, epoch, handshakes, out);
 }
 void fillBoardName(rpc_pb_Capabilities& caps) {
   pw::platform::avr::CopyBoardName(caps.board_name, sizeof(caps.board_name));
@@ -317,7 +335,7 @@ bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
     rpc::security::secure_zero(out);
     return false;
   }
-  return internal::fillCounterNonce(secret, epoch, handshakes, out);
+  return fillCounterNonce(secret, epoch, handshakes, out);
 }
 bool hasHardwareSerial1() { return true; }
 void fillBoardName(rpc_pb_Capabilities& caps) {
@@ -428,7 +446,7 @@ bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
     return false;
   }
   static uint64_t handshakes = 0U;
-  return internal::fillCounterNonce(secret, 0U, handshakes, out);
+  return fillCounterNonce(secret, 0U, handshakes, out);
 }
 void fillBoardName(rpc_pb_Capabilities& caps) {
 #if defined(BRIDGE_HOST_BOARD_METADATA_SAMD)

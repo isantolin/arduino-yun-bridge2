@@ -30,11 +30,19 @@ on:
       - 'feeds/**'
       - 'requirements/**'
       - 'tools/audit/sync_runtime_deps.py'
+      - 'tools/audit/render_requirements.py'
+      - 'tools/audit/sync_toolchains.py'
+      - 'tools/audit/print_apt_group.py'
       - 'tools/protocol/**'
       - 'tools/ci/apt_update_with_fallback.sh'
       - 'tools/ci/install_ci_apt_group.sh'
+      - 'tools/ci/install_arduino_cli.sh'
+      - 'tools/ci/install_espressif_core.sh'
+      - 'tools/ci/install_bloaty.sh'
       - '.github/workflows/build-apk.yml'
       - '.github/actions/setup-buf/action.yml'
+      - '.github/actions/setup-protoc/action.yml'
+      - '.github/actions/setup-python-tox/action.yml'
   workflow_dispatch:
 
 concurrency:

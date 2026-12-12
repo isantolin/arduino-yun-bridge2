@@ -362,17 +362,31 @@ for shared_file in \
     exit 1
   fi
 done
-# Platform-specific HAL primitives are selected by Bazel; common HAL code is architecture-neutral.
+# One platform translation unit contains the architecture-owned HAL
+# services. Bazel selects its implementation with exactly one platform define.
 [[ ! -e "${ROOT_DIR}/mcubridge-library-arduino/src/hal/ArchTraits.h" ]] || {
   echo "ERROR: macro-driven ArchTraits header remains in the common HAL." >&2
   exit 1
 }
-for platform_source in \
+grep -Fq '"src/hal/platform.cpp"' "${BRIDGE_BUILD}" || {
+  echo "ERROR: Bazel does not compile the consolidated HAL platform source." >&2
+  exit 1
+}
+for platform_define in \
+  'BRIDGE_PLATFORM_HOST=1' \
+  'BRIDGE_PLATFORM_AVR=1' \
+  'BRIDGE_PLATFORM_ESP32=1'; do
+  grep -Fq "${platform_define}" "${BRIDGE_BUILD}" || {
+    echo "ERROR: Bazel does not select HAL platform define ${platform_define}." >&2
+    exit 1
+  }
+done
+for obsolete_source in \
   "src/hal/backends/platform_host.cpp" \
   "src/hal/backends/platform_avr.cpp" \
   "src/hal/backends/platform_esp32.cpp"; do
-  grep -Fq "${platform_source}" "${BRIDGE_BUILD}" || {
-    echo "ERROR: Bazel does not select the HAL platform source ${platform_source}." >&2
+  [[ ! -e "${ROOT_DIR}/mcubridge-library-arduino/${obsolete_source}" ]] || {
+    echo "ERROR: duplicate HAL platform translation unit remains: ${obsolete_source}." >&2
     exit 1
   }
 done

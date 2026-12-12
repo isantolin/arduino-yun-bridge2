@@ -1,8 +1,21 @@
 #include "hal/hal_internal.h"
 
+// Bazel is authoritative in CI and firmware builds. Keep only this narrow
+// fallback for independent Arduino CLI example builds.
+#if !defined(BRIDGE_PLATFORM_AVR) && !defined(BRIDGE_PLATFORM_ESP32) && \
+    !defined(BRIDGE_PLATFORM_HOST)
+#if defined(ARDUINO_ARCH_AVR)
+#define BRIDGE_PLATFORM_AVR 1
+#elif defined(ARDUINO_ARCH_ESP32)
+#define BRIDGE_PLATFORM_ESP32 1
+#else
+#error "Select a supported Bridge platform through Bazel or Arduino architecture"
+#endif
+#endif
+
 #if (defined(BRIDGE_PLATFORM_AVR) + defined(BRIDGE_PLATFORM_ESP32) + \
      defined(BRIDGE_PLATFORM_HOST)) != 1
-#error "Bazel must select exactly one Bridge platform"
+#error "Select exactly one Bridge platform"
 #endif
 
 #include <Arduino.h>

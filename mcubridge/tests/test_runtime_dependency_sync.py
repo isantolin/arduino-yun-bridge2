@@ -131,6 +131,21 @@ def test_wolfssl_archive_pin_is_synced_to_installer() -> None:
     assert not sync_runtime_deps.update_cpp_install_script(manifest.cpp, dry_run=True)
 
 
+def test_flashstorage_archive_pin_is_synced_to_installer() -> None:
+    manifest = sync_runtime_deps.load_manifest()
+    flashstorage = next(dep for dep in manifest.cpp if dep["name"] == "flashstorage_samd")
+    installer = sync_runtime_deps.ARDUINO_INSTALL_SCRIPT_PATH.read_text(encoding="utf-8")
+
+    assert flashstorage["version"] == "1.0.0"
+    assert flashstorage["sha256"] == "2f5a349e1c5dc4ec7f7e22268c0f998af3f471b98ed873abd6e671ac67940e39"
+    assert flashstorage["check_latest"] is True
+    assert 'FLASH_STORAGE_VERSION="1.0.0"' in installer
+    assert f'FLASH_STORAGE_SHA256="{flashstorage["sha256"]}"' in installer
+    assert "FlashStorage-${FLASH_STORAGE_VERSION}.zip" in installer
+    assert 'install_dependency "FlashStorage"' in installer
+    assert not sync_runtime_deps.update_cpp_install_script(manifest.cpp, dry_run=True)
+
+
 def test_check_latest_versions_detects_enabled_cpp_dependency_updates(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

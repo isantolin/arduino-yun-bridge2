@@ -1,7 +1,11 @@
 #include <BridgeFaultInjection.h>
 
+#include <array>
+#include <cstdint>
+
 #include "hal/hal_internal.h"
 #include "protocol/mcu_wire.pb.h"
+#include "protocol/rpc_protocol.h"
 #include "pw_unit_test/framework.h"
 
 bool g_host_has_sd = false;
@@ -51,4 +55,28 @@ TEST(HalSramProbe, DetectsPrimaryAndComplementCorruption) {
   bridge::test::fault::reset();
   EXPECT_TRUE(bridge::hal::platform::runSramScratchProbe());
   bridge::test::fault::reset();
+}
+
+TEST(HalCounterNonce, ValidatesBoundsAndIncrements) {
+  const std::array<uint8_t, 4> secret = {'t', 'e', 's', 't'};
+  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> nonce{};
+  std::array<uint8_t, 4> short_out{0xAAU, 0xBBU, 0xCCU, 0xDDU};
+
+  uint64_t counter = 0U;
+  EXPECT_FALSE(bridge::hal::internal::fillCounterNonce(secret, 1U, counter,
+                                                       short_out));
+  EXPECT_EQ(counter, 0U);
+
+  uint64_t maxed = UINT64_MAX;
+  EXPECT_FALSE(
+      bridge::hal::internal::fillCounterNonce(secret, 1U, maxed, nonce));
+  EXPECT_EQ(maxed, UINT64_MAX);
+
+  EXPECT_FALSE(bridge::hal::internal::fillCounterNonce(
+      pw::span<const uint8_t>(), 1U, counter, nonce));
+  EXPECT_EQ(counter, 0U);
+
+  EXPECT_TRUE(
+      bridge::hal::internal::fillCounterNonce(secret, 1U, counter, nonce));
+  EXPECT_EQ(counter, 1U);
 }

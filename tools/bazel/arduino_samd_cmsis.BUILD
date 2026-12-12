@@ -2,12 +2,19 @@ load("@rules_cc//cc:defs.bzl", "cc_library")
 
 package(default_visibility = ["//visibility:public"])
 
-# ArduinoCore-samd's cores/arduino/*.c and headers include <samd.h>, which
-# Arduino's CMSIS-Atmel package provides as a thin dispatcher to <samd21.h>.
+# ArduinoCore-samd's cores/arduino/*.c and platform.cpp include <samd.h> and
+# <sam.h>, which Arduino's CMSIS-Atmel package provides as thin dispatchers
+# to <samd21.h>.
 genrule(
     name = "samd_compat_header",
-    outs = ["samd_compat_include/samd.h"],
-    cmd = "printf '#ifndef _SAMD_H_\\n#define _SAMD_H_\\n#include <samd21.h>\\n#endif\\n' > $@",
+    outs = [
+        "samd_compat_include/samd.h",
+        "samd_compat_include/sam.h",
+    ],
+    cmd = (
+        "printf '#ifndef _SAMD_H_\\n#define _SAMD_H_\\n#include <samd21.h>\\n#endif\\n' > $(location samd_compat_include/samd.h) && " +
+        "printf '#ifndef _SAM_H_\\n#define _SAM_H_\\n#include <samd.h>\\n#endif\\n' > $(location samd_compat_include/sam.h)"
+    ),
 )
 
 # Device and Cortex-M0+ CMSIS headers shipped with the official Arduino SAMD

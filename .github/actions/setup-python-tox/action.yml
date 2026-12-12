@@ -34,6 +34,7 @@ runs:
         cache-dependency-path: |
           requirements/runtime.toml
           requirements/runtime.txt
+          requirements/ci-tools.txt
           tox.ini
 
     - name: Cache tox environments
@@ -54,13 +55,8 @@ runs:
     - name: Install pip + tox + tox-uv
       shell: bash
       run: |
-        python -m pip install --upgrade pip
-        python -m pip install tox tox-uv
+        python -m pip install -r requirements/ci-tools.txt
 
-    - name: Install Buf CLI
+    - name: Set up Buf CLI
       if: inputs.install-buf == 'true'
-      shell: bash
-      run: |
-        if ! command -v buf >/dev/null 2>&1; then
-          sudo npm install -g --allow-scripts=@bufbuild/buf @bufbuild/buf
-        fi
+      uses: ./.github/actions/setup-buf

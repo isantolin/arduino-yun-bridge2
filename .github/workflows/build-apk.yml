@@ -172,10 +172,8 @@ jobs:
             sys-apks
           key: ${{ runner.os }}-openwrt-qemu-images-25.12.6
 
-      - name: Render and install centralized Python dependencies
-        run: |
-          python3 tools/audit/render_requirements.py
-          python3 -m pip install -r requirements/runtime.txt -r requirements/dev.txt
+      - name: Set up centralized runtime and development dependencies
+        uses: ./.github/actions/setup-runtime-dependencies
       - name: Install Verification Dependencies
         run: bash tools/ci/install_ci_apt_group.sh openwrt-verify
 

@@ -309,6 +309,10 @@ def main_cmd(
         Path | None,
         typer.Option("--core-root", help="Resolve metadata from a local Arduino core directory instead of arduino-cli"),
     ] = None,
+    if_missing: Annotated[
+        bool,
+        typer.Option("--if-missing", help="Skip resolution if all requested output files already exist"),
+    ] = False,
     header_path: Annotated[Path | None, typer.Option("--write-header", help="Write C++ header to path")] = None,
     json_path: Annotated[Path | None, typer.Option("--json-output", help="Write JSON metadata to path")] = None,
 ) -> None:
@@ -327,6 +331,10 @@ def main_cmd(
             file=sys.stderr,
         )
         raise typer.Exit(code=2)
+
+    requested_outputs = [out for out in (header_path, json_path) if out is not None]
+    if if_missing and all(out.is_file() and out.stat().st_size > 0 for out in requested_outputs):
+        return
 
     target_fqbn = HOST_TEST_FQBN if host_test else cast(str, fqbn)
     try:

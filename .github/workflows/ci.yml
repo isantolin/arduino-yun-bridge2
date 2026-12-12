@@ -139,15 +139,11 @@ jobs:
       - name: Install Static Analysis Tools
         if: matrix.env == 'cppcheck' || matrix.env == 'lint'
         run: bash tools/ci/apt_update_with_fallback.sh cppcheck clang-tidy
-      - name: Install Arduino CLI and AVR core metadata
+      - name: Set up Arduino CLI and AVR core
         if: matrix.env == 'cppcheck' || matrix.env == 'lint'
-        run: |
-          mkdir -p "$GITHUB_WORKSPACE/bin"
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
-          echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
-          export PATH="$GITHUB_WORKSPACE/bin:$PATH"
-          arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
-          arduino-cli core install arduino:avr
+        uses: ./.github/actions/setup-arduino-environment
+        with:
+          cores: arduino:avr
       - name: Verify canonical Pigweed patches and AVR STL mapping
         if: matrix.env == 'lint'
         run: bash tools/ci/check_avr_pigweed_upstream_only.sh
@@ -649,17 +645,10 @@ jobs:
       - uses: ./.github/actions/setup-arduino-cache
         with:
           cache-scope: avr
-      - name: Install Arduino CLI and AVR core
-        run: |
-          mkdir -p "$GITHUB_WORKSPACE/bin"
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
-          echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
-          export PATH="$GITHUB_WORKSPACE/bin:$PATH"
-          arduino-cli core update-index || {
-            mkdir -p "$HOME/.arduino15"
-            curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"
-          }
-          arduino-cli core install arduino:avr
+      - name: Set up Arduino CLI and AVR core
+        uses: ./.github/actions/setup-arduino-environment
+        with:
+          cores: arduino:avr
       - name: Compile both host emulators once
         run: |
           bazel build --config=arduino_host \
@@ -905,16 +894,12 @@ jobs:
         with:
           install-buf: "false"
           cache-suffix: renode
-      - name: Setup Arduino CLI & Tools
-        run: |
-          bash tools/ci/apt_update_with_fallback.sh gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
-          echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
-      - name: Install Arduino SAMD Core & Libraries
-        run: |
-          arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
-
-          arduino-cli lib install WiFiNINA
+      - name: Install ARM host toolchain
+        run: bash tools/ci/apt_update_with_fallback.sh gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
+      - name: Set up Arduino CLI and WiFiNINA library
+        uses: ./.github/actions/setup-arduino-environment
+        with:
+          libraries: WiFiNINA
       - name: Install Renode
         uses: ./.github/actions/setup-renode
       - name: Download standalone Gateway binary
@@ -1091,19 +1076,16 @@ jobs:
         with:
           install-buf: "true"
           cache-suffix: fleet-mesh
-      - name: Setup System Packages & Tools
-        run: |
-          bash tools/ci/apt_update_with_fallback.sh libgcrypt20 libpixman-1-0 libsdl2-2.0-0 libslirp0 gcc-avr avr-libc
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
-          echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
-      - name: Install Arduino Cores & Libraries
-        run: |
-          arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
-          arduino-cli core install arduino:avr
-
-          bash tools/ci/install_espressif_core.sh
-          arduino-cli lib install WiFiNINA
-          python -m pip install pyserial esptool
+      - name: Install emulation system packages
+        run: bash tools/ci/apt_update_with_fallback.sh libgcrypt20 libpixman-1-0 libsdl2-2.0-0 libslirp0 gcc-avr avr-libc
+      - name: Set up Arduino AVR and ESP32 cores and libraries
+        uses: ./.github/actions/setup-arduino-environment
+        with:
+          cores: arduino:avr
+          install-espressif-core: "true"
+          libraries: WiFiNINA
+      - name: Install ESP32 Python tools
+        run: python -m pip install pyserial esptool
       - name: Install Renode
         uses: ./.github/actions/setup-renode
       - name: Cache Espressif QEMU

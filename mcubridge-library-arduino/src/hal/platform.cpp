@@ -186,16 +186,16 @@ uint64_t samd_link_boot_epoch() {
 bool isValidDigitalPin(uint32_t pin) { return pin < digitalPinCount(); }
 #endif
 
-void configureDigitalPin(uint8_t pin, bool output, bool initial_high, bool pullup) {
+bool configureDigitalPin(uint8_t pin, bool output, bool initial_high, bool pullup) {
 #if defined(BRIDGE_PLATFORM_AVR)
   if (output) {
     pw::digital_io::ArduinoDigitalOut digital_out(
         pin, initial_high ? pw::digital_io::State::kActive
                           : pw::digital_io::State::kInactive);
-    (void)digital_out.Enable();
+    return digital_out.Enable().ok();
   } else {
     pw::digital_io::ArduinoDigitalIn digital_in(pin, pullup);
-    (void)digital_in.Enable();
+    return digital_in.Enable().ok();
   }
 #else
   if (output) {
@@ -204,6 +204,7 @@ void configureDigitalPin(uint8_t pin, bool output, bool initial_high, bool pullu
   } else {
     ::pinMode(pin, pullup ? INPUT_PULLUP : INPUT);
   }
+  return true;
 #endif
 }
 bool isReservedSerialPin(uint32_t pin) {

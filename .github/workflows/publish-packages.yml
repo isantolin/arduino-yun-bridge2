@@ -30,9 +30,7 @@ jobs:
         uses: ./.github/actions/setup-runtime-dependencies
 
       - name: Set up Bazel
-        uses: bazel-contrib/setup-bazel@0.19.2
-        with:
-          bazelisk-version: 1.31.0
+        uses: ./.github/actions/setup-bazel
 
       - name: Install System Dependencies
         run: bash tools/ci/install_ci_apt_group.sh publish

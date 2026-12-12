@@ -82,14 +82,7 @@ jobs:
         uses: ./.github/actions/setup-runtime-dependencies
 
       - name: Set up Bazel
-        uses: bazel-contrib/setup-bazel@0.19.2
-        with:
-          bazelisk-version: 1.31.0
-          bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}-${{ github.job }}
-          repository-cache: true
-          external-cache: true
-          cache-save: true
+        uses: ./.github/actions/setup-bazel
 
       # Cache layer 1: Downloaded source tarballs (very stable, survives build script changes)
       - name: Cache Downloads

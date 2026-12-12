@@ -198,15 +198,19 @@ if [ ! -f "${ROOT_DIR}/third_party/avr_pigweed_port/MODULE.bazel" ]; then
     echo "[ERROR] AVR Pigweed port submodule is missing." >&2
     exit 1
 fi
-if ! command -v bazel >/dev/null 2>&1; then
-    echo "[ERROR] Bazel is required to export PigweedAVR; install Bazelisk and retry." >&2
-    exit 1
-fi
 bash "${ROOT_DIR}/tools/ci/check_avr_pigweed_upstream_only.sh"
 (
     cd "${ROOT_DIR}"
-    bazel build --config=avr @avr_pigweed_port//:arduino_library_export
-    export_dir="$(bazel cquery --config=avr --output=files @avr_pigweed_port//:arduino_library_export)"
+    if [ -n "${ARDUINO_LIBRARY_EXPORT_DIR:-}" ]; then
+        export_dir="$ARDUINO_LIBRARY_EXPORT_DIR"
+    else
+        if ! command -v bazel >/dev/null 2>&1; then
+            echo "[ERROR] Bazel is required to export PigweedAVR; install Bazelisk and retry." >&2
+            exit 1
+        fi
+        bazel build --config=avr @avr_pigweed_port//:arduino_library_export
+        export_dir="$(bazel cquery --config=avr --output=files @avr_pigweed_port//:arduino_library_export | head -n 1)"
+    fi
     if [ -z "$export_dir" ]; then
         echo "[ERROR] Bazel did not report the Arduino library export tree." >&2
         exit 1

@@ -60,14 +60,7 @@ jobs:
             requirements/openwrt.txt
           if-no-files-found: error
           retention-days: 1
-      - uses: bazel-contrib/setup-bazel@0.19.2
-        with:
-          bazelisk-version: 1.31.0
-          bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}-${{ github.job }}
-          repository-cache: true
-          external-cache: true
-          cache-save: true
+      - uses: ./.github/actions/setup-bazel
       - name: Restore Bzlmod lockfile cache
         id: bzlmod-lock-cache
         uses: actions/cache@v6
@@ -108,6 +101,8 @@ jobs:
           cache-suffix: protocol-codegen
       - name: Generate canonical Bazel protocol bindings
         run: MCUBRIDGE_PROTOCOL_ARTIFACT_ONLY=0 tox -e protocol
+      - name: Compile Nanopb protocol probe
+        run: bazel build //tools/protocol:protocol_nanopb_compile_probe
       - name: Package canonical generated protocol sources
         run: |
           mkdir -p build
@@ -129,33 +124,6 @@ jobs:
           path: build/protocol-generated.tar.gz
           if-no-files-found: error
           retention-days: 1
-
-  protocol-nanopb-compile-validation:
-    name: Nanopb Protocol C++ Compile Validation
-    runs-on: ubuntu-26.04
-    needs: [prepare-runtime]
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - uses: bazel-contrib/setup-bazel@0.19.2
-        with:
-          bazelisk-version: 1.31.0
-          bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}-${{ github.job }}
-          repository-cache: true
-          external-cache: true
-          cache-save: true
-      - name: Download verified Bzlmod lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: bzlmod-lockfile
-          path: .
-      - name: Verify the pinned Bzlmod lockfile
-        run: bazel mod deps --lockfile_mode=error
-      - name: Compile Nanopb protocol probe
-        run: bazel build //tools/protocol:protocol_nanopb_compile_probe
 
   tox-checks:
     name: Tox (${{ matrix.env }})
@@ -247,14 +215,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: bazel-contrib/setup-bazel@0.19.2
+      - uses: ./.github/actions/setup-bazel
         with:
-          bazelisk-version: 1.31.0
-          bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}-${{ github.job }}
-          repository-cache: true
-          external-cache: true
-          cache-save: true
+          verify-lockfile: "true"
       - name: Download canonical generated protocol sources
         uses: actions/download-artifact@v8
         with:
@@ -262,13 +225,6 @@ jobs:
           path: build/protocol-generated
       - name: Restore canonical generated protocol sources
         run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - name: Download verified Bzlmod lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: bzlmod-lockfile
-          path: .
-      - name: Verify the generated Bzlmod lockfile
-        run: bazel mod deps --lockfile_mode=error
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -284,6 +240,23 @@ jobs:
           //mcubridge-library-arduino:avr_examples
           //mcubridge-library-arduino:pw_transfer_compile_probe
           @avr_pigweed_port//:avr_stdlib_probe_mega2560
+          @avr_pigweed_port//:arduino_library_export
+      - name: Stage standalone Arduino library export
+        run: |
+          set -euo pipefail
+          export_dir="$(bazel cquery --config=avr --output=files @avr_pigweed_port//:arduino_library_export | head -n 1)"
+          test -d "$export_dir/PigweedAVR"
+          test -d "$export_dir/Nanopb"
+          mkdir -p build/arduino-library-export
+          cp -a "$export_dir/PigweedAVR" build/arduino-library-export/PigweedAVR
+          cp -a "$export_dir/Nanopb" build/arduino-library-export/Nanopb
+      - name: Upload standalone Arduino library export
+        uses: actions/upload-artifact@v7
+        with:
+          name: arduino-library-export
+          path: build/arduino-library-export
+          if-no-files-found: error
+          retention-days: 1
       - name: Export AVR linker memory map for SRAM attribution
         if: always()
         run: |
@@ -375,22 +348,9 @@ jobs:
           path: build/protocol-generated
       - name: Restore canonical generated protocol sources
         run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - uses: bazel-contrib/setup-bazel@0.19.2
+      - uses: ./.github/actions/setup-bazel
         with:
-          bazelisk-version: 1.31.0
-          bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}-${{ github.job }}
-          repository-cache: true
-          external-cache: true
-          cache-save: true
-      - name: Download verified Bzlmod lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: bzlmod-lockfile
-          path: .
-      - name: Resolve and verify the pinned Bzlmod graph
-        run: |
-          bazel mod deps --lockfile_mode=error
+          verify-lockfile: "true"
       - name: Compile and link Bridge firmware with the canonical port-owned toolchain
         run: >-
           bazel build --verbose_failures --config=esp32s3_target
@@ -453,22 +413,6 @@ jobs:
           path: build/protocol-generated
       - name: Restore canonical generated protocol sources
         run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - uses: bazel-contrib/setup-bazel@0.19.2
-        with:
-          bazelisk-version: 1.31.0
-          bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}-${{ github.job }}
-          repository-cache: true
-          external-cache: true
-          cache-save: true
-      - name: Download verified Bzlmod lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: bzlmod-lockfile
-          path: .
-      - name: Resolve and verify the pinned Bzlmod graph
-        run: |
-          bazel mod deps --lockfile_mode=error
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -483,7 +427,14 @@ jobs:
         with:
           name: bazel-avr-firmware-reports
           path: arduino-logs/bazel
+      - name: Download standalone Arduino library export
+        uses: actions/download-artifact@v8
+        with:
+          name: arduino-library-export
+          path: build/arduino-library-export
       - name: Verify standalone PigweedAVR and McuBridge Arduino library export
+        env:
+          ARDUINO_LIBRARY_EXPORT_DIR: ${{ github.workspace }}/build/arduino-library-export
         run: |
           bash mcubridge-library-arduino/tools/install.sh "$HOME/Arduino/libraries"
           for req in \
@@ -578,22 +529,9 @@ jobs:
           path: build/protocol-generated
       - name: Restore canonical generated protocol sources
         run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - uses: bazel-contrib/setup-bazel@0.19.2
+      - uses: ./.github/actions/setup-bazel
         with:
-          bazelisk-version: 1.31.0
-          bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}-${{ github.job }}
-          repository-cache: true
-          external-cache: true
-          cache-save: true
-      - name: Download verified Bzlmod lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: bzlmod-lockfile
-          path: .
-      - name: Resolve and verify the pinned Bzlmod graph
-        run: |
-          bazel mod deps --lockfile_mode=error
+          verify-lockfile: "true"
       - name: Compile upstream Pigweed portable APIs for ARMv6-M
         run: |
           set -euo pipefail
@@ -627,22 +565,9 @@ jobs:
           path: build/protocol-generated
       - name: Restore canonical generated protocol sources
         run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - uses: bazel-contrib/setup-bazel@0.19.2
+      - uses: ./.github/actions/setup-bazel
         with:
-          bazelisk-version: 1.31.0
-          bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}-${{ github.job }}
-          repository-cache: true
-          external-cache: true
-          cache-save: true
-      - name: Download verified Bzlmod lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: bzlmod-lockfile
-          path: .
-      - name: Resolve and verify the pinned Bzlmod graph
-        run: |
-          bazel mod deps --lockfile_mode=error
+          verify-lockfile: "true"
       - uses: ./.github/actions/setup-ccache
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
@@ -704,22 +629,9 @@ jobs:
       - name: Restore canonical generated protocol sources
         run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
       - uses: ./.github/actions/setup-ccache
-      - uses: bazel-contrib/setup-bazel@0.19.2
+      - uses: ./.github/actions/setup-bazel
         with:
-          bazelisk-version: 1.31.0
-          bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}-${{ github.job }}
-          repository-cache: true
-          external-cache: true
-          cache-save: true
-      - name: Download verified Bzlmod lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: bzlmod-lockfile
-          path: .
-      - name: Resolve and verify the pinned Bzlmod graph
-        run: |
-          bazel mod deps --lockfile_mode=error
+          verify-lockfile: "true"
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -734,14 +646,18 @@ jobs:
         with:
           cache-scope: avr
           core-groups: avr
-      - name: Compile both host emulators once
+      - name: Compile both host emulators and SimAVR runner once
         run: |
+          set -euo pipefail
           bazel build --config=arduino_host \
             //mcubridge-library-arduino:bridge_emulator \
             //mcubridge-library-arduino:bridge_control_emulator
+          bazel build @avr_pigweed_port//tools/pw_emu_avr:simavr_pty_runner
+          simavr_runner="$(bazel cquery --output=files @avr_pigweed_port//tools/pw_emu_avr:simavr_pty_runner | head -n 1)"
           mkdir -p build/emulation-artifacts
           install -m 0755 bazel-bin/mcubridge-library-arduino/bridge_emulator build/emulation-artifacts/bridge_emulator
           install -m 0755 bazel-bin/mcubridge-library-arduino/bridge_control_emulator build/emulation-artifacts/bridge_control_emulator
+          install -m 0755 "$simavr_runner" build/emulation-artifacts/simavr_pty_runner
       - name: Generate the AVR board metadata required by the emulation runner
         run: |
           mkdir -p build/emulation-artifacts
@@ -873,13 +789,14 @@ jobs:
   simavr-emulation:
     name: simavr AVR Emulation (Bazel ATmega2560 Firmware)
     runs-on: ubuntu-26.04
-    needs: [tox-checks, gateway-cpp, bazel-avr-firmware]
+    needs: [tox-checks, gateway-cpp, bazel-avr-firmware, arduino-emulation-build]
     timeout-minutes: 15
     env:
       SIMAVR_METRICS_DIR: simavr-logs
       CONSOLIDATE_EMULATION_SUMMARY: "1"
       MCUBRIDGE_GATEWAY_BINARY: ${{ github.workspace }}/build/mcubridge-gateway/mcubridge-gateway-cpp
       SIMAVR_FIRMWARE: ${{ github.workspace }}/arduino-logs/bazel/arduino-avr-mega/BridgeControl/firmware.elf
+      PW_EMU_AVR_RUNNER: ${{ github.workspace }}/build/emulation-artifacts/simavr_pty_runner
     steps:
       - uses: actions/checkout@v7
         with:
@@ -891,15 +808,6 @@ jobs:
           path: build/protocol-generated
       - name: Restore canonical generated protocol sources
         run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - uses: bazel-contrib/setup-bazel@0.19.2
-        with:
-          bazelisk-version: 1.31.0
-          bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}-${{ github.job }}
-          repository-cache: true
-          external-cache: true
-          cache-save: true
-      - uses: ./.github/actions/setup-ccache
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -914,13 +822,20 @@ jobs:
         with:
           name: bazel-avr-firmware-reports
           path: arduino-logs/bazel
+      - name: Download shared emulator binaries
+        uses: actions/download-artifact@v8
+        with:
+          name: arduino-emulation-binaries
+          path: build/emulation-artifacts
       - name: Download standalone Gateway binary
         uses: actions/download-artifact@v7
         with:
           name: gateway-binary
           path: build/mcubridge-gateway
-      - name: Make Gateway binary executable
-        run: chmod +x build/mcubridge-gateway/mcubridge-gateway-cpp
+      - name: Make binaries executable
+        run: |
+          chmod +x build/mcubridge-gateway/mcubridge-gateway-cpp
+          chmod +x build/emulation-artifacts/simavr_pty_runner
       - name: Run simavr E2E Test Suite
         run: |
           mkdir -p simavr-logs
@@ -1138,14 +1053,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: bazel-contrib/setup-bazel@0.19.2
-        with:
-          bazelisk-version: 1.31.0
-          bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}-${{ github.job }}
-          repository-cache: true
-          external-cache: true
-          cache-save: true
+      - uses: ./.github/actions/setup-bazel
       - uses: ./.github/actions/setup-ccache
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
@@ -1219,22 +1127,9 @@ jobs:
       - name: Restore canonical generated protocol sources
         run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
       - uses: ./.github/actions/setup-ccache
-      - uses: bazel-contrib/setup-bazel@0.19.2
+      - uses: ./.github/actions/setup-bazel
         with:
-          bazelisk-version: 1.31.0
-          bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}-${{ github.job }}
-          repository-cache: true
-          external-cache: true
-          cache-save: true
-      - name: Download verified Bzlmod lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: bzlmod-lockfile
-          path: .
-      - name: Resolve and verify the pinned Bzlmod graph
-        run: |
-          bazel mod deps --lockfile_mode=error
+          verify-lockfile: "true"
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:

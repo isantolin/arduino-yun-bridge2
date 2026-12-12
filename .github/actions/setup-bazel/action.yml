@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-action.json
+# Composite action for Bazel/Bazelisk setup with per-job isolated disk-cache
+# and optional Bzlmod lockfile download + verification.
+
+name: Setup Bazel
+description: 'Install Bazelisk, configure Bazel caches, and optionally verify the pinned Bzlmod lockfile'
+
+inputs:
+  bazelisk-version:
+    description: 'Bazelisk version to install'
+    required: false
+    default: '1.31.0'
+  disk-cache:
+    description: 'Bazel disk-cache key (isolated per workflow and job by default)'
+    required: false
+    default: ''
+  verify-lockfile:
+    description: 'Download the bzlmod-lockfile artifact and run bazel mod deps --lockfile_mode=error'
+    required: false
+    default: 'false'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Set up Bazel
+      uses: bazel-contrib/setup-bazel@0.19.2
+      with:
+        bazelisk-version: ${{ inputs.bazelisk-version }}
+        bazelisk-cache: true
+        disk-cache: ${{ inputs.disk-cache || format('{0}-{1}', github.workflow, github.job) }}
+        repository-cache: true
+        external-cache: true
+        cache-save: true
+
+    - name: Download verified Bzlmod lockfile
+      if: inputs.verify-lockfile == 'true'
+      uses: actions/download-artifact@v8
+      with:
+        name: bzlmod-lockfile
+        path: .
+
+    - name: Verify pinned Bzlmod lockfile
+      if: inputs.verify-lockfile == 'true'
+      shell: bash
+      run: bazel mod deps --lockfile_mode=error

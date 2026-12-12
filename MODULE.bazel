@@ -181,13 +181,15 @@ use_repo(
     "avr_gcc_linux_x86",
     "avr_gcc_linux_arm64",
     "avr_gcc_darwin_arm64",
-    "avr_gcc_host_tools"
+    "avr_gcc_host_tools",
 )
 register_toolchains(
     "@avr_pigweed_port//tools/bazel/avr_toolchain:avr_toolchain_linux_x86",
     "@avr_pigweed_port//tools/bazel/avr_toolchain:avr_toolchain_linux_arm64",
     "@avr_pigweed_port//tools/bazel/avr_toolchain:avr_toolchain_darwin_arm64",
 )
+
+
 
 
 

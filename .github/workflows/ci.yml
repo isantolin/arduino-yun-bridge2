@@ -768,7 +768,7 @@ jobs:
           install-buf: "false"
           cache-suffix: fuzz
       - name: Install Emulation Tools
-        run: bash tools/ci/apt_update_with_fallback.sh socat
+        run: bash tools/ci/install_ci_apt_group.sh emulation
       - name: Download shared emulator binaries
         uses: actions/download-artifact@v8
         with:

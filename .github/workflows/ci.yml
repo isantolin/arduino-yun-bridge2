@@ -1080,8 +1080,8 @@ jobs:
           cores: arduino:avr
           install-espressif-core: "true"
           libraries: WiFiNINA
-      - name: Install ESP32 Python tools
-        run: python -m pip install -r requirements/runtime.txt -r requirements/dev.txt
+      - name: Set up centralized runtime and development dependencies
+        uses: ./.github/actions/setup-runtime-dependencies
       - name: Install Renode
         uses: ./.github/actions/setup-renode
       - name: Cache Espressif QEMU
@@ -1155,6 +1155,8 @@ jobs:
         with:
           install-buf: "false"
           cache-suffix: gateway
+      - name: Set up centralized runtime and development dependencies
+        uses: ./.github/actions/setup-runtime-dependencies
       - name: Install Gateway build dependencies
         run: bash tools/ci/install_ci_apt_group.sh gateway-build
       - name: Run Gateway Pigweed native unit tests
@@ -1224,7 +1226,6 @@ jobs:
           .tox/protocol/bin/pytest mcubridge-gateway-cpp/integration_tests -vv --timeout=30 --timeout-method=thread
       - name: Generate Gateway Coverage Report
         run: |
-          python -m pip install -r requirements/dev.txt
           mkdir -p coverage/gateway
           EXECUTION_ROOT="$(bazel info execution_root)"
           BAZEL_BIN="$(bazel info bazel-bin)"
@@ -1297,6 +1298,8 @@ jobs:
         with:
           install-buf: "false"
           cache-suffix: summary
+      - name: Set up centralized runtime and development dependencies
+        uses: ./.github/actions/setup-runtime-dependencies
 
       - name: Download Python Coverage
         uses: actions/download-artifact@v8
@@ -1383,7 +1386,6 @@ jobs:
 
       - name: Generate Coverage Summary
         run: |
-          python -m pip install -r requirements/runtime.txt -r requirements/dev.txt
           echo "## 📊 Test & Coverage Summary" >> "$GITHUB_STEP_SUMMARY"
           if [ -f coverage/python/.coverage ]; then
             echo "### 🐍 Python Coverage (coverage.py native)" >> "$GITHUB_STEP_SUMMARY"

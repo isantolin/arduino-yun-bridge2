@@ -713,6 +713,37 @@ def test_update_feeds_syncs_mapped_dev_dependency(
     assert "PKG_HASH:=c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a" in updated
 
 
+
+def test_update_feeds_skip_network_mode_updates_versions_without_fetching_hashes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    makefile = tmp_path / "python3-packaging" / "Makefile"
+    makefile.parent.mkdir(parents=True)
+    makefile.write_text(
+        "PKG_VERSION:=26.3\nPKG_HASH:=old-hash\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(sync_runtime_deps, "FEEDS_DIR", tmp_path)
+    monkeypatch.setattr(
+        sync_runtime_deps,
+        "fetch_pypi_sdist_hash",
+        lambda *_: pytest.fail("network hash lookup should be skipped"),
+    )
+    dev_deps: list[sync_runtime_deps.DevDepEntry] = [
+        {
+            "name": "packaging",
+            "openwrt": "python3-packaging",
+            "pip": "packaging==26.4",
+            "rationale": "",
+            "check_latest": True,
+        }
+    ]
+
+    assert sync_runtime_deps.update_feeds([], dev_deps=dev_deps, verify_hashes=False)
+    updated = makefile.read_text(encoding="utf-8")
+    assert "PKG_VERSION:=26.4" in updated
+    assert "PKG_HASH:=old-hash" in updated
+
 def test_manifest_explicitly_monitors_selected_development_dependencies() -> None:
     manifest = sync_runtime_deps.load_manifest()
     monitored = {dep["name"]: dep for dep in manifest.dev}

@@ -6,8 +6,7 @@ package(default_visibility = ["//visibility:public"])
 cc_library(
     name = "arduino_core_api",
     srcs = glob(["api/*.cpp"]),
-    hdrs = glob(["api/*.h"]),
+    hdrs = glob(["api/**/*.h"]),
     copts = ["-std=c++11"],
-    includes = ["api"],
-    include_prefix = "api",
+    includes = [".", "api"],
 )

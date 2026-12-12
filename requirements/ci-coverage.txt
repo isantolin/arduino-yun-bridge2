@@ -1,2 +1,3 @@
-# Global coverage CLI used by the consolidated CI summary.
+# Global coverage tools used by the Gateway report and consolidated CI summary.
 coverage==7.18.0
+gcovr==8.9

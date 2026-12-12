@@ -307,6 +307,8 @@ def test_generated_requirement_groups_come_from_one_manifest() -> None:
     rendered = render_requirements.render(data)
 
     assert "tox==4.68.3" in rendered["bootstrap"]
+    assert "tox==4.68.3" not in rendered["dev"]
+    assert "tox-uv==1.38.0" not in rendered["dev"]
     assert "tox-uv==1.38.0" in rendered["bootstrap"]
     assert "esptool==5.7.0" in rendered["dev"]
     assert "twine==7.0.0" in rendered["dev"]

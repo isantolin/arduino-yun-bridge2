@@ -713,7 +713,7 @@ _SDK_PY="$SDK_DIR/staging_dir/hostpkg/bin/python3"
 if [ -x "$_SDK_PY" ]; then
     echo "[INFO] Injecting build backends (and CFFI dependency) into SDK Python ($($_SDK_PY --version))..."
     "$_SDK_PY" -m pip install --no-cache-dir --ignore-installed --prefix "$SDK_DIR/staging_dir/hostpkg" \
-        -r "$REPO_ROOT/requirements/sdk-build.txt" 2>&1 | tail -5
+        -r "$REPO_ROOT/requirements/sdk-build.txt"
     # Clean up obsolete dist-info folders from previous base builds to avoid metadata version ambiguity
     find "$SDK_DIR/staging_dir/hostpkg/lib/python3.13/site-packages" -maxdepth 1 -type d -name 'wheel-0.4[0-5]*' -exec rm -rf {} + 2>/dev/null || true
     find "$SDK_DIR/staging_dir/hostpkg/lib/python3.13/site-packages" -maxdepth 1 -type d -name 'setuptools-[0-7]*' -exec rm -rf {} + 2>/dev/null || true

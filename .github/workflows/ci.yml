@@ -103,6 +103,16 @@ jobs:
         run: MCUBRIDGE_PROTOCOL_ARTIFACT_ONLY=0 tox -e protocol
       - name: Compile Nanopb protocol probe
         run: bazel build //tools/protocol:protocol_nanopb_compile_probe
+      - name: Generate canonical AVR host-test metadata header from @arduino_avr_core
+        run: |
+          set -euo pipefail
+          bazel build @arduino_avr_core//:core_metadata_files
+          avr_boards="$(bazel cquery --output=files @arduino_avr_core//:core_metadata_files | grep '/boards\.txt$' | head -n 1)"
+          .tox/protocol/bin/python tools/arduino_core_metadata.py \
+            --host-test \
+            --core-root "$(dirname "$avr_boards")" \
+            --write-header build/cppcheck/ArduinoCoreMetadata.h
+          test -s build/cppcheck/ArduinoCoreMetadata.h
       - name: Package canonical generated protocol sources
         run: |
           mkdir -p build
@@ -114,6 +124,7 @@ jobs:
             luci-app-mcubridge/htdocs/luci-static/resources/view/mcubridge/config_schema.json
             mcubridge/scripts/defaults.sh
             tools/protocol/.mcubridge.proto.hash
+            build/cppcheck/ArduinoCoreMetadata.h
           )
           tar --exclude='__pycache__' --exclude='*.pyc' \
             -czf build/protocol-generated.tar.gz "${protocol_paths[@]}"
@@ -166,12 +177,6 @@ jobs:
       - name: Install Static Analysis Tools
         if: matrix.env == 'cppcheck' || matrix.env == 'lint'
         run: bash tools/ci/install_ci_apt_group.sh static-analysis
-      - name: Set up Arduino CLI and AVR core
-        if: matrix.env == 'cppcheck'
-        uses: ./.github/actions/setup-arduino-environment
-        with:
-          cache-scope: avr
-          core-groups: avr
       - name: Verify canonical Pigweed patches and AVR STL mapping
         if: matrix.env == 'lint'
         run: bash tools/ci/check_avr_pigweed_upstream_only.sh

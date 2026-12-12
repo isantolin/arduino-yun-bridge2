@@ -369,7 +369,7 @@ rationale = "Tox environment orchestrator used by CI; installed from the generat
 
 [[dev_dependency]]
 name = "tox-uv"
-pip = "tox-uv==1.38.0"
+pip = "tox-uv==1.38.1"
 bootstrap = true
 rationale = "UV provisioning backend for tox environments"
 

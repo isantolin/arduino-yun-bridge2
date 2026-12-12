@@ -31,6 +31,10 @@ cc_library(
         ],
         exclude = ["cores/arduino/main.cpp"],
     ),
+    hdrs = glob([
+        "cores/arduino/**/*.h",
+        "variants/arduino_zero/**/*.h",
+    ]),
     copts = [
         "-mcpu=cortex-m0plus",
         "-mthumb",

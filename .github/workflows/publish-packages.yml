@@ -39,11 +39,10 @@ jobs:
         uses: ./.github/actions/setup-protoc
         with:
           version: "28.3"
-          if ! command -v buf >/dev/null 2>&1; then
-            sudo npm install -g --allow-scripts=@bufbuild/buf @bufbuild/buf
-          fi
-          buf --version
           python -m pip install --upgrade pip build twine setuptools wheel 'protobuf==5.28.3' 'pigweed==0.0.24' jinja2 typer black mypy-protobuf packaging tenacity httpx
+
+      - name: Set up pinned Buf CLI
+        uses: ./.github/actions/setup-buf
 
       - name: Generate Protocol Bindings
         run: |

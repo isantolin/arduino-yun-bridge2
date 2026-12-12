@@ -4,6 +4,7 @@
 set -euo pipefail
 
 group="${1:-}"
+qemu_runtime=(libgcrypt20 libpixman-1-0 libsdl2-2.0-0 libslirp0)
 case "$group" in
   static-analysis)
     packages=(cppcheck clang-tidy)
@@ -18,23 +19,23 @@ case "$group" in
     packages=(gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib)
     ;;
   qemu-runtime)
-    packages=(libgcrypt20 libpixman-1-0 libsdl2-2.0-0 libslirp0)
+    packages=("${qemu_runtime[@]}")
     ;;
   fleet-mesh)
-    packages=(libgcrypt20 libpixman-1-0 libsdl2-2.0-0 libslirp0 gcc-avr avr-libc)
+    packages=("${qemu_runtime[@]}" gcc-avr avr-libc)
     ;;
   gateway-build)
     packages=(build-essential)
     ;;
   openwrt-build)
     packages=(
-      build-essential clang flex bison g++ gawk gcc-multilib g++-multilib
+      build-essential clang flex bison gawk gcc-multilib g++-multilib
       gettext git libncurses-dev libssl-dev rsync unzip zlib1g-dev file
       wget zstd protobuf-compiler rpm
     )
     ;;
   openwrt-verify)
-    packages=(qemu-system-mips python3-pexpect wget e2fsprogs)
+    packages=(qemu-system-mips wget e2fsprogs)
     ;;
   publish)
     packages=(unzip)

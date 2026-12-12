@@ -70,6 +70,7 @@ jobs:
             requirements/ci-manifest-tools.txt
             requirements/ci-build-common.txt
             requirements/ci-openwrt-build.txt
+            requirements/ci-openwrt-verify.txt
             pyproject.toml
 
       - name: Set up Bazel
@@ -172,7 +173,7 @@ jobs:
       - name: Install Verification Dependencies
         run: |
           bash tools/ci/install_ci_apt_group.sh openwrt-verify
-          pip install typer pexpect tenacity
+          python -m pip install -r requirements/ci-openwrt-verify.txt
 
       - name: Download APK Artifacts
         uses: actions/download-artifact@v8

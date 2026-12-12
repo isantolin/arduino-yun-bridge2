@@ -422,6 +422,12 @@ name = "wheel"
 pip = "wheel==0.48.0"
 rationale = "Pinned wheel build utility for Python package distribution"
 
+
+[[dev_dependency]]
+name = "esptool"
+pip = "esptool==5.7.0"
+rationale = "Pinned Espressif serial flashing and firmware provisioning utility used by ESP32 CI"
+
 [toolchain.renode]
 version = "1.17.1"
 url = "https://github.com/renode/renode/releases/download/v{version}/renode-{version}.linux-portable.tar.gz"

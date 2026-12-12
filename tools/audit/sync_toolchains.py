@@ -57,6 +57,14 @@ def update_toolchain_files(
         ),
     ]
 
+    workflow_dir = root / ".github" / "workflows"
+    if workflow_dir.is_dir():
+        bazelisk_line = '          bazelisk-version: ' + get("bazelisk", "version")
+        for workflow in sorted(workflow_dir.glob("*.yml")):
+            content = workflow.read_text(encoding="utf-8")
+            if any(line.startswith("          bazelisk-version:") for line in content.splitlines()):
+                targets.append((workflow, None, {"          bazelisk-version:": bazelisk_line}))
+
     changed = False
     for path, replacement, line_updates in targets:
         if not path.is_file():

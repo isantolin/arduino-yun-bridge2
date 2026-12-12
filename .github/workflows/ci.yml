@@ -252,7 +252,7 @@ jobs:
         with:
           name: protocol-generated-sources
           path: build/protocol-generated
-      - name: Restore canonical generated protocol sources and Bzlmod lockfile
+      - name: Restore canonical generated protocol sources
         run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
       - name: Restore Bzlmod lockfile cache
         id: bzlmod-lock-cache
@@ -571,7 +571,7 @@ jobs:
         with:
           name: protocol-generated-sources
           path: build/protocol-generated
-      - name: Restore canonical generated protocol sources and Bzlmod lockfile
+      - name: Restore canonical generated protocol sources
         run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:

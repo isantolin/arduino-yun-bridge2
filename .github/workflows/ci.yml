@@ -214,6 +214,12 @@ jobs:
           //mcubridge-library-arduino:avr_examples
           //mcubridge-library-arduino:pw_transfer_compile_probe
           @avr_pigweed_port//:avr_stdlib_probe_mega2560
+      - name: Build SAMD21 Cortex-M0+ validation probes
+        run: |
+          bazel build --config=samd21 \
+            //mcubridge-library-arduino:samd21_hal_backend_compile \
+            //tools/bazel:samd21_pigweed_portable_probe \
+            //tools/bazel:samd21_boot_probe
       - name: Export AVR linker memory map for SRAM attribution
         if: always()
         run: |

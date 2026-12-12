@@ -24,6 +24,41 @@ config_setting(
     constraint_values = ["//platforms:samd21_mcu"],
 )
 
+# Compile the dedicated SAMD21 provider without advertising full Bridge firmware
+# support until the remaining services/peripherals are integrated and linked.
+cc_library(
+    name = "samd21_hal_backend_compile",
+    srcs = ["src/hal/backends/platform_samd.cpp"],
+    copts = [
+        "-mcpu=cortex-m0plus",
+        "-mthumb",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-unused-parameter",
+    ],
+    defines = [
+        "ARDUINO_ARCH_SAMD",
+        "ARDUINO_SAMD_VARIANT_COMPLIANCE=10606",
+    ],
+    deps = [
+        "//tools/protocol:protocol_headers",
+        "@arduino_samd_cmsis//:samd21_arduino_core_compile",
+        "@flashstorage_samd//:flashstorage_samd",
+        "@pigweed//pw_bytes",
+        "@pigweed//pw_span",
+        "@pigweed//pw_status",
+        "@wolfssl",
+    ],
+    includes = [
+        "src",
+        "src/config",
+        "src/protocol",
+    ],
+    target_compatible_with = ["//platforms:samd21_mcu"],
+)
+
+
 config_setting(
     name = "avr_target",
     constraint_values = ["@avr//avr/platform:atmega2560"],

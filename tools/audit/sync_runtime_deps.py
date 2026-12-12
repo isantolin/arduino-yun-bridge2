@@ -274,10 +274,12 @@ def update_cpp_install_script(cpp_deps: Sequence[_CppDepEntry], *, dry_run: bool
 
     var_map = {
         "wolfssl": "WOLFSSL_VERSION",
+        "flashstorage_samd": "FLASH_STORAGE_VERSION",
     }
     # Archives downloaded as release zips must carry a pinned digest.
     sha_map = {
         "wolfssl": "WOLFSSL_SHA256",
+        "flashstorage_samd": "FLASH_STORAGE_SHA256",
     }
     lines: list[str] = []
     for dep in cpp_deps:

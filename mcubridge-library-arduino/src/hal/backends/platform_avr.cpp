@@ -20,17 +20,6 @@
 namespace bridge::hal::platform {
 namespace {
 
-struct LinkEpochUpdate {
-  uint64_t next;
-  bool write_slot_a;
-};
-
-LinkEpochUpdate next_link_epoch(uint64_t slot_a, uint64_t slot_b) {
-  if (slot_a == UINT64_MAX) slot_a = 0U;
-  if (slot_b == UINT64_MAX) slot_b = 0U;
-  return {std::max(slot_a, slot_b) + 1U, slot_a <= slot_b};
-}
-
 }  // namespace
 
 uint32_t nowMicros() { return pw::platform::avr::NowMicros(); }
@@ -104,7 +93,8 @@ uint64_t linkBootEpoch() {
   uint64_t slot_b = 0U;
   EEPROM.get(slot_a_address, slot_a);
   EEPROM.get(slot_b_address, slot_b);
-  const LinkEpochUpdate update = next_link_epoch(slot_a, slot_b);
+  const internal::LinkEpochUpdate update =
+      internal::next_link_epoch(slot_a, slot_b, true);
   EEPROM.put(update.write_slot_a ? slot_a_address : slot_b_address,
              update.next);
   return update.next;

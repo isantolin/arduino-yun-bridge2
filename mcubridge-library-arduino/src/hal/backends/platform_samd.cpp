@@ -26,22 +26,6 @@ namespace {
 FlashStorage(link_epoch_slot_a, uint64_t);
 FlashStorage(link_epoch_slot_b, uint64_t);
 
-struct LinkEpochUpdate {
-  uint64_t next;
-  bool write_slot_a;
-};
-
-LinkEpochUpdate next_link_epoch(uint64_t slot_a, uint64_t slot_b) {
-  const bool invalid_a = slot_a == UINT64_MAX;
-  const bool invalid_b = slot_b == UINT64_MAX;
-  if (invalid_a && invalid_b) return {0U, false};
-  if (invalid_a) slot_a = 0U;
-  if (invalid_b) slot_b = 0U;
-  const uint64_t current = std::max(slot_a, slot_b);
-  if (current == UINT64_MAX - 1U) return {0U, false};
-  return {current + 1U, slot_a <= slot_b};
-}
-
 uint32_t stack_pointer() { return static_cast<uint32_t>(__get_MSP()); }
 
 }  // namespace
@@ -136,7 +120,8 @@ uint64_t linkBootEpoch() {
 
   const uint64_t slot_a = link_epoch_slot_a.read();
   const uint64_t slot_b = link_epoch_slot_b.read();
-  const LinkEpochUpdate update = next_link_epoch(slot_a, slot_b);
+  const internal::LinkEpochUpdate update =
+      internal::next_link_epoch(slot_a, slot_b, false);
   if (update.next == 0U) return 0U;
 
   if (update.write_slot_a) {

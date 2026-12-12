@@ -109,7 +109,7 @@ def test_bazel_protocol_outputs_are_staged_for_arduino_cli(tmp_path: Path, monke
 
     def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         if command[1] == "build":
-            assert "--remote_download_outputs=toplevel" in command
+            assert "--remote_download_outputs=all" in command
             assert "//tools/protocol:protocol_nanopb_compile_probe" not in command
             return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
         if command[1] == "info":

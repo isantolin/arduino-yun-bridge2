@@ -111,6 +111,7 @@ void setLogSink(LogSink sink) {
 namespace bridge::hal::platform {
 namespace {
 
+#if !defined(BRIDGE_PLATFORM_ESP32)
 bool fillCounterNonce(pw::span<const uint8_t> secret,
                       uint64_t boot_epoch,
                       uint64_t& handshake_counter,
@@ -128,6 +129,8 @@ bool fillCounterNonce(pw::span<const uint8_t> secret,
   ++handshake_counter;
   return true;
 }
+
+#endif
 
 #if !defined(BRIDGE_PLATFORM_AVR)
 void copyBoardName(rpc_pb_Capabilities& caps, const char* name,

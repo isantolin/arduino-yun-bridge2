@@ -1,4 +1,4 @@
-#include "hal.h"
+#include "hal_internal.h"
 
 #include <pw_digital_io_avr/digital_io.h>
 #include <pw_bytes/endian.h>
@@ -8,7 +8,6 @@
 #include <string_view>
 
 #include "config/bridge_config.h"
-#include "hal_internal.h"
 #include "protocol/rpc_protocol.h"
 #include "security/security.h"
 
@@ -106,16 +105,10 @@ void watchdog_kick() {
 
 uint32_t getFreeMemory() { return platform::getFreeMemory(); }
 
-static volatile uint32_t s_stack_canary = STACK_CANARY_VALUE;
-
-void initStackCanary() {
-  platform::initStackCanary();
-  s_stack_canary = STACK_CANARY_VALUE;
-}
+void initStackCanary() { platform::initStackCanary(); }
 
 bool checkStackOverflow() {
-  return s_stack_canary == STACK_CANARY_VALUE &&
-         platform::checkStackBoundary() &&
+  return platform::checkStackBoundary() &&
          (getFreeMemory() >= MIN_STACK_MARGIN_BYTES);
 }
 
@@ -200,7 +193,6 @@ __attribute__((weak)) bool run_power_on_self_tests() {
 }
 
 void init() {
-  initStackCanary();
   if constexpr (bridge::config::ENABLE_WATCHDOG) {
     platform::initWatchdog();
   }

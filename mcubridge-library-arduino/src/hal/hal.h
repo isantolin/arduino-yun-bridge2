@@ -26,15 +26,13 @@
 
 namespace bridge::hal {
 
-/**
- * @brief Monotonic millisecond timestamp sourced from pw::chrono::SystemClock.
- */
-// Microsecond counter for RPC timestamps and execution-time metrics.
+/** @brief Microsecond counter for RPC timestamps and execution-time metrics. */
 uint32_t nowMicros();
 void delayMilliseconds(uint32_t milliseconds);
 // PWM remains a HAL-owned peripheral until Pigweed exposes an upstream facade.
 void writePwm(uint8_t pin, uint8_t duty);
 
+/** @brief Monotonic millisecond timestamp sourced from pw::chrono::SystemClock. */
 inline uint32_t nowMillis() {
   const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
       pw::chrono::SystemClock::now().time_since_epoch());
@@ -51,6 +49,9 @@ using LogSink = void (*)(uint8_t level, const uint8_t* data, size_t size);
 void setLogSink(LogSink sink);
 
 uint8_t digitalPinCount();
+/**
+ * @brief Validate whether a pin number exists on the current board.
+ */
 bool isValidDigitalPin(uint32_t pin);
 bool isValidDigitalOutputPin(uint32_t pin);
 bool isReservedSerialPin(uint32_t pin);
@@ -65,12 +66,6 @@ void watchdog_kick();
  * @return Free bytes or default_free_memory if detection fails.
  */
 uint32_t getFreeMemory();
-
-/**
- * @brief Validate if a pin number is valid for the current board.
- * @param pin The pin number to validate.
- * @return true if valid, false otherwise.
- */
 
 /**
  * @brief Initialize hardware specific features (e.g. Watchdog).

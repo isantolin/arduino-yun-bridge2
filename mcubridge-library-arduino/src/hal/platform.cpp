@@ -135,12 +135,35 @@ uint64_t linkBootEpoch() {
 
 }  // namespace
 
+#if !defined(BRIDGE_PLATFORM_ESP32)
+bool isValidDigitalPin(uint32_t pin) { return pin < digitalPinCount(); }
+#endif
+bool isReservedSerialPin(uint32_t pin) {
+#if defined(BRIDGE_PLATFORM_ESP32)
+  (void)pin;
+  return false;
+#else
+  return pin < 2U;
+#endif
+}
+
+#if defined(BRIDGE_PLATFORM_ESP32)
+bool isValidDigitalPin(uint32_t pin) {
+  return pin < digitalPinCount() &&
+         digitalPinIsValid(static_cast<uint8_t>(pin));
+}
+#endif
+
+#if !defined(BRIDGE_PLATFORM_AVR)
+bool hasPhysicalEeprom() { return false; }
+bool hasHardwareSerial1() { return false; }
+void initStackCanary() {}
+#endif
+
 #if defined(BRIDGE_PLATFORM_AVR)
 
 uint8_t rpcArch() { return rpc::RPC_ARCH_AVR; }
-bool isValidDigitalPin(uint32_t pin) { return pin < digitalPinCount(); }
 bool isValidDigitalOutputPin(uint32_t pin) { return isValidDigitalPin(pin); }
-bool isReservedSerialPin(uint32_t pin) { return pin < 2U; }
 bool hasPhysicalEeprom() { return E2END > 0U; }
 void watchdogKick() { pw::platform::avr::WatchdogKick(); }
 
@@ -183,19 +206,12 @@ bool hasHardwareSerial1() { return pw::platform::avr::HasHardwareSerial1(); }
 #elif defined(BRIDGE_PLATFORM_ESP32)
 
 uint8_t rpcArch() { return rpc::RPC_ARCH_ESP32; }
-bool isValidDigitalPin(uint32_t pin) {
-  return pin < digitalPinCount() &&
-         digitalPinIsValid(static_cast<uint8_t>(pin));
-}
 bool isValidDigitalOutputPin(uint32_t pin) {
   return isValidDigitalPin(pin) &&
          digitalPinCanOutput(static_cast<uint8_t>(pin));
 }
-bool isReservedSerialPin(uint32_t) { return false; }
-bool hasPhysicalEeprom() { return false; }
 void watchdogKick() { (void)esp_task_wdt_reset(); }
 uint32_t getFreeMemory() { return static_cast<uint32_t>(ESP.getFreeHeap()); }
-void initStackCanary() {}
 bool checkStackBoundary() { return true; }
 StackWatermark getStackWatermark() {
   const uint32_t budget = static_cast<uint32_t>(getArduinoLoopTaskStackSize());
@@ -230,7 +246,6 @@ void fillBoardName(rpc_pb_Capabilities& caps) {
   constexpr char kBoardName[] = "ESP32";
   copyBoardName(caps, kBoardName, sizeof(kBoardName) - 1U);
 }
-bool hasHardwareSerial1() { return false; }
 [[noreturn]] void enterBootloader() {
   ESP.restart();
   ::delay(20);
@@ -240,14 +255,11 @@ bool hasHardwareSerial1() { return false; }
 #else  // BRIDGE_PLATFORM_HOST
 
 uint8_t rpcArch() { return rpc::RPC_ARCH_SAMD; }
-bool isValidDigitalPin(uint32_t pin) { return pin < digitalPinCount(); }
 bool isValidDigitalOutputPin(uint32_t pin) {
   return isValidDigitalPin(pin) &&
          !bridge::test::fault::consume(
              bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE);
 }
-bool isReservedSerialPin(uint32_t pin) { return pin < 2U; }
-bool hasPhysicalEeprom() { return false; }
 void watchdogKick() {}
 uint32_t getFreeMemory() {
   if (bridge::test::fault::consume(
@@ -256,7 +268,6 @@ uint32_t getFreeMemory() {
   }
   return 65535U;
 }
-void initStackCanary() {}
 bool checkStackBoundary() {
   return !bridge::test::fault::consume(
       bridge::test::fault::FaultPoint::BRIDGE_STACK_BOUNDARY_FAIL);
@@ -293,7 +304,6 @@ void fillBoardName(rpc_pb_Capabilities& caps) {
 #endif
   copyBoardName(caps, kBoardName, sizeof(kBoardName) - 1U);
 }
-bool hasHardwareSerial1() { return false; }
 [[noreturn]] void enterBootloader() { ::exit(0); }
 
 #endif

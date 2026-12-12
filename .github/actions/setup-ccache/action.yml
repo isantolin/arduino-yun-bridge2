@@ -9,7 +9,7 @@ runs:
       shell: bash
       run: |
         if ! command -v ccache >/dev/null 2>&1; then
-          if ! bash tools/ci/apt_update_with_fallback.sh ccache; then
+          if ! bash tools/ci/install_ci_apt_group.sh ccache; then
             echo "::warning::ccache is unavailable (runner package repositories do not provide it); continuing without the optional compiler cache."
             echo "available=false" >> "$GITHUB_OUTPUT"
             exit 0

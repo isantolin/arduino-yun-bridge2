@@ -98,6 +98,7 @@ nohup.out
 
 # Auto-generated Python runtime dependency lockfiles (tools/sync_runtime_deps.py)
 requirements/runtime.txt
+requirements/dev.txt
 mcubridge-gateway/requirements.txt
 
 # Auto-generated Protocol bindings (Exempt for CI reproducibility)

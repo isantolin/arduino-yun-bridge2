@@ -488,6 +488,186 @@ sdk_build = true
 rationale = "Pinned SDK host-Python build dependency required by OpenWrt package backends"
 
 
+[[system_dependency]]
+name = "cppcheck"
+apt = "cppcheck"
+groups = ["static-analysis"]
+
+[[system_dependency]]
+name = "clang-tidy"
+apt = "clang-tidy"
+groups = ["static-analysis"]
+
+[[system_dependency]]
+name = "g++"
+apt = "g++"
+groups = ["avr-port-build"]
+
+[[system_dependency]]
+name = "make"
+apt = "make"
+groups = ["avr-port-build"]
+
+[[system_dependency]]
+name = "socat"
+apt = "socat"
+groups = ["emulation"]
+
+[[system_dependency]]
+name = "gcc-arm-none-eabi"
+apt = "gcc-arm-none-eabi"
+groups = ["arm-toolchain"]
+
+[[system_dependency]]
+name = "libnewlib-arm-none-eabi"
+apt = "libnewlib-arm-none-eabi"
+groups = ["arm-toolchain"]
+
+[[system_dependency]]
+name = "libstdc++-arm-none-eabi-newlib"
+apt = "libstdc++-arm-none-eabi-newlib"
+groups = ["arm-toolchain"]
+
+[[system_dependency]]
+name = "libgcrypt20"
+apt = "libgcrypt20"
+groups = ["qemu-runtime", "fleet-mesh"]
+
+[[system_dependency]]
+name = "libpixman-1-0"
+apt = "libpixman-1-0"
+groups = ["qemu-runtime", "fleet-mesh"]
+
+[[system_dependency]]
+name = "libsdl2-2.0-0"
+apt = "libsdl2-2.0-0"
+groups = ["qemu-runtime", "fleet-mesh"]
+
+[[system_dependency]]
+name = "libslirp0"
+apt = "libslirp0"
+groups = ["qemu-runtime", "fleet-mesh"]
+
+[[system_dependency]]
+name = "gcc-avr"
+apt = "gcc-avr"
+groups = ["fleet-mesh"]
+
+[[system_dependency]]
+name = "avr-libc"
+apt = "avr-libc"
+groups = ["fleet-mesh"]
+
+[[system_dependency]]
+name = "build-essential"
+apt = "build-essential"
+groups = ["gateway-build", "openwrt-build"]
+
+[[system_dependency]]
+name = "clang"
+apt = "clang"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "flex"
+apt = "flex"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "bison"
+apt = "bison"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "gawk"
+apt = "gawk"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "gcc-multilib"
+apt = "gcc-multilib"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "g++-multilib"
+apt = "g++-multilib"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "gettext"
+apt = "gettext"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "git"
+apt = "git"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "libncurses-dev"
+apt = "libncurses-dev"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "libssl-dev"
+apt = "libssl-dev"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "rsync"
+apt = "rsync"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "unzip"
+apt = "unzip"
+groups = ["openwrt-build", "publish"]
+
+[[system_dependency]]
+name = "zlib1g-dev"
+apt = "zlib1g-dev"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "file"
+apt = "file"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "wget"
+apt = "wget"
+groups = ["openwrt-build", "openwrt-verify"]
+
+[[system_dependency]]
+name = "zstd"
+apt = "zstd"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "protobuf-compiler"
+apt = "protobuf-compiler"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "rpm"
+apt = "rpm"
+groups = ["openwrt-build"]
+
+[[system_dependency]]
+name = "qemu-system-mips"
+apt = "qemu-system-mips"
+groups = ["openwrt-verify"]
+
+[[system_dependency]]
+name = "e2fsprogs"
+apt = "e2fsprogs"
+groups = ["openwrt-verify"]
+
+[[system_dependency]]
+name = "ccache"
+apt = "ccache"
+groups = ["ccache"]
+
 [toolchain.bazel]
 version = "9.3.3"
 

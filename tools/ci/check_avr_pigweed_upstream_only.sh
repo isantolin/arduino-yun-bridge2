@@ -430,4 +430,4 @@ if grep -n -E 'arduino:samd|samd_toolchain_props|build_pigweed_archive_samd|PW_S
   echo "ERROR: SAMD21 full firmware path must remain disabled." >&2
   exit 1
 fi
-echo "PASS: Bridge resolves one pinned Pigweed source; SAMD21 remains ARM-toolchain-only without local backends."
+echo "PASS: Bridge resolves one pinned Pigweed source; SAMD21 uses the consolidated compile-only HAL provider."

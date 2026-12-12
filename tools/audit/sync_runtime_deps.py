@@ -405,7 +405,7 @@ def write_openwrt_requirements(
         "",
     ]
     return _write_if_changed(
-        OPENWRT_REQUIREMENTS_PATH, "\\n".join(lines), dry_run=dry_run
+        OPENWRT_REQUIREMENTS_PATH, "\n".join(lines), dry_run=dry_run
     )
 
 

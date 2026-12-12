@@ -543,7 +543,7 @@ jobs:
             //mcubridge:mcubridge_protocol_codegen_tests \
             //mcubridge:mcubridge_unit_tests
       - name: Run All Tests with Coverage
-        run: tox -e coverage
+        run: MCUBRIDGE_PROTOCOL_ARTIFACT_ONLY=0 tox -e coverage
       - name: Upload Python Coverage
         if: always()
         uses: actions/upload-artifact@v7

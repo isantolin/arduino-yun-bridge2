@@ -63,47 +63,10 @@ StackWatermark getStackWatermark() {
 }
 
 bool runSramScratchProbe() {
-  // Bounded stack scratch probe: volatile accesses force real SRAM writes and
-  // reads. Address-varying and complementary patterns catch more than a
-  // constant fill, without sweeping or corrupting heap/application state.
-  volatile uint8_t march_probe[32];
-  constexpr uint8_t patterns[] = {0x00, 0xFF, 0x55, 0xAA};
-  bool corrupt_primary = bridge::test::fault::consume(
-      bridge::test::fault::FaultPoint::BRIDGE_SRAM_PROBE_FAIL);
-  bool corrupt_complement = bridge::test::fault::consume(
-      bridge::test::fault::FaultPoint::BRIDGE_SRAM_COMPLEMENT_FAIL);
-
-  for (size_t pattern_index = 0; pattern_index < sizeof(patterns);
-       ++pattern_index) {
-    const uint8_t pattern = patterns[pattern_index];
-    for (size_t i = 0; i < sizeof(march_probe); ++i) {
-      march_probe[i] = static_cast<uint8_t>(pattern ^ static_cast<uint8_t>(i));
-    }
-    for (size_t i = 0; i < sizeof(march_probe); ++i) {
-      const uint8_t expected =
-          static_cast<uint8_t>(pattern ^ static_cast<uint8_t>(i));
-      if (corrupt_primary && i == 0U) {
-        march_probe[i] = static_cast<uint8_t>(expected ^ 1U);
-        corrupt_primary = false;
-      }
-      if (march_probe[i] != expected) return false;
-    }
-
-    const uint8_t inverse = static_cast<uint8_t>(~pattern);
-    for (size_t i = 0; i < sizeof(march_probe); ++i) {
-      march_probe[i] = static_cast<uint8_t>(inverse ^ static_cast<uint8_t>(i));
-    }
-    for (size_t i = 0; i < sizeof(march_probe); ++i) {
-      const uint8_t expected =
-          static_cast<uint8_t>(inverse ^ static_cast<uint8_t>(i));
-      if (corrupt_complement && i == 0U) {
-        march_probe[i] = static_cast<uint8_t>(expected ^ 1U);
-        corrupt_complement = false;
-      }
-      if (march_probe[i] != expected) return false;
-    }
-  }
-  return true;
+  using bridge::test::fault::FaultPoint;
+  return bridge::hal::internal::run_sram_scratch_probe(
+      bridge::test::fault::consume(FaultPoint::BRIDGE_SRAM_PROBE_FAIL),
+      bridge::test::fault::consume(FaultPoint::BRIDGE_SRAM_COMPLEMENT_FAIL));
 }
 
 void initWatchdog() {}

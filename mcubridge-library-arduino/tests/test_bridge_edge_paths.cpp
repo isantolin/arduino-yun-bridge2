@@ -1032,6 +1032,39 @@ TEST_F(BridgeEdgePathsFixture, ForceSafeStateUsesCoreBusPinMap) {
   EXPECT_EQ(0xFF, g_arduino_stub_pin_states[1].mode);
 }
 
+TEST_F(BridgeEdgePathsFixture, DefaultSafePinResolverAppliesResolvedState) {
+  using bridge::hal::SafetyPinState;
+
+  resetArduinoStubPinStates();
+  SafetyPinState state = SafetyPinState::SAFE_PIN_INPUT;
+  EXPECT_FALSE(bridge::hal::applyDefaultSafetyPinState(0U, state));
+  EXPECT_FALSE(bridge::hal::applyDefaultSafetyPinState(1U, state));
+
+  ASSERT_TRUE(bridge::hal::applyDefaultSafetyPinState(PIN_SPI_SS, state));
+  EXPECT_EQ(SafetyPinState::SAFE_PIN_HIGH, state);
+  EXPECT_EQ(OUTPUT, g_arduino_stub_pin_states[PIN_SPI_SS].mode);
+  EXPECT_EQ(HIGH, g_arduino_stub_pin_states[PIN_SPI_SS].value);
+
+  ASSERT_TRUE(bridge::hal::applyDefaultSafetyPinState(PIN_SPI_SCK, state));
+  EXPECT_EQ(SafetyPinState::SAFE_PIN_LOW, state);
+  ASSERT_TRUE(bridge::hal::applyDefaultSafetyPinState(PIN_SPI_MISO, state));
+  EXPECT_EQ(SafetyPinState::SAFE_PIN_INPUT, state);
+  ASSERT_TRUE(bridge::hal::applyDefaultSafetyPinState(PIN_WIRE_SDA, state));
+  EXPECT_EQ(SafetyPinState::SAFE_PIN_INPUT_PULLUP, state);
+
+  bridge::test::fault::reset();
+  resetArduinoStubPinStates();
+  bridge::test::fault::enable(
+      bridge::test::fault::FaultPoint::BRIDGE_OUTPUT_PIN_UNAVAILABLE);
+  ASSERT_TRUE(bridge::hal::applyDefaultSafetyPinState(2U, state));
+  EXPECT_EQ(SafetyPinState::SAFE_PIN_INPUT_PULLUP, state);
+  EXPECT_EQ(INPUT_PULLUP, g_arduino_stub_pin_states[2U].mode);
+  bridge::test::fault::reset();
+
+  EXPECT_FALSE(bridge::hal::applyDefaultSafetyPinState(
+      bridge::hal::digitalPinCount(), state));
+}
+
 TEST_F(BridgeEdgePathsFixture, AllTimersExpireAndEnterFault) {
   BiStream stream;
   reset_bridge_core(Bridge, stream, 0, nullptr);

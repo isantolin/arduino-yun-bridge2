@@ -101,6 +101,15 @@ enum class SafetyPinState : uint8_t {
 };
 
 /**
+ * Resolve and apply the board's default safe state for a pin.
+ *
+ * Returns false for invalid pins and reserved serial pins that must remain
+ * unchanged. On success, applied_state is the state actually configured,
+ * including the input-pullup fallback when the pin cannot drive an output.
+ */
+bool applyDefaultSafetyPinState(uint8_t pin, SafetyPinState& applied_state);
+
+/**
  * @brief Apply designated safe state to a specific pin.
  */
 void applySafetyPin(uint8_t pin, SafetyPinState state);

@@ -200,33 +200,12 @@ bool isValidDigitalOutputPin(uint32_t pin) {
   return bridge::hal::isValidDigitalOutputPin(pin);
 }
 
-void resetPinRuntimeModesToSafeState() {
-  for (uint16_t index = 0; index < bridge::hal::digitalPinCount(); ++index) {
-    const uint8_t pin = static_cast<uint8_t>(index);
-    if (pin == PIN_SPI_SS) {
-      g_pin_runtime_modes.set(pin, PinRuntimeMode::kOutputHigh);
-    } else if (pin == PIN_SPI_SCK || pin == PIN_SPI_MOSI) {
-      g_pin_runtime_modes.set(pin, PinRuntimeMode::kOutputLow);
-    } else if (pin == PIN_SPI_MISO) {
-      g_pin_runtime_modes.set(pin, PinRuntimeMode::kInput);
-    } else if (pin == PIN_WIRE_SDA || pin == PIN_WIRE_SCL) {
-      g_pin_runtime_modes.set(pin, PinRuntimeMode::kInputPullup);
-    } else if (bridge::hal::isReservedSerialPin(pin)) {
-      // HAL leaves the board's reserved supervisor serial pins unchanged.
-      continue;
-    } else if constexpr (bridge::config::SAFE_START_PINS_ENABLED) {
-      if (!bridge::hal::isValidDigitalOutputPin(pin)) continue;
-      g_pin_runtime_modes.set(pin, PinRuntimeMode::kOutputLow);
-    } else {
-      g_pin_runtime_modes.set(pin, PinRuntimeMode::kInputPullup);
-    }
-  }
-}
-
-void setPinRuntimeModeForSafety(uint8_t pin,
-                                bridge::hal::SafetyPinState state) {
+void setPinRuntimeModeForSafety(
+    uint8_t pin, bridge::hal::SafetyPinState state,
+    bool output_capability_already_checked = false) {
   if (!isValidDigitalPin(pin)) return;
-  if ((state == bridge::hal::SafetyPinState::SAFE_PIN_LOW ||
+  if (!output_capability_already_checked &&
+      (state == bridge::hal::SafetyPinState::SAFE_PIN_LOW ||
        state == bridge::hal::SafetyPinState::SAFE_PIN_HIGH) &&
       !isValidDigitalOutputPin(pin))
     return;
@@ -244,6 +223,15 @@ void setPinRuntimeModeForSafety(uint8_t pin,
     default:
       g_pin_runtime_modes.set(pin, PinRuntimeMode::kInput);
       break;
+  }
+}
+
+void applyDefaultSafeStateToPinsAndRuntimeModes() {
+  for (uint16_t index = 0; index < bridge::hal::digitalPinCount(); ++index) {
+    const uint8_t pin = static_cast<uint8_t>(index);
+    bridge::hal::SafetyPinState state;
+    if (!bridge::hal::applyDefaultSafetyPinState(pin, state)) continue;
+    setPinRuntimeModeForSafety(pin, state, true);
   }
 }
 
@@ -687,7 +675,7 @@ void BridgeClass::begin(uint32_t baudrate, const char* secret) {
     }
   }
   bridge::hal::init();
-  resetPinRuntimeModesToSafeState();
+  applyDefaultSafeStateToPinsAndRuntimeModes();
   if (!_fsm.is_started()) _fsm.start();
   _fsm.receive(bridge::fsm::Event::kReset);
 
@@ -1086,8 +1074,7 @@ void BridgeClass::enterSafeState() {
     PW_LOG_WARN("BRIDGE_SAFE_STATE");
   }
   _clearLinkSession();
-  bridge::hal::forceSafeState();
-  resetPinRuntimeModesToSafeState();
+  applyDefaultSafeStateToPinsAndRuntimeModes();
   for (const SafetyPinEntry& entry : _safety_pins) {
     bridge::hal::applySafetyPin(entry.pin, entry.state);
     setPinRuntimeModeForSafety(entry.pin, entry.state);

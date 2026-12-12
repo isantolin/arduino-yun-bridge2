@@ -172,7 +172,7 @@ PORT_CLOCK_CONFIG="${PORT_ROOT}/pw_chrono_mcu/public_overrides/pw_chrono_backend
   echo "ERROR: duplicate AVR/Bridge SystemClock configuration remains outside pw_chrono_mcu." >&2
   exit 1
 }
-grep -Fq 'Counter32Extender' "${PORT_ROOT}/pw_chrono_mcu/src/system_clock_arduino.cpp" || {
+grep -Fq 'Counter32Extender' "${PORT_ROOT}/pw_chrono_mcu/src/system_clock_avr.cpp" || {
   echo "ERROR: Arduino SystemClock backend must reuse pw_chrono_mcu::Counter32Extender." >&2
   exit 1
 }

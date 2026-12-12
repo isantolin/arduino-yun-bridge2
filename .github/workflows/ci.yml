@@ -484,9 +484,10 @@ jobs:
           set -euo pipefail
           bazel build --config=samd21 \
             //tools/bazel:samd21_pigweed_portable_probe \
-            //tools/bazel:samd21_boot_probe_elf
+            //tools/bazel:samd21_boot_probe_elf \
+            //tools/bazel:samd21_arduino_core_compile
           bazel cquery --config=samd21 \
-            'deps(//tools/bazel:samd21_pigweed_portable_probe)' \
+            'deps(//tools/bazel:samd21_pigweed_portable_probe) union deps(//tools/bazel:samd21_arduino_core_compile)' \
             --output=label > "$RUNNER_TEMP/samd21-dependency-graph.txt"
           if grep -q 'avr_pigweed_port' "$RUNNER_TEMP/samd21-dependency-graph.txt"; then
             echo "::error::SAMD21 portable graph must not depend on avr_pigweed_port"

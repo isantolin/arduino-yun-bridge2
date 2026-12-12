@@ -34,6 +34,12 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+alias(
+    name = "samd21_arduino_core_compile",
+    actual = "@arduino_samd_cmsis//:samd21_arduino_core_compile",
+    visibility = ["//visibility:public"],
+)
+
 cc_library(
     name = "samd21_pigweed_portable_probe",
     srcs = [

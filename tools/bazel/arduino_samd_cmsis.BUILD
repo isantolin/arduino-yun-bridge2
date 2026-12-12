@@ -15,3 +15,41 @@ cc_library(
     ],
     defines = ["__SAMD21G18A__"],
 )
+
+
+# Compile the official Arduino SAMD core for the Arduino Zero/SAMD21G18A
+# variant. The application owns main(); the core's main.cpp is intentionally
+# excluded while its startup, clock, GPIO, ADC, SERCOM, and variant sources
+# are compiled against the shared ArduinoCore-API dependency.
+cc_library(
+    name = "samd21_arduino_core_compile",
+    srcs = glob(
+        [
+            "cores/arduino/*.c",
+            "cores/arduino/*.cpp",
+            "variants/arduino_zero/*.cpp",
+        ],
+        exclude = ["cores/arduino/main.cpp"],
+    ),
+    copts = [
+        "-mcpu=cortex-m0plus",
+        "-mthumb",
+        "-std=gnu++11",
+    ],
+    defines = [
+        "ARDUINO_ARCH_SAMD",
+        "__SAMD21G18A__",
+        "ARDUINO_SAMD_VARIANT_COMPLIANCE=10606",
+    ],
+    deps = [
+        "@arduino_core_api//:arduino_core_api",
+        ":samd21g18a_cmsis",
+    ],
+    includes = [
+        "cores/arduino",
+        "variants/arduino_zero",
+        "bootloaders/mzero/Bootloader_D21/src/ASF/sam0/utils/cmsis/samd21/include",
+        "bootloaders/mzero/Bootloader_D21/src/ASF/thirdparty/CMSIS/Include",
+    ],
+    visibility = ["//visibility:public"],
+)

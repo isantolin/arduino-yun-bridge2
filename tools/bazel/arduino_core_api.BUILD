@@ -9,4 +9,5 @@ cc_library(
     hdrs = glob(["api/*.h"]),
     copts = ["-std=c++11"],
     includes = ["api"],
+    include_prefix = "api",
 )

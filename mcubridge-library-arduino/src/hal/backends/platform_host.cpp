@@ -1,6 +1,7 @@
 #include "hal/hal_platform.h"
 
-#if !defined(ARDUINO_ARCH_AVR) && !defined(ARDUINO_ARCH_ESP32)
+#if !defined(ARDUINO_ARCH_AVR) && !defined(ARDUINO_ARCH_ESP32) && \
+    !defined(ARDUINO_ARCH_SAMD)
 
 #include <BridgeFaultInjection.h>
 #include <pw_bytes/endian.h>

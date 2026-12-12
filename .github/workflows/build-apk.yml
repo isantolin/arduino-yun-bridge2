@@ -67,11 +67,11 @@ jobs:
         uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
-            bazelisk-cache: true
-            disk-cache: ${{ github.workflow }}
-            repository-cache: true
-            external-cache: true
-            cache-save: ${{ github.event_name != 'pull_request' }}
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
 
       # Cache layer 1: Downloaded source tarballs (very stable, survives build script changes)
       - name: Cache Downloads

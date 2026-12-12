@@ -447,12 +447,11 @@ def test_check_external_versions_accepts_submodule_pin_based_on_latest_main(tmp_
 
 
 def test_check_external_versions_reports_native_mechanism_updates(tmp_path: Path) -> None:
-    (tmp_path / "requirements").mkdir(parents=True)
-    (tmp_path / "requirements" / "runtime.toml").write_text(
-        '[toolchain.renode]\nversion = "1.17.0+20261025git04cafbb29"\n',
+    (tmp_path / "MODULE.bazel").write_text(
+        'bazel_dep(name = "rules_cc", version = "0.1.1")\n'
+        'url = "https://github.com/renode/renode/releases/download/v1.17.0/renode-1.17.0.linux-portable.tar.gz"\n',
         encoding="utf-8",
     )
-    (tmp_path / "MODULE.bazel").write_text('bazel_dep(name = "rules_cc", version = "0.1.1")\n', encoding="utf-8")
 
     latest_map = {
         "renode/renode": "v1.17.1",
@@ -468,7 +467,7 @@ def test_check_external_versions_reports_native_mechanism_updates(tmp_path: Path
         fetch_commit=_no_commit,
     )
     labels = {item[0] for item in outdated}
-    assert "toolchain.renode (runtime.toml)" in labels
+    assert "Renode (MODULE.bazel)" in labels
     assert "rules_cc (MODULE.bazel)" in labels
 
 

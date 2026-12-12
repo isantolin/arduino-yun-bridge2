@@ -113,7 +113,6 @@ REPO_AUDIT_TESTS = [
     "tests/test_file_push_script.py",
     "tests/test_fleet_mesh_e2e.py",
     "tests/test_hardware_harness.py",
-    "tests/test_install_renode.py",
     "tests/test_mcu_dispatch_codegen.py",
     "tests/test_mega_physical_hardware_runner.py",
     "tests/test_openwrt_smoke_test.py",

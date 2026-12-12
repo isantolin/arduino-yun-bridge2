@@ -676,8 +676,3 @@ version = "1.31.0"
 
 [toolchain.buf]
 version = "1.76.0"
-
-[toolchain.renode]
-version = "1.17.1"
-url = "https://github.com/renode/renode/releases/download/v{version}/renode-{version}.linux-portable.tar.gz"
-sha256 = "ac94177678f0ad8f76f0a95bb1b8ad666b448d9a71545b1a06c80b3a847f8d9c"

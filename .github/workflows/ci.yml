@@ -103,17 +103,11 @@ jobs:
         run: MCUBRIDGE_PROTOCOL_ARTIFACT_ONLY=0 tox -e protocol
       - name: Compile Nanopb protocol probe
         run: bazel build //tools/protocol:protocol_nanopb_compile_probe
-      - name: Generate canonical AVR host-test metadata header from @arduino_avr_core
+      - name: Generate canonical AVR host-test metadata header via Bazel
         run: |
           set -euo pipefail
-          bazel build @arduino_avr_core//:core_metadata_files
-          avr_boards_rel="$(bazel cquery --output=files @arduino_avr_core//:core_metadata_files | grep '/boards\.txt$' | head -n 1)"
-          avr_boards="$(bazel info execution_root)/${avr_boards_rel}"
-          [ -f "$avr_boards" ] || avr_boards="$(bazel info output_base)/${avr_boards_rel}"
-          .tox/protocol/bin/python tools/arduino_core_metadata.py \
-            --host-test \
-            --core-root "$(dirname "$avr_boards")" \
-            --write-header build/cppcheck/ArduinoCoreMetadata.h
+          bazel build //tools/arduino_stub:avr_host_test_metadata_header
+          install -D -m 0644 bazel-bin/tools/arduino_stub/ArduinoCoreMetadata.h build/cppcheck/ArduinoCoreMetadata.h
           test -s build/cppcheck/ArduinoCoreMetadata.h
       - name: Package canonical generated protocol sources
         run: |
@@ -661,15 +655,8 @@ jobs:
       - name: Generate the AVR board metadata required by the emulation runner
         run: |
           set -euo pipefail
-          mkdir -p build/emulation-artifacts
-          bazel build @arduino_avr_core//:core_metadata_files
-          avr_boards_rel="$(bazel cquery --output=files @arduino_avr_core//:core_metadata_files | grep '/boards\.txt$' | head -n 1)"
-          avr_boards="$(bazel info execution_root)/${avr_boards_rel}"
-          [ -f "$avr_boards" ] || avr_boards="$(bazel info output_base)/${avr_boards_rel}"
-          .tox/protocol/bin/python tools/arduino_core_metadata.py \
-            --fqbn arduino:avr:mega \
-            --core-root "$(dirname "$avr_boards")" \
-            --json-output build/emulation-artifacts/arduino_core_metadata.json
+          bazel build //tools/arduino_stub:avr_mega_emulation_metadata_json
+          install -D -m 0644 bazel-bin/tools/arduino_stub/arduino_core_metadata.json build/emulation-artifacts/arduino_core_metadata.json
           test -s build/emulation-artifacts/arduino_core_metadata.json
       - name: Upload shared emulator binaries and board metadata
         uses: actions/upload-artifact@v7
@@ -899,8 +886,15 @@ jobs:
           cache-suffix: renode
       - name: Install ARM host toolchain
         run: bash tools/ci/install_ci_apt_group.sh arm-toolchain
-      - name: Install Renode
-        uses: ./.github/actions/setup-renode
+      - name: Provision hermetic Renode via Bazel
+        run: |
+          set -euo pipefail
+          bazel build @renode_linux_amd64//:renode_bundle
+          renode_rel="$(bazel cquery --output=files @renode_linux_amd64//:renode_bundle | grep '/renode$' | head -n 1)"
+          renode_bin="$(bazel info execution_root)/${renode_rel}"
+          [ -x "$renode_bin" ] || renode_bin="$(bazel info output_base)/${renode_rel}"
+          test -x "$renode_bin"
+          echo "$(dirname "$renode_bin")" >> "$GITHUB_PATH"
       - name: Download standalone Gateway binary
         uses: actions/download-artifact@v7
         with:
@@ -1069,8 +1063,15 @@ jobs:
         run: bash tools/ci/install_ci_apt_group.sh fleet-mesh
       - name: Set up centralized runtime and development dependencies
         uses: ./.github/actions/setup-runtime-dependencies
-      - name: Install Renode
-        uses: ./.github/actions/setup-renode
+      - name: Provision hermetic Renode via Bazel
+        run: |
+          set -euo pipefail
+          bazel build @renode_linux_amd64//:renode_bundle
+          renode_rel="$(bazel cquery --output=files @renode_linux_amd64//:renode_bundle | grep '/renode$' | head -n 1)"
+          renode_bin="$(bazel info execution_root)/${renode_rel}"
+          [ -x "$renode_bin" ] || renode_bin="$(bazel info output_base)/${renode_rel}"
+          test -x "$renode_bin"
+          echo "$(dirname "$renode_bin")" >> "$GITHUB_PATH"
       - name: Cache Espressif QEMU
         id: cache-qemu-esp32
         uses: actions/cache@v6
@@ -1163,11 +1164,12 @@ jobs:
             exit 1
           fi
           echo "Gateway Pigweed unit-test coverage data: $GCDA_FILE"
-      - name: Build Gateway binary, dist tar, and OCI image with Bazel
+      - name: Build Gateway binary, dist tar, and musl OCI image with Bazel
         run: |
           bazel build \
             //mcubridge-gateway-cpp:mcubridge-gateway-cpp \
-            //mcubridge-gateway-cpp:gateway_dist_tar \
+            //mcubridge-gateway-cpp:gateway_dist_tar
+          bazel build -c opt --config=linux_musl \
             //mcubridge-gateway-cpp:mcubridge-gateway-image
           mkdir -p build/mcubridge-gateway
           install -m 0755 \
@@ -1229,13 +1231,11 @@ jobs:
           name: coverage-gateway
           path: coverage/gateway
           if-no-files-found: ignore
-      - name: Build and verify Gateway OCI image
-        env:
-          DOCKER_BUILDKIT: "1"
+      - name: Load and verify Gateway static musl OCI image
         run: |
-          docker build -f mcubridge-gateway-cpp/Dockerfile -t mcubridge-gateway-cpp:ci .
-          docker run --rm mcubridge-gateway-cpp:ci --help
-          test "$(docker run --rm --entrypoint id mcubridge-gateway-cpp:ci -u)" = "10001"
+          bazel run -c opt --config=linux_musl //mcubridge-gateway-cpp:mcubridge-gateway-load
+          docker run --rm mcubridge-gateway:latest --help
+          test "$(docker run --rm --entrypoint id mcubridge-gateway:latest -u)" = "10001"
 
   # ═══════════════════════════════════════════════════════════════════════════
   # STAGE 3: Consolidation - ~2min

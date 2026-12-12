@@ -803,23 +803,13 @@ def check_external_versions(
     native_commit_fetcher = fetch_native_commit or _fetch_github_latest_commit
     outdated: list[tuple[str, str, str]] = []
 
-    manifest_path = root / "requirements" / "runtime.toml"
-    if manifest_path.is_file():
-        data = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
-        toolchain_raw = data.get("toolchain")
-        if isinstance(toolchain_raw, dict):
-            toolchain = cast(dict[str, Any], toolchain_raw)
-            renode_raw = toolchain.get("renode")
-            if isinstance(renode_raw, dict):
-                renode_spec = cast(dict[str, Any], renode_raw)
-                pinned_val = renode_spec.get("version")
-                if isinstance(pinned_val, str):
-                    base_renode = pinned_val.split("+", 1)[0]
-                    latest_renode = version_fetcher("renode/renode")
-                    if latest_renode and _is_version_newer(base_renode, latest_renode.lstrip("v")):
-                        outdated.append(("toolchain.renode (runtime.toml)", pinned_val, latest_renode))
-
     script_checks: tuple[tuple[str, Path, str, str], ...] = (
+        (
+            "Renode (MODULE.bazel)",
+            root / "MODULE.bazel",
+            r"renode-([0-9][0-9.]+)\.linux-portable\.tar\.gz",
+            "renode/renode",
+        ),
         (
             "Bazel CLI (.bazelversion)",
             root / ".bazelversion",

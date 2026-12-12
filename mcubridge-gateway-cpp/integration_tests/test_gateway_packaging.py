@@ -15,8 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 GATEWAY_DIR = REPO_ROOT / "mcubridge-gateway-cpp"
 GATEWAY_MAIN = GATEWAY_DIR / "src" / "gateway_main.cc"
 BUILD_BAZEL = GATEWAY_DIR / "BUILD.bazel"
-DOCKERFILE = GATEWAY_DIR / "Dockerfile"
-DOCKERIGNORE = GATEWAY_DIR / "Dockerfile.dockerignore"
+MODULE_BAZEL = REPO_ROOT / "MODULE.bazel"
 SYSTEMD_UNIT = GATEWAY_DIR / "deploy" / "mcubridge-gateway.service"
 ENV_EXAMPLE = GATEWAY_DIR / "deploy" / "mcubridge-gateway.env.example"
 BUILD_APK_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "build-apk.yml"
@@ -56,36 +55,23 @@ def test_bazel_defines_gateway_dist_and_oci_targets() -> None:
     assert 'name = "mcubridge-gateway-image"' in content
 
 
-def test_dockerfile_is_hardened_multistage_and_matches_cli() -> None:
-    content = DOCKERFILE.read_text(encoding="utf-8")
+def test_bazel_oci_image_is_hardened_musl_and_matches_cli() -> None:
+    content = BUILD_BAZEL.read_text(encoding="utf-8")
+    module_content = MODULE_BAZEL.read_text(encoding="utf-8")
     cli_flags = _extract_cli_flags_from_source()
     default_port = _extract_default_port_from_source()
-    assert re.search(r"^FROM\s+\S+\s+AS\s+builder$", content, re.MULTILINE)
-    assert re.search(r"^FROM\s+\S+\s+AS\s+runtime$", content, re.MULTILINE)
-    assert "bazel build -c opt //mcubridge-gateway-cpp:mcubridge-gateway-cpp" in content
-    assert "USER mcubridge:mcubridge" in content
-    assert f"EXPOSE {default_port}/tcp" in content
-    assert "STOPSIGNAL SIGTERM" in content
-    assert 'ENTRYPOINT ["/usr/local/bin/mcubridge-gateway-cpp"]' in content
-    assert "HEALTHCHECK " in content
+
+    assert 'bazel_dep(name = "toolchains_musl"' in module_content
+    assert 'user = "10001:10001"' in content
+    assert f'exposed_ports = ["{default_port}/tcp"]' in content
+    assert 'entrypoint = ["/usr/local/bin/mcubridge-gateway-cpp"]' in content
+    assert 'name = "gateway_runtime_dirs"' in content
+    assert not (GATEWAY_DIR / "Dockerfile").exists()
 
     for flag in cli_flags:
-        assert f'"{flag}"' in content, f"Dockerfile CMD missing CLI flag {flag}"
+        assert f'"{flag}"' in content, f"oci_image cmd missing CLI flag {flag}"
 
-
-def test_dockerfile_dockerignore_scopes_context_without_affecting_apk_feed() -> None:
-    content = DOCKERIGNORE.read_text(encoding="utf-8")
-    lines = [line.strip() for line in content.splitlines() if line.strip() and not line.strip().startswith("#")]
-    assert lines[0] == "*"
-    assert "!MODULE.bazel" in lines
-    assert "!mcubridge-gateway-cpp/BUILD.bazel" in lines
-    assert "!mcubridge-gateway-cpp/**" in lines or "!mcubridge-gateway-cpp/src/**" in lines
-    assert "!tools/bazel/**" in lines
-    assert "!tools/protocol/**" in lines
-    assert "!third_party/avr_pigweed_port/**" in lines
-    assert "!third_party/pigweed/**" not in lines
-
-    # OpenWrt APK workflow uses context "." with Dockerfile.apk-feed copying bin/.
+    # OpenWrt APK workflow remains isolated from the standalone C++ gateway.
     apk_workflow = BUILD_APK_WORKFLOW.read_text(encoding="utf-8")
     assert "Dockerfile.apk-feed" in apk_workflow
     assert "COPY bin/ /usr/share/nginx/html/" in apk_workflow

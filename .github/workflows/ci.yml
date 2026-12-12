@@ -136,7 +136,7 @@ jobs:
           cache-suffix: ${{ matrix.env }}
       - name: Install Static Analysis Tools
         if: matrix.env == 'cppcheck' || matrix.env == 'lint'
-        run: bash tools/ci/apt_update_with_fallback.sh cppcheck clang-tidy
+        run: bash tools/ci/install_ci_apt_group.sh static-analysis
       - name: Set up Arduino CLI and AVR core
         if: matrix.env == 'cppcheck' || matrix.env == 'lint'
         uses: ./.github/actions/setup-arduino-environment
@@ -568,7 +568,7 @@ jobs:
           cache-suffix: coverage
       - name: Install Build Tools
         run: |
-          bash tools/ci/apt_update_with_fallback.sh g++ make
+          bash tools/ci/install_ci_apt_group.sh avr-port-build
       - name: Enforce upstream Pigweed RPC and transfer
         run: bash tools/ci/check_avr_pigweed_upstream_only.sh
       - name: Build AVR port cooperative transfer target with Bazel
@@ -720,7 +720,7 @@ jobs:
           install-buf: "false"
           cache-suffix: emulation
       - name: Install Emulation Tools
-        run: bash tools/ci/apt_update_with_fallback.sh socat
+        run: bash tools/ci/install_ci_apt_group.sh emulation
       - name: Download shared emulator binaries and board metadata
         uses: actions/download-artifact@v8
         with:
@@ -886,7 +886,7 @@ jobs:
           install-buf: "false"
           cache-suffix: renode
       - name: Install ARM host toolchain
-        run: bash tools/ci/apt_update_with_fallback.sh gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
+        run: bash tools/ci/install_ci_apt_group.sh arm-toolchain
       - name: Set up Arduino CLI and WiFiNINA library
         uses: ./.github/actions/setup-arduino-environment
         with:
@@ -953,7 +953,7 @@ jobs:
           install-buf: "false"
           cache-suffix: qemu-esp32
       - name: Install QEMU runtime dependencies
-        run: bash tools/ci/apt_update_with_fallback.sh libgcrypt20 libpixman-1-0 libsdl2-2.0-0 libslirp0
+        run: bash tools/ci/install_ci_apt_group.sh qemu-runtime
       - name: Cache Espressif QEMU
         id: cache-qemu-esp32
         uses: actions/cache@v6
@@ -1066,7 +1066,7 @@ jobs:
           install-buf: "true"
           cache-suffix: fleet-mesh
       - name: Install emulation system packages
-        run: bash tools/ci/apt_update_with_fallback.sh libgcrypt20 libpixman-1-0 libsdl2-2.0-0 libslirp0 gcc-avr avr-libc
+        run: bash tools/ci/install_ci_apt_group.sh fleet-mesh
       - name: Set up Arduino AVR and ESP32 cores and libraries
         uses: ./.github/actions/setup-arduino-environment
         with:
@@ -1150,7 +1150,7 @@ jobs:
           install-buf: "false"
           cache-suffix: gateway
       - name: Install Gateway build dependencies
-        run: bash tools/ci/apt_update_with_fallback.sh build-essential
+        run: bash tools/ci/install_ci_apt_group.sh gateway-build
       - name: Run Gateway Pigweed native unit tests
         run: bazel test --test_output=errors //mcubridge-gateway-cpp:gateway_core_test
       - name: Record Gateway Pigweed unit-test coverage

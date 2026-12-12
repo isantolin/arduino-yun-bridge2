@@ -2,6 +2,10 @@ name: Setup Arduino Environment
 description: Install the pinned Arduino CLI, requested cores, and libraries.
 
 inputs:
+  cache-scope:
+    description: Arduino cache scope (avr, samd, esp32, all, or shared).
+    required: false
+    default: shared
   cores:
     description: Newline-separated Arduino core package IDs to install.
     required: false
@@ -18,6 +22,10 @@ inputs:
 runs:
   using: composite
   steps:
+    - uses: ./.github/actions/setup-arduino-cache
+      with:
+        cache-scope: ${{ inputs.cache-scope }}
+
     - name: Install and expose pinned Arduino CLI
       shell: bash
       run: |

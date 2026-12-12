@@ -8,6 +8,7 @@ uint8_t rpcArch();
 bool isValidDigitalPin(uint32_t pin);
 bool isValidDigitalOutputPin(uint32_t pin);
 bool isReservedSerialPin(uint32_t pin);
+bool configureDigitalPin(uint8_t pin, bool output, bool initial_high, bool pullup);
 bool hasPhysicalEeprom();
 void watchdogKick();
 uint32_t getFreeMemory();

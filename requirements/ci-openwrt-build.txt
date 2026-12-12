@@ -1,9 +1,0 @@
-# Host-side tools required to build the OpenWrt feed and its Python packages.
--r ci-build-common.txt
-pdm-backend
-hatchling
-maturin
-setuptools-rust
-build
-installer
-patch-ng

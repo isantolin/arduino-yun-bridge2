@@ -61,7 +61,7 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
         "//tools/protocol:protocol_py_proto",
     )
     subprocess.run(
-        ["bazel", "build", "--remote_download_outputs=toplevel", *labels],
+        ["bazel", "build", "--remote_download_outputs=all", *labels],
         check=True,
         cwd=repo_root,
     )

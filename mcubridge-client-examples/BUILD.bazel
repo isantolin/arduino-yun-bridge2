@@ -20,6 +20,7 @@ pw_py_library(
     imports = ["_staged"],
     deps = [
         "//mcubridge:mcubridge_protocol_py",
+        "//mcubridge:mcubridge_py",
         "@bridge_pypi//pigweed",
         "@bridge_pypi//protobuf",
         "@bridge_pypi//structlog",

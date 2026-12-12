@@ -123,10 +123,6 @@ jobs:
       - name: Restore canonical generated protocol sources
         run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
 
-      - uses: ./.github/actions/setup-arduino-cache
-        if: matrix.env == 'cppcheck' || matrix.env == 'lint'
-        with:
-          cache-scope: avr
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -143,6 +139,7 @@ jobs:
         if: matrix.env == 'cppcheck' || matrix.env == 'lint'
         uses: ./.github/actions/setup-arduino-environment
         with:
+          cache-scope: avr
           cores: arduino:avr
       - name: Verify canonical Pigweed patches and AVR STL mapping
         if: matrix.env == 'lint'
@@ -398,9 +395,6 @@ jobs:
         run: |
           CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
           CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
-      - uses: ./.github/actions/setup-arduino-cache
-        with:
-          cache-scope: avr
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -648,6 +642,7 @@ jobs:
       - name: Set up Arduino CLI and AVR core
         uses: ./.github/actions/setup-arduino-environment
         with:
+          cache-scope: avr
           cores: arduino:avr
       - name: Compile both host emulators once
         run: |
@@ -875,9 +870,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: ./.github/actions/setup-arduino-cache
-        with:
-          cache-scope: samd
       - name: Download canonical generated protocol sources
         uses: actions/download-artifact@v8
         with:
@@ -899,6 +891,7 @@ jobs:
       - name: Set up Arduino CLI and WiFiNINA library
         uses: ./.github/actions/setup-arduino-environment
         with:
+          cache-scope: samd
           libraries: WiFiNINA
       - name: Install Renode
         uses: ./.github/actions/setup-renode
@@ -1064,9 +1057,6 @@ jobs:
           external-cache: true
           cache-save: ${{ github.event_name != 'pull_request' }}
       - uses: ./.github/actions/setup-ccache
-      - uses: ./.github/actions/setup-arduino-cache
-        with:
-          cache-scope: all
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -1081,6 +1071,7 @@ jobs:
       - name: Set up Arduino AVR and ESP32 cores and libraries
         uses: ./.github/actions/setup-arduino-environment
         with:
+          cache-scope: all
           cores: arduino:avr
           install-espressif-core: "true"
           libraries: WiFiNINA

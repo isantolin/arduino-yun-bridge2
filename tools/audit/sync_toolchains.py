@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import tomllib
 from pathlib import Path
 
@@ -108,8 +109,23 @@ def update_toolchain_files(
     return changed
 
 
-if __name__ == "__main__":
-    repository_root = Path(__file__).resolve().parents[2]
-    update_toolchain_files(
-        repository_root, repository_root / "requirements/runtime.toml"
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--check", action="store_true", help="fail if toolchain pins are stale"
     )
+    args = parser.parse_args()
+    repository_root = Path(__file__).resolve().parents[2]
+    changed = update_toolchain_files(
+        repository_root,
+        repository_root / "requirements/runtime.toml",
+        dry_run=args.check,
+    )
+    if args.check and changed:
+        print("CI toolchain pins are stale; synchronize them from runtime.toml.")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

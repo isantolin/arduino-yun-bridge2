@@ -487,6 +487,24 @@ pip = "cffi==2.1.1"
 sdk_build = true
 rationale = "Pinned SDK host-Python build dependency required by OpenWrt package backends"
 
+
+[toolchain.bazel]
+version = "9.3.3"
+
+[toolchain.buf]
+version = "1.75.0"
+
+[toolchain.arduino_cli]
+version = "1.6.0"
+sha256 = "321ee249f44c78053234fec0f36101092bc6021bf24939e15e0cc2449c5ed250"
+
+[toolchain.esp32_core]
+version = "4.0.0"
+
+[toolchain.bloaty]
+tag = "version:2@4a601b636e2347322d0371c8bf8ca5eaeaca4bac"
+sha256 = "86bb02aeeaf27afa47da8cf3de0452de124067f944377a19add7c92742ad7d40"
+
 [toolchain.renode]
 version = "1.17.1"
 url = "https://github.com/renode/renode/releases/download/v{version}/renode-{version}.linux-portable.tar.gz"

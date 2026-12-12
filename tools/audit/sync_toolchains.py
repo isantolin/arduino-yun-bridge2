@@ -38,8 +38,12 @@ def update_toolchain_files(
             root / "tools/ci/install_arduino_cli.sh",
             None,
             {
-                "readonly VERSION:": "readonly VERSION:",,
-                "readonly SHA256=": 'readonly SHA256="' + get("arduino_cli", "sha256") + '"',
+                "readonly VERSION=": (
+                    'readonly VERSION="' + get("arduino_cli", "version") + '"'
+                ),
+                "readonly SHA256=": (
+                    'readonly SHA256="' + get("arduino_cli", "sha256") + '"'
+                ),
             },
         ),
         (
@@ -51,8 +55,12 @@ def update_toolchain_files(
             root / "tools/ci/install_bloaty.sh",
             None,
             {
-                "readonly BLOATY_TAG=": 'readonly BLOATY_TAG="' + get("bloaty", "tag") + '"',
-                "readonly SHA256=": 'readonly SHA256="' + get("bloaty", "sha256") + '"',
+                "readonly BLOATY_TAG=": (
+                    'readonly BLOATY_TAG="' + get("bloaty", "tag") + '"'
+                ),
+                "readonly SHA256=": (
+                    'readonly SHA256="' + get("bloaty", "sha256") + '"'
+                ),
             },
         ),
     ]

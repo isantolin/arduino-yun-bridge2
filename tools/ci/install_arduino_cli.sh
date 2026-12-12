@@ -9,6 +9,12 @@ readonly URL="https://downloads.arduino.cc/arduino-cli/arduino-cli_${VERSION}_Li
 
 DEST="${BINDIR:-$PWD/bin}"
 mkdir -p "$DEST"
+
+# Reuse the checksum-verified binary restored by setup-arduino-cache.
+if [ -x "$DEST/arduino-cli" ] && "$DEST/arduino-cli" version | grep -Fq "$VERSION"; then
+  "$DEST/arduino-cli" version
+  exit 0
+fi
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 ARCHIVE="$TMP_DIR/arduino-cli.tar.gz"

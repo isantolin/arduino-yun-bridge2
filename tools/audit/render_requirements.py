@@ -72,6 +72,9 @@ def render(data: dict[str, Any]) -> dict[str, str]:
         "bootstrap": "# Generated from requirements/runtime.toml; do not edit.\n"
         + "\n".join(_unique_specs(bootstrap_entries, label="bootstrap"))
         + "\n",
+        "sdk-build": "# Generated from requirements/runtime.toml; do not edit.\n"
+        + "\n".join(_unique_specs(sdk_build_entries, label="SDK build"))
+        + "\n",
     }
 
 

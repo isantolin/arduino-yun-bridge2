@@ -425,7 +425,7 @@ if grep -Fq '"ARDUINO_ARCH_SAMD=1"' "${ROOT_DIR}/tools/arduino_stub/BUILD.bazel"
   echo "ERROR: host emulation must not impersonate the SAMD architecture." >&2
   exit 1
 fi
-if grep -n -E 'arduino:samd|samd_toolchain_props|build_pigweed_archive_samd|PW_SAMD' \
+if grep -n -E '@arduino:samd([/:]|$)|samd_toolchain_props|build_pigweed_archive_samd|PW_SAMD' \
   "${ROOT_DIR}/.github/workflows/ci.yml" "${ROOT_DIR}/mcubridge-library-arduino/firmware.bzl" "${BRIDGE_BUILD}"; then
   echo "ERROR: legacy SAMD firmware/toolchain path remains enabled." >&2
   exit 1

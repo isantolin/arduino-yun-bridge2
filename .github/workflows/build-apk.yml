@@ -66,6 +66,9 @@ jobs:
           cache-dependency-path: |
             requirements/runtime.toml
             requirements/ci-tools.txt
+            requirements/ci-manifest-tools.txt
+            requirements/ci-build-common.txt
+            requirements/ci-openwrt-build.txt
             pyproject.toml
 
       - name: Set up Bazel

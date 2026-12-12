@@ -101,6 +101,7 @@ requirements/runtime.txt
 requirements/dev.txt
 requirements/bootstrap.txt
 requirements/sdk-build.txt
+requirements/openwrt.txt
 mcubridge-gateway/requirements.txt
 
 # Auto-generated Protocol bindings (Exempt for CI reproducibility)

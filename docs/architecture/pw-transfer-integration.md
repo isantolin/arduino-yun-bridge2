@@ -15,7 +15,7 @@ McuBridge uses upstream Pigweed `pw_transfer` through the existing `pw_rpc` / HD
 - `Bridge.process()` polls the thread with a bounded event budget (`_transfer_thread.Poll(2)`) after receiving serial/HDLC packets.
 - Applications must not create another transfer thread or call `Poll()` themselves.
 - The cooperative role arbiter permits one active transfer role at a time. Client and server transfers can be reused sequentially, not simultaneously.
-- Host regression coverage starts `Bridge.transferClient().Read(1U, ...)` against the Gateway's real resource ID, polls the existing `Bridge.process()` path, cancels the handle, and verifies the completion callback. It validates the runtime start/cancel lifecycle without claiming payload exchange against a live Gateway; no second transfer thread or test-only production worker is introduced.
+- Host regression coverage starts `Bridge.transferClient().Read(1U, ...)` against the Gateway's real resource ID twice in sequence. Each operation is polled through the existing `Bridge.process()` path, cancelled, and checked for its completion callback. This validates start/cancel and reuse of the shared cooperative transfer role; it does not claim payload exchange against a live Gateway. No second transfer thread or test-only production worker is introduced.
 - Both currently supported target boards (Arduino Mega 2560 and Arduino Nano ESP32) expose the identical `pw_transfer` service and client API; smaller 2 KiB SRAM AVR boards remain excluded.
 
 The API is available across all supported targets:

@@ -49,7 +49,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: runtime-dependencies
-          path: requirements/runtime.txt
+          path: |
+            requirements/runtime.txt
+            requirements/dev.txt
           if-no-files-found: error
           retention-days: 1
       - uses: bazel-contrib/setup-bazel@0.19.2

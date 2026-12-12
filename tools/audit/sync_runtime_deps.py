@@ -1108,7 +1108,10 @@ def main(
             FEEDS_DIR,
         ),
         (update_cpp_install_script(cpp_deps, dry_run=no_write), ARDUINO_INSTALL_SCRIPT_PATH),
-        (update_toolchain_files(ROOT, MANIFEST_PATH, dry_run=no_write), ROOT / "requirements" / "runtime.toml"),
+        (
+            update_toolchain_files(ROOT, MANIFEST_PATH, dry_run=no_write),
+            ROOT / "requirements" / "runtime.toml",
+        ),
         (update_tox_dev_deps(dev_deps, deps, dry_run=no_write), TOX_PATH),
         (update_workflows(deps, dry_run=no_write), ROOT / ".github" / "workflows"),
     ]

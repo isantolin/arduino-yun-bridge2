@@ -26,6 +26,7 @@ USER_AGENT = f"McuBridge-DepsSync/{ECOSYSTEM_VERSION}"
 MANIFEST_PATH = ROOT / "requirements" / "runtime.toml"
 REQUIREMENTS_PATH = ROOT / "requirements" / "runtime.txt"
 DEV_REQUIREMENTS_PATH = ROOT / "requirements" / "dev.txt"
+BOOTSTRAP_REQUIREMENTS_PATH = ROOT / "requirements" / "bootstrap.txt"
 PYPROJECT_PATH = ROOT / "pyproject.toml"
 MAKEFILE_PATH = ROOT / "mcubridge" / "Makefile"
 FEEDS_DIR = ROOT / "feeds"
@@ -340,6 +341,22 @@ def write_dev_requirements(
         "",
     ]
     return _write_if_changed(DEV_REQUIREMENTS_PATH, "\n".join(lines), dry_run=dry_run)
+
+
+
+def write_bootstrap_requirements(dev_deps: Sequence[DevDepEntry], *, dry_run: bool = False) -> bool:
+    """Render the minimal CI bootstrap tools selected in runtime.toml."""
+    specs = {
+        dep["pip"]
+        for dep in dev_deps
+        if dep.get("pip") and dep.get("bootstrap", False)
+    }
+    lines = [
+        "# Generated from requirements/runtime.toml; do not edit.",
+        *sorted(specs, key=str.lower),
+        "",
+    ]
+    return _write_if_changed(BOOTSTRAP_REQUIREMENTS_PATH, "\\n".join(lines), dry_run=dry_run)
 
 
 def update_tox_dev_deps(
@@ -1038,6 +1055,7 @@ def main(
     updates = [
         (write_requirements(deps, dry_run=no_write), REQUIREMENTS_PATH),
         (write_dev_requirements(dev_deps, deps, dry_run=no_write), DEV_REQUIREMENTS_PATH),
+        (write_bootstrap_requirements(dev_deps, dry_run=no_write), BOOTSTRAP_REQUIREMENTS_PATH),
         (update_makefile(deps, dry_run=no_write), MAKEFILE_PATH),
         (update_pyproject(deps, dry_run=no_write), PYPROJECT_PATH),
         (

@@ -67,6 +67,8 @@ jobs:
           cache-dependency-path: |
             requirements/runtime.toml
             tools/audit/render_requirements.py
+      - name: Synchronize manifest-owned toolchain pins
+        run: python3 tools/audit/sync_toolchains.py
             pyproject.toml
 
       - name: Set up Bazel
@@ -110,6 +112,7 @@ jobs:
         run: |
           python3 tools/audit/render_requirements.py
           python3 -m pip install -r requirements/runtime.txt -r requirements/dev.txt
+          python3 tools/audit/sync_runtime_deps.py
       - name: Install Host Dependencies
         run: bash tools/ci/install_ci_apt_group.sh openwrt-build
 
@@ -123,6 +126,8 @@ jobs:
           pip download --no-binary=:all: --no-deps -d dl -r requirements/dev.txt
 
       - name: Compile Packages
+        env:
+          MCUBRIDGE_DEPS_ALREADY_SYNCED: "1"
         run: |
           ./1_compile.sh --skip-host-deps
 

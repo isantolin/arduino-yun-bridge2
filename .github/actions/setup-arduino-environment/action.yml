@@ -6,8 +6,8 @@ inputs:
     description: Arduino cache scope (avr, samd, esp32, all, or shared).
     required: false
     default: shared
-  cores:
-    description: Newline-separated Arduino core package IDs to install.
+  core-groups:
+    description: Newline-separated core group names resolved to pinned package IDs from runtime.toml.
     required: false
     default: ""
   libraries:
@@ -36,7 +36,7 @@ runs:
         export PATH="$GITHUB_WORKSPACE/bin:$PATH"
 
     - name: Update Arduino package indexes
-      if: inputs.cores != '' || inputs.install-espressif-core == 'true'
+      if: inputs.core-groups != '' || inputs.install-espressif-core == 'true'
       shell: bash
       run: |
         set -euo pipefail
@@ -54,10 +54,14 @@ runs:
         ARDUINO_CORES: ${{ inputs.cores }}
       run: |
         set -euo pipefail
-        while IFS= read -r core; do
-          [[ -z "$core" ]] && continue
-          arduino-cli core install "$core"
-        done <<< "$ARDUINO_CORES"
+        while IFS= read -r group; do
+          [[ -z "$group" ]] && continue
+          cores="$(python3 tools/audit/print_arduino_core_group.py "$group")"
+          while IFS= read -r core; do
+            [[ -z "$core" ]] && continue
+            arduino-cli core install "$core"
+          done <<< "$cores"
+        done <<< "$ARDUINO_CORE_GROUPS"
 
     - name: Install pinned Espressif ESP32 core
       if: inputs.install-espressif-core == 'true'

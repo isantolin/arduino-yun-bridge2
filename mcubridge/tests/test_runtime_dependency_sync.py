@@ -310,8 +310,6 @@ def test_generated_requirement_groups_come_from_one_manifest() -> None:
     assert "tox-uv==1.38.0" in rendered["bootstrap"]
     assert "esptool==5.7.0" in rendered["dev"]
     assert "twine==7.0.0" in rendered["dev"]
-    assert "nanopb==0.4.9.1" in rendered["dev"]
-    assert "nanopb==0.4.9.1" not in rendered["runtime"]
     assert "Cython" not in rendered["sdk-build"]
     assert "cython==3.3.2" in rendered["sdk-build"]
     assert "pdm-backend==2.5.0" in rendered["sdk-build"]

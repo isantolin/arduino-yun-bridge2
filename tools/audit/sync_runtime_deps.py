@@ -339,7 +339,7 @@ def write_dev_requirements(
         *sorted(specs, key=str.lower),
         "",
     ]
-    return _write_if_changed(DEV_REQUIREMENTS_PATH, "\\n".join(lines), dry_run=dry_run)
+    return _write_if_changed(DEV_REQUIREMENTS_PATH, "\n".join(lines), dry_run=dry_run)
 
 
 def update_tox_dev_deps(
@@ -352,7 +352,7 @@ def update_tox_dev_deps(
     if not TOX_PATH.exists():
         return False
     content = TOX_PATH.read_text(encoding="utf-8")
-    sections = re.split(r"(?=^\\[)", content, flags=re.MULTILINE)
+    sections = re.split(r"(?=^\[)", content, flags=re.MULTILINE)
     rendered: list[str] = []
     for index, section in enumerate(sections):
         if not section.strip():
@@ -360,13 +360,13 @@ def update_tox_dev_deps(
             continue
         if section.startswith("[testenv]"):
             section = re.sub(
-                r"(?ms)^deps\\s*=.*?(?=^\\[|\\Z)",
-                "deps =\\n    -r requirements/runtime.txt\\n    -r requirements/dev.txt\\n",
+                r"(?ms)^deps\s*=.*?(?=^\[|\Z)",
+                "deps =\n    -r requirements/runtime.txt\n    -r requirements/dev.txt\n",
                 section,
                 count=1,
             )
         elif section.startswith("[testenv:"):
-            section = re.sub(r"(?ms)^deps\\s*=.*?(?=^[^\\s#].*?=|^\\[|\\Z)", "", section, count=1)
+            section = re.sub(r"(?ms)^deps\s*=.*?(?=^[^\s#].*?=|^\[|\Z)", "", section, count=1)
         rendered.append(section)
     return _write_if_changed(TOX_PATH, "".join(rendered), dry_run=dry_run)
 

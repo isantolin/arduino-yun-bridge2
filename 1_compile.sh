@@ -283,8 +283,12 @@ check_python_module "patch_ng"
 
 # --- PROTOCOL & DEPS SYNC ---
 PYTHON_BIN="${PYTHON_EXE:-python3}"
-echo "[INFO] Synchronizing runtime dependency manifests..."
-"$PYTHON_BIN" "$REPO_ROOT/tools/audit/sync_runtime_deps.py" || exit 1
+if [ "${MCUBRIDGE_DEPS_ALREADY_SYNCED:-0}" = "1" ]; then
+    echo "[INFO] Runtime dependencies and toolchain pins were synchronized by the workflow."
+else
+    echo "[INFO] Synchronizing runtime dependency manifests..."
+    "$PYTHON_BIN" "$REPO_ROOT/tools/audit/sync_runtime_deps.py" || exit 1
+fi
 
 # The complete runtime manifest is provisioned before this script starts.
 # Do not install Pigweed ad hoc or maintain a second package pin here.

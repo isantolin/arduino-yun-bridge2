@@ -12,7 +12,7 @@ registry.
 
 `pw_transfer` is also upstream. The repository pins
 `third_party/avr_pigweed_port` to commit
-`86d2780585cd075dbf449e0b0259548154f6fc96`, providing the decoupled cooperative
+`4a31530676019818d46e3d7dc434447bf37964a7`, providing the decoupled cooperative
 timer poller and stack watermark instrumentation consumed by resource reports.
 
 The cooperative polling adaptation is

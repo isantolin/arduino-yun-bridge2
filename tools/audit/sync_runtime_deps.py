@@ -27,6 +27,7 @@ MANIFEST_PATH = ROOT / "requirements" / "runtime.toml"
 REQUIREMENTS_PATH = ROOT / "requirements" / "runtime.txt"
 DEV_REQUIREMENTS_PATH = ROOT / "requirements" / "dev.txt"
 BOOTSTRAP_REQUIREMENTS_PATH = ROOT / "requirements" / "bootstrap.txt"
+SDK_BUILD_REQUIREMENTS_PATH = ROOT / "requirements" / "sdk-build.txt"
 PYPROJECT_PATH = ROOT / "pyproject.toml"
 MAKEFILE_PATH = ROOT / "mcubridge" / "Makefile"
 FEEDS_DIR = ROOT / "feeds"
@@ -100,6 +101,7 @@ class DevDepEntry(TypedDict):
     check_latest: bool
     openwrt: NotRequired[str]
     bootstrap: NotRequired[bool]
+    sdk_build: NotRequired[bool]
 
 
 @dataclass(slots=True, frozen=True)
@@ -171,6 +173,8 @@ def load_manifest() -> ManifestData:
             rationale=entry.get("rationale", "").strip(),
             check_latest=bool(entry.get("check_latest", True)),
             openwrt=entry.get("openwrt", "").strip(),
+            bootstrap=bool(entry.get("bootstrap", False)),
+            sdk_build=bool(entry.get("sdk_build", False)),
         )
         for entry in data.get("dev_dependency", [])
     ]
@@ -359,6 +363,22 @@ def write_bootstrap_requirements(dev_deps: Sequence[DevDepEntry], *, dry_run: bo
         "",
     ]
     return _write_if_changed(BOOTSTRAP_REQUIREMENTS_PATH, "\\n".join(lines), dry_run=dry_run)
+
+
+
+def write_sdk_build_requirements(dev_deps: Sequence[DevDepEntry], *, dry_run: bool = False) -> bool:
+    """Render pinned packages injected into the OpenWrt SDK host Python."""
+    specs = {
+        dep["pip"]
+        for dep in dev_deps
+        if dep.get("pip") and dep.get("sdk_build", False)
+    }
+    lines = [
+        "# Generated from requirements/runtime.toml; do not edit.",
+        *sorted(specs, key=str.lower),
+        "",
+    ]
+    return _write_if_changed(SDK_BUILD_REQUIREMENTS_PATH, "\\n".join(lines), dry_run=dry_run)
 
 
 def update_tox_dev_deps(
@@ -1058,6 +1078,7 @@ def main(
         (write_requirements(deps, dry_run=no_write), REQUIREMENTS_PATH),
         (write_dev_requirements(dev_deps, deps, dry_run=no_write), DEV_REQUIREMENTS_PATH),
         (write_bootstrap_requirements(dev_deps, dry_run=no_write), BOOTSTRAP_REQUIREMENTS_PATH),
+        (write_sdk_build_requirements(dev_deps, dry_run=no_write), SDK_BUILD_REQUIREMENTS_PATH),
         (update_makefile(deps, dry_run=no_write), MAKEFILE_PATH),
         (update_pyproject(deps, dry_run=no_write), PYPROJECT_PATH),
         (

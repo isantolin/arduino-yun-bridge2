@@ -56,3 +56,10 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
 )
+
+
+filegroup(
+    name = "samd21_zero_linker_script",
+    srcs = ["variants/arduino_zero/linker_scripts/gcc/flash_with_bootloader.ld"],
+    visibility = ["//visibility:public"],
+)

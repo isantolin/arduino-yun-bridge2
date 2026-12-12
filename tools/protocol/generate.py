@@ -58,18 +58,20 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
         "//tools/protocol:config_schema_nanopb",
         "//tools/protocol:mcu_wire_nanopb",
         "//tools/protocol:mcu_wire_nanopb_rpc",
-        "//tools/protocol:protocol_nanopb_compile_probe",
         "//tools/protocol:protocol_py_proto",
     )
-    subprocess.run(["bazel", "build", "--remote_download_outputs=all", *labels], check=True, cwd=repo_root)
+    subprocess.run(
+        ["bazel", "build", "--remote_download_outputs=toplevel", *labels],
+        check=True,
+        cwd=repo_root,
+    )
 
-    aquery = subprocess.run(
+    query = subprocess.run(
         [
             "bazel",
-            "aquery",
-            "--output=text",
-            "--include_aspects",
-            "deps(//tools/protocol:protocol_nanopb_compile_probe)",
+            "cquery",
+            "--output=files",
+            "deps(//tools/protocol:mcu_wire_nanopb_rpc)",
         ],
         check=True,
         capture_output=True,
@@ -93,11 +95,18 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
             cwd=repo_root,
         ).stdout.strip()
     )
-    generated_cpp = {
-        path.name: bazel_bin.joinpath(*path.parts[3:])
-        for path in map(Path, re.findall(r"bazel-out/[^\s,\]]+", aquery.stdout))
-        if path.name in nanopb_names
-    }
+    generated_cpp: dict[str, Path] = {}
+    for raw_path in query.stdout.splitlines():
+        path = Path(raw_path.strip())
+        if path.name not in nanopb_names:
+            continue
+        if path.is_absolute():
+            source = path
+        elif path.parts[:1] == ("bazel-out",) and len(path.parts) > 3:
+            source = bazel_bin.joinpath(*path.parts[3:])
+        else:
+            continue
+        generated_cpp[path.name] = source
     generated_python = {
         name: bazel_bin / "tools" / "protocol" / "py_proto" / name
         for name in (

@@ -1,5 +1,0 @@
-# Minimal tools needed to parse and validate the runtime dependency manifest.
-packaging==26.4
-typer==0.29.3
-tenacity==9.2.1
-httpx==0.29.0

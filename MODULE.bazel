@@ -292,3 +292,19 @@ filegroup(
         "https://github.com/renode/renode/releases/download/v1.17.1/renode-1.17.1.linux-portable.tar.gz",
     ],
 )
+
+# Hermetic Espressif QEMU Xtensa fork (with -M esp32s3 support) for Linux x86_64.
+http_archive(
+    name = "espressif_qemu_linux_amd64",
+    build_file_content = """
+package(default_visibility = ["//visibility:public"])
+filegroup(
+    name = "qemu_bundle",
+    srcs = glob(["**"]),
+)
+""",
+    sha256 = "fbc3bffa9fa71192847969a627a584aabe2e86d85bed4902a096ff06c2b8a815",
+    urls = [
+        "https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20261109/qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz",
+    ],
+)

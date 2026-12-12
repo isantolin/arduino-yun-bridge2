@@ -334,6 +334,8 @@ name = "setuptools"
 pip = "setuptools==84.2.1"
 rationale = "Core packaging and distribution utilities for Python environments"
 
+sdk_build = true
+
 [[dev_dependency]]
 name = "packaging"
 openwrt = "python3-packaging"
@@ -382,30 +384,42 @@ name = "pdm-backend"
 pip = "pdm-backend==2.5.0"
 rationale = "Pinned PEP 517 backend used by OpenWrt Python package builds"
 
+sdk_build = true
+
 [[dev_dependency]]
 name = "hatchling"
 pip = "hatchling==1.33.0"
 rationale = "Pinned PEP 517 backend used by OpenWrt Python package builds"
+
+sdk_build = true
 
 [[dev_dependency]]
 name = "maturin"
 pip = "maturin==1.16.0"
 rationale = "Pinned Rust extension package builder used by OpenWrt feed builds"
 
+sdk_build = true
+
 [[dev_dependency]]
 name = "setuptools-rust"
 pip = "setuptools-rust==1.14.0"
 rationale = "Pinned setuptools integration for Rust-backed OpenWrt Python packages"
+
+sdk_build = true
 
 [[dev_dependency]]
 name = "build"
 pip = "build==1.6.1"
 rationale = "PEP 517 frontend for building source and wheel distributions"
 
+sdk_build = true
+
 [[dev_dependency]]
 name = "installer"
 pip = "installer==1.1.0"
 rationale = "Pinned wheel installation utility used by OpenWrt package build tooling"
+
+sdk_build = true
 
 [[dev_dependency]]
 name = "patch-ng"
@@ -423,10 +437,54 @@ pip = "wheel==0.48.0"
 rationale = "Pinned wheel build utility for Python package distribution"
 
 
+sdk_build = true
+
 [[dev_dependency]]
 name = "esptool"
 pip = "esptool==5.7.0"
 rationale = "Pinned Espressif serial flashing and firmware provisioning utility used by ESP32 CI"
+
+
+[[dev_dependency]]
+name = "Cython"
+pip = "cython==3.3.2"
+sdk_build = true
+rationale = "Pinned SDK host-Python build dependency required by OpenWrt package backends"
+
+
+[[dev_dependency]]
+name = "hatch-vcs"
+pip = "hatch-vcs==0.5.0"
+sdk_build = true
+rationale = "Pinned SDK host-Python build dependency required by OpenWrt package backends"
+
+
+[[dev_dependency]]
+name = "hatch-fancy-pypi-readme"
+pip = "hatch-fancy-pypi-readme==25.1.0"
+sdk_build = true
+rationale = "Pinned SDK host-Python build dependency required by OpenWrt package backends"
+
+
+[[dev_dependency]]
+name = "setuptools-scm"
+pip = "setuptools-scm==10.3.4"
+sdk_build = true
+rationale = "Pinned SDK host-Python build dependency required by OpenWrt package backends"
+
+
+[[dev_dependency]]
+name = "vcs-versioning"
+pip = "vcs-versioning==2.6.0"
+sdk_build = true
+rationale = "Pinned SDK host-Python build dependency required by OpenWrt package backends"
+
+
+[[dev_dependency]]
+name = "cffi"
+pip = "cffi==2.1.1"
+sdk_build = true
+rationale = "Pinned SDK host-Python build dependency required by OpenWrt package backends"
 
 [toolchain.renode]
 version = "1.17.1"

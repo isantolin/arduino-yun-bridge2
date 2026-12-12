@@ -52,10 +52,18 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+      - name: Restore canonical Bzlmod lockfile cache
+        id: bzlmod-lockfile-cache
+        uses: actions/cache@v6
+        with:
+          path: MODULE.bazel.lock
+          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
+          if [[ "${{ steps.bzlmod-lockfile-cache.outputs.cache-hit }}" != "true" ]]; then
+            bazel mod deps --lockfile_mode=update
+          fi
+          bazel mod deps --lockfile_mode=error
           mkdir -p build
           bazel mod graph --output=json > build/bzlmod-graph.json
           python tools/audit/sync_runtime_deps.py --check --check-latest --strict-external --bzlmod-graph build/bzlmod-graph.json
@@ -187,10 +195,15 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+      - name: Restore canonical Bzlmod lockfile cache
+        id: bzlmod-lockfile-cache
+        uses: actions/cache@v6
+        with:
+          path: MODULE.bazel.lock
+          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
+          bazel mod deps --lockfile_mode=error
       - name: Download canonical generated protocol sources
         uses: actions/download-artifact@v8
         with:
@@ -294,10 +307,15 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+      - name: Restore canonical Bzlmod lockfile cache
+        id: bzlmod-lockfile-cache
+        uses: actions/cache@v6
+        with:
+          path: MODULE.bazel.lock
+          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
+          bazel mod deps --lockfile_mode=error
       - name: Compile and link Bridge firmware with the canonical port-owned toolchain
         run: >-
           bazel build --verbose_failures --config=esp32s3_target
@@ -363,10 +381,15 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+      - name: Restore canonical Bzlmod lockfile cache
+        id: bzlmod-lockfile-cache
+        uses: actions/cache@v6
+        with:
+          path: MODULE.bazel.lock
+          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
+          bazel mod deps --lockfile_mode=error
       - uses: ./.github/actions/setup-arduino-cache
         with:
           cache-scope: avr
@@ -475,10 +498,15 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+      - name: Restore canonical Bzlmod lockfile cache
+        id: bzlmod-lockfile-cache
+        uses: actions/cache@v6
+        with:
+          path: MODULE.bazel.lock
+          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
+          bazel mod deps --lockfile_mode=error
       - name: Compile upstream Pigweed portable APIs for ARMv6-M
         run: |
           set -euo pipefail
@@ -511,10 +539,15 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+      - name: Restore canonical Bzlmod lockfile cache
+        id: bzlmod-lockfile-cache
+        uses: actions/cache@v6
+        with:
+          path: MODULE.bazel.lock
+          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
+          bazel mod deps --lockfile_mode=error
       - uses: ./.github/actions/setup-ccache
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
@@ -579,10 +612,15 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+      - name: Restore canonical Bzlmod lockfile cache
+        id: bzlmod-lockfile-cache
+        uses: actions/cache@v6
+        with:
+          path: MODULE.bazel.lock
+          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
+          bazel mod deps --lockfile_mode=error
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:
@@ -770,6 +808,12 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+      - name: Restore canonical Bzlmod lockfile cache
+        id: bzlmod-lockfile-cache
+        uses: actions/cache@v6
+        with:
+          path: MODULE.bazel.lock
+          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
       - uses: ./.github/actions/setup-ccache
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
@@ -1018,6 +1062,12 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+      - name: Restore canonical Bzlmod lockfile cache
+        id: bzlmod-lockfile-cache
+        uses: actions/cache@v6
+        with:
+          path: MODULE.bazel.lock
+          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
       - uses: ./.github/actions/setup-ccache
       - uses: ./.github/actions/setup-arduino-cache
         with:
@@ -1098,10 +1148,15 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+      - name: Restore canonical Bzlmod lockfile cache
+        id: bzlmod-lockfile-cache
+        uses: actions/cache@v6
+        with:
+          path: MODULE.bazel.lock
+          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
-          CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=error
+          bazel mod deps --lockfile_mode=error
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
         with:

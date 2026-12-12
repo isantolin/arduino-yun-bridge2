@@ -60,12 +60,14 @@ TEST(Integrated, TransferClientReadStartsAndCancelsOnSharedThread) {
   // stream has no remote peer, so each read is cancelled after its request is
   // polled. Repeating the lifecycle verifies client reuse after cancellation.
   const auto start_and_cancel_read = [](pw::stream::MemoryWriter& output) {
-    bool completion_called = false;
-    pw::Status completion_status = pw::Status::Internal();
+    struct CompletionState {
+      bool called = false;
+      pw::Status status = pw::Status::Internal();
+    } completion;
     auto transfer = Bridge.transferClient().Read(
-        1U, output, [&completion_called, &completion_status](pw::Status status) {
-          completion_status = status;
-          completion_called = true;
+        1U, output, [&completion](pw::Status status) {
+          completion.status = status;
+          completion.called = true;
         });
     EXPECT_TRUE(transfer.ok());
     if (!transfer.ok()) return false;
@@ -73,13 +75,13 @@ TEST(Integrated, TransferClientReadStartsAndCancelsOnSharedThread) {
     Bridge.process();
     EXPECT_GT(g_test_stream.tx_buf.len, 0U);
     transfer.value().Cancel();
-    for (size_t poll = 0; poll < 4U && !completion_called; ++poll) {
+    for (size_t poll = 0; poll < 4U && !completion.called; ++poll) {
       Bridge.process();
     }
-    EXPECT_TRUE(completion_called);
-    EXPECT_EQ(completion_status, pw::Status::Cancelled());
-    return completion_called &&
-           completion_status == pw::Status::Cancelled();
+    EXPECT_TRUE(completion.called);
+    EXPECT_EQ(completion.status, pw::Status::Cancelled());
+    return completion.called &&
+           completion.status == pw::Status::Cancelled();
   };
 
   std::array<pw::ByteSpan::element_type, 32> first_output_bytes{};

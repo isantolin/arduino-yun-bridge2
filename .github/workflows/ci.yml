@@ -636,9 +636,6 @@ jobs:
         with:
           install-buf: "false"
           cache-suffix: emulation-build
-      - uses: ./.github/actions/setup-arduino-cache
-        with:
-          cache-scope: avr
       - name: Set up Arduino CLI and AVR core
         uses: ./.github/actions/setup-arduino-environment
         with:

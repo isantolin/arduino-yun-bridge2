@@ -47,6 +47,7 @@ jobs:
           test -s requirements/dev.txt
           test -s requirements/bootstrap.txt
           test -s requirements/sdk-build.txt
+          test -s requirements/openwrt.txt
       - name: Upload runtime dependency lockfile
         uses: actions/upload-artifact@v7
         with:
@@ -56,6 +57,7 @@ jobs:
             requirements/dev.txt
             requirements/bootstrap.txt
             requirements/sdk-build.txt
+            requirements/openwrt.txt
           if-no-files-found: error
           retention-days: 1
       - uses: bazel-contrib/setup-bazel@0.19.2

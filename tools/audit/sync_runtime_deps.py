@@ -1019,9 +1019,7 @@ def update_feeds(
             )
 
         version_changed = new_content != content
-        if "PKG_HASH:=" in content and (
-            verify_hashes or version_changed or bool(re.search(r"PKG_HASH:=\s*$", content, re.MULTILINE))
-        ):
+        if "PKG_HASH:=" in content and verify_hashes:
             new_hash = fetch_pypi_sdist_hash(pip_name, version)
             if new_hash:
                 new_content = re.sub(r"PKG_HASH:=[^\n]+", f"PKG_HASH:={new_hash}", new_content)

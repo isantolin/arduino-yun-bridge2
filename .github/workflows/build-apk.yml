@@ -110,16 +110,11 @@ jobs:
         run: |
           python3 tools/audit/render_requirements.py
           python3 -m pip install -r requirements/runtime.txt -r requirements/dev.txt
-          python3 tools/audit/sync_runtime_deps.py
       - name: Install Host Dependencies
         run: bash tools/ci/install_ci_apt_group.sh openwrt-build
 
       - name: Set up pinned Buf CLI
         uses: ./.github/actions/setup-buf
-
-      - name: Generate runtime dependency lockfiles
-        run: |
-          python3 tools/audit/sync_runtime_deps.py
 
       - name: Pre-download Python feed dependencies to bypass PyPI mirror issues
         run: |

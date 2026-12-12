@@ -14,8 +14,6 @@ MANIFEST = ROOT / "requirements" / "runtime.toml"
 
 _GROUPS = {
     "apt": ("system_dependency", "apt", "groups"),
-    "arduino-core": ("arduino_core", "package", "name"),
-    "arduino-library": ("arduino_library", "package", "name"),
 }
 
 
@@ -33,15 +31,9 @@ def get_group_values(data: dict[str, Any], kind: str, group: str) -> list[str]:
         if not isinstance(raw_entry, dict):
             continue
         entry = cast(dict[str, Any], raw_entry)
-        if kind == "apt":
-            raw_groups = entry.get(group_key, [])
-            matches = isinstance(raw_groups, list) and group in cast(list[object], raw_groups)
-            value = str(entry.get(value_key, "")).strip()
-        else:
-            matches = entry.get(group_key) == group
-            package = str(entry.get(value_key, "")).strip()
-            version = str(entry.get("version", "")).strip()
-            value = f"{package}@{version}" if package and version else ""
+        raw_groups = entry.get(group_key, [])
+        matches = isinstance(raw_groups, list) and group in cast(list[object], raw_groups)
+        value = str(entry.get(value_key, "")).strip()
         if matches and value:
             values.add(value)
     return sorted(values)

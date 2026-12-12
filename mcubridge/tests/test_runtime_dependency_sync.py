@@ -472,17 +472,10 @@ def test_check_external_versions_reports_native_mechanism_updates(tmp_path: Path
         '[toolchain.renode]\nversion = "1.17.0+20261025git04cafbb29"\n',
         encoding="utf-8",
     )
-    (tmp_path / "tools" / "ci").mkdir(parents=True)
-    (tmp_path / "tools" / "ci" / "install_arduino_cli.sh").write_text('VERSION="1.5.1"\n', encoding="utf-8")
-    (tmp_path / "tools" / "ci" / "install_espressif_core.sh").write_text(
-        'ESP32_CORE_VERSION="${ESP32_CORE_VERSION:-4.0.0}"\n', encoding="utf-8"
-    )
     (tmp_path / "MODULE.bazel").write_text('bazel_dep(name = "rules_cc", version = "0.1.1")\n', encoding="utf-8")
 
     latest_map = {
         "renode/renode": "v1.17.1",
-        "arduino/arduino-cli": "v1.6.0",
-        "espressif/arduino-esp32": "4.0.1",
         "bazelbuild/rules_cc": "0.2.29",
     }
 
@@ -496,8 +489,6 @@ def test_check_external_versions_reports_native_mechanism_updates(tmp_path: Path
     )
     labels = {item[0] for item in outdated}
     assert "toolchain.renode (runtime.toml)" in labels
-    assert "arduino-cli (install_arduino_cli.sh)" in labels
-    assert "esp32:esp32 (install_espressif_core.sh)" in labels
     assert "rules_cc (MODULE.bazel)" in labels
 
 
@@ -824,8 +815,6 @@ def test_toolchain_versions_are_synchronized_from_runtime_manifest(
         '[toolchain.bazel]\nversion = "9.4.0"\n'
         '[toolchain.bazelisk]\nversion = "1.32.0"\n'
         '[toolchain.buf]\nversion = "1.76.0"\n'
-        '[toolchain.arduino_cli]\nversion = "1.7.0"\nsha256 = "arduino-hash"\n'
-        '[toolchain.esp32_core]\nversion = "4.1.0"\n'
         '[toolchain.bloaty]\ntag = "version:2@new-tag"\nsha256 = "bloaty-hash"\n',
         encoding="utf-8",
     )
@@ -833,8 +822,6 @@ def test_toolchain_versions_are_synchronized_from_runtime_manifest(
         ".bazelversion": "9.3.3\n",
         ".github/workflows/ci.yml": "steps:\n          bazelisk-version: 1.31.0\n",
         ".github/actions/setup-buf/action.yml": 'inputs:\n  version:\n    default: "1.75.0"\n',
-        "tools/ci/install_arduino_cli.sh": 'readonly VERSION="1.6.0"\nreadonly SHA256="old"\n',
-        "tools/ci/install_espressif_core.sh": 'ESP32_CORE_VERSION="${ESP32_CORE_VERSION:-4.0.0}"\n',
         "tools/ci/install_bloaty.sh": 'readonly BLOATY_TAG="old"\nreadonly SHA256="old"\n',
     }
     for relative, content in files.items():
@@ -846,12 +833,6 @@ def test_toolchain_versions_are_synchronized_from_runtime_manifest(
     assert (tmp_path / ".bazelversion").read_text(encoding="utf-8") == "9.4.0\n"
     assert "bazelisk-version: 1.32.0" in (tmp_path / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     assert 'default: "1.76.0"' in (tmp_path / ".github/actions/setup-buf/action.yml").read_text(encoding="utf-8")
-    arduino = (tmp_path / "tools/ci/install_arduino_cli.sh").read_text(encoding="utf-8")
-    assert 'readonly VERSION="1.7.0"' in arduino
-    assert 'readonly SHA256="arduino-hash"' in arduino
-    assert 'ESP32_CORE_VERSION="${ESP32_CORE_VERSION:-4.1.0}"' in (
-        tmp_path / "tools/ci/install_espressif_core.sh"
-    ).read_text(encoding="utf-8")
     bloaty = (tmp_path / "tools/ci/install_bloaty.sh").read_text(encoding="utf-8")
     assert 'readonly BLOATY_TAG="version:2@new-tag"' in bloaty
     assert 'readonly SHA256="bloaty-hash"' in bloaty
@@ -876,5 +857,3 @@ def test_ci_apt_groups_are_derived_from_runtime_manifest() -> None:
     assert "build-essential" in print_manifest_group.get_group_values(manifest, "apt", "gateway-build")
     assert "unzip" in print_manifest_group.get_group_values(manifest, "apt", "publish")
     assert print_manifest_group.get_group_values(manifest, "apt", "tox") == ["libreadline-dev"]
-    assert print_manifest_group.get_group_values(manifest, "arduino-core", "avr") == ["arduino:avr@1.8.6"]
-    assert print_manifest_group.get_group_values(manifest, "arduino-library", "wifinina") == ["WiFiNINA@2.1.1"]

@@ -897,11 +897,6 @@ jobs:
           cache-suffix: renode
       - name: Install ARM host toolchain
         run: bash tools/ci/install_ci_apt_group.sh arm-toolchain
-      - name: Set up Arduino CLI and WiFiNINA library
-        uses: ./.github/actions/setup-arduino-environment
-        with:
-          cache-scope: samd
-          library-groups: wifinina
       - name: Install Renode
         uses: ./.github/actions/setup-renode
       - name: Download standalone Gateway binary
@@ -1070,13 +1065,6 @@ jobs:
           cache-suffix: fleet-mesh
       - name: Install emulation system packages
         run: bash tools/ci/install_ci_apt_group.sh fleet-mesh
-      - name: Set up Arduino AVR and ESP32 cores and libraries
-        uses: ./.github/actions/setup-arduino-environment
-        with:
-          cache-scope: all
-          core-groups: avr
-          install-espressif-core: "true"
-          library-groups: wifinina
       - name: Set up centralized runtime and development dependencies
         uses: ./.github/actions/setup-runtime-dependencies
       - name: Install Renode

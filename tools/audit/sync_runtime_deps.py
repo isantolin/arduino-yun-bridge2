@@ -860,18 +860,6 @@ def check_external_versions(
 
     script_checks: tuple[tuple[str, Path, str, str], ...] = (
         (
-            "arduino-cli (install_arduino_cli.sh)",
-            root / "tools" / "ci" / "install_arduino_cli.sh",
-            r'^(?:readonly\s+)?VERSION="([^"]+)"',
-            "arduino/arduino-cli",
-        ),
-        (
-            "esp32:esp32 (install_espressif_core.sh)",
-            root / "tools" / "ci" / "install_espressif_core.sh",
-            r'^ESP32_CORE_VERSION="\$\{ESP32_CORE_VERSION:-([^}]+)\}"',
-            "espressif/arduino-esp32",
-        ),
-        (
             "Bazel CLI (.bazelversion)",
             root / ".bazelversion",
             r"^([0-9][0-9.]+)$",

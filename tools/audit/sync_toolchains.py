@@ -24,26 +24,12 @@ def update_toolchain_files(root: Path, manifest_path: Path, *, dry_run: bool = F
             raise ValueError(f"Missing [toolchain.{section}].{key}")
         return value
 
-    esp32_line = 'ESP32_CORE_VERSION="$' + "{ESP32_CORE_VERSION:-" + get("esp32_core", "version") + "}" + '"'
     targets: list[tuple[Path, str | None, dict[str, str]]] = [
         (root / ".bazelversion", get("bazel", "version") + "\n", {}),
         (
             root / ".github/actions/setup-buf/action.yml",
             None,
             {"    default: ": '    default: "' + get("buf", "version") + '"'},
-        ),
-        (
-            root / "tools/ci/install_arduino_cli.sh",
-            None,
-            {
-                "readonly VERSION=": ('readonly VERSION="' + get("arduino_cli", "version") + '"'),
-                "readonly SHA256=": ('readonly SHA256="' + get("arduino_cli", "sha256") + '"'),
-            },
-        ),
-        (
-            root / "tools/ci/install_espressif_core.sh",
-            None,
-            {"ESP32_CORE_VERSION=": esp32_line},
         ),
         (
             root / "tools/ci/install_bloaty.sh",

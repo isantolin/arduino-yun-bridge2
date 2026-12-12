@@ -109,7 +109,7 @@ jobs:
         run: |
           bash tools/ci/apt_update_with_fallback.sh build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
             gettext git libncurses-dev libssl-dev rsync unzip zlib1g-dev file wget zstd protobuf-compiler rpm
-          python3 -m pip install jinja2 pdm-backend hatchling "protobuf==5.28.3" "pigweed==0.0.24" maturin setuptools-rust black packaging typer tenacity "wheel>=0.46.3" "setuptools>=84.0.0" build installer patch-ng mypy-protobuf httpx
+          python3 -m pip install -r requirements/ci-openwrt-build.txt
 
       - name: Set up pinned Buf CLI
         uses: ./.github/actions/setup-buf

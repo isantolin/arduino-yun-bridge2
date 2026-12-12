@@ -339,7 +339,7 @@ def write_dev_requirements(
     specs = {
         dep["pip"]
         for dep in dev_deps
-        if dep.get("pip")
+        if dep.get("pip") and not dep.get("bootstrap", False)
     }
     specs.update(
         dep["pip"]

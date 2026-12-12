@@ -855,7 +855,7 @@ def check_external_versions(
         (
             "arduino-cli (install_arduino_cli.sh)",
             root / "tools" / "ci" / "install_arduino_cli.sh",
-            r'^VERSION="([^"]+)"',
+            r'^readonly VERSION="([^"]+)"',
             "arduino/arduino-cli",
         ),
         (

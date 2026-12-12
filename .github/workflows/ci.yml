@@ -53,6 +53,11 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
           CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
@@ -188,6 +193,11 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
           CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
@@ -295,6 +305,11 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
           CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
@@ -364,6 +379,11 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
           CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
@@ -476,6 +496,11 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
           CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
@@ -516,6 +541,11 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
           CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
@@ -584,6 +614,11 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
           CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update
@@ -771,6 +806,11 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
       - uses: ./.github/actions/setup-ccache
       - name: Download runtime dependency lockfile
         uses: actions/download-artifact@v8
@@ -1019,6 +1059,11 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
       - uses: ./.github/actions/setup-ccache
       - uses: ./.github/actions/setup-arduino-cache
         with:
@@ -1099,6 +1144,11 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          external-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
       - name: Resolve and verify the pinned Bzlmod graph
         run: |
           CARGO_BAZEL_REPIN=1 bazel mod deps --lockfile_mode=update

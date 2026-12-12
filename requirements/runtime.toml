@@ -668,6 +668,11 @@ name = "ccache"
 apt = "ccache"
 groups = ["ccache"]
 
+[[system_dependency]]
+name = "libreadline-dev"
+apt = "libreadline-dev"
+groups = ["tox"]
+
 [toolchain.bazel]
 version = "9.3.3"
 

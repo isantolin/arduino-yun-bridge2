@@ -37,8 +37,6 @@ jobs:
 
       - name: Set up pinned protoc
         uses: ./.github/actions/setup-protoc
-        with:
-          version: "28.3"
 
       - name: Render and install centralized Python dependencies
         run: |

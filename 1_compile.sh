@@ -289,6 +289,7 @@ else
     echo "[INFO] Synchronizing runtime dependency manifests..."
     "$PYTHON_BIN" "$REPO_ROOT/tools/audit/sync_runtime_deps.py" || exit 1
 fi
+"$PYTHON_BIN" "$REPO_ROOT/tools/audit/render_requirements.py" --check || exit 1
 
 # The complete runtime manifest is provisioned before this script starts.
 # Do not install Pigweed ad hoc or maintain a second package pin here.

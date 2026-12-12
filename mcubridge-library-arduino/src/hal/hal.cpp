@@ -1,6 +1,5 @@
 #include "hal_internal.h"
 
-#include <pw_digital_io_avr/digital_io.h>
 #include <pw_bytes/endian.h>
 
 #include <array>
@@ -38,17 +37,13 @@ namespace {
 bool configureSafetyPin(uint8_t pin, SafetyPinState state) {
   if (state == SafetyPinState::SAFE_PIN_LOW ||
       state == SafetyPinState::SAFE_PIN_HIGH) {
-    pw::digital_io::ArduinoDigitalOut output(
-        pin, state == SafetyPinState::SAFE_PIN_HIGH
-                 ? pw::digital_io::State::kActive
-                 : pw::digital_io::State::kInactive);
-    return output.Enable().ok();
+    return platform::configureDigitalPin(
+        pin, true, state == SafetyPinState::SAFE_PIN_HIGH, false);
   }
   if (state == SafetyPinState::SAFE_PIN_INPUT ||
       state == SafetyPinState::SAFE_PIN_INPUT_PULLUP) {
-    pw::digital_io::ArduinoDigitalIn input(
-        pin, state == SafetyPinState::SAFE_PIN_INPUT_PULLUP);
-    return input.Enable().ok();
+    return platform::configureDigitalPin(
+        pin, false, false, state == SafetyPinState::SAFE_PIN_INPUT_PULLUP);
   }
   return false;
 }

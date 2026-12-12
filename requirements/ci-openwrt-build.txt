@@ -2,7 +2,6 @@
 -r ci-build-common.txt
 pdm-backend
 hatchling
-nanopb==0.4.9.1
 maturin
 setuptools-rust
 build

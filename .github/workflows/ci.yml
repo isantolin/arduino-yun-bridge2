@@ -68,12 +68,21 @@ jobs:
           repository-cache: true
           external-cache: true
           cache-save: ${{ github.event_name != 'pull_request' }}
-      - name: Resolve and verify the pinned Bzlmod graph
+      - name: Verify the pinned Bzlmod lockfile
+        run: bazel mod deps --lockfile_mode=error
+      - name: Restore resolved Bzlmod graph cache
+        id: bzlmod-graph-cache
+        uses: actions/cache@v6
+        with:
+          path: build/bzlmod-graph.json
+          key: bzlmod-graph-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/avr_pigweed_port/MODULE.bazel', 'tools/audit/sync_runtime_deps.py', 'requirements/runtime.toml') }}
+      - name: Generate resolved Bzlmod graph on cache miss
+        if: steps.bzlmod-graph-cache.outputs.cache-hit != 'true'
         run: |
-          bazel mod deps --lockfile_mode=error
           mkdir -p build
           bazel mod graph --output=json > build/bzlmod-graph.json
-          python tools/audit/sync_runtime_deps.py --check --check-latest --strict-external --bzlmod-graph build/bzlmod-graph.json
+      - name: Audit resolved Bzlmod graph
+        run: python tools/audit/sync_runtime_deps.py --check --check-latest --strict-external --bzlmod-graph build/bzlmod-graph.json
       - uses: ./.github/actions/setup-buf
       - uses: ./.github/actions/setup-python-tox
         with:

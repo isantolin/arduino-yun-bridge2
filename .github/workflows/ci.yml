@@ -107,7 +107,9 @@ jobs:
         run: |
           set -euo pipefail
           bazel build @arduino_avr_core//:core_metadata_files
-          avr_boards="$(bazel cquery --output=files @arduino_avr_core//:core_metadata_files | grep '/boards\.txt$' | head -n 1)"
+          avr_boards_rel="$(bazel cquery --output=files @arduino_avr_core//:core_metadata_files | grep '/boards\.txt$' | head -n 1)"
+          avr_boards="$(bazel info execution_root)/${avr_boards_rel}"
+          [ -f "$avr_boards" ] || avr_boards="$(bazel info output_base)/${avr_boards_rel}"
           .tox/protocol/bin/python tools/arduino_core_metadata.py \
             --host-test \
             --core-root "$(dirname "$avr_boards")" \
@@ -303,7 +305,9 @@ jobs:
         run: |
           set -euo pipefail
           bazel build @bloaty_linux_amd64//:bin/bloaty
-          bloaty_bin="$(bazel cquery --output=files @bloaty_linux_amd64//:bin/bloaty | head -n 1)"
+          bloaty_rel="$(bazel cquery --output=files @bloaty_linux_amd64//:bin/bloaty | head -n 1)"
+          bloaty_bin="$(bazel info execution_root)/${bloaty_rel}"
+          [ -f "$bloaty_bin" ] || bloaty_bin="$(bazel info output_base)/${bloaty_rel}"
           mkdir -p arduino-logs/bazel/bin
           cp "$bloaty_bin" arduino-logs/bazel/bin/bloaty
           chmod 0755 arduino-logs/bazel/bin/bloaty
@@ -659,7 +663,9 @@ jobs:
           set -euo pipefail
           mkdir -p build/emulation-artifacts
           bazel build @arduino_avr_core//:core_metadata_files
-          avr_boards="$(bazel cquery --output=files @arduino_avr_core//:core_metadata_files | grep '/boards\.txt$' | head -n 1)"
+          avr_boards_rel="$(bazel cquery --output=files @arduino_avr_core//:core_metadata_files | grep '/boards\.txt$' | head -n 1)"
+          avr_boards="$(bazel info execution_root)/${avr_boards_rel}"
+          [ -f "$avr_boards" ] || avr_boards="$(bazel info output_base)/${avr_boards_rel}"
           .tox/protocol/bin/python tools/arduino_core_metadata.py \
             --fqbn arduino:avr:mega \
             --core-root "$(dirname "$avr_boards")" \

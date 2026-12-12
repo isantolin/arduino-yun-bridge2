@@ -169,16 +169,9 @@ bazel-*
 /.toolchains/
 /qemu-logs/
 
-requirements/ci-manifest-tools.txt
 
-requirements/ci-build-common.txt
 
-requirements/ci-openwrt-build.txt
 
-requirements/ci-openwrt-verify.txt
 
-requirements/ci-publish.txt
 
-requirements/ci-coverage.txt
 
-requirements/ci-tools.txt

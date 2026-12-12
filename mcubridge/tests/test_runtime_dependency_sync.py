@@ -515,10 +515,10 @@ def test_check_bzlmod_versions_checks_root_and_submodule_modules(tmp_path: Path)
         encoding="utf-8",
     )
     latest_versions = {
-        "rules_python": "2.5.2",
-        "nanopb": "0.4.9.3",
+        "rules_python": "2.5.3",
+        "nanopb": "0.4.9.4",
         "protobuf": "37.0",
-        "rules_rust": "0.58.0",
+        "rules_rust": "0.59.0",
     }
 
     def fetch_latest(module_name: str) -> str | None:
@@ -570,9 +570,9 @@ def test_check_bzlmod_versions_checks_root_and_submodule_modules(tmp_path: Path)
     )
 
     assert outdated == [
-        ("rules_python (MODULE.bazel)", "2.5.2", "2.5.2"),
-        ("nanopb (third_party/avr_pigweed_port/MODULE.bazel)", "0.4.9.3", "0.4.9.3"),
-        ("rules_rust (bazel mod graph (resolved graph))", "0.58.0", "0.58.0"),
+        ("rules_python (MODULE.bazel)", "2.5.2", "2.5.3"),
+        ("nanopb (third_party/avr_pigweed_port/MODULE.bazel)", "0.4.9.3", "0.4.9.4"),
+        ("rules_rust (bazel mod graph (resolved graph))", "0.58.0", "0.59.0"),
     ]
 
 

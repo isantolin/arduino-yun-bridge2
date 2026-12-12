@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 from tools.audit import (
     print_apt_group,
     print_arduino_core_group,
+    print_arduino_library_group,
     render_requirements,
     sync_runtime_deps,
     sync_toolchains,
@@ -891,4 +892,7 @@ def test_ci_apt_groups_are_derived_from_runtime_manifest() -> None:
     assert print_apt_group.get_group_packages(manifest, "tox") == ["libreadline-dev"]
     assert print_arduino_core_group.get_group_cores(manifest, "avr") == [
         "arduino:avr@1.8.6"
+    ]
+    assert print_arduino_library_group.get_group_libraries(manifest, "wifinina") == [
+        "WiFiNINA@2.1.1"
     ]

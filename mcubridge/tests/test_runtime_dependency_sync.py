@@ -68,6 +68,36 @@ def test_load_manifest_reports_malformed_toml(tmp_path: Path, monkeypatch: pytes
         sync_runtime_deps.load_manifest()
 
 
+def test_load_manifest_rejects_duplicate_cpp_dependency_names(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manifest_path = tmp_path / "runtime.toml"
+    manifest_path.write_text(
+        """
+[[dependency]]
+name = "python3"
+openwrt = "python3"
+pip = ""
+
+[[cpp_dependency]]
+name = "flashstorage_samd"
+github = "cmaglie/FlashStorage"
+version = "1.0.0"
+
+[[cpp_dependency]]
+name = "flashstorage_samd"
+github = "cmaglie/FlashStorage"
+version = "1.0.0"
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sync_runtime_deps, "MANIFEST_PATH", manifest_path)
+
+    with pytest.raises(sync_runtime_deps.ManifestError, match="Duplicate C\+\+ dependency names"):
+        sync_runtime_deps.load_manifest()
+
+
 def test_cli_exposes_dry_run_option() -> None:
     result = CliRunner().invoke(sync_runtime_deps.cli, ["--help"])
 

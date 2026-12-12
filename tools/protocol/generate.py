@@ -69,7 +69,7 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
     query = subprocess.run(
         [
             "bazel",
-            "cquery",
+            "aquery",
             "--include_aspects",
             "--output=files",
             "deps(//tools/protocol:config_schema_nanopb) union deps(//tools/protocol:mcu_wire_nanopb_rpc)",
@@ -136,7 +136,7 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
         raise FileNotFoundError(
             "Bazel protocol generation did not produce required artifacts: "
             + ", ".join(missing)
-            + f"\nNanopb cquery outputs:\n{query.stdout}"
+            + f"\nNanopb aquery action outputs:\n{query.stdout}"
         )
 
     for name, source in generated.items():

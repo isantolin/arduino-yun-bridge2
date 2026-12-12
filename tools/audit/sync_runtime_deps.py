@@ -245,7 +245,7 @@ def sync_metadata(
 
 
 def write_requirements(deps: Sequence[DepEntry], *, dry_run: bool = False) -> bool:
-    lines = ["# Generated via tools/audit/sync_runtime_deps.py; do not edit.", *collect_pip_specs(deps)]
+    lines = ["# Generated from requirements/runtime.toml; do not edit.", *collect_pip_specs(deps)]
     return _write_if_changed(REQUIREMENTS_PATH, "\n".join(lines) + "\n", dry_run=dry_run)
 
 

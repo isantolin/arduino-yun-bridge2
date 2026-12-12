@@ -1,8 +1,5 @@
 #include "hal_internal.h"
 
-#include <pw_bytes/endian.h>
-
-#include <array>
 #include <cstddef>
 #include <string_view>
 
@@ -110,23 +107,6 @@ bool checkStackOverflow() {
 StackWatermark getStackWatermark() { return platform::getStackWatermark(); }
 
 namespace internal {
-bool fillCounterNonce(pw::span<const uint8_t> secret,
-                      uint64_t boot_epoch,
-                      uint64_t& handshake_counter,
-                      pw::span<uint8_t> out) {
-  if (out.size() != rpc::RPC_HANDSHAKE_NONCE_LENGTH) return false;
-  static_assert(rpc::RPC_HANDSHAKE_NONCE_LENGTH == sizeof(uint64_t) * 2U);
-
-  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> counter_block{};
-  const uint64_t counter = handshake_counter++;
-  pw::bytes::CopyInOrder(pw::endian::big, boot_epoch, counter_block.data());
-  pw::bytes::CopyInOrder(pw::endian::big, counter,
-                         counter_block.data() + sizeof(uint64_t));
-  return rpc::security::derive_mcu_nonce(
-      secret,
-      pw::span<const uint8_t>(counter_block.data(), counter_block.size()), out);
-}
-
 bool run_sram_scratch_probe(bool corrupt_primary, bool corrupt_complement) {
   constexpr std::size_t kScratchSize = 32U;
   volatile uint8_t scratch[kScratchSize];

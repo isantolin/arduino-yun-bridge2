@@ -65,6 +65,7 @@ jobs:
           mkdir -p build
           bazel mod graph --output=json > build/bzlmod-graph.json
           python tools/audit/sync_runtime_deps.py --check --check-latest --strict-external --bzlmod-graph build/bzlmod-graph.json
+      - uses: ./.github/actions/setup-buf
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "false"

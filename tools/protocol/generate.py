@@ -112,7 +112,7 @@ def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
         if not line.lstrip().startswith("Outputs:"):
             continue
         outputs = line.split(":", 1)[1]
-        for raw_path in re.findall(r"(?:bazel-out/|/)[^\\s,\\]\\[]+", outputs):
+        for raw_path in re.findall(r"(?:bazel-out/|/)[^\s,\]\[]+", outputs):
             path = Path(raw_path)
             if path.name not in nanopb_names:
                 continue

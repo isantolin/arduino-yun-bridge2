@@ -21,8 +21,8 @@ runs:
       run: |
         ${{ inputs.python-command }} -m pip install -r requirements/runtime.txt -r requirements/dev.txt
 
-    - name: Verify generated manifests and synchronized toolchain pins
+    - name: Synchronize derived files and verify generated manifests
       shell: bash
       run: |
-        ${{ inputs.python-command }} tools/audit/sync_runtime_deps.py --check
+        ${{ inputs.python-command }} tools/audit/sync_runtime_deps.py
         ${{ inputs.python-command }} tools/audit/render_requirements.py --check

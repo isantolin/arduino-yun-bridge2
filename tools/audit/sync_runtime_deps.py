@@ -171,9 +171,7 @@ def load_manifest() -> ManifestData:
         for entry in data.get("dev_dependency", [])
     ]
     cpp_names = [entry["name"] for entry in normalized_cpp]
-    duplicate_cpp_names = sorted(
-        name for name in set(cpp_names) if cpp_names.count(name) > 1
-    )
+    duplicate_cpp_names = sorted(name for name in set(cpp_names) if cpp_names.count(name) > 1)
     if duplicate_cpp_names:
         raise ManifestError(
             "Duplicate C++ dependency names: " + ", ".join(duplicate_cpp_names)

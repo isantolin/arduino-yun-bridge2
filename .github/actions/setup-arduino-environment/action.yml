@@ -1,0 +1,71 @@
+name: Setup Arduino Environment
+description: Install the pinned Arduino CLI, requested cores, and libraries.
+
+inputs:
+  cores:
+    description: Newline-separated Arduino core package IDs to install.
+    required: false
+    default: ""
+  libraries:
+    description: Newline-separated Arduino Library Manager names to install.
+    required: false
+    default: ""
+  install-espressif-core:
+    description: Install the pinned Espressif ESP32 core using the repository installer.
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Install and expose pinned Arduino CLI
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "$GITHUB_WORKSPACE/bin"
+        BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
+        echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
+        echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_ENV"
+        export PATH="$GITHUB_WORKSPACE/bin:$PATH"
+
+    - name: Update Arduino package indexes
+      if: inputs.cores != '' || inputs.install-espressif-core == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        if ! arduino-cli core update-index; then
+          mkdir -p "$HOME/.arduino15"
+          curl --fail --show-error --location --retry 5 --retry-all-errors \
+            https://downloads.arduino.cc/packages/package_index.tar.bz2 \
+            | tar -xjf - -C "$HOME/.arduino15"
+          arduino-cli core update-index
+        fi
+
+    - name: Install requested Arduino cores
+      if: inputs.cores != ''
+      shell: bash
+      env:
+        ARDUINO_CORES: ${{ inputs.cores }}
+      run: |
+        set -euo pipefail
+        while IFS= read -r core; do
+          [[ -z "$core" ]] && continue
+          arduino-cli core install "$core"
+        done <<< "$ARDUINO_CORES"
+
+    - name: Install pinned Espressif ESP32 core
+      if: inputs.install-espressif-core == 'true'
+      shell: bash
+      run: bash tools/ci/install_espressif_core.sh
+
+    - name: Install requested Arduino libraries
+      if: inputs.libraries != ''
+      shell: bash
+      env:
+        ARDUINO_LIBRARIES: ${{ inputs.libraries }}
+      run: |
+        set -euo pipefail
+        while IFS= read -r library; do
+          [[ -z "$library" ]] && continue
+          arduino-cli lib install "$library"
+        done <<< "$ARDUINO_LIBRARIES"

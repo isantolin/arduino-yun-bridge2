@@ -4,11 +4,9 @@
 
 #include <Arduino.h>
 #include <FlashStorage.h>
-#include <pw_bytes/endian.h>
 #include <sam.h>
 
 #include <algorithm>
-#include <array>
 
 #include "config/bridge_config.h"
 #include "hal/hal_internal.h"
@@ -106,11 +104,6 @@ uint64_t linkBootEpoch() {
 }
 
 bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
-  if (out.size() != rpc::RPC_HANDSHAKE_NONCE_LENGTH || secret.empty()) {
-    rpc::security::secure_zero(out);
-    return false;
-  }
-
   static bool epoch_loaded = false;
   static uint64_t epoch = 0U;
   static uint64_t handshakes = 0U;
@@ -118,22 +111,13 @@ bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
     epoch = linkBootEpoch();
     epoch_loaded = true;
   }
-  if (epoch == 0U || handshakes == UINT64_MAX) {
+  if (epoch == 0U) {
     rpc::security::secure_zero(out);
     return false;
   }
-
-  static_assert(rpc::RPC_HANDSHAKE_NONCE_LENGTH == sizeof(uint64_t) * 2U);
-  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> counter_block{};
-  pw::bytes::CopyInOrder(pw::endian::big, epoch, counter_block.data());
-  pw::bytes::CopyInOrder(pw::endian::big, handshakes,
-                         counter_block.data() + sizeof(uint64_t));
-  ++handshakes;
-  const bool ok = rpc::security::derive_mcu_nonce(
-      secret,
-      pw::span<const uint8_t>(counter_block.data(), counter_block.size()), out);
-  if (!ok) rpc::security::secure_zero(out);
-  return ok;
+  const uint64_t counter = handshakes++;
+  return rpc::security::derive_mcu_nonce_from_counters(secret, epoch, counter,
+                                                        out);
 }
 
 void fillBoardName(rpc_pb_Capabilities& caps) {

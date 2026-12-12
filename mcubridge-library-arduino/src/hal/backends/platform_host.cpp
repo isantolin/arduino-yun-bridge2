@@ -4,11 +4,9 @@
     !defined(ARDUINO_ARCH_SAMD)
 
 #include <BridgeFaultInjection.h>
-#include <pw_bytes/endian.h>
 #include <stdlib.h>
 
 #include <algorithm>
-#include <array>
 
 #include "hal/hal_internal.h"
 #include "protocol/rpc_protocol.h"
@@ -68,24 +66,16 @@ void initWatchdog() {}
 uint64_t linkBootEpoch() { return 0U; }
 
 bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
-  if (out.size() != rpc::RPC_HANDSHAKE_NONCE_LENGTH) return false;
-  // Host-only fault injection exercises the firmware's fail-closed handshake
-  // path without changing AVR or ESP32 nonce providers.
+  // Host-only fault injection exercises the fail-closed handshake path.
   if (bridge::test::fault::consume(
           bridge::test::fault::FaultPoint::BRIDGE_NONCE_READ_FAIL)) {
     rpc::security::secure_zero(out);
     return false;
   }
   static uint64_t handshakes = 0U;
-  static_assert(rpc::RPC_HANDSHAKE_NONCE_LENGTH == sizeof(uint64_t) * 2U);
-  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> counter_block{};
-  pw::bytes::CopyInOrder(pw::endian::big, uint64_t{0U}, counter_block.data());
-  pw::bytes::CopyInOrder(pw::endian::big, handshakes,
-                         counter_block.data() + sizeof(uint64_t));
-  ++handshakes;
-  return rpc::security::derive_mcu_nonce(
-      secret,
-      pw::span<const uint8_t>(counter_block.data(), counter_block.size()), out);
+  const uint64_t counter = handshakes++;
+  return rpc::security::derive_mcu_nonce_from_counters(secret, 0U, counter,
+                                                        out);
 }
 
 void fillBoardName(rpc_pb_Capabilities& caps) {

@@ -43,6 +43,12 @@ bool derive_mcu_nonce(pw::span<const uint8_t> secret,
                       pw::span<const uint8_t> counter_block,
                       pw::span<uint8_t> out_nonce);
 
+/** Build the canonical big-endian epoch/counter block and derive its nonce. */
+bool derive_mcu_nonce_from_counters(pw::span<const uint8_t> secret,
+                                    uint64_t boot_epoch,
+                                    uint64_t handshake_counter,
+                                    pw::span<uint8_t> out_nonce);
+
 /** Encrypt plaintext with ChaCha20-Poly1305. */
 bool aead_encrypt(pw::span<const uint8_t> key, pw::span<const uint8_t> nonce,
                   pw::span<const uint8_t> aad,

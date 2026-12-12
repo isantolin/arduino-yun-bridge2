@@ -236,6 +236,24 @@ TEST(ArduinoCryptoHarden, McuNonceKnownAnswerAndCounterUniqueness) {
   EXPECT_FALSE(std::equal(nonce_a.begin(), nonce_a.end(), nonce_b.begin()));
 }
 
+TEST(ArduinoCryptoHarden, McuNonceCounterEncodingAndOverflow) {
+  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH> nonce{};
+  EXPECT_TRUE(rpc::security::derive_mcu_nonce_from_counters(
+      kVectorSecret, 0U, 0U, nonce));
+  EXPECT_EQ(0, memcmp(kExpectedMcuNonceZeroCounter.data(), nonce.data(),
+                      nonce.size()));
+
+  nonce.fill(0xA5U);
+  EXPECT_FALSE(rpc::security::derive_mcu_nonce_from_counters(
+      kVectorSecret, 1U, UINT64_MAX, nonce));
+  for (uint8_t byte : nonce) EXPECT_EQ(0U, byte);
+
+  nonce.fill(0xA5U);
+  EXPECT_FALSE(rpc::security::derive_mcu_nonce_from_counters(
+      pw::span<const uint8_t>(), 1U, 0U, nonce));
+  for (uint8_t byte : nonce) EXPECT_EQ(0U, byte);
+}
+
 TEST(ArduinoCryptoHarden, CryptoPublicApiRejectsInvalidDimensions) {
   std::array<uint8_t, rpc::RPC_AEAD_KEY_SIZE> key{};
   std::array<uint8_t, rpc::RPC_AEAD_KEY_SIZE * 2U> session_keys{};

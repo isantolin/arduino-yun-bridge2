@@ -45,12 +45,14 @@ cc_library(
     ],
     deps = [
         "//tools/protocol:protocol_headers",
+        "//tools/protocol:protocol_cpp_headers_cc",
         "@arduino_samd_cmsis//:samd21_arduino_core_compile",
         "@flashstorage_samd//:flashstorage_samd",
         "@pigweed//pw_bytes",
+        "@pigweed//pw_chrono:system_clock",
+        "@pigweed//pw_function",
         "@pigweed//pw_span",
         "@pigweed//pw_status",
-        "@wolfssl",
     ],
     includes = ["src", "src/config", "src/protocol"],
     target_compatible_with = ["//platforms:samd21_mcu"],
@@ -207,6 +209,7 @@ cc_library(
     ],
     deps = [
         "//tools/protocol:protocol_headers",
+        "//tools/protocol:protocol_cpp_headers_cc",
         "@wolfssl",
         "@pigweed//pw_assert:assert",
         "@pigweed//pw_bytes",

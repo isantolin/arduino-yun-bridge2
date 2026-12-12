@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Synchronize pinned external CI toolchains from the central TOML manifest."""
+
+from __future__ import annotations
+
+import tomllib
+from pathlib import Path
+
+
+def update_toolchain_files(
+    root: Path, manifest_path: Path, *, dry_run: bool = False
+) -> bool:
+    """Write manifest-owned version pins and checksums into installer files."""
+    manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+    toolchains = manifest.get("toolchain", {})
+    if not isinstance(toolchains, dict):
+        raise ValueError("Manifest [toolchain] must be a table")
+
+    def get(section: str, key: str) -> str:
+        entry = toolchains.get(section, {})
+        value = entry.get(key) if isinstance(entry, dict) else None
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"Missing [toolchain.{section}].{key}")
+        return value
+
+    esp32_line = (
+        'ESP32_CORE_VERSION="$' + "{ESP32_CORE_VERSION:-"
+        + get("esp32_core", "version") + '}' + '"'
+    )
+    targets: list[tuple[Path, str | None, dict[str, str]]] = [
+        (root / ".bazelversion", get("bazel", "version") + "\n", {}),
+        (
+            root / ".github/actions/setup-buf/action.yml",
+            None,
+            {"    default: ": '    default: "' + get("buf", "version") + '"'},
+        ),
+        (
+            root / "tools/ci/install_arduino_cli.sh",
+            None,
+            {
+                "readonly VERSION=": 'readonly VERSION="' + get("arduino_cli", "version") + '"',
+                "readonly SHA256=": 'readonly SHA256="' + get("arduino_cli", "sha256") + '"',
+            },
+        ),
+        (
+            root / "tools/ci/install_espressif_core.sh",
+            None,
+            {"ESP32_CORE_VERSION=": esp32_line},
+        ),
+        (
+            root / "tools/ci/install_bloaty.sh",
+            None,
+            {
+                "readonly BLOATY_TAG=": 'readonly BLOATY_TAG="' + get("bloaty", "tag") + '"',
+                "readonly SHA256=": 'readonly SHA256="' + get("bloaty", "sha256") + '"',
+            },
+        ),
+    ]
+
+    changed = False
+    for path, replacement, line_updates in targets:
+        if not path.is_file():
+            continue
+        original = path.read_text(encoding="utf-8")
+        if replacement is not None:
+            updated = replacement
+        else:
+            lines = original.splitlines(keepends=True)
+            for prefix, new_line in line_updates.items():
+                matches = [index for index, line in enumerate(lines) if line.startswith(prefix)]
+                if len(matches) != 1:
+                    raise ValueError(f"Expected one {prefix!r} pin in {path}, found {len(matches)}")
+                index = matches[0]
+                newline = "\n" if lines[index].endswith("\n") else ""
+                lines[index] = new_line + newline
+            updated = "".join(lines)
+        if updated == original:
+            continue
+        changed = True
+        if not dry_run:
+            path.write_text(updated, encoding="utf-8")
+    return changed
+
+
+if __name__ == "__main__":
+    repository_root = Path(__file__).resolve().parents[2]
+    update_toolchain_files(
+        repository_root, repository_root / "requirements/runtime.toml"
+    )

@@ -1018,7 +1018,6 @@ def update_feeds(
                 r"PKG_BUILD_DIR:=[^\n]+", f"PKG_BUILD_DIR:=$(BUILD_DIR)/pypi/{pip_name}-{version}", new_content
             )
 
-        version_changed = new_content != content
         if "PKG_HASH:=" in content and verify_hashes:
             new_hash = fetch_pypi_sdist_hash(pip_name, version)
             if new_hash:

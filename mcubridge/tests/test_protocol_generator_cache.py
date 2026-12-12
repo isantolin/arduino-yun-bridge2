@@ -105,21 +105,21 @@ def test_bazel_protocol_outputs_are_staged_for_arduino_cli(tmp_path: Path, monke
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text("# generated\n", encoding="utf-8")
 
-    aquery_output = "\n".join(f"  Outputs: [bazel-out/k8-fastbuild/bin/tools/protocol/{name}]" for name in nanopb_files)
+    query_output = "\n".join(f"bazel-out/k8-fastbuild/bin/tools/protocol/{name}" for name in nanopb_files)
 
     def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         if command[1] == "build":
-            assert "--remote_download_outputs=all" in command
-            assert "//tools/protocol:protocol_nanopb_compile_probe" in command
+            assert "--remote_download_outputs=toplevel" in command
+            assert "//tools/protocol:protocol_nanopb_compile_probe" not in command
             return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
         if command[1] == "info":
             assert command[2] == "bazel-bin"
             return subprocess.CompletedProcess(command, 0, stdout=str(bazel_bin) + "\n", stderr="")
-        if command[1] == "aquery":
-            assert command[2] == "--output=text"
+        if command[1] == "cquery":
+            assert "--output=files" in command
             assert "--include_aspects" in command
-            assert "protocol_nanopb_compile_probe" in command[4]
-            return subprocess.CompletedProcess(command, 0, stdout=aquery_output, stderr="")
+            assert "mcu_wire_nanopb_rpc" in command[-1]
+            return subprocess.CompletedProcess(command, 0, stdout=query_output, stderr="")
         raise AssertionError(f"Unexpected Bazel command: {command}")
 
     monkeypatch.setattr(generate.subprocess, "run", fake_run)

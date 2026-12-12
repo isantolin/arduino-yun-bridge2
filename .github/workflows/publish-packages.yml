@@ -39,7 +39,9 @@ jobs:
         uses: ./.github/actions/setup-protoc
         with:
           version: "28.3"
-          python -m pip install --upgrade pip build twine setuptools wheel 'protobuf==5.28.3' 'pigweed==0.0.24' jinja2 typer black mypy-protobuf packaging tenacity httpx
+
+      - name: Install Python packaging tools
+        run: python -m pip install --upgrade pip build twine setuptools wheel 'protobuf==5.28.3' 'pigweed==0.0.24' jinja2 typer black mypy-protobuf packaging tenacity httpx
 
       - name: Set up pinned Buf CLI
         uses: ./.github/actions/setup-buf

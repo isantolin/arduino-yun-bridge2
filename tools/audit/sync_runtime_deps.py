@@ -99,6 +99,7 @@ class DevDepEntry(TypedDict):
     rationale: str
     check_latest: bool
     openwrt: NotRequired[str]
+    bootstrap: NotRequired[bool]
 
 
 @dataclass(slots=True, frozen=True)
@@ -125,6 +126,7 @@ def load_manifest() -> ManifestData:
         DepEntry(
             name=entry.get("name") or entry.get("openwrt", "").strip() or "(unnamed)",
             openwrt=entry.get("openwrt", "").strip(),
+            bootstrap=bool(entry.get("bootstrap", False)),
             pip=entry.get("pip", "").strip(),
             bazel=bool(entry.get("bazel", True)),
             check_latest=bool(entry.get("check_latest", True)),

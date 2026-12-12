@@ -286,7 +286,9 @@ def test_update_tox_dev_deps_makes_tox_consume_generated_manifests(
 
     assert sync_runtime_deps.update_tox_dev_deps([], [])
     updated = tox_file.read_text(encoding="utf-8")
-    assert "[testenv]\ndeps =\n    -r requirements/runtime.txt\n    -r requirements/dev.txt\n" in updated
+    assert (
+        "[testenv]\ndeps =\n    -r requirements/runtime.txt\n    -r requirements/dev.txt\n" in updated
+    )
     assert "black==" not in updated
     assert "mypy-protobuf==" not in updated
     assert "ruff==" not in updated

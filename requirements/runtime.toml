@@ -1,4 +1,6 @@
 # Single source of truth for runtime, development, CI, and toolchain dependencies.
+# Edit pins, system packages, and Arduino toolchains here; derived manifests are generated.
+# Run `python tools/audit/sync_runtime_deps.py` to synchronize all generated outputs.
 # Bazel includes pip entries by default; mark only exclusions with bazel = false.
 
 [[dependency]]

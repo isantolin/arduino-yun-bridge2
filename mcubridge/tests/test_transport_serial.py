@@ -884,7 +884,16 @@ async def test_unhandled_response_is_not_redispatched() -> None:
         state.cleanup()
 
 
-async def test_error_status_response_maps_to_status_error() -> None:
+@given(
+    packet_type=st.sampled_from([_PKT_RESPONSE, _PKT_SERVER_ERROR]),
+    status=st.sampled_from([Status.INTERNAL, Status.INVALID_ARGUMENT, Status.UNAVAILABLE, Status.NOT_FOUND]),
+    call_id=st.integers(min_value=1, max_value=1000),
+)
+async def test_error_rpc_packets_map_to_status_error(
+    packet_type: int,
+    status: Status,
+    call_id: int,
+) -> None:
     config = _make_config()
     state = create_runtime_state(config)
     try:
@@ -892,44 +901,23 @@ async def test_error_status_response_maps_to_status_error() -> None:
         transport = SerialTransport(config, state, service)
         mcu_cipher = _install_link_cipher(config, state)
 
+        method = "rpc.pb.SystemService/GetVersion" if packet_type == _PKT_RESPONSE else "rpc.pb.GpioService/DigitalRead"
+        payload = pb.VersionResponse(major=1) if packet_type == _PKT_RESPONSE else None
         await transport.feed_data(
             _rpc_frame(
-                "rpc.pb.SystemService/GetVersion",
-                packet_type=_PKT_RESPONSE,
-                call_id=3,
-                payload=pb.VersionResponse(major=1),
-                status=Status.INTERNAL,
+                method,
+                packet_type=packet_type,
+                call_id=call_id,
+                payload=payload,
+                status=status,
                 cipher=mcu_cipher,
             )
         )
 
         handle_mock.assert_awaited_once()
         assert handle_mock.await_args is not None
-        assert handle_mock.await_args.args[0] == Status.INTERNAL.value
-    finally:
-        state.cleanup()
-
-
-async def test_server_error_packet_maps_to_status_error() -> None:
-    config = _make_config()
-    state = create_runtime_state(config)
-    try:
-        service, handle_mock = _service_with_mocked_dispatch(config, state)
-        transport = SerialTransport(config, state, service)
-        mcu_cipher = _install_link_cipher(config, state)
-
-        await transport.feed_data(
-            _rpc_frame(
-                "rpc.pb.GpioService/DigitalRead",
-                packet_type=_PKT_SERVER_ERROR,
-                call_id=9,
-                cipher=mcu_cipher,
-            )
-        )
-
-        handle_mock.assert_awaited_once()
-        assert handle_mock.await_args is not None
-        assert handle_mock.await_args.args[:2] == (Status.INTERNAL.value, 9)
+        expected_status = Status.INTERNAL.value if packet_type == _PKT_SERVER_ERROR else status.value
+        assert handle_mock.await_args.args[:2] == (expected_status, call_id)
     finally:
         state.cleanup()
 
@@ -1032,21 +1020,24 @@ async def test_frames_without_service_or_unknown_address_are_consumed(
     assert runtime_state.serial_decode_errors == 0
 
 
-async def test_send_console_payload_variants(runtime_config: RuntimeConfig, runtime_state: RuntimeState) -> None:
-    transport = SerialTransport(runtime_config, runtime_state, None)
-    mcu_cipher = _install_link_cipher(runtime_config, runtime_state)
-    mock_serial = MagicMock(spec=serial.Serial)
-    mock_serial.is_open = True
-    transport.serial = mock_serial
+@given(payload=st.binary(max_size=256))
+async def test_send_console_payload_variants(payload: bytes) -> None:
+    config = _make_config()
+    state = create_runtime_state(config)
+    try:
+        transport = SerialTransport(config, state, None)
+        mcu_cipher = _install_link_cipher(config, state)
+        mock_serial = MagicMock(spec=serial.Serial)
+        mock_serial.is_open = True
+        transport.serial = mock_serial
 
-    assert await transport.send_console(b"abc")
-    assert await transport.send_console(b"")
+        assert await transport.send_console(payload)
 
-    written = [next(iter(FrameDecoder().process(c.args[0]))) for c in mock_serial.write.call_args_list]
-    assert written[0].address == protocol.HDLC_ADDRESS_CONSOLE
-    assert mcu_cipher.decrypt(written[0].address, written[0].data) == b"abc"
-    assert written[1].address == protocol.HDLC_ADDRESS_CONSOLE
-    assert mcu_cipher.decrypt(written[1].address, written[1].data) == b""
+        written = next(iter(FrameDecoder().process(mock_serial.write.call_args_list[0].args[0])))
+        assert written.address == protocol.HDLC_ADDRESS_CONSOLE
+        assert mcu_cipher.decrypt(written.address, written.data) == payload
+    finally:
+        state.cleanup()
 
 
 async def test_bidirectional_ack_response_returns_true_and_is_not_redispatched() -> None:
@@ -1606,7 +1597,6 @@ async def test_mcu_rpc_response_routes_to_pigweed_client_without_local_call_tabl
 
     packet_key = (lambda p: (p.channel_id, p.service_id, p.method_id, p.call_id))(pw_packets.decode(packet))
     cast(set[tuple[int, int, int, int]], transport.__dict__["_active_client_route_keys"]).add(packet_key)
-
     await transport.process_hdlc_frame(frame)
 
     process_packet.assert_called_once_with(packet)
@@ -1854,12 +1844,17 @@ async def test_stream_terminal_callbacks_are_idempotent(
     assert not cast(set[Any], _private_attribute(transport, "_active_stream_calls"))
 
 
-def test_handshake_response_tag_rejects_an_invalid_mcu_nonce_length() -> None:
+@given(
+    mcu_nonce=st.binary(max_size=protocol.HANDSHAKE_NONCE_LENGTH * 2).filter(
+        lambda b: len(b) != protocol.HANDSHAKE_NONCE_LENGTH
+    )
+)
+def test_handshake_response_tag_rejects_an_invalid_mcu_nonce_length(mcu_nonce: bytes) -> None:
     with pytest.raises(ValueError, match="invalid length"):
         SerialHandshakeManager.calculate_handshake_response_tag(
             b"shared-secret",
             b"h" * protocol.HANDSHAKE_NONCE_LENGTH,
-            b"short",
+            mcu_nonce,
         )
 
 

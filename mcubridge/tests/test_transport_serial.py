@@ -2,7 +2,7 @@ import asyncio
 from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine
 from typing import Any, cast
-from unittest.mock import AsyncMock, MagicMock, PropertyMock
+from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
 import serial
 
@@ -77,7 +77,8 @@ async def test_feed_data_crc_mismatch_reports_crc() -> None:
         state.cleanup()
 
 
-async def test_feed_data_success_dispatches() -> None:
+@given(payload=st.binary(min_size=1, max_size=64))
+async def test_feed_data_success_dispatches(payload: bytes) -> None:
     config = _make_config()
     state = create_runtime_state(config)
     try:
@@ -87,19 +88,20 @@ async def test_feed_data_success_dispatches() -> None:
         mcu_cipher = _install_link_cipher(config, state)
         encoded = ui_frame(
             protocol.HDLC_ADDRESS_CONSOLE,
-            mcu_cipher.encrypt(protocol.HDLC_ADDRESS_CONSOLE, b"hi"),
+            mcu_cipher.encrypt(protocol.HDLC_ADDRESS_CONSOLE, payload),
         )
         transport = SerialTransport(config, state, service)
         await transport.feed_data(encoded)
 
-        service.handle_mcu_frame.assert_awaited_once_with("rpc.pb.ConsoleService/Write", 0, pb.ConsoleWrite(data=b"hi"))
+        service.handle_mcu_frame.assert_awaited_once_with(
+            "rpc.pb.ConsoleService/Write", 0, pb.ConsoleWrite(data=payload)
+        )
     finally:
         state.cleanup()
 
 
-async def test_negotiate_baudrate_switches_local_baudrate(
-    mocker: MockerFixture,
-) -> None:
+@given(target_baud=st.sampled_from([9600, 19200, 38400, 57600, 115200, 230400, 460800]))
+async def test_negotiate_baudrate_switches_local_baudrate(target_baud: int) -> None:
     config = _make_config()
     config.serial_baud = 230400
     config.serial_safe_baud = 115200
@@ -109,13 +111,11 @@ async def test_negotiate_baudrate_switches_local_baudrate(
         transport = SerialTransport(config, state, service)
 
         mock_serial = MagicMock(spec=serial.Serial)
-        target_baud = config.serial_safe_baud
         mock_serial.baudrate = config.serial_baud
         transport.serial = mock_serial
-        mocker.patch.object(transport, "invoke_rpc", AsyncMock(return_value=True))
-
-        assert await transport.negotiate_baudrate(target_baud)
-        assert mock_serial.baudrate == target_baud
+        with patch.object(transport, "invoke_rpc", AsyncMock(return_value=True)):
+            assert await transport.negotiate_baudrate(target_baud)
+            assert mock_serial.baudrate == target_baud
     finally:
         state.cleanup()
 
@@ -171,7 +171,8 @@ async def test_write_frame_debug_logs_unknown_command(
         state.cleanup()
 
 
-async def test_write_frame_returns_false_on_write_error() -> None:
+@given(payload=st.binary(min_size=1, max_size=64))
+async def test_write_frame_returns_false_on_write_error(payload: bytes) -> None:
     config = _make_config()
     state = create_runtime_state(config)
     try:
@@ -184,20 +185,19 @@ async def test_write_frame_returns_false_on_write_error() -> None:
         mock_serial.write = MagicMock(side_effect=OSError("boom"))
         transport.serial = mock_serial
 
-        ok = await transport.send_console(b"hi")
+        ok = await transport.send_console(payload)
         assert not ok
         assert state.metrics.serial_failures == 1
     finally:
         state.cleanup()
 
 
-async def test_feed_data_fallback_triggers_negotiation(
-    mocker: MockerFixture,
-) -> None:
+@given(threshold=st.integers(1, 4))
+async def test_feed_data_fallback_triggers_negotiation(threshold: int) -> None:
     config = _make_config()
     config.serial_baud = protocol.DEFAULT_BAUDRATE
     config.serial_safe_baud = 57600
-    config.serial_fallback_threshold = 2
+    config.serial_fallback_threshold = threshold
     state = create_runtime_state(config)
     try:
         state.connection_fsm.connect()
@@ -209,19 +209,18 @@ async def test_feed_data_fallback_triggers_negotiation(
         mock_serial = MagicMock(spec=serial.Serial)
         mock_serial.is_open = True
 
-        send_mock = mocker.patch.object(transport, "invoke_rpc", AsyncMock(return_value=True))
         transport.serial = mock_serial
-
         bad_frame = b"\x7e\x01\x03" + b"x" * 20 + b"\x12\x34\x56\x78\x7e"
 
-        await transport.feed_data(bad_frame)
-        assert transport.consecutive_crc_errors == 1
-        assert not send_mock.called
+        with patch.object(transport, "invoke_rpc", AsyncMock(return_value=True)) as send_mock:
+            for idx in range(threshold - 1):
+                await transport.feed_data(bad_frame)
+                assert transport.consecutive_crc_errors == idx + 1
+                assert not send_mock.called
 
-        # Second error (threshold reached)
-        await transport.feed_data(bad_frame)
-        assert transport.consecutive_crc_errors == 0
-        assert send_mock.called
+            await transport.feed_data(bad_frame)
+            assert transport.consecutive_crc_errors == 0
+            assert send_mock.called
     finally:
         state.cleanup()
 
@@ -240,221 +239,309 @@ async def test_serial_transport_toggle_dtr_error(
     assert transport.serial is mock_serial
 
 
-def test_serial_transport_switch_local_baudrate_error(
-    runtime_config: RuntimeConfig, runtime_state: RuntimeState
-) -> None:
-    transport = SerialTransport(runtime_config, runtime_state, None)
-    mock_serial = MagicMock(spec=serial.Serial)
-    type(mock_serial).baudrate = PropertyMock(side_effect=ValueError("Invalid baud"))
-    transport.serial = mock_serial
-    switch_baud: Callable[[int], None] = transport.switch_local_baudrate
-    with pytest.raises(RuntimeError):
-        switch_baud(99999999)
+@given(baud=st.integers(1, 10_000_000))
+def test_serial_transport_switch_local_baudrate_error(baud: int) -> None:
+    config = _make_config()
+    state = create_runtime_state(config)
+    try:
+        transport = SerialTransport(config, state, None)
+        mock_serial = MagicMock(spec=serial.Serial)
+        type(mock_serial).baudrate = PropertyMock(side_effect=ValueError("Invalid baud"))
+        transport.serial = mock_serial
+        switch_baud: Callable[[int], None] = transport.switch_local_baudrate
+        with pytest.raises(RuntimeError):
+            switch_baud(baud)
+    finally:
+        state.cleanup()
 
 
-async def test_read_mcu_pigweed_metrics_flattens_tree(
-    runtime_config: RuntimeConfig,
-    runtime_state: RuntimeState,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+@given(
+    tx_frames=st.integers(0, 10000),
+    wcet_us=st.floats(min_value=0.0, max_value=1e6, allow_nan=False, allow_infinity=False),
+)
+async def test_read_mcu_pigweed_metrics_flattens_tree(tx_frames: int, wcet_us: float) -> None:
     """Read upstream MetricService data on a worker and flatten tokenized paths."""
-    transport = SerialTransport(runtime_config, runtime_state, None)
-    mock_serial = MagicMock(spec=serial.Serial)
-    mock_serial.is_open = True
-    transport.serial = mock_serial
+    config = _make_config()
+    state = create_runtime_state(config)
+    try:
+        transport = SerialTransport(config, state, None)
+        mock_serial = MagicMock(spec=serial.Serial)
+        mock_serial.is_open = True
+        transport.serial = mock_serial
 
-    def parse_metrics(_rpcs: object, _detokenizer: object, timeout_s: float) -> dict[str, object]:
-        assert timeout_s == 0.25
-        return {"bridge": {"tx_frames": 7, "timing": {"wcet_us": 12.5}}}
+        def parse_metrics(_rpcs: object, _detokenizer: object, timeout_s: float) -> dict[str, object]:
+            assert timeout_s == 0.25
+            return {"bridge": {"tx_frames": tx_frames, "timing": {"wcet_us": wcet_us}}}
 
-    monkeypatch.setattr("mcubridge.transport.serial.metric_parser.parse_metrics", parse_metrics)
-    assert await transport.read_mcu_pigweed_metrics(timeout_s=0.25) == {
-        "bridge.tx_frames": 7,
-        "bridge.timing.wcet_us": 12.5,
-    }
+        with patch("mcubridge.transport.serial.metric_parser.parse_metrics", parse_metrics):
+            assert await transport.read_mcu_pigweed_metrics(timeout_s=0.25) == {
+                "bridge.tx_frames": tx_frames,
+                "bridge.timing.wcet_us": wcet_us,
+            }
+    finally:
+        state.cleanup()
 
 
-async def test_metric_service_stream_responses_route_to_upstream_pw_rpc_client(
-    runtime_config: RuntimeConfig,
-    runtime_state: RuntimeState,
-    mocker: MockerFixture,
-) -> None:
+@given(call_id=st.integers(1, 65535), payload=st.binary(min_size=1, max_size=64))
+async def test_metric_service_stream_responses_route_to_upstream_pw_rpc_client(call_id: int, payload: bytes) -> None:
     """MetricService is not an application OperationSpec, but is a registered pw_rpc client."""
-    runtime_config.serial_shared_secret = b""
-    runtime_config.allow_insecure_link = True
-    transport = SerialTransport(runtime_config, runtime_state, None)
-    mock_serial = MagicMock(spec=serial.Serial)
-    mock_serial.is_open = True
-    transport.serial = mock_serial
-    runtime_state.serial_tx_allowed.set()
-    service_id = pw_ids.calculate("pw.metric.proto.MetricService")
-    method_id = pw_ids.calculate("Get")
-    request = RpcPacket(
-        type=PacketType.REQUEST,
-        channel_id=protocol.HDLC_ADDRESS_RPC,
-        service_id=service_id,
-        method_id=method_id,
-        call_id=41,
-    )
-    transport.queue_rpc_packet(request.SerializeToString())
+    config = _make_config()
+    config.serial_shared_secret = b""
+    config.allow_insecure_link = True
+    state = create_runtime_state(config)
+    try:
+        transport = SerialTransport(config, state, None)
+        mock_serial = MagicMock(spec=serial.Serial)
+        mock_serial.is_open = True
+        transport.serial = mock_serial
+        state.serial_tx_allowed.set()
+        service_id = pw_ids.calculate("pw.metric.proto.MetricService")
+        method_id = pw_ids.calculate("Get")
+        request = RpcPacket(
+            type=PacketType.REQUEST,
+            channel_id=protocol.HDLC_ADDRESS_RPC,
+            service_id=service_id,
+            method_id=method_id,
+            call_id=call_id,
+        )
+        transport.queue_rpc_packet(request.SerializeToString())
 
-    response = RpcPacket(
-        type=PacketType.SERVER_STREAM,
-        channel_id=protocol.HDLC_ADDRESS_RPC,
-        service_id=service_id,
-        method_id=method_id,
-        call_id=41,
-        payload=b"metric-response",
-    )
-    process_packet = mocker.patch.object(transport.rpc_client, "process_packet", return_value=Status.OK)
+        response = RpcPacket(
+            type=PacketType.SERVER_STREAM,
+            channel_id=protocol.HDLC_ADDRESS_RPC,
+            service_id=service_id,
+            method_id=method_id,
+            call_id=call_id,
+            payload=payload,
+        )
+        with patch.object(transport.rpc_client, "process_packet", return_value=Status.OK) as process_packet:
+            await transport.feed_data(ui_frame(protocol.HDLC_ADDRESS_RPC, response.SerializeToString()))
+            process_packet.assert_called_once_with(response.SerializeToString())
+    finally:
+        state.cleanup()
 
-    await transport.feed_data(ui_frame(protocol.HDLC_ADDRESS_RPC, response.SerializeToString()))
 
-    process_packet.assert_called_once_with(response.SerializeToString())
-
-
+@given(
+    resource_id=st.integers(1, 0xFFFF),
+    read_offset=st.integers(0, 1024),
+    write_offset=st.integers(0, 1024),
+    read_data=st.binary(min_size=1, max_size=64),
+    write_data=st.binary(min_size=1, max_size=64),
+)
 async def test_pw_transfer_manager_reads_and_writes_with_offsets(
-    runtime_config: RuntimeConfig,
-    runtime_state: RuntimeState,
-    mocker: MockerFixture,
+    resource_id: int,
+    read_offset: int,
+    write_offset: int,
+    read_data: bytes,
+    write_data: bytes,
 ) -> None:
-    manager = MagicMock()
-    manager.read.return_value = b"resource-data"
-    manager.write.return_value = None
-    manager_factory = mocker.patch(
-        "mcubridge.transport.serial.PwTransferManager",
-        return_value=manager,
-    )
-    transport = SerialTransport(runtime_config, runtime_state, None)
-    mock_serial = MagicMock(spec=serial.Serial)
-    mock_serial.is_open = True
-    transport.serial = mock_serial
+    config = _make_config()
+    state = create_runtime_state(config)
+    try:
+        manager = MagicMock()
+        manager.read.return_value = read_data
+        manager.write.return_value = None
+        with patch("mcubridge.transport.serial.PwTransferManager", return_value=manager) as manager_factory:
+            transport = SerialTransport(config, state, None)
+            mock_serial = MagicMock(spec=serial.Serial)
+            mock_serial.is_open = True
+            transport.serial = mock_serial
 
-    data = await transport.transfer_read(0x1001, offset=17)
-    assert data == b"resource-data"
-    manager.read.assert_called_once_with(0x1001, initial_offset=17)
+            data = await transport.transfer_read(resource_id, offset=read_offset)
+            assert data == read_data
+            manager.read.assert_called_once_with(resource_id, initial_offset=read_offset)
 
-    await transport.transfer_write(0x1001, b"payload", offset=23)
-    manager.write.assert_called_once_with(
-        0x1001,
-        b"payload",
-        initial_offset=23,
-    )
-    manager_factory.assert_called_once()
-    assert manager_factory.call_args.kwargs["max_chunk_size_bytes"] == 64
-    assert manager_factory.call_args.args[0] is not None
-    assert runtime_state.metrics.pw_transfer_reads == 1
-    assert runtime_state.metrics.pw_transfer_writes == 1
-    assert runtime_state.metrics.pw_transfer_bytes_read == len(b"resource-data")
-    assert runtime_state.metrics.pw_transfer_bytes_written == len(b"payload")
-    assert runtime_state.metrics.pw_transfer_failures == 0
-    assert runtime_state.metrics.pw_transfer_duration_ms >= 0.0
-
-
-async def test_pw_transfer_failure_is_counted_in_daemon_metrics(
-    runtime_config: RuntimeConfig,
-    runtime_state: RuntimeState,
-    mocker: MockerFixture,
-) -> None:
-    manager = MagicMock()
-    manager.read.side_effect = OSError("transfer link lost")
-    mocker.patch("mcubridge.transport.serial.PwTransferManager", return_value=manager)
-    transport = SerialTransport(runtime_config, runtime_state, None)
-    mock_serial = MagicMock(spec=serial.Serial)
-    mock_serial.is_open = True
-    transport.serial = mock_serial
-
-    with pytest.raises(OSError, match="transfer link lost"):
-        await transport.transfer_read(0x1001)
-
-    assert runtime_state.metrics.pw_transfer_reads == 0
-    assert runtime_state.metrics.pw_transfer_failures == 1
-    assert runtime_state.metrics.pw_transfer_duration_ms >= 0.0
+            await transport.transfer_write(resource_id, write_data, offset=write_offset)
+            manager.write.assert_called_once_with(
+                resource_id,
+                write_data,
+                initial_offset=write_offset,
+            )
+            manager_factory.assert_called_once()
+            assert manager_factory.call_args.kwargs["max_chunk_size_bytes"] == 64
+            assert manager_factory.call_args.args[0] is not None
+            assert state.metrics.pw_transfer_reads == 1
+            assert state.metrics.pw_transfer_writes == 1
+            assert state.metrics.pw_transfer_bytes_read == len(read_data)
+            assert state.metrics.pw_transfer_bytes_written == len(write_data)
+            assert state.metrics.pw_transfer_failures == 0
+            assert state.metrics.pw_transfer_duration_ms >= 0.0
+    finally:
+        state.cleanup()
 
 
-async def test_pw_transfer_rejects_disconnected_serial_link(
-    runtime_config: RuntimeConfig,
-    runtime_state: RuntimeState,
-) -> None:
-    transport = SerialTransport(runtime_config, runtime_state, None)
-    mock_serial = MagicMock(spec=serial.Serial)
-    mock_serial.is_open = False
-    transport.serial = mock_serial
+@given(resource_id=st.integers(1, 0xFFFF))
+async def test_pw_transfer_failure_is_counted_in_daemon_metrics(resource_id: int) -> None:
+    config = _make_config()
+    state = create_runtime_state(config)
+    try:
+        manager = MagicMock()
+        manager.read.side_effect = OSError("transfer link lost")
+        with patch("mcubridge.transport.serial.PwTransferManager", return_value=manager):
+            transport = SerialTransport(config, state, None)
+            mock_serial = MagicMock(spec=serial.Serial)
+            mock_serial.is_open = True
+            transport.serial = mock_serial
 
-    with pytest.raises(ConnectionError, match="serial link is disconnected"):
-        await transport.transfer_read(0x1001)
-    with pytest.raises(ConnectionError, match="serial link is disconnected"):
-        await transport.transfer_write(0x1001, b"payload")
+            with pytest.raises(OSError, match="transfer link lost"):
+                await transport.transfer_read(resource_id)
+
+            assert state.metrics.pw_transfer_reads == 0
+            assert state.metrics.pw_transfer_failures == 1
+            assert state.metrics.pw_transfer_duration_ms >= 0.0
+    finally:
+        state.cleanup()
 
 
-async def test_queue_rpc_packet_accepts_worker_thread(
-    runtime_config: RuntimeConfig,
-    runtime_state: RuntimeState,
-) -> None:
+@given(resource_id=st.integers(1, 0xFFFF), payload=st.binary(min_size=1, max_size=32))
+async def test_pw_transfer_rejects_disconnected_serial_link(resource_id: int, payload: bytes) -> None:
+    config = _make_config()
+    state = create_runtime_state(config)
+    try:
+        transport = SerialTransport(config, state, None)
+        mock_serial = MagicMock(spec=serial.Serial)
+        mock_serial.is_open = False
+        transport.serial = mock_serial
+
+        with pytest.raises(ConnectionError, match="serial link is disconnected"):
+            await transport.transfer_read(resource_id)
+        with pytest.raises(ConnectionError, match="serial link is disconnected"):
+            await transport.transfer_write(resource_id, payload)
+    finally:
+        state.cleanup()
+
+
+@given(call_id=st.integers(1, 65535), payload=st.binary(min_size=1, max_size=64))
+async def test_queue_rpc_packet_accepts_worker_thread(call_id: int, payload: bytes) -> None:
     """Pigweed pw_transfer invokes the RPC output callback from its worker thread."""
-    write_started = asyncio.Event()
-    written_packets: list[bytes] = []
+    config = _make_config()
+    state = create_runtime_state(config)
+    try:
+        write_started = asyncio.Event()
+        written_packets: list[bytes] = []
 
-    async def fake_write(packet: bytes) -> bool:
-        written_packets.append(packet)
-        write_started.set()
-        return True
+        async def fake_write(packet: bytes) -> bool:
+            written_packets.append(packet)
+            write_started.set()
+            return True
 
-    transport = SerialTransport(
-        runtime_config,
-        runtime_state,
-        None,
-        rpc_packet_writer=fake_write,
-    )
-    request = RpcPacket(
-        type=PacketType.REQUEST,
-        channel_id=protocol.HDLC_ADDRESS_RPC,
-        service_id=0x1234,
-        method_id=0x5678,
-        call_id=9,
-        payload=b"transfer",
-    )
-    serialized = request.SerializeToString()
+        transport = SerialTransport(
+            config,
+            state,
+            None,
+            rpc_packet_writer=fake_write,
+        )
+        request = RpcPacket(
+            type=PacketType.REQUEST,
+            channel_id=protocol.HDLC_ADDRESS_RPC,
+            service_id=0x1234,
+            method_id=0x5678,
+            call_id=call_id,
+            payload=payload,
+        )
+        serialized = request.SerializeToString()
 
-    await asyncio.to_thread(transport.queue_rpc_packet, serialized)
-    await asyncio.wait_for(write_started.wait(), timeout=1.0)
-    assert written_packets == [serialized]
+        await asyncio.to_thread(transport.queue_rpc_packet, serialized)
+        await asyncio.wait_for(write_started.wait(), timeout=1.0)
+        assert written_packets == [serialized]
+    finally:
+        state.cleanup()
 
 
-async def test_unary_rpc_calls_use_pigweed_client_and_correlate_concurrently(
-    runtime_config: RuntimeConfig, runtime_state: RuntimeState
-) -> None:
-    transport = SerialTransport(runtime_config, runtime_state, None)
-    mock_serial = MagicMock(spec=serial.Serial)
-    mock_serial.is_open = True
-    transport.serial = mock_serial
+@given(
+    t1=st.integers(1, 1_000_000),
+    t2=st.integers(1_000_001, 2_000_000),
+    mcu_t=st.integers(1, 1_000_000),
+)
+async def test_unary_rpc_calls_use_pigweed_client_and_correlate_concurrently(t1: int, t2: int, mcu_t: int) -> None:
+    config = _make_config()
+    state = create_runtime_state(config)
+    try:
+        transport = SerialTransport(config, state, None)
+        mock_serial = MagicMock(spec=serial.Serial)
+        mock_serial.is_open = True
+        transport.serial = mock_serial
 
-    outgoing: list[bytes] = []
-    transport.rpc_client = PwRpcClient(
-        cast(Any, callback_client).Impl(),
-        [PwRpcChannel(protocol.HDLC_ADDRESS_RPC, outgoing.append)],
-        protocol.PW_SERVICES,
-    )
+        outgoing: list[bytes] = []
+        transport.rpc_client = PwRpcClient(
+            cast(Any, callback_client).Impl(),
+            [PwRpcChannel(protocol.HDLC_ADDRESS_RPC, outgoing.append)],
+            protocol.PW_SERVICES,
+        )
 
-    first_request = pb.ClockSyncRequest(host_time_us=111)
-    second_request = pb.ClockSyncRequest(host_time_us=222)
-    clock_sync_rpc = transport.rpcs.rpc.pb.ClockSyncService.ClockSync
-    first = asyncio.create_task(transport.invoke_rpc(clock_sync_rpc, first_request))
-    second = asyncio.create_task(transport.invoke_rpc(clock_sync_rpc, second_request))
+        first_request = pb.ClockSyncRequest(host_time_us=t1)
+        second_request = pb.ClockSyncRequest(host_time_us=t2)
+        clock_sync_rpc = transport.rpcs.rpc.pb.ClockSyncService.ClockSync
+        first = asyncio.create_task(transport.invoke_rpc(clock_sync_rpc, first_request))
+        second = asyncio.create_task(transport.invoke_rpc(clock_sync_rpc, second_request))
 
-    for _ in range(100):
-        if len(outgoing) == 2:
-            break
-        await asyncio.sleep(0)
-    assert len(outgoing) == 2
+        for _ in range(100):
+            if len(outgoing) == 2:
+                break
+            await asyncio.sleep(0)
+        assert len(outgoing) == 2
 
-    requests = [pw_packets.decode(packet) for packet in outgoing]
-    assert requests[0].call_id != requests[1].call_id
-    assert all(request.type == PacketType.REQUEST for request in requests)
+        requests = [pw_packets.decode(packet) for packet in outgoing]
+        assert requests[0].call_id != requests[1].call_id
+        assert all(request.type == PacketType.REQUEST for request in requests)
 
-    for request in reversed(requests):
-        host_time_us = 111 if request.payload == first_request.SerializeToString() else 222
-        response = pb.ClockSyncResponse(host_time_us=host_time_us, mcu_time_us=987)
+        for request in reversed(requests):
+            host_time_us = t1 if request.payload == first_request.SerializeToString() else t2
+            response = pb.ClockSyncResponse(host_time_us=host_time_us, mcu_time_us=mcu_t)
+            packet = RpcPacket(
+                type=PacketType.RESPONSE,
+                channel_id=request.channel_id,
+                service_id=request.service_id,
+                method_id=request.method_id,
+                call_id=request.call_id,
+                payload=response.SerializeToString(),
+                status=0,
+            )
+            assert transport.rpc_client.process_packet(packet.SerializeToString()).ok()
+
+        first_result, second_result = await asyncio.gather(first, second)
+        assert isinstance(first_result, pb.ClockSyncResponse)
+        assert isinstance(second_result, pb.ClockSyncResponse)
+        assert first_result.host_time_us == t1
+        assert second_result.host_time_us == t2
+    finally:
+        state.cleanup()
+
+
+@given(
+    major=st.integers(0, 15),
+    minor=st.integers(0, 30),
+    patch_ver=st.integers(0, 99),
+)
+async def test_unary_rpc_decodes_empty_request_payload(major: int, minor: int, patch_ver: int) -> None:
+    config = _make_config()
+    state = create_runtime_state(config)
+    try:
+        transport = SerialTransport(config, state, None)
+        mock_serial = MagicMock(spec=serial.Serial)
+        mock_serial.is_open = True
+        transport.serial = mock_serial
+
+        outgoing: list[bytes] = []
+        transport.rpc_client = PwRpcClient(
+            cast(Any, callback_client).Impl(),
+            [PwRpcChannel(protocol.HDLC_ADDRESS_RPC, outgoing.append)],
+            protocol.PW_SERVICES,
+        )
+
+        send_task = asyncio.create_task(
+            transport.invoke_rpc(transport.rpcs.rpc.pb.SystemService.GetVersion, pb.SubscribeRequest())
+        )
+        for _ in range(100):
+            if outgoing:
+                break
+            await asyncio.sleep(0)
+        assert len(outgoing) == 1
+
+        request = pw_packets.decode(outgoing[0])
+        assert request.type == PacketType.REQUEST
+        assert request.payload == b""
+        response = pb.VersionResponse(major=major, minor=minor, patch=patch_ver)
         packet = RpcPacket(
             type=PacketType.RESPONSE,
             channel_id=request.channel_id,
@@ -465,53 +552,9 @@ async def test_unary_rpc_calls_use_pigweed_client_and_correlate_concurrently(
             status=0,
         )
         assert transport.rpc_client.process_packet(packet.SerializeToString()).ok()
-
-    first_result, second_result = await asyncio.gather(first, second)
-    assert isinstance(first_result, pb.ClockSyncResponse)
-    assert isinstance(second_result, pb.ClockSyncResponse)
-    assert first_result.host_time_us == 111
-    assert second_result.host_time_us == 222
-
-
-async def test_unary_rpc_decodes_empty_request_payload(
-    runtime_config: RuntimeConfig, runtime_state: RuntimeState
-) -> None:
-    transport = SerialTransport(runtime_config, runtime_state, None)
-    mock_serial = MagicMock(spec=serial.Serial)
-    mock_serial.is_open = True
-    transport.serial = mock_serial
-
-    outgoing: list[bytes] = []
-    transport.rpc_client = PwRpcClient(
-        cast(Any, callback_client).Impl(),
-        [PwRpcChannel(protocol.HDLC_ADDRESS_RPC, outgoing.append)],
-        protocol.PW_SERVICES,
-    )
-
-    send_task = asyncio.create_task(
-        transport.invoke_rpc(transport.rpcs.rpc.pb.SystemService.GetVersion, pb.SubscribeRequest())
-    )
-    for _ in range(100):
-        if outgoing:
-            break
-        await asyncio.sleep(0)
-    assert len(outgoing) == 1
-
-    request = pw_packets.decode(outgoing[0])
-    assert request.type == PacketType.REQUEST
-    assert request.payload == b""
-    response = pb.VersionResponse(major=2, minor=8, patch=9)
-    packet = RpcPacket(
-        type=PacketType.RESPONSE,
-        channel_id=request.channel_id,
-        service_id=request.service_id,
-        method_id=request.method_id,
-        call_id=request.call_id,
-        payload=response.SerializeToString(),
-        status=0,
-    )
-    assert transport.rpc_client.process_packet(packet.SerializeToString()).ok()
-    assert await send_task == response
+        assert await send_task == response
+    finally:
+        state.cleanup()
 
 
 async def test_serial_transport_methods_with_none_serial(
@@ -784,20 +827,23 @@ async def test_connect_and_run_synchronizes_before_baudrate_negotiation(mocker: 
         state.cleanup()
 
 
-async def test_serial_transport_process_hdlc_log_frame(
-    runtime_config: RuntimeConfig, runtime_state: RuntimeState
-) -> None:
-    transport = SerialTransport(runtime_config, runtime_state, None)
-    peer_cipher = _install_link_cipher(runtime_config, runtime_state)
-    payload = b"\x01\x02\x03\x04"
-    mock_frame = MagicMock()
-    mock_frame.address = protocol.HDLC_ADDRESS_LOG
-    mock_frame.data = peer_cipher.encrypt(protocol.HDLC_ADDRESS_LOG, payload)
-    mock_frame.raw_encoded = b"~test~"
-    await transport.process_hdlc_frame(mock_frame)
-    assert runtime_state.metrics.serial_frames_received == 1
-    assert runtime_state.metrics.pw_log_frames_received == 1
-    assert runtime_state.metrics.pw_log_detokenize_failures == 1
+@given(payload=st.binary(min_size=1, max_size=64))
+async def test_serial_transport_process_hdlc_log_frame(payload: bytes) -> None:
+    config = _make_config()
+    state = create_runtime_state(config)
+    try:
+        transport = SerialTransport(config, state, None)
+        peer_cipher = _install_link_cipher(config, state)
+        mock_frame = MagicMock()
+        mock_frame.address = protocol.HDLC_ADDRESS_LOG
+        mock_frame.data = peer_cipher.encrypt(protocol.HDLC_ADDRESS_LOG, payload)
+        mock_frame.raw_encoded = b"~test~"
+        await transport.process_hdlc_frame(mock_frame)
+        assert state.metrics.serial_frames_received == 1
+        assert state.metrics.pw_log_frames_received == 1
+        assert state.metrics.pw_log_detokenize_failures == 1
+    finally:
+        state.cleanup()
 
 
 # ---------------------------------------------------------------------------
@@ -842,32 +888,38 @@ def _service_with_mocked_dispatch(config: RuntimeConfig, state: RuntimeState) ->
     return service, handle_mock
 
 
-async def test_link_sync_response_maps_to_resp_id_and_dispatches() -> None:
+@given(
+    call_id=st.integers(1, 65535),
+    nonce=st.binary(min_size=16, max_size=16),
+    tag=st.binary(min_size=16, max_size=16),
+)
+async def test_link_sync_response_maps_to_resp_id_and_dispatches(call_id: int, nonce: bytes, tag: bytes) -> None:
     config = _make_config()
     state = create_runtime_state(config)
     try:
         service, handle_mock = _service_with_mocked_dispatch(config, state)
         transport = SerialTransport(config, state, service)
-        reply = pb.LinkSync(nonce=b"\x01" * 16, tag=b"\x02" * 16)
+        reply = pb.LinkSync(nonce=nonce, tag=tag)
         sync_spec = protocol.get_operation("rpc.pb.SystemService/LinkSync")
         assert sync_spec is not None
 
         await transport.feed_data(
-            _rpc_frame("rpc.pb.SystemService/LinkSync", packet_type=_PKT_RESPONSE, call_id=7, payload=reply)
+            _rpc_frame("rpc.pb.SystemService/LinkSync", packet_type=_PKT_RESPONSE, call_id=call_id, payload=reply)
         )
 
         handle_mock.assert_awaited_once()
         assert handle_mock.await_args is not None
         cmd_id, seq_id, payload = handle_mock.await_args.args
         assert cmd_id == (sync_spec.service_id, sync_spec.method_id)
-        assert seq_id == 7
+        assert seq_id == call_id
         assert isinstance(payload, pb.LinkSync)
         assert payload.nonce == reply.nonce
     finally:
         state.cleanup()
 
 
-async def test_unhandled_response_is_not_redispatched() -> None:
+@given(call_id=st.integers(1, 65535))
+async def test_unhandled_response_is_not_redispatched(call_id: int) -> None:
     config = _make_config()
     state = create_runtime_state(config)
     try:
@@ -876,7 +928,7 @@ async def test_unhandled_response_is_not_redispatched() -> None:
         mcu_cipher = _install_link_cipher(config, state)
 
         await transport.feed_data(
-            _rpc_frame("rpc.pb.GpioService/DigitalWrite", packet_type=_PKT_RESPONSE, call_id=6, cipher=mcu_cipher)
+            _rpc_frame("rpc.pb.GpioService/DigitalWrite", packet_type=_PKT_RESPONSE, call_id=call_id, cipher=mcu_cipher)
         )
 
         handle_mock.assert_not_awaited()
@@ -922,7 +974,8 @@ async def test_error_rpc_packets_map_to_status_error(
         state.cleanup()
 
 
-async def test_mcu_request_is_dispatched_by_pigweed_service_and_method() -> None:
+@given(call_id=st.integers(1, 65535))
+async def test_mcu_request_is_dispatched_by_pigweed_service_and_method(call_id: int) -> None:
     config = _make_config()
     state = create_runtime_state(config)
     try:
@@ -934,7 +987,7 @@ async def test_mcu_request_is_dispatched_by_pigweed_service_and_method() -> None
             _rpc_frame(
                 "rpc.pb.DataStoreService/Get",
                 packet_type=_PKT_REQUEST,
-                call_id=4,
+                call_id=call_id,
                 cipher=mcu_cipher,
             )
         )
@@ -945,12 +998,13 @@ async def test_mcu_request_is_dispatched_by_pigweed_service_and_method() -> None
         assert spec is not None
         assert spec.service_id is not None
         assert spec.method_id is not None
-        assert handle_mock.await_args.args[:2] == ((spec.service_id, spec.method_id), 4)
+        assert handle_mock.await_args.args[:2] == ((spec.service_id, spec.method_id), call_id)
     finally:
         state.cleanup()
 
 
-async def test_unparseable_response_payload_is_forwarded_as_bytes() -> None:
+@given(call_id=st.integers(1, 65535))
+async def test_unparseable_response_payload_is_forwarded_as_bytes(call_id: int) -> None:
     config = _make_config()
     state = create_runtime_state(config)
     try:
@@ -961,7 +1015,7 @@ async def test_unparseable_response_payload_is_forwarded_as_bytes() -> None:
         assert sync_spec is not None
 
         await transport.feed_data(
-            _rpc_frame("rpc.pb.SystemService/LinkSync", packet_type=_PKT_RESPONSE, call_id=2, payload=garbage)
+            _rpc_frame("rpc.pb.SystemService/LinkSync", packet_type=_PKT_RESPONSE, call_id=call_id, payload=garbage)
         )
 
         handle_mock.assert_awaited_once()
@@ -996,28 +1050,36 @@ async def test_malformed_rpc_packet_counts_decode_error() -> None:
         state.cleanup()
 
 
-async def test_frames_without_service_or_unknown_address_are_consumed(
-    runtime_config: RuntimeConfig, runtime_state: RuntimeState
-) -> None:
+@given(
+    unknown_addr=st.integers(0x10, 0x7F).filter(
+        lambda a: a not in (protocol.HDLC_ADDRESS_RPC, protocol.HDLC_ADDRESS_LOG, protocol.HDLC_ADDRESS_CONSOLE)
+    )
+)
+async def test_frames_without_service_or_unknown_address_are_consumed(unknown_addr: int) -> None:
     from pw_hdlc.encode import ui_frame
 
-    transport = SerialTransport(runtime_config, runtime_state, None)
-    mcu_cipher = _install_link_cipher(runtime_config, runtime_state)
-    before = runtime_state.metrics.serial_frames_received
+    config = _make_config()
+    state = create_runtime_state(config)
+    try:
+        transport = SerialTransport(config, state, None)
+        mcu_cipher = _install_link_cipher(config, state)
+        before = state.metrics.serial_frames_received
 
-    await transport.feed_data(
-        ui_frame(
-            protocol.HDLC_ADDRESS_CONSOLE,
-            mcu_cipher.encrypt(protocol.HDLC_ADDRESS_CONSOLE, b"hi"),
+        await transport.feed_data(
+            ui_frame(
+                protocol.HDLC_ADDRESS_CONSOLE,
+                mcu_cipher.encrypt(protocol.HDLC_ADDRESS_CONSOLE, b"hi"),
+            )
         )
-    )
-    await transport.feed_data(
-        _rpc_frame("rpc.pb.DataStoreService/Get", packet_type=_PKT_REQUEST, call_id=1, cipher=mcu_cipher)
-    )
-    await transport.feed_data(ui_frame(0x55, mcu_cipher.encrypt(0x55, b"ignored")))
+        await transport.feed_data(
+            _rpc_frame("rpc.pb.DataStoreService/Get", packet_type=_PKT_REQUEST, call_id=1, cipher=mcu_cipher)
+        )
+        await transport.feed_data(ui_frame(unknown_addr, mcu_cipher.encrypt(unknown_addr, b"ignored")))
 
-    assert runtime_state.metrics.serial_frames_received == before + 3
-    assert runtime_state.serial_decode_errors == 0
+        assert state.metrics.serial_frames_received == before + 3
+        assert state.serial_decode_errors == 0
+    finally:
+        state.cleanup()
 
 
 @given(payload=st.binary(max_size=256))
@@ -1040,7 +1102,8 @@ async def test_send_console_payload_variants(payload: bytes) -> None:
         state.cleanup()
 
 
-async def test_bidirectional_ack_response_returns_true_and_is_not_redispatched() -> None:
+@given(data=st.binary(min_size=1, max_size=64))
+async def test_bidirectional_ack_response_returns_true_and_is_not_redispatched(data: bytes) -> None:
     config = _make_config()
     state = create_runtime_state(config)
     try:
@@ -1063,7 +1126,7 @@ async def test_bidirectional_ack_response_returns_true_and_is_not_redispatched()
             protocol.PW_SERVICES,
         )
         send_task = asyncio.create_task(
-            transport.invoke_rpc(transport.rpcs.rpc.pb.MailboxService.Push, pb.MailboxPush(data=b"PING"))
+            transport.invoke_rpc(transport.rpcs.rpc.pb.MailboxService.Push, pb.MailboxPush(data=data))
         )
         for _ in range(100):
             if outgoing:
@@ -1112,35 +1175,42 @@ def _make_rpc_packet(packet_type: int, call_id: int = 41) -> bytes:
     ).SerializeToString()
 
 
-async def test_queue_rpc_packet_tracks_client_routing_direction_only(
-    runtime_config: RuntimeConfig, runtime_state: RuntimeState
-) -> None:
-    written: list[bytes] = []
+@given(
+    req_call_id=st.integers(1, 30000),
+    resp_call_id=st.integers(30001, 65535),
+)
+async def test_queue_rpc_packet_tracks_client_routing_direction_only(req_call_id: int, resp_call_id: int) -> None:
+    config = _make_config()
+    state = create_runtime_state(config)
+    try:
+        written: list[bytes] = []
 
-    async def capture(packet: bytes) -> bool:
-        written.append(packet)
-        return True
+        async def capture(packet: bytes) -> bool:
+            written.append(packet)
+            return True
 
-    transport = SerialTransport(runtime_config, runtime_state, None, rpc_packet_writer=capture)
-    request = _make_rpc_packet(PacketType.REQUEST, call_id=77)
-    client_error = _make_rpc_packet(PacketType.CLIENT_ERROR, call_id=77)
-    response = _make_rpc_packet(PacketType.RESPONSE, call_id=78)
-    packets = [request, client_error, response]
+        transport = SerialTransport(config, state, None, rpc_packet_writer=capture)
+        request = _make_rpc_packet(PacketType.REQUEST, call_id=req_call_id)
+        client_error = _make_rpc_packet(PacketType.CLIENT_ERROR, call_id=req_call_id)
+        response = _make_rpc_packet(PacketType.RESPONSE, call_id=resp_call_id)
+        packets = [request, client_error, response]
 
-    transport.queue_rpc_packet(request)
-    request_key = (lambda p: (p.channel_id, p.service_id, p.method_id, p.call_id))(pw_packets.decode(request))
-    assert request_key in transport.__dict__["_active_client_route_keys"]
-    transport.queue_rpc_packet(client_error)
-    assert request_key not in cast(set[tuple[int, int, int, int]], transport.__dict__["_active_client_route_keys"])
-    transport.queue_rpc_packet(response)
+        transport.queue_rpc_packet(request)
+        request_key = (lambda p: (p.channel_id, p.service_id, p.method_id, p.call_id))(pw_packets.decode(request))
+        assert request_key in transport.__dict__["_active_client_route_keys"]
+        transport.queue_rpc_packet(client_error)
+        assert request_key not in cast(set[tuple[int, int, int, int]], transport.__dict__["_active_client_route_keys"])
+        transport.queue_rpc_packet(response)
 
-    for _ in range(100):
-        if len(written) == len(packets) and not transport.__dict__["_rpc_write_tasks"]:
-            break
-        await asyncio.sleep(0.01)
+        for _ in range(100):
+            if len(written) == len(packets) and not transport.__dict__["_rpc_write_tasks"]:
+                break
+            await asyncio.sleep(0.01)
 
-    assert written == packets
-    assert not cast(set[tuple[int, int, int, int]], transport.__dict__["_active_client_route_keys"])
+        assert written == packets
+        assert not cast(set[tuple[int, int, int, int]], transport.__dict__["_active_client_route_keys"])
+    finally:
+        state.cleanup()
 
 
 def test_queue_rpc_packet_rejects_calls_outside_event_loop(
@@ -1217,23 +1287,27 @@ def _private_attribute(instance: object, name: str) -> Any:
     return getattr(instance, name)
 
 
-async def test_invoke_rpc_dispatches_server_streaming_directly(
-    runtime_config: RuntimeConfig, runtime_state: RuntimeState
-) -> None:
-    runtime_config.serial_shared_secret = b""
-    transport = SerialTransport(runtime_config, runtime_state, None)
-    mock_serial = MagicMock(spec=serial.Serial)
-    mock_serial.is_open = True
-    mock_serial.write = MagicMock(return_value=16)
-    mock_serial.flush = MagicMock()
-    transport.serial = mock_serial
+@given(pin=st.integers(0, 63), enabled=st.booleans())
+async def test_invoke_rpc_dispatches_server_streaming_directly(pin: int, enabled: bool) -> None:
+    config = _make_config()
+    config.serial_shared_secret = b""
+    state = create_runtime_state(config)
+    try:
+        transport = SerialTransport(config, state, None)
+        mock_serial = MagicMock(spec=serial.Serial)
+        mock_serial.is_open = True
+        mock_serial.write = MagicMock(return_value=16)
+        mock_serial.flush = MagicMock()
+        transport.serial = mock_serial
 
-    ok = await transport.invoke_rpc(
-        transport.rpcs.rpc.pb.GpioService.SubscribePins,
-        pb.PinSubscribeRequest(pin=2, enabled=True),
-    )
-    assert ok is True
-    transport.cancel_pin_stream()
+        ok = await transport.invoke_rpc(
+            transport.rpcs.rpc.pb.GpioService.SubscribePins,
+            pb.PinSubscribeRequest(pin=pin, enabled=enabled),
+        )
+        assert ok is True
+        transport.cancel_pin_stream()
+    finally:
+        state.cleanup()
 
 
 async def test_invoke_rpc_completion_without_response_and_error_callback(
@@ -1714,74 +1788,93 @@ async def test_pw_rpc_client_tracks_multiple_streams_and_late_failures(
     assert transport.cancel_pin_stream() is False
 
 
-async def test_rpc_status_requires_the_incoming_call_id(
-    runtime_config: RuntimeConfig,
-    runtime_state: RuntimeState,
-) -> None:
-    writer = AsyncMock(return_value=True)
-    transport = SerialTransport(runtime_config, runtime_state, None, rpc_packet_writer=writer)
+@given(status=st.sampled_from([Status.UNAVAILABLE, Status.INTERNAL, Status.INVALID_ARGUMENT, Status.NOT_FOUND]))
+async def test_rpc_status_requires_the_incoming_call_id(status: Status) -> None:
+    config = _make_config()
+    state = create_runtime_state(config)
+    try:
+        writer = AsyncMock(return_value=True)
+        transport = SerialTransport(config, state, None, rpc_packet_writer=writer)
 
-    assert (
-        await transport.send_rpc_message(
-            "rpc.pb.SystemService/GetVersion",
-            status=Status.UNAVAILABLE,
+        assert (
+            await transport.send_rpc_message(
+                "rpc.pb.SystemService/GetVersion",
+                status=status,
+            )
+            is False
         )
-        is False
-    )
-    writer.assert_not_awaited()
+        writer.assert_not_awaited()
+    finally:
+        state.cleanup()
 
 
+@given(
+    service_id=st.integers(1, 0xFFFF),
+    method_id=st.integers(1, 0xFFFF),
+    call_id=st.integers(1, 65535),
+    status=st.sampled_from([Status.UNAVAILABLE, Status.INTERNAL, Status.NOT_FOUND]),
+)
 async def test_rpc_status_supports_explicit_service_method_ids(
-    runtime_config: RuntimeConfig,
-    runtime_state: RuntimeState,
+    service_id: int, method_id: int, call_id: int, status: Status
 ) -> None:
-    writer = AsyncMock(return_value=True)
-    transport = SerialTransport(runtime_config, runtime_state, None, rpc_packet_writer=writer)
+    config = _make_config()
+    state = create_runtime_state(config)
+    try:
+        writer = AsyncMock(return_value=True)
+        transport = SerialTransport(config, state, None, rpc_packet_writer=writer)
 
-    assert await transport.send_rpc_message(
-        (0x1234, 0x5678),
-        call_id=29,
-        status=Status.UNAVAILABLE,
-    )
-    assert writer.await_args is not None
-    packet = pw_packets.decode(writer.await_args.args[0])
-    assert packet.service_id == 0x1234
-    assert packet.method_id == 0x5678
-    assert packet.call_id == 29
-    assert packet.type == PacketType.SERVER_ERROR
-
-
-async def test_rpc_rejects_a_protobuf_message_with_the_wrong_method_type(
-    runtime_config: RuntimeConfig,
-    runtime_state: RuntimeState,
-) -> None:
-    runtime_config.serial_shared_secret = b""
-    transport = SerialTransport(runtime_config, runtime_state, None)
-    mock_serial = MagicMock(spec=serial.Serial)
-    mock_serial.is_open = True
-    transport.serial = mock_serial
-
-    assert (
-        await transport.send_rpc_message(
-            "rpc.pb.SystemService/GetVersion",
-            pb.PinUpdateEvent(),
+        assert await transport.send_rpc_message(
+            (service_id, method_id),
+            call_id=call_id,
+            status=status,
         )
-        is False
-    )
-    mock_serial.write.assert_not_called()
+        assert writer.await_args is not None
+        packet = pw_packets.decode(writer.await_args.args[0])
+        assert packet.service_id == service_id
+        assert packet.method_id == method_id
+        assert packet.call_id == call_id
+        assert packet.type == PacketType.SERVER_ERROR
+    finally:
+        state.cleanup()
 
 
-async def test_queue_rpc_packet_without_decoded_metadata_still_writes(
-    runtime_config: RuntimeConfig,
-    runtime_state: RuntimeState,
-) -> None:
-    writer = AsyncMock(return_value=True)
-    transport = SerialTransport(runtime_config, runtime_state, None, rpc_packet_writer=writer)
+@given(pin=st.integers(0, 63), value=st.integers(0, 1))
+async def test_rpc_rejects_a_protobuf_message_with_the_wrong_method_type(pin: int, value: int) -> None:
+    config = _make_config()
+    config.serial_shared_secret = b""
+    state = create_runtime_state(config)
+    try:
+        transport = SerialTransport(config, state, None)
+        mock_serial = MagicMock(spec=serial.Serial)
+        mock_serial.is_open = True
+        transport.serial = mock_serial
 
-    transport.queue_rpc_packet(b"opaque-packet")
-    await asyncio.sleep(0)
+        assert (
+            await transport.send_rpc_message(
+                "rpc.pb.SystemService/GetVersion",
+                pb.PinUpdateEvent(pin=pin, value=value),
+            )
+            is False
+        )
+        mock_serial.write.assert_not_called()
+    finally:
+        state.cleanup()
 
-    writer.assert_awaited_once_with(b"opaque-packet")
+
+@given(opaque=st.binary(min_size=1, max_size=64))
+async def test_queue_rpc_packet_without_decoded_metadata_still_writes(opaque: bytes) -> None:
+    config = _make_config()
+    state = create_runtime_state(config)
+    try:
+        writer = AsyncMock(return_value=True)
+        transport = SerialTransport(config, state, None, rpc_packet_writer=writer)
+
+        transport.queue_rpc_packet(opaque)
+        await asyncio.sleep(0)
+
+        writer.assert_awaited_once_with(opaque)
+    finally:
+        state.cleanup()
 
 
 async def test_toggle_dtr_handles_serial_disappearing_before_worker_runs(
@@ -2304,23 +2397,26 @@ async def test_serial_transport_qemu_debug_logging_caches_env_flag_at_init(
     assert runtime_state.metrics.serial_frames_received == 1
 
 
-async def test_send_rpc_message_rejects_unregistered_and_untyped_requests(
-    runtime_config: RuntimeConfig,
-    runtime_state: RuntimeState,
-) -> None:
-    runtime_config.serial_shared_secret = b""
-    writer = AsyncMock(return_value=True)
-    transport = SerialTransport(runtime_config, runtime_state, None, rpc_packet_writer=writer)
-    mock_serial = MagicMock(spec=serial.Serial)
-    mock_serial.is_open = True
-    transport.serial = mock_serial
+@given(call_id=st.integers(1, 65535), raw=st.binary(min_size=1, max_size=32))
+async def test_send_rpc_message_rejects_unregistered_and_untyped_requests(call_id: int, raw: bytes) -> None:
+    config = _make_config()
+    config.serial_shared_secret = b""
+    state = create_runtime_state(config)
+    try:
+        writer = AsyncMock(return_value=True)
+        transport = SerialTransport(config, state, None, rpc_packet_writer=writer)
+        mock_serial = MagicMock(spec=serial.Serial)
+        mock_serial.is_open = True
+        transport.serial = mock_serial
 
-    assert not await transport.send_rpc_message(
-        "unknown.Service/UnknownMethod",
-        call_id=7,
-        status=Status.UNAVAILABLE,
-    )
-    assert not await transport.send_rpc_message("unknown.Service/UnknownMethod", b"")
-    assert not await transport.send_rpc_message("rpc.pb.SystemService/GetVersion", b"untyped-raw")
-    writer.assert_not_awaited()
-    mock_serial.write.assert_not_called()
+        assert not await transport.send_rpc_message(
+            "unknown.Service/UnknownMethod",
+            call_id=call_id,
+            status=Status.UNAVAILABLE,
+        )
+        assert not await transport.send_rpc_message("unknown.Service/UnknownMethod", b"")
+        assert not await transport.send_rpc_message("rpc.pb.SystemService/GetVersion", raw)
+        writer.assert_not_awaited()
+        mock_serial.write.assert_not_called()
+    finally:
+        state.cleanup()

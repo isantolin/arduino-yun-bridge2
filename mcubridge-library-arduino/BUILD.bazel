@@ -563,9 +563,19 @@ test_suite(
 # Extract Pigweed tokenizer CSV database directly from the production AVR ELF.
 genrule(
     name = "bridge_firmware_mega2560_tokens",
-    srcs = [":bridge_firmware_mega2560_bin"],
+    srcs = [":bridge_firmware_mega2560"],
     outs = ["bridge_firmware_mega2560_tokens.csv"],
-    cmd = "$(location @pigweed//pw_tokenizer/py:database) create --type=csv --force --database=$@ $(location :bridge_firmware_mega2560_bin)",
+    cmd = """
+set -euo pipefail
+elf=""
+for f in $(locations :bridge_firmware_mega2560); do
+  case "$$f" in
+    *.elf) elf="$$f"; break ;;
+  esac
+done
+test -n "$$elf"
+$(location @pigweed//pw_tokenizer/py:database) create --type=csv --force --database=$@ "$$elf"
+""",
     target_compatible_with = select({
         ":avr_target": [],
         "//conditions:default": ["@platforms//:incompatible"],
@@ -577,11 +587,21 @@ genrule(
 genrule(
     name = "bridge_firmware_mega2560_bloaty_report",
     srcs = [
-        ":bridge_firmware_mega2560_bin",
+        ":bridge_firmware_mega2560",
         "//tools:profiling/bloaty_mcu.config",
     ],
     outs = ["bridge_firmware_mega2560_bloaty_report.txt"],
-    cmd = "$(location @bloaty_linux_amd64//:bin/bloaty) -c $(location //tools:profiling/bloaty_mcu.config) -d memoryregions,sections,symbols --domain=vm -n 30 $(location :bridge_firmware_mega2560_bin) > $@",
+    cmd = """
+set -euo pipefail
+elf=""
+for f in $(locations :bridge_firmware_mega2560); do
+  case "$$f" in
+    *.elf) elf="$$f"; break ;;
+  esac
+done
+test -n "$$elf"
+$(location @bloaty_linux_amd64//:bin/bloaty) -c $(location //tools:profiling/bloaty_mcu.config) -d memoryregions,sections,symbols --domain=vm -n 30 "$$elf" > $@
+""",
     target_compatible_with = select({
         ":avr_target": [],
         "//conditions:default": ["@platforms//:incompatible"],

@@ -170,6 +170,12 @@ git_repository(
     remote = "https://github.com/arduino/ArduinoCore-samd.git",
     commit = "6cecaad43b1ecab694b9f53048e7fa0f7a8ce84e",
     build_file = "//tools/bazel:arduino_samd_cmsis.BUILD",
+    patch_cmds = [
+        # Clang's ARMv6-M integrated assembler requires unified Thumb-1 syntax
+        # ('subs' rather than legacy divided-syntax 'sub') and the low-register
+        # constraint '+l' (r0-r7) for 16-bit Thumb immediate subtract.
+        "sed -i.bak -e 's/sub %0, #1/subs %0, #1/' -e 's/\"+r\" (n)/\"+l\" (n)/' cores/arduino/delay.c && rm -f cores/arduino/delay.c.bak",
+    ],
 )
 
 # Approved SAMD21 persistent boot-epoch storage. Checksum comes from the

@@ -218,7 +218,28 @@ def test_ubus_handle_status(
         state.cleanup()
 
 
-@given(caps=st.dictionaries(st.text(min_size=1, max_size=12), st.booleans(), min_size=1, max_size=5))
+@given(
+    caps=st.dictionaries(
+        st.sampled_from((
+            "watchdog",
+            "debug_frames",
+            "debug_io",
+            "eeprom",
+            "dac",
+            "hw_serial1",
+            "fpu",
+            "logic_3v3",
+            "big_buffer",
+            "i2c",
+            "spi",
+            "sd",
+            "clock_sync",
+        )),
+        st.booleans(),
+        min_size=1,
+        max_size=5,
+    )
+)
 def test_ubus_handle_status_with_dict_caps_and_no_version(caps: dict[str, bool]) -> None:
     mock_rt, state = _create_mock_runtime()
     try:

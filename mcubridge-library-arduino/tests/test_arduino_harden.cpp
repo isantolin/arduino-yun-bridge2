@@ -8,6 +8,8 @@
 
 #include "Bridge.h"
 #include "BridgeTestInterface.h"
+#include "hal/hal_internal.h"
+#include "services/DataStore.h"
 #include "pw_unit_test/framework.h"
 #include "test_support.h"
 
@@ -201,4 +203,34 @@ TEST(ArduinoHarden, BridgeNonceReuseAttack) {
 
   ba.feedHdlcBytes(pw::span<const uint8_t>(frame_buf.data(), len));
   EXPECT_TRUE(ba.isSynchronized());
+}
+
+TEST(ArduinoHarden, HalSramScratchProbeDetectsCorruption) {
+  EXPECT_TRUE(bridge::hal::internal::run_sram_scratch_probe(false, false));
+  EXPECT_FALSE(bridge::hal::internal::run_sram_scratch_probe(true, false));
+  EXPECT_FALSE(bridge::hal::internal::run_sram_scratch_probe(false, true));
+}
+
+TEST(ArduinoHarden, DataStoreOfflineAndResponseErrorPaths) {
+  BiStream stream;
+  reset_bridge_core(Bridge, stream);
+  auto& ba = TestAccessor::create(Bridge);
+  DataStore.onLost();
+
+  s_captured_harden_status = pw::OkStatus();
+  Bridge.onStatus(BridgeClass::StatusHandler(&capture_harden_status));
+
+  ba.setTxEnabled(false);
+  DataStore.get("offline_key", DataStoreType::GetHandler());
+  EXPECT_EQ(static_cast<int>(pw::Status::Unavailable().code()),
+            static_cast<int>(s_captured_harden_status.code()));
+
+  s_captured_harden_status = pw::OkStatus();
+  rpc_pb_DatastoreGetResponse resp = rpc_pb_DatastoreGetResponse_init_default;
+  DataStore._onResponse(resp, pw::Status::Internal());
+  EXPECT_EQ(static_cast<int>(pw::Status::Internal().code()),
+            static_cast<int>(s_captured_harden_status.code()));
+
+  Bridge.onStatus(BridgeClass::StatusHandler());
+  ba.setTxEnabled(true);
 }

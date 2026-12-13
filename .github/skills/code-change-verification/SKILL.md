@@ -7,7 +7,7 @@ description: Validate code modifications, refactors, tests, generated files, typ
 
 1. Read acceptance criteria; identify changed files, public contracts, generated outputs, affected components, and risk.
 2. Select the narrowest tests that genuinely validate behavior. Add regression tests for new defects.
-3. Run focused tests and static checks first. Use tox.ini, pyproject.toml, generator scripts, and CI workflows as source of truth.
+3. Run focused tests and static checks first. Use BUILD.bazel, pyproject.toml, generator scripts, and CI workflows as source of truth.
 4. Expand by impact: Python, C++, protocol, LuCI, packaging, security, emulation, or hardware checks.
 5. Before treating a PR as ready, obtain successful full CI for the exact PR head SHA and inspect individual jobs. Re-run after code changes that invalidate evidence.
 6. Verify generated artifacts against canonical sources. Do not edit generated staging output instead of its generator.

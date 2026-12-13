@@ -17,7 +17,7 @@ Treat the root GEMINI.md / AGENTS.md as the permanent engineering guide. This fi
 - Arduino library and firmware: mcubridge-library-arduino/
 - LuCI application: luci-app-mcubridge/
 - Canonical protocol schemas: tools/protocol/config_schema.proto, tools/protocol/mcu_wire.proto, and tools/protocol/cloud_gateway.proto.
-- Inspect pyproject.toml, requirements/, tox.ini, generator scripts, and the relevant CI workflow instead of assuming versions or commands.
+- Inspect pyproject.toml, requirements/, BUILD.bazel, generator scripts, and the relevant CI workflow instead of assuming versions or commands.
 
 ## Change discipline
 

@@ -62,7 +62,13 @@ def test_push_file_ubus_success(path: str, data: bytes) -> None:
     call_args = mock_ubus.call.call_args[0]
     assert call_args[0] == "mcubridge"
     assert call_args[1] == "file_write"
-    assert call_args[2] == {"path": "test.txt", "data": "hello", "encoding": "utf-8"}
+    try:
+        expected_data = data.decode("utf-8")
+        expected_encoding = "utf-8"
+    except UnicodeDecodeError:
+        expected_data = data.hex()
+        expected_encoding = "hex"
+    assert call_args[2] == {"path": path, "data": expected_data, "encoding": expected_encoding}
 
 
 def test_push_file_ubus_binary_hex_fallback() -> None:

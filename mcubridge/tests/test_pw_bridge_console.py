@@ -6,6 +6,7 @@ import json
 import logging
 from pathlib import Path
 import queue
+import re
 import socket
 import threading
 from typing import Any, cast
@@ -665,7 +666,7 @@ def test_main_help_exits_cleanly(capsys: pytest.CaptureFixture[str]) -> None:
     """Verify CLI entry point renders help and exits with code 0."""
     exit_code = pw_bridge_console.main(["--help"])
     assert exit_code == 0
-    output = capsys.readouterr().out
+    output = re.sub(r"\x1b\[[0-9;]*m", "", capsys.readouterr().out)
     assert "--device" in output
     assert "--token-database" in output
     assert "--check" in output
@@ -777,6 +778,12 @@ def test_fetch_gateway_metrics_sessions_property(sessions: int, port: int) -> No
     closed: list[bool] = []
 
     class _FakeTlsSocket:
+        def settimeout(self, _t: float) -> None:
+            pass
+
+        def recv(self, _n: int) -> bytes:
+            return b""
+
         def sendall(self, _data: bytes) -> None:
             pass
 

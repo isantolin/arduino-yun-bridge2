@@ -69,7 +69,7 @@ def test_audit_test_only_hooks_catches_client_package_test_only_method(method_na
 
         findings = audit_test_integrity.audit_test_only_hooks(tmp_path)
 
-        assert any("Rule 5 Violation" in f and "'matches'" in f for f in findings)
+        assert any("Rule 5 Violation" in f and f"'{method_name}'" in f for f in findings)
         assert any("Rule 5 Violation" in f and "'TopicHelper'" in f for f in findings)
 
 

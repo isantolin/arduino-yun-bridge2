@@ -38,7 +38,7 @@ def test_build_qemu_cmd_ci_and_standalone_port_forwarding(mem: int, ssh: int, lu
     netdev_arg = standalone_cmd[standalone_cmd.index("-netdev") + 1]
     assert f"hostfwd=tcp::{ssh}-:22" in netdev_arg
     assert f"hostfwd=tcp::{luci}-:80" in netdev_arg
-    assert f"hostfwd=tcp::{gw}-:{gw}" in netdev_arg
+    assert f"hostfwd=tcp::{gw}-:5555" in netdev_arg
 
 
 def test_main_validation_and_standalone_skip_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

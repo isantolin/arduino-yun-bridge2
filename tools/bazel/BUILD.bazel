@@ -48,6 +48,10 @@ cc_library(
         "samd21_device_probe.cc",
         "samd21_toolchain_probe.cc",
     ],
+    copts = [
+        "-Wno-main",
+        "-Wno-non-virtual-dtor",
+    ],
     target_compatible_with = ["//platforms:samd21_mcu"],
     deps = [
         "@arduino_core_api//:arduino_core_api",

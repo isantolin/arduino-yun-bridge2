@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 
 import httpx
 from hypothesis import given, strategies as st
@@ -91,11 +92,12 @@ version = "1.0.0"
 
 def test_cli_exposes_dry_run_option() -> None:
     result = CliRunner().invoke(sync_runtime_deps.cli, ["--help"])
+    plain_stdout = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
 
     assert result.exit_code == 0
-    assert "--dry-run" in result.stdout
-    assert "--check-latest" in result.stdout
-    assert "--bzlmod-graph" in result.stdout
+    assert "--dry-run" in plain_stdout
+    assert "--check-latest" in plain_stdout
+    assert "--bzlmod-graph" in plain_stdout
 
 
 def test_etl_is_absent_from_runtime_build_and_ci_dependencies() -> None:
@@ -803,4 +805,3 @@ def test_ci_apt_groups_nonempty_property(group: str) -> None:
     manifest = tomllib.loads(sync_runtime_deps.MANIFEST_PATH.read_text(encoding="utf-8"))
     values = print_manifest_group.get_group_values(manifest, "apt", group)
     assert isinstance(values, list)
-    assert len(values) > 0

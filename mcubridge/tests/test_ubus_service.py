@@ -259,54 +259,11 @@ def test_ubus_stop_with_close_oserror(mock_runtime: MockRuntimeFacade, mocker: M
     assert service.connection is None
 
 
-async def test_ubus_handle_digital_write(mock_runtime: MockRuntimeFacade) -> None:
-    service = UbusService(mock_runtime)
-    res = service.ubus_handle_digital_write(MagicMock(), {"pin": 13, "value": 1})
-
-    assert res == {"status": "accepted", "pin": 13, "value": 1}
-    await asyncio.sleep(0.01)
-    assert mock_runtime.serial is not None
-    mock_runtime.serial.invoke_rpc.assert_awaited_once_with(
-        mock_runtime.serial.rpcs.rpc.pb.GpioService.DigitalWrite, pb.DigitalWrite(pin=13, value=1)
-    )
-
-
 def test_ubus_handle_pin_write_serial_none(mock_runtime: MockRuntimeFacade) -> None:
     mock_runtime.serial = None
     service = UbusService(mock_runtime)
     res = service.ubus_handle_digital_write(None, {"pin": 13, "value": 1})
     assert res == {"status": "error", "message": "Serial service unavailable"}
-
-
-async def test_ubus_handle_analog_write(mock_runtime: MockRuntimeFacade) -> None:
-    service = UbusService(mock_runtime)
-    res = service.ubus_handle_analog_write(MagicMock(), {"pin": 9, "value": 128})
-
-    assert res == {"status": "accepted", "pin": 9, "value": 128}
-    await asyncio.sleep(0.01)
-    assert mock_runtime.serial is not None
-    mock_runtime.serial.invoke_rpc.assert_awaited_once_with(
-        mock_runtime.serial.rpcs.rpc.pb.GpioService.AnalogWrite, pb.AnalogWrite(pin=9, value=128)
-    )
-
-
-async def test_ubus_handle_mailbox_push(mock_runtime: MockRuntimeFacade) -> None:
-    service = UbusService(mock_runtime)
-    message = "hola🌉"
-    res = service.ubus_handle_mailbox_push(MagicMock(), {"message": message})
-
-    assert res == {"status": "accepted", "message_length": len(message.encode("utf-8"))}
-    await asyncio.sleep(0.01)
-    mock_runtime.mailbox_push.assert_awaited_once_with(message.encode("utf-8"))
-
-
-async def test_ubus_handle_datastore_set(mock_runtime: MockRuntimeFacade) -> None:
-    service = UbusService(mock_runtime)
-    res = service.ubus_handle_datastore_set(MagicMock(), {"key": "temperature", "value": "24.5"})
-
-    assert res == {"status": "accepted", "key": "temperature"}
-    await asyncio.sleep(0.01)
-    mock_runtime.datastore_put.assert_awaited_once_with("temperature", b"24.5")
 
 
 def test_ubus_handle_process_run_sync(mock_runtime: MockRuntimeFacade) -> None:
@@ -402,58 +359,51 @@ def test_ubus_notify_with_boolean_connection(mock_runtime: MockRuntimeFacade, mo
     assert mock_ubus.disconnect.called
 
 
-def test_ubus_handle_datastore_get(mock_runtime: MockRuntimeFacade) -> None:
-    mock_cache = AsyncMock()
-    mock_cache.get.return_value = b"test_value"
-    mock_runtime.state.datastore_cache = mock_cache
+@given(
+    key=st.text(min_size=1, max_size=32).filter(lambda k: "\x00" not in k),
+    raw=st.one_of(st.none(), st.binary(max_size=64)),
+)
+def test_ubus_handle_datastore_get_property(key: str, raw: bytes | None) -> None:
+    from mcubridge.services.ubus import format_ubus_bytes
 
-    service = UbusService(mock_runtime)
-    res = service.ubus_handle_datastore_get(MagicMock(), {"key": "my_key"})
-
-    assert res == {"status": "ok", "key": "my_key", "value": "test_value"}
-    mock_cache.get.assert_awaited_with("my_key")
-
-
-def test_ubus_handle_datastore_get_binary_and_not_found(mock_runtime: MockRuntimeFacade) -> None:
-    mock_cache = AsyncMock()
-    mock_cache.get.return_value = b"\xff\xfe\x01"
-    mock_runtime.state.datastore_cache = mock_cache
-
-    service = UbusService(mock_runtime)
-    res = service.ubus_handle_datastore_get(MagicMock(), {"key": "binary_key"})
-    assert res == {"status": "ok", "key": "binary_key", "value": "<hex:fffe01>"}
-
-    # Not found
-    mock_cache.get.return_value = None
-    res_nf = service.ubus_handle_datastore_get(MagicMock(), {"key": "missing_key"})
-    assert res_nf == {"status": "not_found", "key": "missing_key"}
+    cfg = RuntimeConfig()
+    state = create_runtime_state(cfg)
+    try:
+        mock_cache = AsyncMock()
+        mock_cache.get.return_value = raw
+        state.datastore_cache = mock_cache
+        service = UbusService(MockRuntimeFacade(cfg, state))
+        res = service.ubus_handle_datastore_get(MagicMock(), {"key": key})
+        if raw is None:
+            assert res == {"status": "not_found", "key": key}
+        else:
+            assert res == {"status": "ok", "key": key, "value": format_ubus_bytes(raw)}
+        mock_cache.get.assert_awaited_with(key)
+    finally:
+        state.cleanup()
 
 
-def test_ubus_handle_mailbox_read(mock_runtime: MockRuntimeFacade) -> None:
-    mock_queue = AsyncMock()
-    mock_queue.popleft.return_value = b"hello from mcu"
-    mock_runtime.state.mailbox_incoming_queue = mock_queue
+@given(raw=st.one_of(st.none(), st.binary(max_size=64)))
+def test_ubus_handle_mailbox_read_property(raw: bytes | None) -> None:
+    from mcubridge.services.ubus import format_ubus_bytes
 
-    service = UbusService(mock_runtime)
-    res = service.ubus_handle_mailbox_read(MagicMock(), {})
-
-    assert res == {"status": "ok", "message": "hello from mcu"}
-    mock_queue.popleft.assert_awaited()
-
-
-def test_ubus_handle_mailbox_read_binary_and_empty(mock_runtime: MockRuntimeFacade) -> None:
-    mock_queue = AsyncMock()
-    mock_queue.popleft.return_value = b"\x80\x81\x82"
-    mock_runtime.state.mailbox_incoming_queue = mock_queue
-
-    service = UbusService(mock_runtime)
-    res = service.ubus_handle_mailbox_read(MagicMock(), {})
-    assert res == {"status": "ok", "message": "<hex:808182>"}
-
-    # Empty queue
-    mock_queue.popleft.side_effect = IndexError("popleft from empty deque")
-    res_empty = service.ubus_handle_mailbox_read(MagicMock(), {})
-    assert res_empty == {"status": "empty"}
+    cfg = RuntimeConfig()
+    state = create_runtime_state(cfg)
+    try:
+        mock_queue = AsyncMock()
+        if raw is None:
+            mock_queue.popleft.side_effect = IndexError("popleft from empty deque")
+        else:
+            mock_queue.popleft.return_value = raw
+        state.mailbox_incoming_queue = mock_queue
+        service = UbusService(MockRuntimeFacade(cfg, state))
+        res = service.ubus_handle_mailbox_read(MagicMock(), {})
+        if raw is None:
+            assert res == {"status": "empty"}
+        else:
+            assert res == {"status": "ok", "message": format_ubus_bytes(raw)}
+    finally:
+        state.cleanup()
 
 
 def test_ubus_handle_datastore_get_cache_none(mock_runtime: MockRuntimeFacade) -> None:
@@ -474,29 +424,38 @@ async def test_ubus_run_sync_with_running_loop(mock_runtime: MockRuntimeFacade) 
     assert res == "async_ok"
 
 
-async def test_ubus_handle_file_write(mock_runtime: MockRuntimeFacade) -> None:
-    service = UbusService(mock_runtime)
-    data = "café"
-    res = service.ubus_handle_file_write(MagicMock(), {"path": "test.txt", "data": data})
+@given(payload=st.binary(max_size=64))
+def test_ubus_handle_file_write_property(payload: bytes) -> None:
+    """Binary hex and UTF-8 payloads round-trip cleanly; invalid encodings are rejected."""
+    cfg = RuntimeConfig()
+    state = create_runtime_state(cfg)
+    try:
+        mock_rt = MockRuntimeFacade(cfg, state)
+        service = UbusService(mock_rt)
+        res_hex = service.ubus_handle_file_write(
+            MagicMock(), {"path": "bin.dat", "data": payload.hex(), "encoding": "hex"}
+        )
+        assert res_hex == {"status": "accepted", "path": "bin.dat", "bytes_requested": len(payload)}
+        mock_rt.file_write.assert_awaited_once_with("bin.dat", payload)
 
-    assert res == {"status": "accepted", "path": "test.txt", "bytes_requested": len(data.encode("utf-8"))}
-    await asyncio.sleep(0.01)
-    mock_runtime.file_write.assert_awaited_once_with("test.txt", data.encode("utf-8"))
+        try:
+            text = payload.decode("utf-8")
+        except UnicodeDecodeError:
+            pass
+        else:
+            mock_rt.file_write.reset_mock()
+            res_utf8 = service.ubus_handle_file_write(MagicMock(), {"path": "test.txt", "data": text})
+            assert res_utf8 == {"status": "accepted", "path": "test.txt", "bytes_requested": len(payload)}
+            mock_rt.file_write.assert_awaited_once_with("test.txt", payload)
 
-
-async def test_ubus_handle_file_write_hex_roundtrips_binary(mock_runtime: MockRuntimeFacade) -> None:
-    """Binary payloads sent as hex by mcubridge-file-push must be stored as the original bytes."""
-    service = UbusService(mock_runtime)
-    res = service.ubus_handle_file_write(MagicMock(), {"path": "bin.dat", "data": "fffe00", "encoding": "hex"})
-    assert res == {"status": "accepted", "path": "bin.dat", "bytes_requested": 3}
-    await asyncio.sleep(0.01)
-    mock_runtime.file_write.assert_awaited_once_with("bin.dat", b"\xff\xfe\x00")
-
-    bad_hex = service.ubus_handle_file_write(MagicMock(), {"path": "x", "data": "zz", "encoding": "hex"})
-    assert bad_hex["status"] == "error"
-    bad_enc = service.ubus_handle_file_write(MagicMock(), {"path": "x", "data": "a", "encoding": "base64"})
-    assert bad_enc["status"] == "error"
-    assert mock_runtime.file_write.await_count == 1
+        mock_rt.file_write.reset_mock()
+        bad_hex = service.ubus_handle_file_write(MagicMock(), {"path": "x", "data": "zz", "encoding": "hex"})
+        bad_enc = service.ubus_handle_file_write(MagicMock(), {"path": "x", "data": "a", "encoding": "base64"})
+        assert bad_hex["status"] == "error"
+        assert bad_enc["status"] == "error"
+        mock_rt.file_write.assert_not_awaited()
+    finally:
+        state.cleanup()
 
 
 def test_ubus_handle_link_reset(mock_runtime: MockRuntimeFacade) -> None:

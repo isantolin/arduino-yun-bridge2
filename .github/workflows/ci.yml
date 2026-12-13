@@ -18,6 +18,8 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   MCUBRIDGE_PROTOCOL_ARTIFACT_ONLY: "1"
   HYPOTHESIS_PROFILE: ci
+  PYRIGHT_PYTHON_FORCE_VERSION: "1.1.414"
+  PYTHONPATH: typings:typings/stubs:.:mcubridge:mcubridge-client-examples:mcubridge-client-examples/tests:third_party/avr_pigweed_port/tools/pw_emu_avr/python
 
 jobs:
   # ═══════════════════════════════════════════════════════════════════════════
@@ -95,12 +97,8 @@ jobs:
       - name: Audit resolved Bzlmod graph
         run: python tools/audit/sync_runtime_deps.py --check --check-latest --strict-external --bzlmod-graph build/bzlmod-graph.json
       - uses: ./.github/actions/setup-buf
-      - uses: ./.github/actions/setup-python-tox
-        with:
-          install-buf: "false"
-          cache-suffix: protocol-codegen
       - name: Generate canonical Bazel protocol bindings
-        run: MCUBRIDGE_PROTOCOL_ARTIFACT_ONLY=0 tox -e protocol
+        run: bazel run //:sync_generated_protocol
       - name: Compile Nanopb protocol probe
         run: bazel build //tools/protocol:protocol_nanopb_compile_probe
       - name: Generate canonical AVR host-test metadata header via Bazel
@@ -131,8 +129,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  tox-checks:
-    name: Tox (${{ matrix.env }})
+  checks:
+    name: Checks (${{ matrix.env }})
     runs-on: ubuntu-26.04
     needs: [prepare-runtime]
     timeout-minutes: 30
@@ -159,7 +157,7 @@ jobs:
       - uses: ./.github/actions/restore-ci-artifacts
         with:
           protocol: "false"
-      - uses: ./.github/actions/setup-python-tox
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: ${{ (matrix.env == 'lint' || matrix.env == 'codebase-auditor') && 'true' || 'false' }}
           cache-suffix: ${{ matrix.env }}
@@ -197,13 +195,49 @@ jobs:
             fi
           fi
           echo "✅ No hardcoded secrets"
-      - name: Run Tox Environment
-        run: tox -e ${{ matrix.env }}
+      - name: Run LuCI validation
+        if: matrix.env == 'luci'
+        run: python tools/audit/validate_luci.py
+      - name: Run cppcheck
+        if: matrix.env == 'cppcheck'
+        run: |
+          python tools/arduino_core_metadata.py --host-test --if-missing --write-header build/cppcheck/ArduinoCoreMetadata.h
+          cppcheck --enable=warning,style,performance,portability \
+            -i mcubridge-library-arduino/src/protocol \
+            --suppress=uninitMemberVarNoCtor:mcubridge-library-arduino/src/protocol/*.pb.h \
+            --error-exitcode=1 \
+            --std=c++20 -DPROGMEM="" -DPB_PROTO_HEADER_VERSION=40 \
+            -DARDUINO_STUB_CUSTOM_MILLIS -DBRIDGE_PLATFORM_HOST \
+            -I mcubridge-library-arduino/src -I build/cppcheck -I tools/arduino_stub/include \
+            mcubridge-library-arduino/src
+      - name: Run typecheck (pyright & pyrefly)
+        if: matrix.env == 'typecheck'
+        run: |
+          pyright
+          pyrefly check
+      - name: Run lint (buf, clang-format, clang-tidy, black, ruff, flake8, vulture)
+        if: matrix.env == 'lint'
+        run: |
+          buf format -d tools/protocol --exit-code
+          find mcubridge-library-arduino/src mcubridge-library-arduino/tests mcubridge-library-arduino/examples \( -name "*.cpp" -o -name "*.h" -o -name "*.ino" \) -not -path "*/src/protocol/*" -print0 | xargs -0 clang-format -i
+          python tools/ci/run_clang_tidy.py
+          black --check --diff .
+          ruff check mcubridge mcubridge-client-examples tools mcubridge/scripts
+          flake8
+          vulture
+      - name: Run agent parity check
+        if: matrix.env == 'agent-parity'
+        run: python tools/audit/check_gemini_parity.py
+      - name: Run codebase auditor and test integrity audit
+        if: matrix.env == 'codebase-auditor'
+        run: |
+          python tools/audit/codebase_auditor.py
+          python tools/audit/audit_test_integrity.py
 
   bazel-avr-firmware:
     name: Bazel ATmega2560 Bridge Firmware
     runs-on: ubuntu-26.04
-    needs: [tox-checks]
+    needs: [checks]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -213,7 +247,7 @@ jobs:
         with:
           verify-lockfile: "true"
       - uses: ./.github/actions/restore-ci-artifacts
-      - uses: ./.github/actions/setup-python-tox
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: bazel-avr-firmware
@@ -275,7 +309,7 @@ jobs:
           retention-days: 3
       - name: Export ELF resource, tokenizer, and stack reports
         run: >-
-          tox -e bazel-firmware-reports --
+          python tools/ci/export_bazel_firmware_reports.py
           --skip-build
           --examples
           --examples-dir arduino-logs/bazel/arduino-avr-mega
@@ -303,7 +337,7 @@ jobs:
   bazel-esp32s3-toolchain:
     name: Bazel ESP32-S3 SDK Firmware Build
     runs-on: ubuntu-26.04
-    needs: [tox-checks]
+    needs: [checks]
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
@@ -390,7 +424,7 @@ jobs:
   arduino-examples:
     name: Arduino Examples & Standalone Export Verification
     runs-on: ubuntu-26.04
-    needs: [tox-checks, bazel-avr-firmware, bazel-esp32s3-toolchain]
+    needs: [checks, bazel-avr-firmware, bazel-esp32s3-toolchain]
     timeout-minutes: 15
     env:
       ARDUINO_METRICS_DIR: arduino-logs
@@ -399,7 +433,7 @@ jobs:
         with:
           submodules: recursive
       - uses: ./.github/actions/restore-ci-artifacts
-      - uses: ./.github/actions/setup-python-tox
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: arduino-examples
@@ -454,8 +488,8 @@ jobs:
           mkdir -p arduino-logs
           chmod 0755 "$GITHUB_WORKSPACE/arduino-logs/bazel/bin/bloaty"
           export PATH="$GITHUB_WORKSPACE/arduino-logs/bazel/bin:$PATH"
-          tox -e arduino-profile -- arduino-logs/bazel/arduino-avr-mega --output arduino-logs/symbol_profile.md
-          tox -e arduino-profile -- arduino-logs/bazel/arduino-avr-mega/BridgeControl --output arduino-logs/bazel_mega2560_bridge_profile.md
+          python tools/profiling/arduino_symbol_profiler.py arduino-logs/bazel/arduino-avr-mega --output arduino-logs/symbol_profile.md
+          python tools/profiling/arduino_symbol_profiler.py arduino-logs/bazel/arduino-avr-mega/BridgeControl --output arduino-logs/bazel_mega2560_bridge_profile.md
           if ! grep -q "Pigweed Size Report (pw_bloat)" arduino-logs/bazel_mega2560_bridge_profile.md; then
             echo "::error::Expected pw_bloat size report for Bazel firmware ELF"
             exit 1
@@ -478,7 +512,7 @@ jobs:
   samd21-toolchain:
     name: SAMD21 Pigweed Portable API Compile
     runs-on: ubuntu-26.04
-    needs: [tox-checks]
+    needs: [checks]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -510,7 +544,7 @@ jobs:
   unified-tests:
     name: Unified Host Tests & Coverage
     runs-on: ubuntu-26.04
-    needs: [tox-checks]
+    needs: [checks]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -526,7 +560,7 @@ jobs:
       - uses: ./.github/actions/restore-ci-artifacts
         with:
           protocol: "false"
-      - uses: ./.github/actions/setup-python-tox
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: coverage
@@ -547,7 +581,18 @@ jobs:
             //mcubridge:mcubridge_protocol_codegen_tests \
             //mcubridge:mcubridge_unit_tests
       - name: Run All Tests with Coverage
-        run: MCUBRIDGE_PROTOCOL_ARTIFACT_ONLY=0 tox -e coverage
+        env:
+          CONSOLIDATE_EMULATION_SUMMARY: "1"
+          MCUBRIDGE_PROTOCOL_GENERATED: "1"
+          PYTHON_COVERAGE_MIN: "95"
+          PYTHON_COVERAGE_MIN_BRANCH: "95"
+          ARDUINO_COVERAGE_MIN_LINE: "95"
+          ARDUINO_COVERAGE_MIN_BRANCH: "95"
+          ARDUINO_COVERAGE_MIN_FUNCTION: "95"
+        run: |
+          bazel run //:sync_generated_protocol
+          python tools/ci/coverage_python.py
+          python tools/ci/coverage_arduino.py
       - name: Upload Python Coverage
         if: always()
         uses: actions/upload-artifact@v7
@@ -567,7 +612,7 @@ jobs:
   arduino-emulation-build:
     name: Build shared Arduino host emulation binaries
     runs-on: ubuntu-26.04
-    needs: [tox-checks]
+    needs: [checks]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -583,7 +628,7 @@ jobs:
       - uses: ./.github/actions/restore-ci-artifacts
         with:
           protocol: "false"
-      - uses: ./.github/actions/setup-python-tox
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: emulation-build
@@ -616,7 +661,7 @@ jobs:
   arduino-emulation:
     name: Arduino Emulation (${{ matrix.name }})
     runs-on: ubuntu-26.04
-    needs: [tox-checks, gateway-cpp, arduino-emulation-build]
+    needs: [checks, gateway-cpp, arduino-emulation-build]
     env:
       MCUBRIDGE_GATEWAY_BINARY: ${{ github.workspace }}/build/mcubridge-gateway/mcubridge-gateway-cpp
     strategy:
@@ -651,7 +696,7 @@ jobs:
         with:
           submodules: recursive
       - uses: ./.github/actions/restore-ci-artifacts
-      - uses: ./.github/actions/setup-python-tox
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: emulation
@@ -672,14 +717,17 @@ jobs:
       - name: Make Gateway binary executable
         run: chmod +x build/mcubridge-gateway/mcubridge-gateway-cpp
       - name: Run Emulation
+        env:
+          MCUBRIDGE_LOG_STREAM: "1"
+          MCUBRIDGE_NON_INTERACTIVE: "1"
         run: |
-          tox -e e2e -- --firmware "${{ matrix.firmware }}" \
+          python tools/emulation/emulation_runner.py --firmware "${{ matrix.firmware }}" \
             ${{ matrix.scripts }}
 
   protocol-fuzzing:
     name: Protocol Stress Test (Fuzzing)
     runs-on: ubuntu-26.04
-    needs: [tox-checks, arduino-emulation-build]
+    needs: [checks, arduino-emulation-build]
     timeout-minutes: 10
     env:
       MCUBRIDGE_EMULATOR_BINARY: ${{ github.workspace }}/build/emulation/bridge_control_emulator
@@ -688,7 +736,7 @@ jobs:
         with:
           submodules: recursive
       - uses: ./.github/actions/restore-ci-artifacts
-      - uses: ./.github/actions/setup-python-tox
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: fuzz
@@ -702,12 +750,12 @@ jobs:
       - name: Make downloaded emulator executable
         run: chmod +x build/emulation/bridge_control_emulator
       - name: Run Fuzzing Campaign
-        run: tox -e fuzz
+        run: python tools/emulation/protocol_fuzzer.py --emulator --count 500
 
   simavr-emulation:
     name: simavr AVR Emulation (Bazel ATmega2560 Firmware)
     runs-on: ubuntu-26.04
-    needs: [tox-checks, gateway-cpp, bazel-avr-firmware, arduino-emulation-build]
+    needs: [checks, gateway-cpp, bazel-avr-firmware, arduino-emulation-build]
     timeout-minutes: 15
     env:
       SIMAVR_METRICS_DIR: simavr-logs
@@ -720,7 +768,7 @@ jobs:
         with:
           submodules: recursive
       - uses: ./.github/actions/restore-ci-artifacts
-      - uses: ./.github/actions/setup-python-tox
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: simavr
@@ -746,7 +794,7 @@ jobs:
       - name: Run simavr E2E Test Suite
         run: |
           mkdir -p simavr-logs
-          tox -e simavr
+          MCUBRIDGE_PROTOCOL_GENERATED=1 python tools/emulation/simavr_runner.py --board atmega2560 --frequency 16000000 --led-builtin-pin 13 --firmware "${SIMAVR_FIRMWARE:-build/simavr/arduino-avr-mega/firmware.elf}"
       - name: Upload simavr Logs
         if: always()
         uses: actions/upload-artifact@v7
@@ -772,7 +820,7 @@ jobs:
     if: false
     name: "Renode SAMD21 Emulation (paused: upstream backend unavailable)"
     runs-on: ubuntu-26.04
-    needs: [tox-checks, gateway-cpp, arduino-emulation-build]
+    needs: [checks, gateway-cpp, arduino-emulation-build]
     timeout-minutes: 15
     env:
       RENODE_METRICS_DIR: renode-logs
@@ -786,7 +834,7 @@ jobs:
         with:
           verify-lockfile: "true"
       - uses: ./.github/actions/restore-ci-artifacts
-      - uses: ./.github/actions/setup-python-tox
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: renode
@@ -811,7 +859,7 @@ jobs:
       - name: Run Renode E2E Test Suite
         run: |
           mkdir -p renode-logs
-          tox -e renode
+          MCUBRIDGE_PROTOCOL_GENERATED=1 python tools/emulation/renode_runner.py --sketch mcubridge-library-arduino/examples/BridgeControl/BridgeControl.ino
       - name: Upload Renode Logs
         if: always()
         uses: actions/upload-artifact@v7
@@ -832,7 +880,7 @@ jobs:
   qemu-esp32-emulation:
     name: QEMU Xtensa Emulation (Bazel Bridge Firmware)
     runs-on: ubuntu-26.04
-    needs: [tox-checks, gateway-cpp, bazel-esp32s3-toolchain, arduino-emulation-build]
+    needs: [checks, gateway-cpp, bazel-esp32s3-toolchain, arduino-emulation-build]
     timeout-minutes: 15
     env:
       QEMU_METRICS_DIR: qemu-logs
@@ -847,7 +895,7 @@ jobs:
         with:
           verify-lockfile: "true"
       - uses: ./.github/actions/restore-ci-artifacts
-      - uses: ./.github/actions/setup-python-tox
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: qemu-esp32
@@ -878,7 +926,7 @@ jobs:
       - name: Run QEMU ESP32-S3 E2E Test Suite
         run: |
           mkdir -p qemu-logs
-          tox -e qemu-esp32
+          MCUBRIDGE_PROTOCOL_GENERATED=1 python tools/emulation/qemu_runner.py --firmware "${QEMU_FIRMWARE:-build/esp32s3/qemu_firmware_flash.bin}"
       - name: Record QEMU runtime and firmware diagnostics
         if: always()
         run: |
@@ -925,7 +973,7 @@ jobs:
     if: ${{ false }}
     name: "Master Fleet Mesh Emulation (paused: SAMD21 upstream support unavailable)"
     runs-on: ubuntu-26.04
-    needs: [tox-checks, gateway-cpp]
+    needs: [checks, gateway-cpp]
     timeout-minutes: 25
     env:
       CONSOLIDATE_EMULATION_SUMMARY: "1"
@@ -939,14 +987,12 @@ jobs:
       - uses: ./.github/actions/restore-ci-artifacts
         with:
           protocol: "false"
-      - uses: ./.github/actions/setup-python-tox
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "true"
           cache-suffix: fleet-mesh
       - name: Install emulation system packages
         run: bash tools/ci/install_ci_apt_group.sh fleet-mesh
-      - name: Set up centralized runtime and development dependencies
-        uses: ./.github/actions/setup-runtime-dependencies
       - name: Provision hermetic Renode via Bazel
         run: |
           set -euo pipefail
@@ -975,7 +1021,7 @@ jobs:
         run: chmod +x build/mcubridge-gateway/mcubridge-gateway-cpp
       - name: Run Fleet Mesh Hardware E2E Suite
         run: |
-          tox -e fleet-mesh-hardware
+          MCUBRIDGE_PROTOCOL_GENERATED=1 python tools/emulation/test_fleet_mesh_hardware_e2e.py
 
   gateway-cpp:
     name: Standalone Pigweed Linux Gateway
@@ -996,12 +1042,10 @@ jobs:
       - uses: ./.github/actions/restore-ci-artifacts
         with:
           protocol: "false"
-      - uses: ./.github/actions/setup-python-tox
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: gateway
-      - name: Set up centralized runtime and development dependencies
-        uses: ./.github/actions/setup-runtime-dependencies
       - name: Install Gateway build dependencies
         run: bash tools/ci/install_ci_apt_group.sh gateway-build
       - name: Run Gateway Pigweed native unit tests
@@ -1071,7 +1115,7 @@ jobs:
           chmod -R u+w "$(bazel info bazel-bin)/mcubridge-gateway-cpp/_objs" || true
           export PYTHONPATH=.:mcubridge
           export MCUBRIDGE_GATEWAY_BINARY="$PWD/bazel-bin/mcubridge-gateway-cpp/mcubridge-gateway-cpp"
-          .tox/protocol/bin/pytest mcubridge-gateway-cpp/integration_tests -vv --timeout=30 --timeout-method=thread
+          pytest mcubridge-gateway-cpp/integration_tests -vv --timeout=30 --timeout-method=thread
       - name: Generate Gateway Coverage Report
         run: |
           mkdir -p coverage/gateway
@@ -1129,12 +1173,10 @@ jobs:
         with:
           submodules: recursive
       - uses: ./.github/actions/restore-ci-artifacts
-      - uses: ./.github/actions/setup-python-tox
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: summary
-      - name: Set up centralized runtime and development dependencies
-        uses: ./.github/actions/setup-runtime-dependencies
 
       - name: Download Python Coverage
         uses: actions/download-artifact@v8

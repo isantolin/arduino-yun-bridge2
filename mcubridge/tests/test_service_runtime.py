@@ -1731,11 +1731,13 @@ def test_file_upload_rejects_before_reading(
 
 
 @given(
-    case=st.sampled_from([
-        (b"short", True, Status.DATA_LOSS),
-        (ConnectionError("link down"), True, Status.UNAVAILABLE),
-        (b"0123456789", False, Status.RESOURCE_EXHAUSTED),
-    ])
+    case=st.sampled_from(
+        [
+            (b"short", True, Status.DATA_LOSS),
+            (ConnectionError("link down"), True, Status.UNAVAILABLE),
+            (b"0123456789", False, Status.RESOURCE_EXHAUSTED),
+        ]
+    )
 )
 def test_file_upload_reports_transfer_and_storage_failures(
     tmp_path_factory: pytest.TempPathFactory,

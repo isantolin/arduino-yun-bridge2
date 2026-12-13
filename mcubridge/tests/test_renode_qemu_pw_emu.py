@@ -377,9 +377,7 @@ def test_start_qemu_emulator_uses_mtd_drive_pty_and_resumes(
         None,
         True,
         (
-            f"-drive file={flash_img.resolve()},if=mtd,format=raw -m 8M "
-            "-global driver=ssi_psram,property=is_octal,value=true "
-            "-global driver=esp32s3.gpio,property=strap_mode,value=0x04 "
+            f"-drive file={flash_img.resolve()},if=mtd,format=raw "
             f"-D {wdir / 'qemu.log'} -d cpu_reset,guest_errors,unimp"
         ),
     )

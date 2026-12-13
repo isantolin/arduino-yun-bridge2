@@ -17,6 +17,7 @@ import typer
 from pw_emu.frontend import Emulator
 from pw_emu_avr.diagnostics import symbolize_diagnostics
 
+import tools  # noqa: F401  # isort: skip
 from mcubridge.config.logging import configure_logging
 from tools.arduino_core_metadata import read_metadata_json, resolve_core_metadata
 from tools.boards import SIMAVR_BOARDS as MATRIX_BOARDS

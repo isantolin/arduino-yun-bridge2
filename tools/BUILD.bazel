@@ -244,6 +244,7 @@ py_binary(
         ":tools_audit_py",
         ":tools_ci_py",
         ":tools_emulation_core_py",
+        ":tools_emulation_runners_py",
         ":tools_profiling_py",
         "//mcubridge:mcubridge_py",
         "//mcubridge-client-examples:mcubridge_client_py",

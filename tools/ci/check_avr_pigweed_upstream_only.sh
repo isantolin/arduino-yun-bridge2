@@ -90,7 +90,7 @@ grep -Fq 'version=0.4.9.3' "${PORT_ROOT}/arduino/Nanopb/library.properties" || {
   echo "ERROR: exported Arduino Nanopb library is not aligned to 0.4.9.3." >&2
   exit 1
 }
-if grep -R -n -E 'nanopb==[0-9]' "${ROOT_DIR}/requirements/runtime.toml" "${ROOT_DIR}/tox.ini" "${ROOT_DIR}/.github/workflows/build-apk.yml" "${ROOT_DIR}/.github/workflows/publish-packages.yml"; then
+if grep -R -n -E 'nanopb==[0-9]' "${ROOT_DIR}/requirements/runtime.toml" "${ROOT_DIR}/.github/workflows/build-apk.yml" "${ROOT_DIR}/.github/workflows/publish-packages.yml"; then
   echo "ERROR: redundant pip Nanopb generator dependency remains; Bzlmod owns the canonical generator/runtime." >&2
   exit 1
 fi

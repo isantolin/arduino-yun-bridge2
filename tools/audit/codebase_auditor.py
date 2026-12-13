@@ -196,7 +196,6 @@ def audit_semgrep() -> list[str]:
     semgrep_bin = shutil.which("semgrep")
     if not semgrep_bin:
         for candidate in (
-            ROOT / ".tox" / "semgrep" / "bin" / "semgrep",
             Path.home() / ".local" / "bin" / "semgrep",
         ):
             if candidate.is_file() and os.access(candidate, os.X_OK):

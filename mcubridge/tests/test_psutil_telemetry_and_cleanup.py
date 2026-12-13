@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import subprocess
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
+from hypothesis import given, settings, strategies as st
 
 from dirty_equals import IsFloat, IsPositiveInt, IsStr
 from mcubridge.config.settings import RuntimeConfig
@@ -139,3 +140,25 @@ def test_terminate_pid_tree(mocker: MockerFixture) -> None:
     terminate_pid_tree(55555, timeout=1.0)
     assert mock_child.terminate.called
     assert mock_proc.terminate.called
+
+
+@settings(max_examples=10)
+@given(pid=st.integers(min_value=1000, max_value=999999))
+def test_build_status_snapshot_subprocess_pid_property(pid: int) -> None:
+    state = create_runtime_state(RuntimeConfig())
+    try:
+        mock_handle = MagicMock()
+        mock_handle.pid = pid
+        mock_proc = MagicMock()
+        mock_proc.name.return_value = "mock-worker"
+        mock_proc.cpu_percent.return_value = 5.0
+        mock_proc.memory_info.return_value.rss = 1024
+        state.running_processes[pid] = ProcessContext(mock_handle)
+        with (
+            patch("psutil.pid_exists", return_value=True),
+            patch("psutil.Process", return_value=mock_proc),
+        ):
+            status = state.build_status_snapshot()
+        assert any(proc.name == f"subproc-{pid}" for proc in status.process_stats)
+    finally:
+        state.cleanup()

@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from dirty_equals import IsStr
+from hypothesis import given, strategies as st
 from pytest_mock import MockerFixture
 from typer.testing import CliRunner
 
@@ -168,3 +169,17 @@ def test_audit_cli_ubus_failure(mocker: MockerFixture) -> None:
     result = runner.invoke(cast(Any, app), ["--ubus"])
     assert result.exit_code == 1
     assert "STATUS AUDIT FAIL" in result.stderr
+
+
+@given(
+    dropped=st.integers(min_value=1, max_value=100),
+    trims=st.integers(min_value=1, max_value=100),
+)
+def test_audit_status_dict_spool_anomalies_property(dropped: int, trims: int) -> None:
+    data = {
+        "metrics": {"cloud_spool_dropped_limit": dropped, "cloud_spool_trim_events": trims},
+        "bridge": {"serial_link": {"connected": True}, "handshake": {}},
+    }
+    errors = audit_status_dict(data)
+    assert any("dropped messages" in err for err in errors)
+    assert any("trim events" in err for err in errors)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from hypothesis import given, strategies as st
 import pytest
 import typer
 
@@ -11,5 +12,6 @@ def test_hardware_harness_requires_core_led_pin_for_led_example() -> None:
         hardware_harness.run(test_name="led13_test.py")
 
 
-def test_hardware_harness_does_not_require_led_pin_for_other_examples() -> None:
-    assert hardware_harness.requires_led_builtin_pin("console_test.py") is False
+@given(name=st.from_regex(r"[a-z0-9_]{1,12}_test\.py", fullmatch=True).filter(lambda s: "led" not in s))
+def test_hardware_harness_does_not_require_led_pin_for_other_examples(name: str) -> None:
+    assert hardware_harness.requires_led_builtin_pin(name) is False

@@ -7,6 +7,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import tempfile
+from unittest.mock import patch
+from hypothesis import given, settings, strategies as st
 import pytest
 from pytest_mock import MockerFixture
 
@@ -24,22 +27,26 @@ def test_audit_boolean_identity_assertions_clean_codebase() -> None:
     assert findings == [], f"Unexpected repeated boolean identity assertions detected:\n{findings}"
 
 
-def test_audit_boolean_identity_assertions_positive_detection(tmp_path: Path, mocker: MockerFixture) -> None:
+@settings(max_examples=15)
+@given(attr=st.from_regex(r"is_[a-z]{3,10}", fullmatch=True))
+def test_audit_boolean_identity_assertions_positive_detection(attr: str) -> None:
     """Positive test: verify that repeated identity assertions on an attribute/var are flagged."""
-    fake_test = tmp_path / "mcubridge" / "tests" / "test_identity_violation.py"
-    fake_test.parent.mkdir(parents=True, exist_ok=True)
-    fake_test.write_text(
-        "def test_repeated_identity():\n"
-        "    svc = Dummy()\n"
-        "    assert svc.is_running is False\n"
-        "    svc.run()\n"
-        "    assert svc.is_running is True\n",
-        encoding="utf-8",
-    )
-    mocker.patch("tools.audit.audit_test_integrity.ROOT", tmp_path)
-    findings = audit_boolean_identity_assertions()
-    assert any("Unnecessary Comparison Invariant" in f for f in findings)
-    assert any("svc.is_running" in f for f in findings)
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        fake_test = tmp_path / "mcubridge" / "tests" / "test_identity_violation.py"
+        fake_test.parent.mkdir(parents=True, exist_ok=True)
+        fake_test.write_text(
+            f"def test_repeated_identity():\n"
+            f"    svc = Dummy()\n"
+            f"    assert svc.{attr} is False\n"
+            f"    svc.run()\n"
+            f"    assert svc.{attr} is True\n",
+            encoding="utf-8",
+        )
+        with patch("tools.audit.audit_test_integrity.ROOT", tmp_path):
+            findings = audit_boolean_identity_assertions()
+        assert any("Unnecessary Comparison Invariant" in f for f in findings)
+        assert any(f"svc.{attr}" in f for f in findings)
 
 
 def test_audit_test_only_hooks_clean_codebase() -> None:

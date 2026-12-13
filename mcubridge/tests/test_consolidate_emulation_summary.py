@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import tempfile
+from hypothesis import given, settings, strategies as st
 import pytest
 
 from tools.ci import consolidate_emulation_summary
@@ -157,3 +159,38 @@ def test_main_cli_writes_output_and_step_summary(tmp_path: Path, monkeypatch: py
     assert out_file.exists()
     assert step_file.exists()
     assert out_file.read_text(encoding="utf-8") == step_file.read_text(encoding="utf-8")
+
+
+@settings(max_examples=10)
+@given(
+    fqbn=st.from_regex(r"[a-z0-9]+:[a-z0-9]+:[a-z0-9_]+", fullmatch=True),
+    board_name=st.from_regex(r"[A-Za-z0-9 ]{3,20}", fullmatch=True),
+)
+def test_generate_consolidated_markdown_includes_board_entry(fqbn: str, board_name: str) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        s_dir = tmp_path / "simavr"
+        r_dir = tmp_path / "renode"
+        s_dir.mkdir()
+        r_dir.mkdir()
+        (s_dir / "simavr_summary.json").write_text(
+            json.dumps(
+                {
+                    "engine": "simavr",
+                    "boards": [
+                        {
+                            "board_fqbn": fqbn,
+                            "board_name": board_name,
+                            "architecture": "AVR",
+                            "compilation": "OK",
+                            "emulation": "PASS",
+                            "result": "PASS",
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        content = consolidate_emulation_summary.generate_consolidated_markdown(s_dir, r_dir)
+        assert fqbn in content
+        assert board_name in content

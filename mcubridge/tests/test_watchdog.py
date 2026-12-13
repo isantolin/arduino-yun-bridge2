@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from hypothesis import given, strategies as st
 import pytest
 
 from mcubridge.config.settings import RuntimeConfig
@@ -42,13 +43,12 @@ def test_watchdog_keepalive_emits_pulses(
     assert runtime_state.last_watchdog_beat > 0
 
 
-def test_watchdog_interval_updates(runtime_state: RuntimeState) -> None:
+@given(val=st.floats(min_value=0.01, max_value=10.0, allow_nan=False, allow_infinity=False))
+def test_watchdog_interval_updates(val: float) -> None:
     """Verify interval updates and clamping."""
-    keepalive = WatchdogKeepalive(state=runtime_state)
-    keepalive.interval = 3.5
-    assert keepalive.interval == 3.5
-    keepalive.interval = 0.2
-    assert keepalive.interval == 0.5
+    keepalive = WatchdogKeepalive(state=RuntimeState())
+    keepalive.interval = val
+    assert keepalive.interval == max(0.5, val)
 
 
 def test_watchdog_kick_handles_write_errors(runtime_state: RuntimeState) -> None:

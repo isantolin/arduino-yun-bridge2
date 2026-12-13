@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 from typing import Any
 
+import tempfile
+from hypothesis import given, strategies as st
 import pytest
 from pw_emu.core import Config as PwEmuConfig
 from pw_emu.core import Error as PwEmuError
@@ -468,6 +470,15 @@ def test_fleet_mesh_verify_host_binaries_and_watchdog_without_socat(
     cfg_path = emulation_runner.PW_EMU_CONFIG_PATH
     for name in ("simavr", "renode", "qemu"):
         emu = Emulator(tmp_path / f"dead_{name}", config_path=cfg_path)
+        assert test_fleet_mesh_hardware_e2e.emulator_exit_reason(name, emu) == (
+            f"emulator {name} exited during verification"
+        )
+
+
+@given(name=st.sampled_from(["simavr", "renode", "qemu"]))
+def test_emulator_exit_reason_property(name: str) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        emu = Emulator(Path(tmp) / f"dead_{name}", config_path=emulation_runner.PW_EMU_CONFIG_PATH)
         assert test_fleet_mesh_hardware_e2e.emulator_exit_reason(name, emu) == (
             f"emulator {name} exited during verification"
         )

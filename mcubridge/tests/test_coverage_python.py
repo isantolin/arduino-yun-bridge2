@@ -6,6 +6,9 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import tempfile
+from unittest.mock import patch
+from hypothesis import given, settings, strategies as st
 import pytest
 
 from tools.ci import coverage_python
@@ -56,17 +59,17 @@ def test_coverage_python_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert "percent_branches_covered" in json_path.read_text(encoding="utf-8")
 
 
-def test_coverage_python_pytest_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    output_dir = tmp_path / "coverage"
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    mock_pytest_main = MagicMock(return_value=2)
-    monkeypatch.setattr(coverage_python.pytest, "main", mock_pytest_main)
-
-    with pytest.raises(SystemExit) as exc_info:
-        coverage_python.main(output_root=output_dir, pytest_args=["tests"])
-
-    assert exc_info.value.code == 2
+@settings(max_examples=10)
+@given(exit_code=st.integers(min_value=1, max_value=5))
+def test_coverage_python_pytest_failure(exit_code: int) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        output_dir = Path(tmp) / "coverage"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        mock_pytest_main = MagicMock(return_value=exit_code)
+        with patch.object(coverage_python.pytest, "main", mock_pytest_main):
+            with pytest.raises(SystemExit) as exc_info:
+                coverage_python.main(output_root=output_dir, pytest_args=["tests"])
+        assert exc_info.value.code == exit_code
 
 
 def test_coverage_python_branch_coverage_under_threshold(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

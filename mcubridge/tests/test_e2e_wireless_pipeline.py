@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 
+from hypothesis import given, settings, strategies as st
+
 from google.protobuf.message import DecodeError
 from google.protobuf.message import Message as ProtobufMessage
 from pw_hdlc.encode import ui_frame
@@ -331,3 +333,31 @@ async def test_e2e_wireless_tcp_analog_read_and_datastore(
                 await transport_task
             except (asyncio.CancelledError, ConnectionError) as exc:
                 logger.debug("Wireless transport task teardown handled", error=str(exc))
+
+
+@settings(max_examples=15)
+@given(
+    secret=st.binary(min_size=16, max_size=32),
+    nonce=st.binary(min_size=16, max_size=16),
+    payload=st.binary(min_size=1, max_size=32),
+    call_id=st.integers(min_value=1, max_value=1000),
+)
+def test_wireless_mcu_rpc_frame_roundtrip_property(
+    secret: bytes, nonce: bytes, payload: bytes, call_id: int
+) -> None:
+    req = RpcPacket(
+        type=PacketType.REQUEST,
+        channel_id=1,
+        service_id=1,
+        method_id=1,
+        call_id=call_id,
+    )
+    mcu_cipher = _make_mcu_cipher(secret, nonce)
+    host_cipher = LinkCipher.for_host(secret, nonce, _MCU_NONCE)
+    frame = _encode_mcu_rpc_response(req, payload, mcu_cipher)
+    decoder = FrameDecoder()
+    decoded_frames = list(decoder.process(frame))
+    assert len(decoded_frames) == 1
+    pkt, _ = _decode_host_rpc_packet(decoded_frames[0].data, host_cipher)
+    assert pkt.call_id == call_id
+    assert pkt.payload == payload

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from hypothesis import given, strategies as st
 import pytest
 
 from tools.ci.firmware_resource_report import (
@@ -30,11 +31,20 @@ def test_rejects_incomplete_cli_summary() -> None:
         parse_build_summary("Sketch uses 123 bytes.\n")
 
 
-def test_calculates_avr_flash_and_static_ram_sections() -> None:
-    report = parse_avr_sections(".text 10000 0\n.data 200 8388864\n.bss 700 8389064\n.noinit 16 8389764\n")
-    assert report["elf_flash_used_bytes"] == 10200
-    assert report["elf_static_ram_used_bytes"] == 916
-    assert report["elf_text_bytes"] == 10000
+@given(
+    text_b=st.integers(min_value=100, max_value=200000),
+    data_b=st.integers(min_value=0, max_value=4000),
+    bss_b=st.integers(min_value=0, max_value=4000),
+    noinit_b=st.integers(min_value=0, max_value=1024),
+)
+def test_calculates_avr_flash_and_static_ram_sections(
+    text_b: int, data_b: int, bss_b: int, noinit_b: int
+) -> None:
+    raw = f".text {text_b} 0\n.data {data_b} 8388864\n.bss {bss_b} 8389064\n.noinit {noinit_b} 8389764\n"
+    report = parse_avr_sections(raw)
+    assert report["elf_flash_used_bytes"] == text_b + data_b
+    assert report["elf_static_ram_used_bytes"] == data_b + bss_b + noinit_b
+    assert report["elf_text_bytes"] == text_b
 
 
 def test_rejects_incomplete_avr_sections() -> None:

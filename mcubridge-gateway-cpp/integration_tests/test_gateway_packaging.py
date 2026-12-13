@@ -9,6 +9,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from hypothesis import given, strategies as st
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -195,3 +196,9 @@ def test_installed_binary_cli_help_and_usage_contract(tmp_path: Path) -> None:
         )
         assert verify.returncode == 0, f"systemd-analyze verify failed:\n{verify.stdout}\n{verify.stderr}"
         assert verify.stderr.strip() == "", f"systemd-analyze verify reported warnings:\n{verify.stderr}"
+
+
+@given(flag=st.sampled_from(sorted(_extract_cli_flags_from_source())))
+def test_gateway_cli_flags_are_valid_long_options(flag: str) -> None:
+    assert flag.startswith("--")
+    assert len(flag) > 3

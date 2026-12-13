@@ -6,6 +6,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import tempfile
+from hypothesis import given, settings, strategies as st
 import pytest
 import typer
 from pw_emu.core import Error as PwEmuError
@@ -350,7 +352,10 @@ def test_run_renode_emulation_full_lifecycle(tmp_path: Path, monkeypatch: pytest
     assert not renode_runner.run_renode_emulation(firmware_path=fake_elf, test_scripts=[], timeout_seconds=5.0)
 
 
-def test_main_rejects_missing_sketch(tmp_path: Path) -> None:
-    missing_sketch = tmp_path / "missing.ino"
-    with pytest.raises(typer.BadParameter, match="Sketch does not exist"):
-        renode_runner.main(sketch=missing_sketch)
+@settings(max_examples=10)
+@given(name=st.from_regex(r"missing_[a-z0-9]{2,10}\.ino", fullmatch=True))
+def test_main_rejects_missing_sketch(name: str) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        missing_sketch = Path(tmp) / name
+        with pytest.raises(typer.BadParameter, match="Sketch does not exist"):
+            renode_runner.main(sketch=missing_sketch)

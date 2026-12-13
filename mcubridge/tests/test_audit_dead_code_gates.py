@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+import tempfile
+
+from hypothesis import given, settings, strategies as st
 from typing import Protocol, cast
 
 from google.protobuf import descriptor_pb2, descriptor_pool
@@ -41,29 +44,33 @@ def _add_message_field(
         field.type_name = type_name
 
 
-def test_audit_test_only_hooks_catches_client_package_test_only_method(tmp_path: Path) -> None:
+@settings(max_examples=10)
+@given(method_name=st.from_regex(r"matches_[a-z]{3,8}", fullmatch=True))
+def test_audit_test_only_hooks_catches_client_package_test_only_method(method_name: str) -> None:
     """Rule 5 must scan mcubridge-client-examples/mcubridge_client against client tests."""
-    client_mod = tmp_path / "mcubridge-client-examples" / "mcubridge_client" / "topic_helper.py"
-    client_test = tmp_path / "mcubridge-client-examples" / "tests" / "test_topic_helper.py"
-    client_mod.parent.mkdir(parents=True, exist_ok=True)
-    client_test.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        client_mod = tmp_path / "mcubridge-client-examples" / "mcubridge_client" / "topic_helper.py"
+        client_test = tmp_path / "mcubridge-client-examples" / "tests" / "test_topic_helper.py"
+        client_mod.parent.mkdir(parents=True, exist_ok=True)
+        client_test.parent.mkdir(parents=True, exist_ok=True)
 
-    client_mod.write_text(
-        "class TopicHelper:\n"
-        "    @staticmethod\n"
-        "    def matches(pattern: str, topic: str) -> bool:\n"
-        "        return pattern == topic\n",
-        encoding="utf-8",
-    )
-    client_test.write_text(
-        "def test_matches() -> None:\n    assert TopicHelper.matches('a/b', 'a/b')\n",
-        encoding="utf-8",
-    )
+        client_mod.write_text(
+            "class TopicHelper:\n"
+            "    @staticmethod\n"
+            f"    def {method_name}(pattern: str, topic: str) -> bool:\n"
+            "        return pattern == topic\n",
+            encoding="utf-8",
+        )
+        client_test.write_text(
+            f"def test_matches() -> None:\n    assert TopicHelper.{method_name}('a/b', 'a/b')\n",
+            encoding="utf-8",
+        )
 
-    findings = audit_test_integrity.audit_test_only_hooks(tmp_path)
+        findings = audit_test_integrity.audit_test_only_hooks(tmp_path)
 
-    assert any("Rule 5 Violation" in f and "'matches'" in f for f in findings)
-    assert any("Rule 5 Violation" in f and "'TopicHelper'" in f for f in findings)
+        assert any("Rule 5 Violation" in f and "'matches'" in f for f in findings)
+        assert any("Rule 5 Violation" in f and "'TopicHelper'" in f for f in findings)
 
 
 def test_audit_test_only_hooks_catches_daemon_handle_prefix_backdoor(tmp_path: Path) -> None:

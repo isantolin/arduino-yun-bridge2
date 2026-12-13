@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import tempfile
 import time
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
+from hypothesis import given, strategies as st
 import pytest
 from pw_hdlc.decode import FrameDecoder
 from pw_hdlc.encode import ui_frame
@@ -34,24 +36,23 @@ from tools.emulation import test_fleet_mesh_hardware_e2e as fleet_mesh
 _MCU_NONCE = bytes(range(16, 32))
 
 
-@pytest.mark.parametrize(
-    ("bridge_status", "expected"),
-    [
-        ({"is_synchronized": True, "capabilities": {"watchdog": True}}, True),
-        ({"serial_link": {"synchronised": True}, "capabilities": {"watchdog": True}}, True),
-        ({"is_synchronized": True}, False),
-        ({"capabilities": {"watchdog": True}}, False),
-    ],
+@given(
+    sync_mode=st.sampled_from(["none", "is_synchronized", "serial_link"]),
+    has_caps=st.booleans(),
 )
-def test_wait_for_node_ready_requires_sync_and_capabilities(
-    tmp_path: Path,
-    bridge_status: dict[str, object],
-    expected: bool,
-) -> None:
-    status_file = tmp_path / "node-status.json"
-    status_file.write_text(json.dumps({"bridge": bridge_status}), encoding="utf-8")
-
-    assert fleet_mesh.wait_for_node_ready(status_file, timeout=0) is expected
+def test_wait_for_node_ready_requires_sync_and_capabilities(sync_mode: str, has_caps: bool) -> None:
+    bridge_status: dict[str, object] = {}
+    if sync_mode == "is_synchronized":
+        bridge_status["is_synchronized"] = True
+    elif sync_mode == "serial_link":
+        bridge_status["serial_link"] = {"synchronised": True}
+    if has_caps:
+        bridge_status["capabilities"] = {"watchdog": True}
+    expected = sync_mode != "none" and has_caps
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        status_file = Path(tmp_dir) / "node-status.json"
+        status_file.write_text(json.dumps({"bridge": bridge_status}), encoding="utf-8")
+        assert fleet_mesh.wait_for_node_ready(status_file, timeout=0) is expected
 
 
 def test_firmware_uart_probe_requires_matching_authenticated_sync(monkeypatch: pytest.MonkeyPatch) -> None:

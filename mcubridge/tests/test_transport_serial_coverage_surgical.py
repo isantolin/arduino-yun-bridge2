@@ -7,6 +7,7 @@ from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, PropertyMock
 
 import mcubridge.protocol.mcu_wire_pb2 as pb
+from hypothesis import given, strategies as st
 import pytest
 import serial
 from pw_hdlc.decode import FrameDecoder
@@ -22,19 +23,23 @@ from mcubridge.state.context import RuntimeState, create_runtime_state
 from mcubridge.transport.serial import SerialTransport, decode_tokenized_log_payload
 
 
-def test_decode_tokenized_log_payload_without_failure_callback() -> None:
+@given(
+    msg=st.from_regex(r"[a-z0-9_]{3,20}", fullmatch=True),
+    raw=st.binary(min_size=1, max_size=16),
+)
+def test_decode_tokenized_log_payload_without_failure_callback(msg: str, raw: bytes) -> None:
     class FailedDetokenizedMessage:
         def ok(self) -> bool:
             return False
 
         def __str__(self) -> str:
-            return "undecoded"
+            return msg
 
     class FailedDetokenizer:
         def detokenize(self, _data: bytes) -> FailedDetokenizedMessage:
             return FailedDetokenizedMessage()
 
-    assert decode_tokenized_log_payload(b"\xff", cast(Any, FailedDetokenizer())) == "undecoded"
+    assert decode_tokenized_log_payload(raw, cast(Any, FailedDetokenizer())) == msg
 
 
 def _make_config() -> RuntimeConfig:

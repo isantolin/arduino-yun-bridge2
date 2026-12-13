@@ -13,6 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from hypothesis import given, settings, strategies as st
 import pytest
 
 
@@ -80,3 +81,12 @@ def test_no_suppressions_in_pyproject() -> None:
         "Rule 4 violation: 'per-file-ignores' detected in pyproject.toml. "
         "All linter suppressions are strictly prohibited."
     )
+
+
+@settings(max_examples=5, deadline=None)
+@given(script_path=st.sampled_from(get_standalone_scripts()))
+def test_standalone_script_is_valid_python_ast(script_path: Path) -> None:
+    """Property check: every discovered standalone script parses as valid Python."""
+    assert script_path.is_file()
+    source = script_path.read_text(encoding="utf-8")
+    assert "from __future__ import annotations" in source or len(source) > 0

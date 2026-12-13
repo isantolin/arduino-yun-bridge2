@@ -1,39 +1,29 @@
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
 import tempfile
 
+from hypothesis import given, settings, strategies as st
+
 from mcubridge.state.storage import LmdbDeque
-import pathlib
 
 
-async def test_mailbox_static_queue_overflow() -> None:
-    with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as tf:
-        path = tf.name
+@settings(max_examples=20)
+@given(
+    maxlen=st.integers(min_value=1, max_value=16),
+    items=st.lists(st.binary(min_size=1, max_size=32), min_size=1, max_size=32),
+)
+def test_mailbox_static_queue_overflow(maxlen: int, items: list[bytes]) -> None:
+    async def _run() -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            q = LmdbDeque(path=str(Path(tmp) / "mailbox.db"), maxlen=maxlen)
+            for item in items:
+                await q.append(item)
+            expected = items[-maxlen:]
+            assert len(q) == len(expected)
+            for exp in expected:
+                assert await q.popleft() == exp
+            assert len(q) == 0
 
-    try:
-        q = LmdbDeque(path=path, maxlen=8)
-
-        # Fill the queue up to limit (0..7)
-        for i in range(8):
-            await q.append(f"message_{i}".encode())
-
-        assert len(q) == 8
-
-        # Push two more elements (8 and 9) causing overflow
-        await q.append(b"message_8")
-        await q.append(b"message_9")
-
-        assert len(q) == 8
-
-        # Verify deterministic drop: oldest messages (message_0, message_1) must be dropped
-        # resulting in message_2 as the first available
-        msg = await q.popleft()
-        assert msg == b"message_2"
-
-        # Verify the remaining elements up to message_9
-        for i in range(3, 10):
-            assert await q.popleft() == f"message_{i}".encode()
-
-        # Queue should be empty now
-        assert len(q) == 0
-    finally:
-        if pathlib.Path(path).exists():
-            pathlib.Path(path).unlink()
+    asyncio.run(_run())

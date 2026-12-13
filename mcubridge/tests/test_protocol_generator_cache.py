@@ -1,4 +1,7 @@
 from pathlib import Path
+import tempfile
+
+from hypothesis import given, settings, strategies as st
 
 from tools.protocol import generate
 
@@ -29,7 +32,11 @@ def test_bazel_sync_generated_protocol_covers_canonical_outputs() -> None:
         assert expected_path in root_build
 
 
-def test_render_bundle_emits_templates_and_relative_imports(tmp_path: Path) -> None:
+@settings(max_examples=5, deadline=None)
+@given(version=st.from_regex(r"[1-9]\.[0-9]\.[0-9]", fullmatch=True))
+def test_render_bundle_emits_templates_and_relative_imports(version: str) -> None:
+    tmp_ctx = tempfile.TemporaryDirectory()
+    tmp_path = Path(tmp_ctx.name)
     from mcubridge.protocol import cloud_gateway_pb2, config_schema_pb2, mcu_wire_pb2
     from mcubridge.protocol.gateway import gateway_control_pb2
 
@@ -60,7 +67,7 @@ def test_render_bundle_emits_templates_and_relative_imports(tmp_path: Path) -> N
 
     bundle_dir = tmp_path / "bundle"
     proto_file = generate.REPO_ROOT / "tools" / "protocol" / "cloud_gateway.proto"
-    generate.render_bundle(bundle_dir, pb2_dir, proto_file, "2.8.9")
+    generate.render_bundle(bundle_dir, pb2_dir, proto_file, version)
 
     assert (bundle_dir / "cpp" / "rpc_protocol.h").is_file()
     assert (bundle_dir / "cpp" / "rpc_hw_config.h").is_file()
@@ -86,3 +93,5 @@ def test_render_bundle_emits_templates_and_relative_imports(tmp_path: Path) -> N
         encoding="utf-8"
     )
     assert not (client_dir / "mcu_wire_pb2.py").exists()
+
+    tmp_ctx.cleanup()

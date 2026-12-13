@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from dataclasses import replace
+from hypothesis import given, strategies as st
 import pytest
 
 from tools.arduino_core_metadata import (
@@ -142,3 +144,14 @@ def test_metadata_resolves_directly_from_core_dir(tmp_path: Path) -> None:
 
     metadata = resolve_core_metadata_from_core_dir("arduino:avr:mega", tmp_path)
     assert metadata == MEGA_METADATA
+
+
+@given(
+    led_pin=st.integers(min_value=1, max_value=53),
+    freq=st.integers(min_value=1_000_000, max_value=48_000_000),
+)
+def test_metadata_header_reflects_led_and_frequency(led_pin: int, freq: int) -> None:
+    meta = replace(MEGA_METADATA, led_builtin=led_pin, frequency_hz=freq)
+    hdr = metadata_header(meta)
+    assert str(led_pin) in hdr
+    assert str(freq) in hdr

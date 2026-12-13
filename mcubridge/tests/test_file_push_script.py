@@ -8,6 +8,7 @@ from typing import Any, cast
 from collections.abc import Callable
 from unittest.mock import MagicMock
 
+from hypothesis import given, strategies as st
 import pytest
 
 from mcubridge.transport.ubus_client import ubus_connection, unwrap_ubus_response
@@ -46,12 +47,16 @@ def test_ubus_client_helpers_branches() -> None:
     assert unwrap_ubus_response(None) is None
 
 
-def test_push_file_ubus_success() -> None:
+@given(
+    path=st.from_regex(r"[a-z0-9_]{1,12}\.txt", fullmatch=True),
+    data=st.binary(min_size=1, max_size=64),
+)
+def test_push_file_ubus_success(path: str, data: bytes) -> None:
     mock_ubus: Any = MagicMock()
     mock_ubus.connect.return_value = True
-    mock_ubus.call.return_value = [{"status": "accepted", "path": "test.txt", "bytes_requested": 5}]
+    mock_ubus.call.return_value = [{"status": "accepted", "path": path, "bytes_requested": len(data)}]
 
-    res = push_file_ubus("test.txt", b"hello", ubus_module=mock_ubus)
+    res = push_file_ubus(path, data, ubus_module=mock_ubus)
     assert res is True
     assert mock_ubus.call.called
     call_args = mock_ubus.call.call_args[0]

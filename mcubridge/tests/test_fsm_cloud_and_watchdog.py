@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hypothesis.stateful import RuleBasedStateMachine, precondition, rule
 from mcubridge.config.settings import RuntimeConfig
 from mcubridge.state.context import create_runtime_state
 from mcubridge.watchdog import WatchdogKeepalive, WatchdogSupervisorMachine, WatchdogSupervisorState
@@ -74,3 +75,38 @@ def test_watchdog_keepalive_fsm_integration(runtime_config: RuntimeConfig) -> No
     # Kick while inhibited does NOT write pulse
     watchdog.kick()
     assert len(written_bytes) == 2  # No new pulse
+
+
+class WatchdogSupervisorStateMachine(RuleBasedStateMachine):
+    """Stateful property test for WatchdogSupervisorMachine transitions."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fsm = WatchdogSupervisorMachine()
+
+    @precondition(lambda self: self.fsm.initializing.is_active)
+    @rule()
+    def start_healthy(self) -> None:
+        self.fsm.start_healthy()
+        assert self.fsm.healthy.is_active
+
+    @precondition(lambda self: self.fsm.healthy.is_active)
+    @rule()
+    def degrade(self) -> None:
+        self.fsm.degrade()
+        assert self.fsm.degraded.is_active
+
+    @precondition(lambda self: self.fsm.degraded.is_active)
+    @rule()
+    def recover(self) -> None:
+        self.fsm.recover()
+        assert self.fsm.healthy.is_active
+
+    @precondition(lambda self: self.fsm.healthy.is_active or self.fsm.degraded.is_active)
+    @rule()
+    def trip_inhibit(self) -> None:
+        self.fsm.trip_inhibit()
+        assert self.fsm.critical_inhibit.is_active
+
+
+TestWatchdogSupervisorFSM = WatchdogSupervisorStateMachine.TestCase

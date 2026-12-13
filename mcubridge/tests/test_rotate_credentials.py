@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
+from hypothesis import given, strategies as st
 import pytest
 from pytest_mock import MockerFixture
 
@@ -47,14 +48,15 @@ def test_rotate_credentials_abort(runtime_config: Any, mocker: MockerFixture) ->
     assert exc.value.code == 0
 
 
-def test_rotate_credentials_updates_expected_uci_keys() -> None:
+@given(secret=st.from_regex(r"[A-Za-z0-9_-]{8,32}", fullmatch=True))
+def test_rotate_credentials_updates_expected_uci_keys(secret: str) -> None:
     script = load_script("mcubridge-rotate-credentials")
     mock_cursor = MagicMock()
     mock_uci = MagicMock()
     mock_uci.Uci.return_value = mock_cursor
     script.uci = mock_uci
-    script.update_uci_credentials("serial-secret")
-    mock_cursor.set.assert_called_once_with("mcubridge", "general", "serial_shared_secret", "serial-secret")
+    script.update_uci_credentials(secret)
+    mock_cursor.set.assert_called_once_with("mcubridge", "general", "serial_shared_secret", secret)
 
 
 def test_restart_service_ubus_success() -> None:

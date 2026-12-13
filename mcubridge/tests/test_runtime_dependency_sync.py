@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import httpx
+from hypothesis import given, strategies as st
 import pytest
 from packaging.requirements import Requirement
 from typer.testing import CliRunner
@@ -831,3 +832,12 @@ def test_ci_apt_groups_are_derived_from_runtime_manifest() -> None:
     assert "build-essential" in print_manifest_group.get_group_values(manifest, "apt", "gateway-build")
     assert "unzip" in print_manifest_group.get_group_values(manifest, "apt", "publish")
     assert print_manifest_group.get_group_values(manifest, "apt", "tox") == ["libreadline-dev"]
+
+
+@given(group=st.sampled_from(["static-analysis", "fleet-mesh", "gateway-build", "publish", "tox"]))
+def test_ci_apt_groups_nonempty_property(group: str) -> None:
+    import tomllib
+
+    manifest = tomllib.loads(sync_runtime_deps.MANIFEST_PATH.read_text(encoding="utf-8"))
+    values = print_manifest_group.get_group_values(manifest, "apt", group)
+    assert isinstance(values, list) and len(values) > 0

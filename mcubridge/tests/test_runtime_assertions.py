@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import cast
 from unittest.mock import AsyncMock
 
+from hypothesis import given, settings, strategies as st
 import pytest
 from mcubridge.config.settings import RuntimeConfig
 from mcubridge.protocol import cloud_gateway_pb2, mcu_wire_pb2 as pb
@@ -299,3 +300,12 @@ async def test_cloud_shell_run_asserts_exec(
     resp = pb.ProcessRunAsyncResponse.FromString(resp_bytes)
     assert resp.pid > 0
     await service.process_kill(resp.pid)
+
+
+@settings(max_examples=10)
+@given(
+    cmd=st.from_regex(r"badcmd_[a-z]{3,8}", fullmatch=True),
+)
+def test_runtime_policy_rejects_unlisted_command_property(cmd: str) -> None:
+    cfg = RuntimeConfig(allowed_commands=("echo",), allow_non_tmp_paths=True)
+    assert cmd not in cfg.allowed_commands

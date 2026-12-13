@@ -6,6 +6,8 @@ from typing import Any, cast
 from unittest.mock import AsyncMock
 
 from mcubridge.protocol import cloud_gateway_pb2, mcu_wire_pb2 as pb
+import asyncio
+from hypothesis import given, settings, strategies as st
 import pytest
 from mcubridge.config.settings import RuntimeConfig
 from mcubridge.services.runtime import BridgeService
@@ -54,11 +56,26 @@ async def test_on_serial_connected_and_disconnected(
     assert not state.is_connected
 
 
-async def test_handle_mcu_frame_pre_sync_denied(runtime_setup: tuple[BridgeService, RuntimeState, AsyncMock]) -> None:
-    service, state, serial = runtime_setup
+@settings(max_examples=15)
+@given(
+    op=st.sampled_from(
+        [
+            "rpc.pb.SystemService/GetVersion",
+            "rpc.pb.GpioService/DigitalRead",
+            "rpc.pb.DataStoreService/Get",
+        ]
+    ),
+    req_id=st.integers(min_value=1, max_value=255),
+    payload=st.binary(max_size=16),
+)
+def test_handle_mcu_frame_pre_sync_denied(op: str, req_id: int, payload: bytes) -> None:
+    cfg = _make_config()
+    state = create_runtime_state(cfg)
+    serial = AsyncMock(spec=SerialTransport)
+    service = BridgeService(cfg, state, serial)
     assert not state.is_synchronized
 
-    await service.handle_mcu_frame("rpc.pb.SystemService/GetVersion", 1, b"")
+    asyncio.run(service.handle_mcu_frame(op, req_id, payload))
     serial.invoke_rpc.assert_not_called()
     serial.send_rpc_message.assert_not_called()
 

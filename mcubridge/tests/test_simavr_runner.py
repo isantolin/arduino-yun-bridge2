@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from typing import Any, cast
 
+import tempfile
+from hypothesis import given, settings, strategies as st
 import pytest
 import typer
 from pw_emu.core import Config as PwEmuConfig
@@ -436,3 +438,33 @@ def test_verify_pw_emu_reset_recovery_paths() -> None:
         )
         is False
     )
+
+
+@settings(max_examples=10)
+@given(
+    freq=st.integers(min_value=1_000_000, max_value=24_000_000),
+    led=st.integers(min_value=1, max_value=53),
+)
+def test_board_metadata_roundtrip_property(freq: int, led: int) -> None:
+    from tools.arduino_core_metadata import read_metadata_json
+
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp)
+        meta = ArduinoCoreMetadata(
+            fqbn="arduino:avr:mega",
+            mcu="atmega2560",
+            frequency_hz=freq,
+            led_builtin=led,
+            digital_pins=54,
+            analog_inputs=16,
+            spi_ss=53,
+            spi_mosi=51,
+            spi_miso=50,
+            spi_sck=52,
+            i2c_sda=20,
+            i2c_scl=21,
+        )
+        write_metadata_json(meta, out / "arduino_core_metadata.json")
+        loaded = read_metadata_json(out / "arduino_core_metadata.json")
+        assert loaded.frequency_hz == freq
+        assert loaded.led_builtin == led

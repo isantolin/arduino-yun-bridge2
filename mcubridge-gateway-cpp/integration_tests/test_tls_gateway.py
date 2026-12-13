@@ -13,6 +13,8 @@ import time
 from typing import Any, cast
 import unittest
 
+from hypothesis import given, strategies as st
+
 from mcubridge.protocol import mcu_wire_pb2, protocol
 from mcubridge.protocol.gateway import gateway_control_pb2
 import pw_hdlc.decode
@@ -1300,3 +1302,16 @@ def test_gateway_refuses_symlinked_staging_root(tmp_path: Path) -> None:
     )
     assert result.returncode == 1
     assert "staging path is not a directory (or is a symlink)" in result.stderr
+
+
+@given(
+    channel_id=st.integers(min_value=1, max_value=16),
+    payload=st.binary(min_size=1, max_size=64),
+)
+def test_hdlc_ui_frame_decode_roundtrip_property(channel_id: int, payload: bytes) -> None:
+    frame = pw_hdlc.encode.ui_frame(channel_id, payload)
+    decoder = pw_hdlc.decode.FrameDecoder()
+    frames = list(decoder.process(frame))
+    assert len(frames) == 1
+    assert frames[0].address == channel_id
+    assert frames[0].data == payload

@@ -14,6 +14,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, PropertyMock
 
 import mcubridge.protocol.mcu_wire_pb2 as pb
+from hypothesis import given, settings, strategies as st
 import pytest
 import serial
 from pw_hdlc.encode import ui_frame
@@ -329,3 +330,19 @@ async def test_serial_transport_feed_hdlc_log_frame(tmp_path: Path, monkeypatch:
     await transport.feed_data(binary_frame)
     assert state.metrics.pw_log_detokenize_failures == 2
     state.cleanup()
+
+
+@settings(max_examples=15)
+@given(
+    secret=st.binary(min_size=16, max_size=32),
+    host_nonce=st.binary(min_size=16, max_size=16),
+    mcu_nonce=st.binary(min_size=16, max_size=16),
+    payload=st.binary(min_size=1, max_size=32),
+)
+def test_link_cipher_rpc_roundtrip_property(
+    secret: bytes, host_nonce: bytes, mcu_nonce: bytes, payload: bytes
+) -> None:
+    host_cipher = LinkCipher.for_host(secret, host_nonce, mcu_nonce)
+    mcu_cipher = LinkCipher.for_mcu(secret, host_nonce, mcu_nonce)
+    encrypted = host_cipher.encrypt(protocol.HDLC_ADDRESS_RPC, payload)
+    assert mcu_cipher.decrypt(protocol.HDLC_ADDRESS_RPC, encrypted) == payload

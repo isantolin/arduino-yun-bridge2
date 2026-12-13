@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
+from hypothesis import given, strategies as st
 import pytest
 from pw_hdlc.decode import FrameDecoder
 from pw_hdlc.encode import ui_frame
@@ -22,7 +24,7 @@ from mcubridge.services.handshake import (
     SerialTiming,
 )
 from mcubridge.services.runtime import BridgeService
-from mcubridge.state.context import RuntimeState
+from mcubridge.state.context import RuntimeState, create_runtime_state
 from mcubridge.transport.serial import SerialTransport
 
 
@@ -174,31 +176,34 @@ def test_link_cipher_counter_exhaustion_and_zero_counter(mocker: MockerFixture) 
     assert not verify_crypto_integrity()
 
 
-@pytest.mark.parametrize("mcu_nonce", [b"", bytes(range(16, 31))])
-async def test_handshake_rejects_response_without_valid_mcu_nonce(
-    runtime_config: RuntimeConfig,
-    runtime_state: RuntimeState,
-    mcu_nonce: bytes,
-) -> None:
+@given(mcu_nonce=st.binary(min_size=0, max_size=protocol.HANDSHAKE_NONCE_LENGTH - 1))
+def test_handshake_rejects_response_without_valid_mcu_nonce(mcu_nonce: bytes) -> None:
     """A v1 (or truncated) LinkSync response must fail authentication (ADR-0005)."""
-    nonce = bytes(range(protocol.HANDSHAKE_NONCE_LENGTH))
-    runtime_config.serial_shared_secret = b"shared-secret-key"
-    hs = SerialHandshakeManager(
-        config=runtime_config,
-        state=runtime_state,
-        serial_timing=SerialTiming(response_timeout_ms=0),
-        send_frame=AsyncMock(return_value=True),
-        enqueue_cloud=AsyncMock(),
-    )
-    # Even a tag computed v1-style over the host nonce alone must be rejected.
-    v1_tag = SerialHandshakeManager._calculate_handshake_tag(  # pyright: ignore[reportPrivateUsage]
-        runtime_config.serial_shared_secret, nonce, protocol.HANDSHAKE_HKDF_INFO_RESPONSE
-    )
-    runtime_state.link_handshake_nonce = nonce
-    hs.fsm_state = HandshakeState.CONFIRMING
-    assert not await hs.handle_link_sync_resp(1, pb.LinkSync(nonce=nonce, tag=v1_tag, mcu_nonce=mcu_nonce))
-    assert runtime_state.last_handshake_error == protocol.STATUS_REASON_SYNC_AUTH_MISMATCH
-    assert runtime_state.link_cipher is None
+
+    async def _run() -> None:
+        cfg = RuntimeConfig(serial_shared_secret=b"shared-secret-key", allow_non_tmp_paths=True)
+        state = create_runtime_state(cfg)
+        try:
+            nonce = bytes(range(protocol.HANDSHAKE_NONCE_LENGTH))
+            hs = SerialHandshakeManager(
+                config=cfg,
+                state=state,
+                serial_timing=SerialTiming(response_timeout_ms=0),
+                send_frame=AsyncMock(return_value=True),
+                enqueue_cloud=AsyncMock(),
+            )
+            v1_tag = SerialHandshakeManager._calculate_handshake_tag(  # pyright: ignore[reportPrivateUsage]
+                cfg.serial_shared_secret, nonce, protocol.HANDSHAKE_HKDF_INFO_RESPONSE
+            )
+            state.link_handshake_nonce = nonce
+            hs.fsm_state = HandshakeState.CONFIRMING
+            assert not await hs.handle_link_sync_resp(1, pb.LinkSync(nonce=nonce, tag=v1_tag, mcu_nonce=mcu_nonce))
+            assert state.last_handshake_error == protocol.STATUS_REASON_SYNC_AUTH_MISMATCH
+            assert state.link_cipher is None
+        finally:
+            state.cleanup()
+
+    asyncio.run(_run())
 
 
 async def test_handshake_session_key_and_transition_failure_branches(

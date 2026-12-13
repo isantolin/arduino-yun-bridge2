@@ -148,9 +148,7 @@ def start_qemu_emulator(
     # Nano boot path cannot initialize the board's configured OPI PSRAM.
     # Select SPI-flash boot explicitly; Espressif QEMU uses 0x04 for SPI flash boot.
     qemu_args = (
-        f"{drive_arg} -m 8M "
-        "-global driver=ssi_psram,property=is_octal,value=true "
-        "-global driver=esp32s3.gpio,property=strap_mode,value=0x04 "
+        f"{drive_arg} "
         # Include target assembly and reset-state diagnostics so a boot-time
         # Xtensa exception can be traced to the guest instruction that preceded it.
         f"-D {shlex.quote(str(qemu_log))} -d cpu_reset,guest_errors,unimp"

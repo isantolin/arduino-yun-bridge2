@@ -364,18 +364,6 @@ rationale = "C++ code coverage analysis utility parsing gcov instrumentation dat
 
 
 [[dev_dependency]]
-name = "tox"
-pip = "tox==4.68.4"
-bootstrap = true
-rationale = "Tox environment orchestrator used by CI; installed from the generated bootstrap manifest"
-
-[[dev_dependency]]
-name = "tox-uv"
-pip = "tox-uv==1.39.0"
-bootstrap = true
-rationale = "UV provisioning backend for tox environments"
-
-[[dev_dependency]]
 name = "pdm-backend"
 pip = "pdm-backend==2.5.0"
 rationale = "Pinned PEP 517 backend used by OpenWrt Python package builds"
@@ -666,7 +654,7 @@ groups = ["ccache"]
 [[system_dependency]]
 name = "libreadline-dev"
 apt = "libreadline-dev"
-groups = ["tox"]
+groups = ["python-env"]
 
 [toolchain.bazel]
 version = "9.3.3"

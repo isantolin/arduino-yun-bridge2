@@ -4,6 +4,8 @@ load("//tools/testing:pytest.bzl", "bridge_pytest_test")
 
 package(default_visibility = ["//visibility:public"])
 
+exports_files(["profiling/bloaty_mcu.config"])
+
 pw_py_library(
     name = "tools_core_py",
     srcs = [

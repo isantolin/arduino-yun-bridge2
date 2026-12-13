@@ -286,3 +286,154 @@ TEST(ArduinoHarden, DataStoreOfflineStatusAndSpiEdgeCases) {
   EXPECT_EQ(pw::Status::InvalidArgument(), SPIService.setConfig(cfg));
   SPIService.end();
 }
+
+template <typename MsgT>
+static void send_harden_rpc(TestAccessor& ba, const char* service_name,
+                            const char* method_name, const pb_msgdesc_t* fields,
+                            const MsgT& msg) {
+  uint8_t payload_buf[128] = {};
+  pb_ostream_t ostream =
+      pb_ostream_from_buffer(payload_buf, sizeof(payload_buf));
+  EXPECT_TRUE(pb_encode(&ostream, fields, &msg));
+  std::array<uint8_t, 256> frame_buf = {};
+  const size_t len = build_hdlc_rpc_frame(
+      1, pw::rpc::internal::pwpb::PacketType::REQUEST,
+      pw::tokenizer::Hash(service_name), pw::tokenizer::Hash(method_name),
+      pw::span<const uint8_t>(payload_buf, ostream.bytes_written), frame_buf, 1,
+      1);
+  EXPECT_GT(len, 0U);
+  ba.feedHdlcBytes(pw::span<const uint8_t>(frame_buf.data(), len));
+}
+
+TEST(ArduinoHarden, BridgeBranchCoverageEdges) {
+  BiStream stream;
+  reset_bridge_core(Bridge, stream);
+  auto& ba = TestAccessor::create(Bridge);
+  ba.setSynchronized();
+
+  // 1. Stream null & flow control paths.
+  ba.invokeSendFlowControl(true);
+  ba.invokeSendFlowControl(false);
+  Bridge.enterSafeState();
+  ba.invokeSendFlowControl(true);
+
+  reset_bridge_core(Bridge, stream);
+  ba.setSynchronized();
+  const std::array<uint8_t, 2U> msg_bytes = {'O', 'K'};
+  ba.setNullStream();
+  EXPECT_FALSE(Bridge.sendConsoleStream(msg_bytes));
+  EXPECT_FALSE(Bridge.sendLogStream(msg_bytes));
+
+  // 2. AeadRpcChannelOutput::Send counter overflow and oversized packet.
+  reset_bridge_core(Bridge, stream, 0U, "shared-secret");
+  ba.setSynchronized();
+  ba.setSessionKeysReady(true);
+  const std::array<uint8_t, 4U> small_pkt = {1U, 2U, 3U, 4U};
+  ba.setTxAeadCounter(UINT64_MAX);
+  EXPECT_EQ(pw::Status::ResourceExhausted(),
+            ba.invokeChannelSend(pw::as_bytes(pw::span(small_pkt))));
+  ba.setTxAeadCounter(0U);
+  std::array<uint8_t, bridge::config::RX_BUFFER_SIZE> oversized_pkt = {};
+  EXPECT_EQ(pw::Status::ResourceExhausted(),
+            ba.invokeChannelSend(pw::as_bytes(pw::span(oversized_pkt))));
+
+  // 3. Safety pin update, saturation, and all SafetyPinState runtime modes.
+  reset_bridge_core(Bridge, stream);
+  ba.setSynchronized();
+  Bridge.clearSafetyPins();
+  Bridge.registerSafetyPin(2U, BridgeClass::SafetyPinState::SAFE_PIN_LOW);
+  Bridge.registerSafetyPin(2U, BridgeClass::SafetyPinState::SAFE_PIN_HIGH);
+  Bridge.registerSafetyPin(3U, BridgeClass::SafetyPinState::SAFE_PIN_INPUT);
+  Bridge.registerSafetyPin(4U,
+                           BridgeClass::SafetyPinState::SAFE_PIN_INPUT_PULLUP);
+  for (uint8_t pin = 5U; pin < 30U; ++pin) {
+    Bridge.registerSafetyPin(pin, BridgeClass::SafetyPinState::SAFE_PIN_LOW);
+  }
+  Bridge.enterSafeState();
+  Bridge.clearSafetyPins();
+
+  // 4. GPIO RPC edge branches (previous modes, invalid pins/modes, duty clamp).
+  reset_bridge_core(Bridge, stream);
+  ba.setSynchronized();
+  rpc_pb_PinMode pm = rpc_pb_PinMode_init_default;
+  pm.pin = 4U;
+  pm.mode = rpc_pb_PinModeType_PIN_INPUT_PULLUP;
+  send_harden_rpc(ba, "rpc.pb.GpioService", "SetPinMode",
+                  rpc_pb_PinMode_fields, pm);
+  pm.mode = rpc_pb_PinModeType_PIN_OUTPUT;
+  send_harden_rpc(ba, "rpc.pb.GpioService", "SetPinMode",
+                  rpc_pb_PinMode_fields, pm);
+
+  rpc_pb_DigitalWrite dw = rpc_pb_DigitalWrite_init_default;
+  dw.pin = 4U;
+  dw.value = 1U;
+  send_harden_rpc(ba, "rpc.pb.GpioService", "DigitalWrite",
+                  rpc_pb_DigitalWrite_fields, dw);
+  send_harden_rpc(ba, "rpc.pb.GpioService", "SetPinMode",
+                  rpc_pb_PinMode_fields, pm);
+
+  rpc_pb_AnalogWrite aw = rpc_pb_AnalogWrite_init_default;
+  aw.pin = 4U;
+  aw.value = 300U;
+  send_harden_rpc(ba, "rpc.pb.GpioService", "AnalogWrite",
+                  rpc_pb_AnalogWrite_fields, aw);
+  send_harden_rpc(ba, "rpc.pb.GpioService", "SetPinMode",
+                  rpc_pb_PinMode_fields, pm);
+  aw.value = 0U;
+  send_harden_rpc(ba, "rpc.pb.GpioService", "AnalogWrite",
+                  rpc_pb_AnalogWrite_fields, aw);
+
+  pm.mode = static_cast<rpc_pb_PinModeType>(99);
+  send_harden_rpc(ba, "rpc.pb.GpioService", "SetPinMode",
+                  rpc_pb_PinMode_fields, pm);
+  pm.pin = 255U;
+  pm.mode = rpc_pb_PinModeType_PIN_INPUT;
+  send_harden_rpc(ba, "rpc.pb.GpioService", "SetPinMode",
+                  rpc_pb_PinMode_fields, pm);
+  dw.pin = 255U;
+  send_harden_rpc(ba, "rpc.pb.GpioService", "DigitalWrite",
+                  rpc_pb_DigitalWrite_fields, dw);
+  aw.pin = 255U;
+  send_harden_rpc(ba, "rpc.pb.GpioService", "AnalogWrite",
+                  rpc_pb_AnalogWrite_fields, aw);
+
+  rpc_pb_PinSubscribeRequest sub = rpc_pb_PinSubscribeRequest_init_default;
+  sub.pin = 255U;
+  sub.enabled = true;
+  sub.mode = rpc_pb_PinModeType_PIN_INPUT;
+  send_harden_rpc(ba, "rpc.pb.GpioService", "SubscribePins",
+                  rpc_pb_PinSubscribeRequest_fields, sub);
+  sub.pin = 4U;
+  sub.mode = static_cast<rpc_pb_PinModeType>(99);
+  send_harden_rpc(ba, "rpc.pb.GpioService", "SubscribePins",
+                  rpc_pb_PinSubscribeRequest_fields, sub);
+  sub.enabled = false;
+  send_harden_rpc(ba, "rpc.pb.GpioService", "SubscribePins",
+                  rpc_pb_PinSubscribeRequest_fields, sub);
+
+  // 5. SystemService edge branches (baudrate 0 / duplicate, bad bootloader magic,
+  //    bad LinkSync nonce/tag shapes).
+  rpc_pb_SetBaudratePacket sb = rpc_pb_SetBaudratePacket_init_default;
+  sb.baudrate = 0U;
+  send_harden_rpc(ba, "rpc.pb.SystemService", "SetBaudrate",
+                  rpc_pb_SetBaudratePacket_fields, sb);
+  sb.baudrate = 115200U;
+  send_harden_rpc(ba, "rpc.pb.SystemService", "SetBaudrate",
+                  rpc_pb_SetBaudratePacket_fields, sb);
+  send_harden_rpc(ba, "rpc.pb.SystemService", "SetBaudrate",
+                  rpc_pb_SetBaudratePacket_fields, sb);
+
+  rpc_pb_EnterBootloader eb = rpc_pb_EnterBootloader_init_default;
+  eb.magic = 0x12345678U;
+  send_harden_rpc(ba, "rpc.pb.SystemService", "EnterBootloader",
+                  rpc_pb_EnterBootloader_fields, eb);
+
+  rpc_pb_LinkSync sync = rpc_pb_LinkSync_init_default;
+  sync.nonce.size = 1U;
+  send_harden_rpc(ba, "rpc.pb.SystemService", "LinkSync",
+                  rpc_pb_LinkSync_fields, sync);
+  sync.nonce.size = rpc::RPC_HANDSHAKE_NONCE_LENGTH;
+  sync.tag.size = 4U;
+  send_harden_rpc(ba, "rpc.pb.SystemService", "LinkSync",
+                  rpc_pb_LinkSync_fields, sync);
+}

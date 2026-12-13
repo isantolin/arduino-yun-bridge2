@@ -13,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+#define PW_LOG_MODULE_NAME "GW"
+
 #include "gateway_core.h"
 #include "gateway_sessions.h"
 #include "gateway_transport.h"

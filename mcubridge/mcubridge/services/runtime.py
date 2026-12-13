@@ -1162,11 +1162,12 @@ class BridgeService:
                 frame = pw_hdlc.encode.ui_frame(1, packet)
                 self.cloud_writer.write(frame)
 
-        self.cloud_rpc_client = PwRpcClient(
+        rpc_client = PwRpcClient(
             PwCallbackClientImpl(),
             [PwRpcChannel(1, _send_channel_packet)],
             protocol.PW_SERVICES,
         )
+        self.cloud_rpc_client = rpc_client
 
         self.state.cloud_fsm.connect_tls()
         logger.info("Connected to Cloud Gateway via Pigweed HDLC over TLS.")
@@ -1213,7 +1214,7 @@ class BridgeService:
                                     method_id=pkt.method_id,
                                     payload_bytes=len(pkt.payload),
                                 )
-                                self.cloud_rpc_client.process_packet(frame.data)
+                                rpc_client.process_packet(frame.data)
                 finally:
                     # Prevent new transfers from acquiring a Manager tied to this
                     # session while the task group cancels and drains workers.
@@ -1371,18 +1372,20 @@ class BridgeService:
         """[SIL-2] Supervise a critical daemon task with automatic restarts using tenacity."""
 
         log = logger.bind(task=name)
-        retry_policy = (
+        retry_policy: tenacity.retry_base = (
             tenacity.retry_if_exception_type(retry_exceptions)
             if retry_exceptions is not None
             else tenacity.retry_if_not_exception_type((asyncio.CancelledError, *fatal_exceptions))
         )
-        before_sleep = on_before_sleep or (
-            lambda rs: log.error(
+
+        def _default_before_sleep(rs: tenacity.RetryCallState) -> None:
+            log.error(
                 "Task supervisor restarting",
                 attempt=rs.attempt_number,
                 error=str(rs.outcome.exception()) if rs.outcome else None,
             )
-        )
+
+        before_sleep = on_before_sleep or _default_before_sleep
 
         retryer = tenacity.AsyncRetrying(
             stop=tenacity.stop_after_attempt(max_restarts) if max_restarts else tenacity.stop_never,

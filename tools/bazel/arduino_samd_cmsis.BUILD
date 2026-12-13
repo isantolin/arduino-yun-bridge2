@@ -58,6 +58,7 @@ cc_library(
     copts = [
         "-mcpu=cortex-m0plus",
         "-mthumb",
+        "-fno-builtin",
         "-Wno-error",
     ],
     defines = [

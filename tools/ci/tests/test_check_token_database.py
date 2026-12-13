@@ -18,9 +18,7 @@ from tools.ci.check_token_database import read_entries
     msg1=st.from_regex(r"[A-Za-z0-9 ]{1,20}", fullmatch=True),
     msg2=st.from_regex(r"[A-Za-z0-9 ]{1,20}", fullmatch=True),
 )
-def test_directory_database_matches_multiple_firmware_csvs(
-    t1: int, t2: int, msg1: str, msg2: str
-) -> None:
+def test_directory_database_matches_multiple_firmware_csvs(t1: int, t2: int, msg1: str, msg2: str) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
         bundled = tmp_path / "bundled"

@@ -69,9 +69,7 @@ def resolve_emulator_binary() -> Path:
     return emulator_bin
 
 
-run_state_machine_as_test: Callable[..., None] = cast(
-    Any, h_stateful
-).run_state_machine_as_test
+run_state_machine_as_test: Callable[..., None] = cast(Any, h_stateful).run_state_machine_as_test
 
 cli = typer.Typer(help="[MIL-SPEC/SIL-2] McuBridge Protocol Stateful Fuzzer", add_completion=False)
 logger = structlog.get_logger("protocol_fuzzer")

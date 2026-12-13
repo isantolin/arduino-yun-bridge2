@@ -22,14 +22,16 @@ def _make_config() -> RuntimeConfig:
 
 
 @given(
-    topic_and_field=st.sampled_from([
-        ("br/evt/rpc.pb.SystemService/Metrics", "daemon_metrics_blob"),
-        ("br/evt/rpc.pb.SystemService/SystemStatus", "system_status_blob"),
-        ("br/evt/rpc.pb.SystemService/BridgeSnapshot", "bridge_snapshot_blob"),
-        ("br/evt/rpc.pb.SystemService/HandshakeSnapshot", "handshake_snapshot_blob"),
-        ("br/evt/rpc.pb.SystemService/StatusReport", "event_blob"),
-        ("br/other/topic", "event_blob"),
-    ]),
+    topic_and_field=st.sampled_from(
+        [
+            ("br/evt/rpc.pb.SystemService/Metrics", "daemon_metrics_blob"),
+            ("br/evt/rpc.pb.SystemService/SystemStatus", "system_status_blob"),
+            ("br/evt/rpc.pb.SystemService/BridgeSnapshot", "bridge_snapshot_blob"),
+            ("br/evt/rpc.pb.SystemService/HandshakeSnapshot", "handshake_snapshot_blob"),
+            ("br/evt/rpc.pb.SystemService/StatusReport", "event_blob"),
+            ("br/other/topic", "event_blob"),
+        ]
+    ),
     payload_seed=st.binary(min_size=1, max_size=128),
 )
 def test_pure_telemetry_push_mode(

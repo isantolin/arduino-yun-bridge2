@@ -37,9 +37,7 @@ def test_rejects_incomplete_cli_summary() -> None:
     bss_b=st.integers(min_value=0, max_value=4000),
     noinit_b=st.integers(min_value=0, max_value=1024),
 )
-def test_calculates_avr_flash_and_static_ram_sections(
-    text_b: int, data_b: int, bss_b: int, noinit_b: int
-) -> None:
+def test_calculates_avr_flash_and_static_ram_sections(text_b: int, data_b: int, bss_b: int, noinit_b: int) -> None:
     raw = f".text {text_b} 0\n.data {data_b} 8388864\n.bss {bss_b} 8389064\n.noinit {noinit_b} 8389764\n"
     report = parse_avr_sections(raw)
     assert report["elf_flash_used_bytes"] == text_b + data_b

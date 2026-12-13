@@ -43,9 +43,7 @@ def patch_elf(monkeypatch: pytest.MonkeyPatch, sections: list[FakeSection]) -> N
     bss_b=st.integers(min_value=0, max_value=2_000),
     noinit_b=st.integers(min_value=0, max_value=512),
 )
-def test_measures_flash_and_sram_from_linked_elf(
-    text_b: int, data_b: int, bss_b: int, noinit_b: int
-) -> None:
+def test_measures_flash_and_sram_from_linked_elf(text_b: int, data_b: int, bss_b: int, noinit_b: int) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         elf_path = Path(tmp) / "firmware.elf"
         elf_path.write_bytes(b"ELF")
@@ -56,6 +54,7 @@ def test_measures_flash_and_sram_from_linked_elf(
             FakeSection(".noinit", noinit_b),
             FakeSection(".eeprom", 32),
         ]
+
         def _elf_factory(_stream: object) -> FakeElf:
             return FakeElf(sections)
 

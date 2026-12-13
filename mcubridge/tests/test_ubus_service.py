@@ -220,21 +220,23 @@ def test_ubus_handle_status(
 
 @given(
     caps=st.dictionaries(
-        st.sampled_from((
-            "watchdog",
-            "debug_frames",
-            "debug_io",
-            "eeprom",
-            "dac",
-            "hw_serial1",
-            "fpu",
-            "logic_3v3",
-            "big_buffer",
-            "i2c",
-            "spi",
-            "sd",
-            "clock_sync",
-        )),
+        st.sampled_from(
+            (
+                "watchdog",
+                "debug_frames",
+                "debug_io",
+                "eeprom",
+                "dac",
+                "hw_serial1",
+                "fpu",
+                "logic_3v3",
+                "big_buffer",
+                "i2c",
+                "spi",
+                "sd",
+                "clock_sync",
+            )
+        ),
         st.booleans(),
         min_size=1,
         max_size=5,

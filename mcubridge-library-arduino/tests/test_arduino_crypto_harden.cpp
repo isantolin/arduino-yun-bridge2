@@ -266,6 +266,12 @@ TEST(ArduinoCryptoHarden, McuNonceCounterEncodingAndOverflow) {
   EXPECT_FALSE(rpc::security::derive_mcu_nonce_from_counters(
       pw::span<const uint8_t>(), 1U, 0U, nonce));
   for (uint8_t byte : nonce) EXPECT_EQ(0U, byte);
+
+  std::array<uint8_t, rpc::RPC_HANDSHAKE_NONCE_LENGTH - 1U> short_nonce{};
+  short_nonce.fill(0xA5U);
+  EXPECT_FALSE(rpc::security::derive_mcu_nonce_from_counters(
+      kVectorSecret, 1U, 0U, short_nonce));
+  for (uint8_t byte : short_nonce) EXPECT_EQ(0U, byte);
 }
 
 TEST(ArduinoCryptoHarden, CryptoPublicApiRejectsInvalidDimensions) {
@@ -525,19 +531,19 @@ TEST(ArduinoCryptoHarden, SecureZeroEmptyAndChunkedMaxPlaintext) {
 
 TEST(ArduinoCryptoHarden, WolfcryptSha256BackendEdgeCases) {
   pw::crypto::sha256::backend::NativeSha256Context ctx{};
-  EXPECT_EQ(pw::OkStatus(), pw::crypto::sha256::backend::DoInit(ctx));
-  EXPECT_EQ(pw::OkStatus(),
-            pw::crypto::sha256::backend::DoUpdate(ctx, pw::ConstByteSpan()));
+  EXPECT_TRUE(pw::crypto::sha256::backend::DoInit(ctx).ok());
+  EXPECT_TRUE(
+      pw::crypto::sha256::backend::DoUpdate(ctx, pw::ConstByteSpan()).ok());
 
   const uint8_t dummy = 0U;
   const pw::ConstByteSpan huge_span(
       reinterpret_cast<const std::byte*>(&dummy),
       static_cast<size_t>(std::numeric_limits<word32>::max()) + 1ULL);
-  EXPECT_EQ(pw::Status::InvalidArgument(),
-            pw::crypto::sha256::backend::DoUpdate(ctx, huge_span));
+  EXPECT_TRUE(pw::crypto::sha256::backend::DoUpdate(ctx, huge_span)
+                  .IsInvalidArgument());
 
-  EXPECT_EQ(pw::OkStatus(), pw::crypto::sha256::backend::DoInit(ctx));
+  EXPECT_TRUE(pw::crypto::sha256::backend::DoInit(ctx).ok());
   std::array<std::byte, 16U> short_digest{};
-  EXPECT_EQ(pw::Status::InvalidArgument(),
-            pw::crypto::sha256::backend::DoFinal(ctx, short_digest));
+  EXPECT_TRUE(
+      pw::crypto::sha256::backend::DoFinal(ctx, short_digest).IsInvalidArgument());
 }

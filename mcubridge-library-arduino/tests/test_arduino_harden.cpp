@@ -254,36 +254,50 @@ TEST(ArduinoHarden, DataStoreOfflineStatusAndSpiEdgeCases) {
 
   s_captured_harden_status = pw::OkStatus();
   Bridge.onStatus(BridgeClass::StatusHandler(&capture_harden_status));
+  auto& ba = TestAccessor::create(Bridge);
   Bridge.enterSafeState();
   DataStore.set("offline", pw::span<const uint8_t>());
   EXPECT_EQ(static_cast<int>(pw::Status::Unavailable().code()),
             static_cast<int>(s_captured_harden_status.code()));
+
+  s_captured_harden_status = pw::OkStatus();
+  ba.setTxEnabled(false);
+  DataStore.get("offline_key", DataStoreType::GetHandler());
+  EXPECT_EQ(static_cast<int>(pw::Status::Unavailable().code()),
+            static_cast<int>(s_captured_harden_status.code()));
+
+  s_captured_harden_status = pw::OkStatus();
+  rpc_pb_DatastoreGetResponse resp = rpc_pb_DatastoreGetResponse_init_default;
+  DataStore._onResponse(resp, pw::Status::Internal());
+  EXPECT_EQ(static_cast<int>(pw::Status::Internal().code()),
+            static_cast<int>(s_captured_harden_status.code()));
+  ba.setTxEnabled(true);
   Bridge.onStatus(BridgeClass::StatusHandler());
 
   SPIService.end();
   std::array<uint8_t, 1U> spi_buf = {0x55U};
-  EXPECT_EQ(pw::Status::FailedPrecondition(), SPIService.transfer(spi_buf));
+  EXPECT_TRUE(SPIService.transfer(spi_buf).IsFailedPrecondition());
 
   SPIService.begin();
-  EXPECT_EQ(pw::OkStatus(), SPIService.transfer(pw::span<uint8_t>()));
+  EXPECT_TRUE(SPIService.transfer(pw::span<uint8_t>()).ok());
 
   rpc_pb_SpiConfig cfg = rpc_pb_SpiConfig_init_default;
   cfg.frequency = 1000000U;
   cfg.bit_order = rpc_pb_SpiBitOrder_SPI_BIT_ORDER_LSB_FIRST;
   cfg.data_mode = rpc_pb_SpiDataMode_SPI_DATA_MODE_1;
-  EXPECT_EQ(pw::OkStatus(), SPIService.setConfig(cfg));
+  EXPECT_TRUE(SPIService.setConfig(cfg).ok());
   cfg.data_mode = rpc_pb_SpiDataMode_SPI_DATA_MODE_2;
-  EXPECT_EQ(pw::OkStatus(), SPIService.setConfig(cfg));
+  EXPECT_TRUE(SPIService.setConfig(cfg).ok());
   cfg.data_mode = rpc_pb_SpiDataMode_SPI_DATA_MODE_3;
-  EXPECT_EQ(pw::OkStatus(), SPIService.setConfig(cfg));
+  EXPECT_TRUE(SPIService.setConfig(cfg).ok());
   cfg.data_mode = static_cast<rpc_pb_SpiDataMode>(99);
-  EXPECT_EQ(pw::Status::InvalidArgument(), SPIService.setConfig(cfg));
+  EXPECT_TRUE(SPIService.setConfig(cfg).IsInvalidArgument());
   cfg.data_mode = rpc_pb_SpiDataMode_SPI_DATA_MODE_0;
   cfg.bit_order = static_cast<rpc_pb_SpiBitOrder>(99);
-  EXPECT_EQ(pw::Status::InvalidArgument(), SPIService.setConfig(cfg));
+  EXPECT_TRUE(SPIService.setConfig(cfg).IsInvalidArgument());
   cfg.bit_order = rpc_pb_SpiBitOrder_SPI_BIT_ORDER_MSB_FIRST;
   cfg.frequency = 0U;
-  EXPECT_EQ(pw::Status::InvalidArgument(), SPIService.setConfig(cfg));
+  EXPECT_TRUE(SPIService.setConfig(cfg).IsInvalidArgument());
   SPIService.end();
 }
 
@@ -330,12 +344,12 @@ TEST(ArduinoHarden, BridgeBranchCoverageEdges) {
   ba.setSessionKeysReady(true);
   const std::array<uint8_t, 4U> small_pkt = {1U, 2U, 3U, 4U};
   ba.setTxAeadCounter(UINT64_MAX);
-  EXPECT_EQ(pw::Status::ResourceExhausted(),
-            ba.invokeChannelSend(pw::as_bytes(pw::span(small_pkt))));
+  EXPECT_TRUE(
+      ba.invokeChannelSend(pw::as_bytes(pw::span(small_pkt))).IsResourceExhausted());
   ba.setTxAeadCounter(0U);
   std::array<uint8_t, bridge::config::RX_BUFFER_SIZE> oversized_pkt = {};
-  EXPECT_EQ(pw::Status::ResourceExhausted(),
-            ba.invokeChannelSend(pw::as_bytes(pw::span(oversized_pkt))));
+  EXPECT_TRUE(ba.invokeChannelSend(pw::as_bytes(pw::span(oversized_pkt)))
+                  .IsResourceExhausted());
 
   // 3. Safety pin update, saturation, and all SafetyPinState runtime modes.
   reset_bridge_core(Bridge, stream);

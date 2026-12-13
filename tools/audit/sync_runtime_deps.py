@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import json
+import os
 import re
 import sys
 import tomllib
@@ -19,7 +20,11 @@ import typer
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.version import InvalidVersion, Version
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = (
+    Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    else Path(__file__).resolve().parents[2]
+)
 VERSION_PATH = ROOT / "VERSION"
 ECOSYSTEM_VERSION = VERSION_PATH.read_text(encoding="utf-8").strip() if VERSION_PATH.exists() else "2.8.8"
 USER_AGENT = f"McuBridge-DepsSync/{ECOSYSTEM_VERSION}"
@@ -1002,6 +1007,8 @@ def main(
         typer.Option("--bzlmod-graph", help="JSON output captured from bazel mod graph --output=json"),
     ] = None,
 ) -> None:
+    if bzlmod_graph is not None and not bzlmod_graph.is_absolute():
+        bzlmod_graph = (ROOT / bzlmod_graph).resolve()
     manifest = load_manifest()
     deps, cpp_deps, dev_deps = manifest.runtime, manifest.cpp, manifest.dev
 

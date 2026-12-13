@@ -2,6 +2,7 @@
 """Deep profiling of Arduino ELF files to identify largest symbols using pyelftools."""
 
 from __future__ import annotations
+import os
 import re
 import shutil
 import subprocess
@@ -291,6 +292,8 @@ def main(
     ] = None,
 ) -> None:
     """Generate symbol profiling report and Pigweed size analysis for all ELF files in build directory."""
+    if workspace := os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
+        os.chdir(workspace)
     if not build_dir.exists():
         sys.stderr.write(f"Error: {build_dir} not found.\n")
         return

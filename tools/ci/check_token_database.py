@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import os
 import sys
 from collections import Counter
 from pathlib import Path
@@ -30,6 +31,8 @@ def read_entries(paths: list[Path]) -> Counter[tuple[int, str, str, str]]:
 
 
 def main() -> int:
+    if workspace := os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
+        os.chdir(workspace)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundled", type=Path, required=True)
     parser.add_argument("--firmware", type=Path, nargs="+", required=True)

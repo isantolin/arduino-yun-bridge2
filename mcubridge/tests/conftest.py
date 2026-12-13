@@ -48,6 +48,7 @@ from mcubridge.protocol import cloud_gateway_pb2, config_schema_pb2, mcu_wire_pb
 hyp_settings.register_profile(
     "dev",
     max_examples=30,
+    stateful_step_count=25,
     derandomize=True,
     deadline=None,
     phases=(Phase.explicit, Phase.reuse, Phase.generate, Phase.shrink),
@@ -55,6 +56,7 @@ hyp_settings.register_profile(
 hyp_settings.register_profile(
     "ci",
     max_examples=50,
+    stateful_step_count=40,
     derandomize=True,
     deadline=None,
     phases=(Phase.explicit, Phase.reuse, Phase.generate, Phase.shrink),
@@ -62,6 +64,7 @@ hyp_settings.register_profile(
 hyp_settings.register_profile(
     "fuzz",
     max_examples=200,
+    stateful_step_count=100,
     derandomize=False,
     deadline=None,
     phases=(Phase.explicit, Phase.reuse, Phase.generate, Phase.target, Phase.shrink),
@@ -515,6 +518,34 @@ def st_spi_transfer(draw: DrawFn) -> mcu_wire_pb2.SpiTransfer:
     return mcu_wire_pb2.SpiTransfer(data=data)
 
 
+@st.composite
+def st_pin_subscribe_request(draw: DrawFn) -> mcu_wire_pb2.PinSubscribeRequest:
+    """Canonical Hypothesis strategy for generating PinSubscribeRequest messages."""
+    pin = draw(st.integers(min_value=0, max_value=64))
+    mode = draw(
+        st.sampled_from([config_schema_pb2.PIN_INPUT, config_schema_pb2.PIN_OUTPUT, config_schema_pb2.PIN_INPUT_PULLUP])
+    )
+    interval_ms = draw(st.integers(min_value=1, max_value=10000))
+    hysteresis = draw(st.integers(min_value=0, max_value=255))
+    enabled = draw(st.booleans())
+    return mcu_wire_pb2.PinSubscribeRequest(
+        pin=pin,
+        mode=mode,
+        interval_ms=interval_ms,
+        hysteresis=hysteresis,
+        enabled=enabled,
+    )
+
+
+@st.composite
+def st_pin_update_event(draw: DrawFn) -> mcu_wire_pb2.PinUpdateEvent:
+    """Canonical Hypothesis strategy for generating PinUpdateEvent messages."""
+    pin = draw(st.integers(min_value=0, max_value=64))
+    value = draw(st.integers(min_value=0, max_value=4095))
+    timestamp_micros = draw(st.integers(min_value=0, max_value=2**32 - 1))
+    return mcu_wire_pb2.PinUpdateEvent(pin=pin, value=value, timestamp_micros=timestamp_micros)
+
+
 # ==============================================================================
 # CANONICAL HYPOTHESIS TYPE STRATEGY REGISTRATIONS [SIL-2]
 # ==============================================================================
@@ -529,3 +560,5 @@ st.register_type_strategy(mcu_wire_pb2.FileUpload, st_file_upload())
 st.register_type_strategy(mcu_wire_pb2.SpiTransfer, st_spi_transfer())
 st.register_type_strategy(cloud_gateway_pb2.CloudQueuedPublish, st_cloud_queued_publish())
 st.register_type_strategy(config_schema_pb2.RuntimeConfig, st_runtime_config())
+st.register_type_strategy(mcu_wire_pb2.PinSubscribeRequest, st_pin_subscribe_request())
+st.register_type_strategy(mcu_wire_pb2.PinUpdateEvent, st_pin_update_event())

@@ -85,7 +85,6 @@ Generate platform-native agent adapters, synchronize `agent.json`, mirror shared
 Run the read-only consistency audit:
 
     python tools/audit/check_gemini_parity.py
-    tox -e agent-parity
 
 The audit validates:
 

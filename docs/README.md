@@ -150,7 +150,7 @@ uci commit mcubridge
 
 | Capa | Estado actual | Próximo paso controlado | Cómo se valida |
 | --- | --- | --- | --- |
-| Python (daemon en el MPU) | Base en Python 3.13+ (última versión del sistema). | Mantener compatibilidad con futuras versiones. | `tox -e py` |
+| Python (daemon en el MPU) | Base en Python 3.13+ (última versión del sistema). | Mantener compatibilidad con futuras versiones. | `bazel test //mcubridge:mcubridge_unit_tests` / `pytest` |
 | Toolchain OpenWrt | SDK 25.12.6 (APK). | Compilación de paquetes APK. | `./1_compile.sh` |
 | MCU Firmware | C++17 / Pigweed; almacenamiento acotado y diseño orientado a seguridad. | Compilación y cobertura según la configuración elegida. | `./tools/ci/coverage_arduino.sh` |
 
@@ -158,10 +158,9 @@ uci commit mcubridge
 	```sh
 	./1_compile.sh 23.05.5 ath79/generic
 	```
-- Este repositorio incluye `tox.ini` con el entorno `py` adaptado a la última versión de Python instalada en el sistema.
 - Cuando se ejecute una rama candidata, usa el siguiente comando para asegurar que los tests pasan:
 	```sh
-	tox -e py -- --maxfail=1 --durations=10
+	pytest --maxfail=1 --durations=10
 	```
 
 ### Automatización operativa
@@ -219,6 +218,6 @@ EOF
 ## Verificación y control de calidad
 
 - **Tipado estático:** Ejecuta `pyright` en la raíz del repositorio.
-- **Guardia del protocolo:** Corre `tox -e protocol` para asegurar consistencia del contrato binario.
-- **Cobertura Python & C++:** Lanza `tox -e coverage` para obtener reportes de cobertura consolidados.
+- **Guardia del protocolo:** Corre `bazel run //:sync_generated_protocol` para asegurar consistencia del contrato binario.
+- **Cobertura Python & C++:** Lanza `python tools/ci/coverage_python.py` y `python tools/ci/coverage_arduino.py` para obtener reportes de cobertura consolidados.
 - **Métricas:** Consulta `/tmp/mcubridge_status.json` localmente en el dispositivo o el endpoint consolidado `/metrics` (puerto 9100) en el servidor central `mcubridge-gateway`.

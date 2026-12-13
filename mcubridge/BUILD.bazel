@@ -92,7 +92,7 @@ pw_py_library(
 )
 
 # Repository-wide audit/host-CLI tests inspect full git checkouts, git submodules,
-# host toolchains (vulture, arduino-cli, make, openwrt-sdk), or tox environments.
+# or host toolchains (vulture, arduino-cli, make, openwrt-sdk).
 REPO_AUDIT_TESTS = [
     "tests/test_arduino_symbol_profiler.py",
     "tests/test_asyncssh_and_luci_rpc.py",

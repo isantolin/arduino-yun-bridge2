@@ -15,9 +15,8 @@ cc_library(
     ],
     defines = [
         "ARDUINO_ARCH_SAMD",
-        "ARDUINO_SAMD_VARIANT_COMPLIANCE=10606",
         "__SAMD21G18A__",
     ],
-    deps = ["@arduino_samd_cmsis//:samd21_arduino_core_compile"],
     includes = ["src"],
+    deps = ["@arduino_samd_cmsis//:samd21_arduino_core_compile"],
 )

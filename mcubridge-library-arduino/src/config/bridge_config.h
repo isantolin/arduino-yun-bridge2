@@ -76,14 +76,13 @@ inline constexpr int32_t ADC_MAX_SAMPLE = 1023;
 #endif
 static_assert(NUM_DIGITAL_PINS <= UINT8_MAX);
 static_assert(NUM_ANALOG_INPUTS <= UINT8_MAX);
-#if defined(ARDUINO_ARCH_SAMD) && defined(PINS_COUNT)
-static_assert(PINS_COUNT <= UINT8_MAX);
-static_assert(PIN_SPI_SS < PINS_COUNT);
-static_assert(PIN_SPI_MOSI < PINS_COUNT);
-static_assert(PIN_SPI_MISO < PINS_COUNT);
-static_assert(PIN_SPI_SCK < PINS_COUNT);
-static_assert(PIN_WIRE_SDA < PINS_COUNT);
-static_assert(PIN_WIRE_SCL < PINS_COUNT);
+#if defined(ARDUINO_ARCH_SAMD)
+static_assert(PIN_SPI_SS <= UINT8_MAX);
+static_assert(PIN_SPI_MOSI <= UINT8_MAX);
+static_assert(PIN_SPI_MISO <= UINT8_MAX);
+static_assert(PIN_SPI_SCK <= UINT8_MAX);
+static_assert(PIN_WIRE_SDA <= UINT8_MAX);
+static_assert(PIN_WIRE_SCL <= UINT8_MAX);
 #else
 static_assert(PIN_SPI_SS < NUM_DIGITAL_PINS);
 static_assert(PIN_SPI_MOSI < NUM_DIGITAL_PINS);

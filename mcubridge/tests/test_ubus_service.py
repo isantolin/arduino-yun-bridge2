@@ -347,7 +347,7 @@ def test_ubus_handle_process_run_sync(command: str, pid: int) -> None:
         service = UbusService(mock_rt)
         res = service.ubus_handle_process_run(MagicMock(), {"command": command})
         assert res == {"status": "ok", "pid": pid}
-        mock_rt.process_run_async.assert_awaited_once_with(command)
+        mock_rt.process_run_async.assert_awaited_once_with(pb.ProcessRunAsync(command=command))
     finally:
         state.cleanup()
 
@@ -359,7 +359,7 @@ def test_ubus_handle_process_kill_sync(pid: int) -> None:
         service = UbusService(mock_rt)
         res = service.ubus_handle_process_kill(MagicMock(), {"pid": pid})
         assert res == {"status": "ok", "pid": pid}
-        mock_rt.process_kill.assert_awaited_once_with(pid)
+        mock_rt.process_kill.assert_awaited_once_with(pb.ProcessKill(pid=pid))
     finally:
         state.cleanup()
 

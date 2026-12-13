@@ -55,7 +55,6 @@ cc_library(
         "@arduino_samd_cmsis//:samd21_arduino_core_compile",
         "@flashstorage_samd//:flashstorage_samd",
         "@pigweed//pw_bytes",
-        "@pigweed//pw_chrono:system_clock",
         "@pigweed//pw_function",
         "@pigweed//pw_span",
         "@pigweed//pw_status",

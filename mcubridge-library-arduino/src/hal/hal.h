@@ -15,11 +15,15 @@
 #undef round
 
 #include <pw_bytes/span.h>
+#if !defined(BRIDGE_PLATFORM_SAMD)
 #include <pw_chrono/system_clock.h>
+#endif
 #include <pw_status/status.h>
 #include <stdint.h>
 
+#if !defined(BRIDGE_PLATFORM_SAMD)
 #include <chrono>
+#endif
 #include <string_view>
 
 #include "protocol/mcu_wire.pb.h"
@@ -34,9 +38,13 @@ void writePwm(uint8_t pin, uint8_t duty);
 
 /** @brief Monotonic millisecond timestamp sourced from pw::chrono::SystemClock. */
 inline uint32_t nowMillis() {
+#if defined(BRIDGE_PLATFORM_SAMD)
+  return static_cast<uint32_t>(millis());
+#else
   const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
       pw::chrono::SystemClock::now().time_since_epoch());
   return static_cast<uint32_t>(elapsed.count());
+#endif
 }
 
 /**

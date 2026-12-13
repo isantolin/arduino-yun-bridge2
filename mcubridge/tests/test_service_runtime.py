@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
-from collections.abc import Generator, Awaitable, Callable, Iterator
+from collections.abc import Generator, Awaitable, Callable
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, cast

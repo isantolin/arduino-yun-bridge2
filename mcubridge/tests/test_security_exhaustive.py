@@ -141,10 +141,7 @@ def test_link_cipher_property_round_trip(
     mcu_nonce=st.binary(max_size=protocol.HANDSHAKE_NONCE_LENGTH * 2),
 )
 def test_link_key_derivation_rejects_invalid_nonce_lengths_property(host_nonce: bytes, mcu_nonce: bytes) -> None:
-    if (
-        len(host_nonce) == protocol.HANDSHAKE_NONCE_LENGTH
-        and len(mcu_nonce) == protocol.HANDSHAKE_NONCE_LENGTH
-    ):
+    if len(host_nonce) == protocol.HANDSHAKE_NONCE_LENGTH and len(mcu_nonce) == protocol.HANDSHAKE_NONCE_LENGTH:
         tx_key, rx_key = derive_link_keys(b"non-empty-secret", host_nonce, mcu_nonce)
         assert len(tx_key) == protocol.AEAD_KEY_SIZE
         assert len(rx_key) == protocol.AEAD_KEY_SIZE

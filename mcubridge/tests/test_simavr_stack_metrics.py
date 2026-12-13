@@ -91,14 +91,16 @@ def test_parse_mcu_stack_watermark_line_with_default_arch_fallback() -> None:
 
 
 @given(
-    invalid_line=st.sampled_from([
-        "unrelated daemon log line",
-        "MCU_STACK_WATERMARK arch=SAMD21 used=abc budget=1000",
-        "MCU_STACK_WATERMARK arch=SAMD21 used=2000 budget=1000",
-        "MCU_STACK_WATERMARK arch=ESP32 used=100 budget=0",
-        "MCU_STACK_WATERMARK used=100 budget=1000",
-        "line='" + json.dumps({"log": "$aGVsbG8gd29ybGQh====invalid", "event": "MCU log"}) + "'",
-    ])
+    invalid_line=st.sampled_from(
+        [
+            "unrelated daemon log line",
+            "MCU_STACK_WATERMARK arch=SAMD21 used=abc budget=1000",
+            "MCU_STACK_WATERMARK arch=SAMD21 used=2000 budget=1000",
+            "MCU_STACK_WATERMARK arch=ESP32 used=100 budget=0",
+            "MCU_STACK_WATERMARK used=100 budget=1000",
+            "line='" + json.dumps({"log": "$aGVsbG8gd29ybGQh====invalid", "event": "MCU log"}) + "'",
+        ]
+    )
 )
 def test_parse_mcu_stack_watermark_line_rejects_invalid_lines(invalid_line: str) -> None:
     assert parse_mcu_stack_watermark_line(invalid_line) is None

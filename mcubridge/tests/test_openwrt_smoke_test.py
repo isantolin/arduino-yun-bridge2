@@ -18,9 +18,7 @@ from tools.emulation import openwrt_smoke_test
     luci=st.integers(min_value=1024, max_value=65535),
     gw=st.integers(min_value=1024, max_value=65535),
 )
-def test_build_qemu_cmd_ci_and_standalone_port_forwarding(
-    mem: int, ssh: int, luci: int, gw: int
-) -> None:
+def test_build_qemu_cmd_ci_and_standalone_port_forwarding(mem: int, ssh: int, luci: int, gw: int) -> None:
     """CI mode keeps default SLIRP networking; standalone mode adds hostfwd and optional APK disk."""
     ci_cmd = openwrt_smoke_test.build_qemu_cmd("apks.img", "extroot.img")
     assert "file=apks.img,format=raw,if=ide" in ci_cmd

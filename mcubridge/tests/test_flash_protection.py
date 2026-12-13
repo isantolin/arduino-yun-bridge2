@@ -82,12 +82,14 @@ def test_override_flag_allows_unsafe_fs_root(mocker: MockerFixture) -> None:
             st.sampled_from(["/srv/mcubridge", "/mnt", "/tmp"]),
             st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789_-", min_size=1, max_size=16),
         ).map(lambda pair: (f"{pair[0]}/{pair[1]}", True)),
-        st.sampled_from([
-            ("/srv/mcubridge-evil", False),
-            ("/srv/mcubridge/../../etc", False),
-            ("/mntx/data", False),
-            ("relative/path", False),
-        ]),
+        st.sampled_from(
+            [
+                ("/srv/mcubridge-evil", False),
+                ("/srv/mcubridge/../../etc", False),
+                ("/mntx/data", False),
+                ("relative/path", False),
+            ]
+        ),
     )
 )
 def test_persistent_storage_roots_are_confined(case: tuple[str, bool]) -> None:

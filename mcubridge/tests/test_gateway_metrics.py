@@ -40,9 +40,7 @@ def test_audit_gateway_pw_metrics_threshold_property(
     }
     expected = dev_sessions >= min_dev and cli_sessions >= 1 and dispatches >= min_disp and acl_denials == 0
     with patch.object(pw_emu_runner, "fetch_gateway_pw_metrics", return_value=snapshot):
-        assert (
-            pw_emu_runner.audit_gateway_pw_metrics(min_device_sessions=min_dev, min_dispatches=min_disp) is expected
-        )
+        assert pw_emu_runner.audit_gateway_pw_metrics(min_device_sessions=min_dev, min_dispatches=min_disp) is expected
 
 
 @given(snapshot=st.sampled_from([{}, {"gateway": "not-a-dict"}]))

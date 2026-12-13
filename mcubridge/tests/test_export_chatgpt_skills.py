@@ -17,9 +17,7 @@ from tools.export_chatgpt_skills import export_skills, package_skill
     skill_name=st.from_regex(r"[a-z][a-z0-9-]{1,12}", fullmatch=True),
     body=st.from_regex(r"[A-Za-z0-9 .,_-]{1,40}", fullmatch=True),
 )
-def test_package_skill_preserves_skill_root_and_supporting_files(
-    skill_name: str, body: str
-) -> None:
+def test_package_skill_preserves_skill_root_and_supporting_files(skill_name: str, body: str) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
         skill_dir = tmp_path / "skills" / skill_name

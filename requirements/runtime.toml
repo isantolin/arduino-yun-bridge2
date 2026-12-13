@@ -365,7 +365,7 @@ rationale = "C++ code coverage analysis utility parsing gcov instrumentation dat
 
 [[dev_dependency]]
 name = "tox"
-pip = "tox==4.68.3"
+pip = "tox==4.68.4"
 bootstrap = true
 rationale = "Tox environment orchestrator used by CI; installed from the generated bootstrap manifest"
 

@@ -889,8 +889,8 @@ jobs:
           set -euo pipefail
           bazel build @renode_linux_amd64//:renode_bundle
           renode_rel="$(bazel cquery --output=files @renode_linux_amd64//:renode_bundle | grep '/renode$' | head -n 1)"
-          renode_bin="$(bazel info execution_root)/${renode_rel}"
-          [ -x "$renode_bin" ] || renode_bin="$(bazel info output_base)/${renode_rel}"
+          renode_bin="$(bazel info output_base)/${renode_rel}"
+          [ -x "$renode_bin" ] || renode_bin="$(bazel info execution_root)/${renode_rel}"
           test -x "$renode_bin"
           echo "$(dirname "$renode_bin")" >> "$GITHUB_PATH"
       - name: Download standalone Gateway binary
@@ -961,9 +961,10 @@ jobs:
           set -euo pipefail
           bazel build @espressif_qemu_linux_amd64//:qemu_bundle
           qemu_rel="$(bazel cquery --output=files @espressif_qemu_linux_amd64//:qemu_bundle | grep '/qemu-system-xtensa$' | head -n 1)"
-          qemu_bin="$(bazel info execution_root)/${qemu_rel}"
-          [ -x "$qemu_bin" ] || qemu_bin="$(bazel info output_base)/${qemu_rel}"
+          qemu_bin="$(bazel info output_base)/${qemu_rel}"
+          [ -x "$qemu_bin" ] || qemu_bin="$(bazel info execution_root)/${qemu_rel}"
           test -x "$qemu_bin"
+          "$qemu_bin" -machine help | grep -qi esp32s3
           echo "$(dirname "$qemu_bin")" >> "$GITHUB_PATH"
       - name: Download QEMU UART0 Bridge firmware
         uses: actions/download-artifact@v8
@@ -1056,8 +1057,8 @@ jobs:
           set -euo pipefail
           bazel build @renode_linux_amd64//:renode_bundle
           renode_rel="$(bazel cquery --output=files @renode_linux_amd64//:renode_bundle | grep '/renode$' | head -n 1)"
-          renode_bin="$(bazel info execution_root)/${renode_rel}"
-          [ -x "$renode_bin" ] || renode_bin="$(bazel info output_base)/${renode_rel}"
+          renode_bin="$(bazel info output_base)/${renode_rel}"
+          [ -x "$renode_bin" ] || renode_bin="$(bazel info execution_root)/${renode_rel}"
           test -x "$renode_bin"
           echo "$(dirname "$renode_bin")" >> "$GITHUB_PATH"
       - name: Provision hermetic Espressif QEMU via Bazel
@@ -1065,9 +1066,10 @@ jobs:
           set -euo pipefail
           bazel build @espressif_qemu_linux_amd64//:qemu_bundle
           qemu_rel="$(bazel cquery --output=files @espressif_qemu_linux_amd64//:qemu_bundle | grep '/qemu-system-xtensa$' | head -n 1)"
-          qemu_bin="$(bazel info execution_root)/${qemu_rel}"
-          [ -x "$qemu_bin" ] || qemu_bin="$(bazel info output_base)/${qemu_rel}"
+          qemu_bin="$(bazel info output_base)/${qemu_rel}"
+          [ -x "$qemu_bin" ] || qemu_bin="$(bazel info execution_root)/${qemu_rel}"
           test -x "$qemu_bin"
+          "$qemu_bin" -machine help | grep -qi esp32s3
           echo "$(dirname "$qemu_bin")" >> "$GITHUB_PATH"
       - name: Download standalone Gateway binary
         uses: actions/download-artifact@v7

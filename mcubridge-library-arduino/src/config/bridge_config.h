@@ -41,6 +41,16 @@
 #endif
 #endif
 
+#if defined(ARDUINO_ARCH_SAMD)
+#ifndef PIN_SPI_SS
+#ifdef SS
+#define PIN_SPI_SS SS
+#else
+#define PIN_SPI_SS 10u
+#endif
+#endif
+#endif
+
 namespace bridge {
 namespace config {
 
@@ -66,12 +76,22 @@ inline constexpr int32_t ADC_MAX_SAMPLE = 1023;
 #endif
 static_assert(NUM_DIGITAL_PINS <= UINT8_MAX);
 static_assert(NUM_ANALOG_INPUTS <= UINT8_MAX);
+#if defined(ARDUINO_ARCH_SAMD) && defined(PINS_COUNT)
+static_assert(PINS_COUNT <= UINT8_MAX);
+static_assert(PIN_SPI_SS < PINS_COUNT);
+static_assert(PIN_SPI_MOSI < PINS_COUNT);
+static_assert(PIN_SPI_MISO < PINS_COUNT);
+static_assert(PIN_SPI_SCK < PINS_COUNT);
+static_assert(PIN_WIRE_SDA < PINS_COUNT);
+static_assert(PIN_WIRE_SCL < PINS_COUNT);
+#else
 static_assert(PIN_SPI_SS < NUM_DIGITAL_PINS);
 static_assert(PIN_SPI_MOSI < NUM_DIGITAL_PINS);
 static_assert(PIN_SPI_MISO < NUM_DIGITAL_PINS);
 static_assert(PIN_SPI_SCK < NUM_DIGITAL_PINS);
 static_assert(PIN_WIRE_SDA < NUM_DIGITAL_PINS);
 static_assert(PIN_WIRE_SCL < NUM_DIGITAL_PINS);
+#endif
 inline constexpr bool SAFE_START_PINS_ENABLED = true;
 inline constexpr bool ENABLE_WATCHDOG = true;
 

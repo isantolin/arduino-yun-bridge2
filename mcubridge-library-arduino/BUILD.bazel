@@ -41,12 +41,14 @@ cc_library(
         "-Wall",
         "-Wextra",
         "-Werror",
+        "-Wno-main",
+        "-Wno-non-virtual-dtor",
         "-Wno-unused-parameter",
+        "-Wno-unused-private-field",
     ],
     defines = [
         "BRIDGE_PLATFORM_SAMD=1",
         "ARDUINO_ARCH_SAMD",
-        "ARDUINO_SAMD_VARIANT_COMPLIANCE=10606",
         "__SAMD21G18A__",
     ],
     deps = [

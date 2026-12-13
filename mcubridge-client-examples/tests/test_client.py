@@ -69,26 +69,29 @@ async def test_client_analog_read_timeout(mock_grpc: tuple[MagicMock, MagicMock]
 def test_client_stub_dispatch_property(pin: int, val: int, key: str, payload: bytes) -> None:
     async def _run() -> None:
         mock_stub = MagicMock(spec=GatewayClient)
-        mock_stub.DigitalWrite = AsyncMock()
-        mock_stub.AnalogWrite = AsyncMock()
+        digital_write = AsyncMock()
+        analog_write = AsyncMock()
+        push_bytes = AsyncMock(return_value=len(payload))
+        mock_stub.DigitalWrite = digital_write
+        mock_stub.AnalogWrite = analog_write
         mock_stub.DatastorePut = AsyncMock(return_value=cloud_gateway_pb2.GenericResponse(status="ok"))
-        mock_stub.push_bytes_to_device = AsyncMock(return_value=len(payload))
+        mock_stub.push_bytes_to_device = push_bytes
         mock_stub.PinSubscribe = AsyncMock(return_value=mcu_wire_pb2.PinSubscribeResponse(pin=pin, success=True))
 
         d_msg = mcu_wire_pb2.DigitalWrite(pin=pin, value=val & 1)
         await mock_stub.DigitalWrite(d_msg)
-        cast(AsyncMock, mock_stub.DigitalWrite).assert_awaited_once_with(d_msg)
+        digital_write.assert_awaited_once_with(d_msg)
 
         a_msg = mcu_wire_pb2.AnalogWrite(pin=pin, value=val)
         await mock_stub.AnalogWrite(a_msg)
-        cast(AsyncMock, mock_stub.AnalogWrite).assert_awaited_once_with(a_msg)
+        analog_write.assert_awaited_once_with(a_msg)
 
         ds_msg = mcu_wire_pb2.DatastorePut(key=key, value=payload)
         ds_res = cast(cloud_gateway_pb2.GenericResponse, await mock_stub.DatastorePut(ds_msg))
         assert ds_res.status == "ok"
 
         await mock_stub.push_bytes_to_device(payload, "test.txt")
-        cast(AsyncMock, mock_stub.push_bytes_to_device).assert_awaited_once_with(payload, "test.txt")
+        push_bytes.assert_awaited_once_with(payload, "test.txt")
 
         sub_msg = mcu_wire_pb2.PinSubscribeRequest(
             pin=pin,

@@ -19,4 +19,4 @@ Establish actual OpenWrt release/build, target architecture, package format, ins
 
 Prefer native UBUS/UCI/procd/LuCI and existing library APIs. Do not add wrappers around direct API calls without a real domain/security/lifecycle/compatibility reason. Treat RPC arguments, paths, process requests, and remote commands as untrusted. Preserve least privilege, explicit errors, atomic persistence, and safe defaults. Avoid intrusive/destructive commands without authorization.
 
-Use actual tox, package build, emulation, and deployment scripts. State whether validation occurred in a VM, emulator, or physical device. Include logs, status evidence, network path, package version, and limitations.
+Use actual Bazel, package build, emulation, and deployment scripts. State whether validation occurred in a VM, emulator, or physical device. Include logs, status evidence, network path, package version, and limitations.

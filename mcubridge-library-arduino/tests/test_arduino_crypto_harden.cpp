@@ -6,6 +6,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <limits>
+#include <pw_crypto/sha256.h>
 #include <pw_span/span.h>
 #include <string.h>
 
@@ -488,3 +491,53 @@ TEST(ArduinoCryptoHarden, CryptographicSelfTestsRun) {
   EXPECT_TRUE(rpc::security::run_cryptographic_self_tests());
 }
 #endif
+
+TEST(ArduinoCryptoHarden, SecureZeroEmptyAndChunkedMaxPlaintext) {
+  rpc::security::secure_zero(pw::span<uint8_t>());
+
+  std::array<uint8_t, rpc::security::kAeadChunkedMaxPlaintext> plaintext{};
+  for (size_t i = 0U; i < plaintext.size(); ++i) {
+    plaintext[i] = static_cast<uint8_t>(i & 0xFFU);
+  }
+  std::array<uint8_t, rpc::RPC_AEAD_KEY_SIZE> key{};
+  std::array<uint8_t, rpc::RPC_AEAD_NONCE_SIZE> nonce{};
+  key.fill(0x21U);
+  nonce.fill(0x32U);
+
+  ChunkCollector collector;
+  auto sink_fn = [&collector](pw::span<const uint8_t> chunk) {
+    return collector.append(chunk);
+  };
+  EXPECT_TRUE(rpc::security::aead_encrypt_chunked(
+      key, nonce, pw::span<const uint8_t>(), plaintext,
+      rpc::security::AeadOutputSink(sink_fn)));
+  EXPECT_EQ(plaintext.size() + rpc::RPC_AEAD_TAG_SIZE, collector.size);
+
+  std::array<uint8_t, rpc::security::kAeadChunkedMaxPlaintext> decrypted{};
+  EXPECT_TRUE(rpc::security::aead_decrypt(
+      key, nonce, pw::span<const uint8_t>(),
+      pw::span<const uint8_t>(collector.bytes.data(), plaintext.size()),
+      pw::span<const uint8_t>(collector.bytes.data() + plaintext.size(),
+                              rpc::RPC_AEAD_TAG_SIZE),
+      decrypted));
+  EXPECT_EQ(0, memcmp(plaintext.data(), decrypted.data(), plaintext.size()));
+}
+
+TEST(ArduinoCryptoHarden, WolfcryptSha256BackendEdgeCases) {
+  pw::crypto::sha256::backend::NativeSha256Context ctx{};
+  EXPECT_EQ(pw::OkStatus(), pw::crypto::sha256::backend::DoInit(ctx));
+  EXPECT_EQ(pw::OkStatus(),
+            pw::crypto::sha256::backend::DoUpdate(ctx, pw::ConstByteSpan()));
+
+  const uint8_t dummy = 0U;
+  const pw::ConstByteSpan huge_span(
+      reinterpret_cast<const std::byte*>(&dummy),
+      static_cast<size_t>(std::numeric_limits<word32>::max()) + 1ULL);
+  EXPECT_EQ(pw::Status::InvalidArgument(),
+            pw::crypto::sha256::backend::DoUpdate(ctx, huge_span));
+
+  EXPECT_EQ(pw::OkStatus(), pw::crypto::sha256::backend::DoInit(ctx));
+  std::array<std::byte, 16U> short_digest{};
+  EXPECT_EQ(pw::Status::InvalidArgument(),
+            pw::crypto::sha256::backend::DoFinal(ctx, short_digest));
+}

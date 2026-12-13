@@ -8,7 +8,10 @@
 
 #include "Bridge.h"
 #include "BridgeTestInterface.h"
+#include "fsm/bridge_fsm.h"
+#include "hal/hal_internal.h"
 #include "pw_unit_test/framework.h"
+#include "services/DataStore.h"
 #include "test_support.h"
 
 // [SIL-2] Global stub definitions for host environment
@@ -201,4 +204,74 @@ TEST(ArduinoHarden, BridgeNonceReuseAttack) {
 
   ba.feedHdlcBytes(pw::span<const uint8_t>(frame_buf.data(), len));
   EXPECT_TRUE(ba.isSynchronized());
+}
+
+TEST(ArduinoHarden, HalScratchProbeFaultAndInvalidSafetyState) {
+  EXPECT_FALSE(bridge::hal::internal::run_sram_scratch_probe(true, false));
+  EXPECT_FALSE(bridge::hal::internal::run_sram_scratch_probe(false, true));
+  EXPECT_FALSE(bridge::hal::applySafetyPin(
+      2U, static_cast<bridge::hal::SafetyPinState>(99)));
+}
+
+TEST(ArduinoHarden, HardwareSerialCtorAndFsmFaultTransitions) {
+  BridgeClass hw_bridge(Serial);
+  EXPECT_FALSE(hw_bridge.isSynchronized());
+
+  bridge::fsm::BridgeFsm fsm;
+  fsm.receive(bridge::fsm::Event::kReset);
+  EXPECT_FALSE(fsm.isSynchronized());
+
+  fsm.start();
+  fsm.receive(bridge::fsm::Event::kHandshakeFailed);
+  EXPECT_EQ(bridge::fsm::StateId::STARTUP, fsm.state());
+
+  fsm.receive(bridge::fsm::Event::kTimeout);
+  EXPECT_EQ(bridge::fsm::StateId::FAULT, fsm.state());
+  fsm.receive(bridge::fsm::Event::kHandshakeStart);
+  EXPECT_EQ(bridge::fsm::StateId::FAULT, fsm.state());
+
+  fsm.receive(bridge::fsm::Event::kReset);
+  fsm.receive(bridge::fsm::Event::kHandshakeStart);
+  fsm.receive(bridge::fsm::Event::kHandshakeComplete);
+  fsm.receive(bridge::fsm::Event::kBaudrateChange);
+  EXPECT_TRUE(fsm.isSynchronized());
+  fsm.receive(bridge::fsm::Event::kTimeout);
+  EXPECT_EQ(bridge::fsm::StateId::FAULT, fsm.state());
+
+  fsm.receive(bridge::fsm::Event::kReset);
+  fsm.receive(bridge::fsm::Event::kHandshakeStart);
+  fsm.receive(bridge::fsm::Event::kHandshakeComplete);
+  fsm.receive(bridge::fsm::Event::kEnterBootloader);
+  fsm.receive(bridge::fsm::Event::kTimeout);
+  EXPECT_EQ(bridge::fsm::StateId::FAULT, fsm.state());
+}
+
+TEST(ArduinoHarden, DataStorePutServerErrorAndOfflineStatus) {
+  BiStream stream;
+  reset_bridge_core(Bridge, stream);
+  auto& ba = TestAccessor::create(Bridge);
+  ba.setSynchronized();
+  DataStore.onLost();
+
+  s_captured_harden_status = pw::OkStatus();
+  Bridge.onStatus(BridgeClass::StatusHandler(&capture_harden_status));
+
+  const std::array<uint8_t, 2U> put_val = {0x11U, 0x22U};
+  DataStore.set("put_err", pw::span<const uint8_t>(put_val));
+  pw::rpc::internal::Packet err_pkt(
+      pw::rpc::internal::pwpb::PacketType::SERVER_ERROR, 1U,
+      pw::tokenizer::Hash("rpc.pb.DataStoreService"),
+      pw::tokenizer::Hash("Put"), 0U, pw::ConstByteSpan(),
+      pw::Status::Internal());
+  ba.invokeRpcResponse(err_pkt);
+  EXPECT_EQ(static_cast<int>(pw::Status::Internal().code()),
+            static_cast<int>(s_captured_harden_status.code()));
+
+  s_captured_harden_status = pw::OkStatus();
+  Bridge.enterSafeState();
+  DataStore.set("offline", pw::span<const uint8_t>());
+  EXPECT_EQ(static_cast<int>(pw::Status::Unavailable().code()),
+            static_cast<int>(s_captured_harden_status.code()));
+
+  Bridge.onStatus(BridgeClass::StatusHandler());
 }

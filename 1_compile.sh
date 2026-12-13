@@ -262,7 +262,11 @@ fi
 # --- BOOTSTRAP PYTHON CHECKS ---
 if [ "$INSTALL_HOST_DEPS" = "1" ]; then
     echo "[INFO] Rendering and installing Python dependencies from runtime.toml..."
-    python3 "$REPO_ROOT/tools/audit/render_requirements.py" || exit 1
+    if command -v bazel >/dev/null 2>&1; then
+        (cd "$REPO_ROOT" && bazel run //tools:render_requirements_bin) || exit 1
+    else
+        python3 "$REPO_ROOT/tools/audit/render_requirements.py" || exit 1
+    fi
     python3 -m pip install -r "$REPO_ROOT/requirements/runtime.txt" -r "$REPO_ROOT/requirements/dev.txt" || exit 1
 fi
 
@@ -418,7 +422,13 @@ LOCAL_FEED_PATH="$REPO_ROOT/feeds"
 
 if [ -d "$LOCAL_FEED_PATH" ]; then
     # Sync overlay first
-    [ -f "$REPO_ROOT/tools/ci/sync_feed_overlay.py" ] && python3 "$REPO_ROOT/tools/ci/sync_feed_overlay.py" --dest "$LOCAL_FEED_PATH"
+    if [ -f "$REPO_ROOT/tools/ci/sync_feed_overlay.py" ]; then
+        if command -v bazel >/dev/null 2>&1; then
+            (cd "$REPO_ROOT" && bazel run //tools:sync_feed_overlay_bin -- --dest "$LOCAL_FEED_PATH")
+        else
+            python3 "$REPO_ROOT/tools/ci/sync_feed_overlay.py" --dest "$LOCAL_FEED_PATH"
+        fi
+    fi
     
     FEEDS_CONF="$SDK_DIR/feeds.conf"
     [ ! -f "$FEEDS_CONF" ] && cp "$SDK_DIR/feeds.conf.default" "$FEEDS_CONF"
@@ -724,7 +734,11 @@ else
 fi
 
 # [FIX] Orden de compilación: Primero librerías críticas (extraídas dinámicamente)
-LIBS=$(python3 "$REPO_ROOT/tools/audit/sync_runtime_deps.py" --print-openwrt | grep -vE "^(python3|python3-uci|python3-psutil|python3-ubus|mosquitto-client|xxd)$" | xargs)
+if command -v bazel >/dev/null 2>&1; then
+    LIBS=$( (cd "$REPO_ROOT" && bazel run //tools:sync_runtime_deps_bin -- --print-openwrt) | grep -vE "^(python3|python3-uci|python3-psutil|python3-ubus|mosquitto-client|xxd)$" | xargs)
+else
+    LIBS=$(python3 "$REPO_ROOT/tools/audit/sync_runtime_deps.py" --print-openwrt | grep -vE "^(python3|python3-uci|python3-psutil|python3-ubus|mosquitto-client|xxd)$" | xargs)
+fi
 echo "[BUILD] Building libraries: $LIBS..."
 
 # Build all libraries in parallel with as many jobs as cores.

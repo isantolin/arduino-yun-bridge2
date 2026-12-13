@@ -95,7 +95,7 @@ jobs:
           mkdir -p build
           bazel mod graph --output=json > build/bzlmod-graph.json
       - name: Audit resolved Bzlmod graph
-        run: python tools/audit/sync_runtime_deps.py --check --check-latest --strict-external --bzlmod-graph build/bzlmod-graph.json
+        run: bazel run //tools:sync_runtime_deps_bin -- --check --check-latest --strict-external --bzlmod-graph build/bzlmod-graph.json
       - uses: ./.github/actions/setup-buf
       - name: Generate canonical Bazel protocol bindings
         run: bazel run //:sync_generated_protocol
@@ -309,7 +309,7 @@ jobs:
           retention-days: 3
       - name: Export ELF resource, tokenizer, and stack reports
         run: >-
-          python tools/ci/export_bazel_firmware_reports.py
+          bazel run //tools:export_bazel_firmware_reports_bin --
           --skip-build
           --examples
           --examples-dir arduino-logs/bazel/arduino-avr-mega
@@ -591,8 +591,8 @@ jobs:
           ARDUINO_COVERAGE_MIN_FUNCTION: "95"
         run: |
           bazel run //:sync_generated_protocol
-          python tools/ci/coverage_python.py
-          python tools/ci/coverage_arduino.py
+          bazel run //tools:coverage_python_bin
+          bazel run //tools:coverage_arduino_bin
       - name: Upload Python Coverage
         if: always()
         uses: actions/upload-artifact@v7
@@ -859,7 +859,7 @@ jobs:
       - name: Run Renode E2E Test Suite
         run: |
           mkdir -p renode-logs
-          MCUBRIDGE_PROTOCOL_GENERATED=1 python tools/emulation/renode_runner.py --sketch mcubridge-library-arduino/examples/BridgeControl/BridgeControl.ino
+          MCUBRIDGE_PROTOCOL_GENERATED=1 bazel run //tools:renode_runner_bin -- --sketch mcubridge-library-arduino/examples/BridgeControl/BridgeControl.ino
       - name: Upload Renode Logs
         if: always()
         uses: actions/upload-artifact@v7
@@ -926,7 +926,7 @@ jobs:
       - name: Run QEMU ESP32-S3 E2E Test Suite
         run: |
           mkdir -p qemu-logs
-          MCUBRIDGE_PROTOCOL_GENERATED=1 python tools/emulation/qemu_runner.py --firmware "${QEMU_FIRMWARE:-build/esp32s3/qemu_firmware_flash.bin}"
+          MCUBRIDGE_PROTOCOL_GENERATED=1 bazel run //tools:qemu_runner_bin -- --firmware "${QEMU_FIRMWARE:-build/esp32s3/qemu_firmware_flash.bin}"
       - name: Record QEMU runtime and firmware diagnostics
         if: always()
         run: |
@@ -1021,7 +1021,7 @@ jobs:
         run: chmod +x build/mcubridge-gateway/mcubridge-gateway-cpp
       - name: Run Fleet Mesh Hardware E2E Suite
         run: |
-          MCUBRIDGE_PROTOCOL_GENERATED=1 python tools/emulation/test_fleet_mesh_hardware_e2e.py
+          MCUBRIDGE_PROTOCOL_GENERATED=1 bazel run //tools:test_fleet_mesh_hardware_e2e_bin
 
   gateway-cpp:
     name: Standalone Pigweed Linux Gateway

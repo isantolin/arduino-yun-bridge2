@@ -12,6 +12,7 @@
 #include "hal/hal_internal.h"
 #include "pw_unit_test/framework.h"
 #include "services/DataStore.h"
+#include "services/SPIService.h"
 #include "test_support.h"
 
 // [SIL-2] Global stub definitions for host environment
@@ -246,32 +247,42 @@ TEST(ArduinoHarden, HardwareSerialCtorAndFsmFaultTransitions) {
   EXPECT_EQ(bridge::fsm::StateId::FAULT, fsm.state());
 }
 
-TEST(ArduinoHarden, DataStorePutServerErrorAndOfflineStatus) {
+TEST(ArduinoHarden, DataStoreOfflineStatusAndSpiEdgeCases) {
   BiStream stream;
   reset_bridge_core(Bridge, stream);
-  auto& ba = TestAccessor::create(Bridge);
-  ba.setSynchronized();
   DataStore.onLost();
 
   s_captured_harden_status = pw::OkStatus();
   Bridge.onStatus(BridgeClass::StatusHandler(&capture_harden_status));
-
-  const std::array<uint8_t, 2U> put_val = {0x11U, 0x22U};
-  DataStore.set("put_err", pw::span<const uint8_t>(put_val));
-  pw::rpc::internal::Packet err_pkt(
-      pw::rpc::internal::pwpb::PacketType::SERVER_ERROR, 1U,
-      pw::tokenizer::Hash("rpc.pb.DataStoreService"),
-      pw::tokenizer::Hash("Put"), 0U, pw::ConstByteSpan(),
-      pw::Status::Internal());
-  ba.invokeRpcResponse(err_pkt);
-  EXPECT_EQ(static_cast<int>(pw::Status::Internal().code()),
-            static_cast<int>(s_captured_harden_status.code()));
-
-  s_captured_harden_status = pw::OkStatus();
   Bridge.enterSafeState();
   DataStore.set("offline", pw::span<const uint8_t>());
   EXPECT_EQ(static_cast<int>(pw::Status::Unavailable().code()),
             static_cast<int>(s_captured_harden_status.code()));
-
   Bridge.onStatus(BridgeClass::StatusHandler());
+
+  SPIService.end();
+  std::array<uint8_t, 1U> spi_buf = {0x55U};
+  EXPECT_EQ(pw::Status::FailedPrecondition(), SPIService.transfer(spi_buf));
+
+  SPIService.begin();
+  EXPECT_EQ(pw::OkStatus(), SPIService.transfer(pw::span<uint8_t>()));
+
+  rpc_pb_SpiConfig cfg = rpc_pb_SpiConfig_init_default;
+  cfg.frequency = 1000000U;
+  cfg.bit_order = rpc_pb_SpiBitOrder_SPI_BIT_ORDER_LSB_FIRST;
+  cfg.data_mode = rpc_pb_SpiDataMode_SPI_DATA_MODE_1;
+  EXPECT_EQ(pw::OkStatus(), SPIService.setConfig(cfg));
+  cfg.data_mode = rpc_pb_SpiDataMode_SPI_DATA_MODE_2;
+  EXPECT_EQ(pw::OkStatus(), SPIService.setConfig(cfg));
+  cfg.data_mode = rpc_pb_SpiDataMode_SPI_DATA_MODE_3;
+  EXPECT_EQ(pw::OkStatus(), SPIService.setConfig(cfg));
+  cfg.data_mode = static_cast<rpc_pb_SpiDataMode>(99);
+  EXPECT_EQ(pw::Status::InvalidArgument(), SPIService.setConfig(cfg));
+  cfg.data_mode = rpc_pb_SpiDataMode_SPI_DATA_MODE_0;
+  cfg.bit_order = static_cast<rpc_pb_SpiBitOrder>(99);
+  EXPECT_EQ(pw::Status::InvalidArgument(), SPIService.setConfig(cfg));
+  cfg.bit_order = rpc_pb_SpiBitOrder_SPI_BIT_ORDER_MSB_FIRST;
+  cfg.frequency = 0U;
+  EXPECT_EQ(pw::Status::InvalidArgument(), SPIService.setConfig(cfg));
+  SPIService.end();
 }

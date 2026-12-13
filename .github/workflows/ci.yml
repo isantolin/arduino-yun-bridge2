@@ -152,19 +152,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
+          requirements: "false"
 
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          name: runtime-dependencies
-          path: requirements
+          protocol: "false"
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: ${{ (matrix.env == 'lint' || matrix.env == 'codebase-auditor') && 'true' || 'false' }}
@@ -218,18 +212,7 @@ jobs:
       - uses: ./.github/actions/setup-bazel
         with:
           verify-lockfile: "true"
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
-        with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
+      - uses: ./.github/actions/restore-ci-artifacts
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "false"
@@ -354,13 +337,9 @@ jobs:
           test -s .toolchains/xtensa-esp-elf/lib/xtensa_esp32s3.so
           test -s .toolchains/xtensa-esp-elf/xtensa-esp-elf/include/c++/16.2.0/array
           test -s .toolchains/xtensa-esp-elf/lib/gcc/xtensa-esp-elf/16.2.0/include/stdarg.h
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
+          requirements: "false"
       - uses: ./.github/actions/setup-bazel
         with:
           verify-lockfile: "true"
@@ -419,18 +398,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
-        with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
+      - uses: ./.github/actions/restore-ci-artifacts
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "false"
@@ -516,13 +484,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
+          requirements: "false"
       - uses: ./.github/actions/setup-bazel
         with:
           verify-lockfile: "true"
@@ -552,22 +516,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
+          requirements: "false"
       - uses: ./.github/actions/setup-bazel
         with:
           verify-lockfile: "true"
       - uses: ./.github/actions/setup-ccache
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          name: runtime-dependencies
-          path: requirements
+          protocol: "false"
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "false"
@@ -615,22 +573,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
+          requirements: "false"
       - uses: ./.github/actions/setup-ccache
       - uses: ./.github/actions/setup-bazel
         with:
           verify-lockfile: "true"
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          name: runtime-dependencies
-          path: requirements
+          protocol: "false"
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "false"
@@ -698,18 +650,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
-        with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
+      - uses: ./.github/actions/restore-ci-artifacts
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "false"
@@ -746,18 +687,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
-        with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
+      - uses: ./.github/actions/restore-ci-artifacts
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "false"
@@ -789,18 +719,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
-        with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
+      - uses: ./.github/actions/restore-ci-artifacts
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "false"
@@ -866,18 +785,7 @@ jobs:
       - uses: ./.github/actions/setup-bazel
         with:
           verify-lockfile: "true"
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
-        with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
+      - uses: ./.github/actions/restore-ci-artifacts
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "false"
@@ -938,18 +846,7 @@ jobs:
       - uses: ./.github/actions/setup-bazel
         with:
           verify-lockfile: "true"
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
-        with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
+      - uses: ./.github/actions/restore-ci-artifacts
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "false"
@@ -1039,11 +936,9 @@ jobs:
           submodules: recursive
       - uses: ./.github/actions/setup-bazel
       - uses: ./.github/actions/setup-ccache
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          name: runtime-dependencies
-          path: requirements
+          protocol: "false"
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "true"
@@ -1091,22 +986,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
+          requirements: "false"
       - uses: ./.github/actions/setup-ccache
       - uses: ./.github/actions/setup-bazel
         with:
           verify-lockfile: "true"
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          name: runtime-dependencies
-          path: requirements
+          protocol: "false"
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "false"
@@ -1239,18 +1128,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
-        with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
+      - uses: ./.github/actions/restore-ci-artifacts
       - uses: ./.github/actions/setup-python-tox
         with:
           install-buf: "false"

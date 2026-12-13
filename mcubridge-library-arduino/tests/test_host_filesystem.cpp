@@ -468,4 +468,94 @@ TEST(HostFilesystem, SystemServiceXoffXonRpcHandlers) {
   EXPECT_TRUE(xon_resp.status().ok());
 }
 
+TEST(HostFilesystem, FilesystemUploadTransferCompletionAndAbort) {
+  BiStream stream;
+  reset_bridge_core(Bridge, stream);
+  auto& ba = TestAccessor::create(Bridge);
+  ba.setSynchronized();
+
+  const std::array<uint8_t, 6> payload = {'o', 'k', '-', 'd', 'a', 't'};
+
+  // 1. Complete a pw_transfer server read with OkStatus() after elapsed_ms > 0.
+  stream.tx_buf.clear();
+  EXPECT_TRUE(FileSystem.upload(
+      "logs/ok.bin",
+      pw::span<const uint8_t>(payload.data(), payload.size())));
+  pw::rpc::internal::Packet upload_req;
+  std::array<uint8_t, 512> upload_req_payload{};
+  EXPECT_TRUE(find_tx_packet(
+      stream, pw::rpc::internal::pwpb::PacketType::REQUEST,
+      pw::tokenizer::Hash("rpc.pb.FileSystemService"),
+      pw::tokenizer::Hash("Upload"), upload_req, upload_req_payload));
+
+  send_transfer_read_open(ba, 40U);
+  send_transfer_read_start_chunk(ba, rpc::RPC_FILE_UPLOAD_RESOURCE_ID, 40U);
+  Bridge.process();
+  ::delay(5U);
+  {
+    pw::transfer::internal::Chunk done(
+        pw::transfer::ProtocolVersion::kLegacy,
+        pw::transfer::internal::Chunk::Type::kCompletion);
+    done.set_session_id(rpc::RPC_FILE_UPLOAD_RESOURCE_ID)
+        .set_status(pw::OkStatus());
+    std::array<pw::ByteSpan::element_type, 64> buf{};
+    auto enc = done.Encode(pw::ByteSpan(buf.data(), buf.size()));
+    ASSERT_TRUE(enc.ok());
+    EXPECT_TRUE(send_hdlc_rpc(
+                    ba, pw::tokenizer::Hash("pw.transfer.Transfer"),
+                    pw::tokenizer::Hash("Read"),
+                    pw::span<const uint8_t>(
+                        reinterpret_cast<const uint8_t*>(enc.value().data()),
+                        enc.value().size()),
+                    pw::rpc::internal::pwpb::PacketType::CLIENT_STREAM,
+                    40U) > 0);
+  }
+  Bridge.process();
+  ba.invokeRpcResponse(
+      pw::rpc::internal::Packet::Response(upload_req, pw::OkStatus()));
+  EXPECT_FALSE(FileSystem.uploadPending());
+
+  // 2. Complete a pw_transfer server read with Aborted() and Cancelled().
+  const pw::Status abort_statuses[] = {pw::Status::Aborted(),
+                                       pw::Status::Cancelled()};
+  for (size_t idx = 0; idx < 2U; ++idx) {
+    const uint32_t call_id = static_cast<uint32_t>(41U + idx);
+    stream.tx_buf.clear();
+    EXPECT_TRUE(FileSystem.upload(
+        "logs/abort.bin",
+        pw::span<const uint8_t>(payload.data(), payload.size())));
+    EXPECT_TRUE(find_tx_packet(
+        stream, pw::rpc::internal::pwpb::PacketType::REQUEST,
+        pw::tokenizer::Hash("rpc.pb.FileSystemService"),
+        pw::tokenizer::Hash("Upload"), upload_req, upload_req_payload));
+
+    send_transfer_read_open(ba, call_id);
+    send_transfer_read_start_chunk(ba, rpc::RPC_FILE_UPLOAD_RESOURCE_ID,
+                                   call_id);
+    Bridge.process();
+    ::delay(2U);
+
+    pw::transfer::internal::Chunk abort_chunk(
+        pw::transfer::ProtocolVersion::kLegacy,
+        pw::transfer::internal::Chunk::Type::kCompletion);
+    abort_chunk.set_session_id(rpc::RPC_FILE_UPLOAD_RESOURCE_ID)
+        .set_status(abort_statuses[idx]);
+    std::array<pw::ByteSpan::element_type, 64> buf{};
+    auto enc = abort_chunk.Encode(pw::ByteSpan(buf.data(), buf.size()));
+    ASSERT_TRUE(enc.ok());
+    EXPECT_TRUE(send_hdlc_rpc(
+                    ba, pw::tokenizer::Hash("pw.transfer.Transfer"),
+                    pw::tokenizer::Hash("Read"),
+                    pw::span<const uint8_t>(
+                        reinterpret_cast<const uint8_t*>(enc.value().data()),
+                        enc.value().size()),
+                    pw::rpc::internal::pwpb::PacketType::CLIENT_STREAM,
+                    call_id) > 0);
+    Bridge.process();
+    ba.invokeRpcResponse(
+        pw::rpc::internal::Packet::Response(upload_req, pw::OkStatus()));
+    EXPECT_FALSE(FileSystem.uploadPending());
+  }
+}
+
 }  // namespace

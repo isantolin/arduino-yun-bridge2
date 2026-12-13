@@ -451,3 +451,69 @@ TEST(ArduinoHarden, BridgeBranchCoverageEdges) {
   send_harden_rpc(ba, "rpc.pb.SystemService", "LinkSync",
                   rpc_pb_LinkSync_fields, sync);
 }
+
+TEST(ArduinoHarden, BridgeUnknownChannelAndFsmCompleteCoverage) {
+  BiStream stream;
+  reset_bridge_core(Bridge, stream);
+  auto& ba = TestAccessor::create(Bridge);
+  ba.setSynchronized();
+
+  // Unknown RPC channel triggers !status.ok() -> emitStatus(NotFound).
+  s_captured_harden_status = pw::OkStatus();
+  Bridge.onStatus(BridgeClass::StatusHandler(&capture_harden_status));
+  std::array<uint8_t, 256> bad_chan_frame{};
+  const size_t bad_chan_len = build_hdlc_rpc_frame(
+      1, pw::rpc::internal::pwpb::PacketType::REQUEST,
+      pw::tokenizer::Hash("rpc.pb.SystemService"),
+      pw::tokenizer::Hash("GetVersion"), pw::span<const uint8_t>(),
+      bad_chan_frame, 1U, 99U);
+  ASSERT_GT(bad_chan_len, 0U);
+  ba.feedHdlcBytes(
+      pw::span<const uint8_t>(bad_chan_frame.data(), bad_chan_len));
+  EXPECT_EQ(static_cast<int>(pw::Status::NotFound().code()),
+            static_cast<int>(s_captured_harden_status.code()));
+  Bridge.onStatus(BridgeClass::StatusHandler());
+
+  // Exercise remaining BridgeFsm transitions (CHANGING_BAUDRATE reset/fail,
+  // ENTERING_BOOTLOADER reset/ignored, SYNCHRONIZED fail).
+  bridge::fsm::BridgeFsm fsm;
+  fsm.start();
+  fsm.receive(bridge::fsm::Event::kReset);
+  fsm.receive(bridge::fsm::Event::kHandshakeStart);
+  fsm.receive(bridge::fsm::Event::kHandshakeComplete);
+  fsm.receive(bridge::fsm::Event::kHandshakeFailed);
+  EXPECT_EQ(bridge::fsm::StateId::STARTUP, fsm.state());
+
+  fsm.receive(bridge::fsm::Event::kReset);
+  fsm.receive(bridge::fsm::Event::kHandshakeStart);
+  fsm.receive(bridge::fsm::Event::kHandshakeComplete);
+  fsm.receive(bridge::fsm::Event::kBaudrateChange);
+  fsm.receive(bridge::fsm::Event::kReset);
+  EXPECT_EQ(bridge::fsm::StateId::UNSYNCHRONIZED, fsm.state());
+
+  fsm.receive(bridge::fsm::Event::kHandshakeStart);
+  fsm.receive(bridge::fsm::Event::kHandshakeComplete);
+  fsm.receive(bridge::fsm::Event::kBaudrateChange);
+  fsm.receive(bridge::fsm::Event::kHandshakeFailed);
+  EXPECT_EQ(bridge::fsm::StateId::STARTUP, fsm.state());
+
+  fsm.receive(bridge::fsm::Event::kReset);
+  fsm.receive(bridge::fsm::Event::kHandshakeStart);
+  fsm.receive(bridge::fsm::Event::kHandshakeComplete);
+  fsm.receive(bridge::fsm::Event::kEnterBootloader);
+  fsm.receive(bridge::fsm::Event::kHandshakeStart);
+  EXPECT_EQ(bridge::fsm::StateId::ENTERING_BOOTLOADER, fsm.state());
+  fsm.receive(bridge::fsm::Event::kReset);
+  EXPECT_EQ(bridge::fsm::StateId::UNSYNCHRONIZED, fsm.state());
+
+  // Invalid safety pin in HAL and begin(0) on HardwareSerial.
+  bridge::hal::SafetyPinState state = bridge::hal::SafetyPinState::SAFE_PIN_LOW;
+  EXPECT_FALSE(bridge::hal::applyDefaultSafetyPinState(255U, state));
+  EXPECT_FALSE(bridge::hal::applySafetyPin(
+      255U, bridge::hal::SafetyPinState::SAFE_PIN_LOW));
+
+  BridgeClass hw_bridge(Serial);
+  hw_bridge.begin(0U);
+  EXPECT_TRUE(hw_bridge.isPostPassed());
+  reset_bridge_core(Bridge, stream);
+}

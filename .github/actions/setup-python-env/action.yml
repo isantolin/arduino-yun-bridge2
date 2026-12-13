@@ -1,0 +1,61 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-action.json
+# Composite action for Python and centralized dependency setup with pip caching
+
+name: Setup Python Environment
+description: 'Install Python, pip, and centralized runtime/development dependencies'
+
+inputs:
+  python-version:
+    description: 'Python version to install'
+    required: false
+    default: '3.14'
+  install-system-deps:
+    description: 'Install the python-env system dependency group declared in runtime.toml'
+    required: false
+    default: 'false'
+  install-deps:
+    description: 'Install centralized runtime and development Python dependencies'
+    required: false
+    default: 'true'
+  cache-suffix:
+    description: 'Suffix to differentiate parallel matrix cache entries'
+    required: false
+    default: ''
+  install-buf:
+    description: 'Install Buf CLI for protocol generation or formatting jobs'
+    required: false
+    default: 'false'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Set up Python ${{ inputs.python-version }}
+      uses: actions/setup-python@v7
+      with:
+        python-version: ${{ inputs.python-version }}
+        cache: 'pip'
+        cache-dependency-path: |
+          requirements/runtime.toml
+          requirements/runtime.txt
+          requirements/dev.txt
+          requirements/sdk-build.txt
+          requirements/openwrt.txt
+
+    - name: Install System Dependencies
+      if: inputs.install-system-deps == 'true'
+      shell: bash
+      run: |
+        bash tools/ci/install_ci_apt_group.sh python-env
+
+    - name: Install centralized runtime and development dependencies
+      if: inputs.install-deps == 'true'
+      shell: bash
+      run: |
+        if [ ! -s requirements/runtime.txt ] || [ ! -s requirements/dev.txt ]; then
+          python tools/audit/render_requirements.py
+        fi
+        python -m pip install -r requirements/runtime.txt -r requirements/dev.txt
+
+    - name: Set up Buf CLI
+      if: inputs.install-buf == 'true'
+      uses: ./.github/actions/setup-buf

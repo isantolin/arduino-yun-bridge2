@@ -22,6 +22,14 @@ inputs:
 runs:
   using: 'composite'
   steps:
+    - name: Pin deterministic PyPI resolution cutoff
+      shell: bash
+      run: |
+        if [ -z "${UV_EXCLUDE_NEWER:-}" ] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+          cutoff="$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD)"
+          echo "UV_EXCLUDE_NEWER=${cutoff}" >> "$GITHUB_ENV"
+        fi
+
     - name: Set up Bazel
       uses: bazel-contrib/setup-bazel@0.19.2
       with:

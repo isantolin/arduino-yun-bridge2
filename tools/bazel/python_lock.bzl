@@ -88,22 +88,28 @@ def _bridge_pip_lock_impl(rctx):
         uv_exec = str(host_uv)
 
     rctx.file("requirements.in", "\n".join(specs) + "\n")
+    exclude_newer = rctx.os.environ.get("UV_EXCLUDE_NEWER", "").strip()
+    compile_cmd = [
+        uv_exec,
+        "pip",
+        "compile",
+        "--generate-hashes",
+        "--python-version",
+        rctx.attr.python_version,
+        "--python-platform",
+        uv_platform,
+        "--no-header",
+        "--no-cache",
+    ]
+    if exclude_newer:
+        compile_cmd.extend(["--exclude-newer", exclude_newer])
+    compile_cmd.extend([
+        "--output-file",
+        "requirements.txt",
+        "requirements.in",
+    ])
     res = rctx.execute(
-        [
-            uv_exec,
-            "pip",
-            "compile",
-            "--generate-hashes",
-            "--python-version",
-            rctx.attr.python_version,
-            "--python-platform",
-            uv_platform,
-            "--no-header",
-            "--no-cache",
-            "--output-file",
-            "requirements.txt",
-            "requirements.in",
-        ],
+        compile_cmd,
         environment = {"HOME": str(rctx.path("."))},
     )
     if res.return_code != 0:
@@ -123,6 +129,7 @@ def _bridge_pip_lock_impl(rctx):
 
 bridge_pip_lock = repository_rule(
     implementation = _bridge_pip_lock_impl,
+    environ = ["UV_EXCLUDE_NEWER"],
     attrs = {
         "manifest": attr.label(
             mandatory = True,

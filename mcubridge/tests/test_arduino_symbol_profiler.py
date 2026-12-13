@@ -231,4 +231,5 @@ def test_board_label_and_format_delta_property(slug: str, cur: int, prev: int) -
     label = detect_board_label(build_dir, build_dir / slug / "BridgeControl" / "BridgeControl.ino.elf")
     assert label != slug
     delta = format_delta(cur, prev)
-    assert isinstance(delta, str) and len(delta) > 0
+    assert isinstance(delta, str)
+    assert len(delta) > 0

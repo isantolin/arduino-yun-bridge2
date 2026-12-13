@@ -840,4 +840,5 @@ def test_ci_apt_groups_nonempty_property(group: str) -> None:
 
     manifest = tomllib.loads(sync_runtime_deps.MANIFEST_PATH.read_text(encoding="utf-8"))
     values = print_manifest_group.get_group_values(manifest, "apt", group)
-    assert isinstance(values, list) and len(values) > 0
+    assert isinstance(values, list)
+    assert len(values) > 0

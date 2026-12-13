@@ -98,7 +98,8 @@ def test_client_stub_dispatch_property(pin: int, val: int, key: str, payload: by
             enabled=True,
         )
         sub_res = cast(mcu_wire_pb2.PinSubscribeResponse, await mock_stub.PinSubscribe(sub_msg))
-        assert sub_res.pin == pin and sub_res.success is True
+        assert sub_res.pin == pin
+        assert sub_res.success is True
 
     asyncio.run(_run())
 

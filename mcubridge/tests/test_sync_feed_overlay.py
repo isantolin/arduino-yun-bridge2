@@ -40,6 +40,8 @@ def test_sync_feed_overlay_clean_removes_existing(tmp_path: Path) -> None:
 def test_sync_feed_overlay_missing_source_raises(pkg: str) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         dest = Path(tmp) / "feeds"
-        with patch.object(sync_feed_overlay, "MANAGED_PACKAGES", (pkg,)):
-            with pytest.raises(FileNotFoundError, match="Source directory .* not found"):
-                sync_feed_overlay.main(dest=dest, clean=False)
+        with (
+            patch.object(sync_feed_overlay, "MANAGED_PACKAGES", (pkg,)),
+            pytest.raises(FileNotFoundError, match="Source directory .* not found"),
+        ):
+            sync_feed_overlay.main(dest=dest, clean=False)

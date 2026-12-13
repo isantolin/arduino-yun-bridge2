@@ -66,9 +66,11 @@ def test_coverage_python_pytest_failure(exit_code: int) -> None:
         output_dir = Path(tmp) / "coverage"
         output_dir.mkdir(parents=True, exist_ok=True)
         mock_pytest_main = MagicMock(return_value=exit_code)
-        with patch.object(coverage_python.pytest, "main", mock_pytest_main):
-            with pytest.raises(SystemExit) as exc_info:
-                coverage_python.main(output_root=output_dir, pytest_args=["tests"])
+        with (
+            patch.object(coverage_python.pytest, "main", mock_pytest_main),
+            pytest.raises(SystemExit) as exc_info,
+        ):
+            coverage_python.main(output_root=output_dir, pytest_args=["tests"])
         assert exc_info.value.code == exit_code
 
 

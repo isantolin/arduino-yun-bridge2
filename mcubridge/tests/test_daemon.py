@@ -206,6 +206,5 @@ def test_daemon_default_secret_config_prefix_property(prefix: str) -> None:
         cloud_enabled=True,
     )
     assert cfg.topic_prefix == prefix
-    with patch("mcubridge.daemon.verify_crypto_integrity", return_value=False):
-        with pytest.raises(SystemExit):
-            run_daemon()
+    with patch("mcubridge.daemon.verify_crypto_integrity", return_value=False), pytest.raises(SystemExit):
+        run_daemon()

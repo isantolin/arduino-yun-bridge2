@@ -838,10 +838,19 @@ async def test_serial_transport_process_hdlc_log_frame(payload: bytes) -> None:
         mock_frame.address = protocol.HDLC_ADDRESS_LOG
         mock_frame.data = peer_cipher.encrypt(protocol.HDLC_ADDRESS_LOG, payload)
         mock_frame.raw_encoded = b"~test~"
+        expected_failures = 0
+        if not transport.detokenizer.detokenize(payload).ok():
+            try:
+                stripped = payload.decode("utf-8").rstrip("\r\n")
+            except UnicodeDecodeError:
+                expected_failures = 1
+            else:
+                if not (stripped and all(ch.isprintable() or ch in "\r\n\t" for ch in stripped)):
+                    expected_failures = 1
         await transport.process_hdlc_frame(mock_frame)
         assert state.metrics.serial_frames_received == 1
         assert state.metrics.pw_log_frames_received == 1
-        assert state.metrics.pw_log_detokenize_failures == 1
+        assert state.metrics.pw_log_detokenize_failures == expected_failures
     finally:
         state.cleanup()
 

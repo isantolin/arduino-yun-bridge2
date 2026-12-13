@@ -55,10 +55,12 @@ def _isolated_bridge_service(
     *,
     with_rpc_method: bool = False,
 ) -> Generator[tuple[BridgeService, Path, AsyncMock]]:
-    root = tmp_path_factory.mktemp(prefix)
+    base_dir = tmp_path_factory.mktemp(prefix)
+    root = base_dir / "fs"
+    root.mkdir(parents=True, exist_ok=True)
     cfg = RuntimeConfig(
         file_system_root=str(root),
-        cloud_spool_dir=str(root / "spool"),
+        cloud_spool_dir=str(base_dir / "spool"),
         allow_non_tmp_paths=True,
         topic_prefix="test/br",
     )

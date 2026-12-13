@@ -1462,86 +1462,71 @@ async def test_runtime_console_write_both_directions(
     mock_serial.send_console.assert_awaited_once_with(b"via-gateway")
 
 
-async def test_cloud_edge_dispatch_enforces_topic_authorization(mock_bridge_service: BridgeService) -> None:
-    """Gateway dispatch must honour the same cloud_allow_* ACL as the topic path (403, no execution)."""
-    svc = mock_bridge_service
-    svc.state.topic_authorization = config_schema_pb2.TopicAuthorization(digital_write=True)
-
-    written_frames: list[bytes] = []
-    mock_writer = MagicMock()
-    mock_writer.write = MagicMock(side_effect=written_frames.append)
-    mock_writer.drain = AsyncMock()
-
-    def _pkt(call_id: int, req: gateway_control_pb2.EdgeDispatchRequest) -> MagicMock:
-        pkt = MagicMock()
-        pkt.payload = req.SerializeToString()
-        pkt.call_id = call_id
-        pkt.service_id = 1
-        pkt.method_id = 1
-        pkt.channel_id = 1
-        return pkt
-
-    def _status_code() -> int:
-        frames = list(pw_hdlc.decode.FrameDecoder().process_valid_frames(written_frames[-1]))
-        assert len(frames) == 1
-        edge_resp = gateway_control_pb2.EdgeDispatchResponse()
-        edge_resp.ParseFromString(pw_rpc.packets.decode(frames[0].data).payload)
-        return edge_resp.status_code
-
-    with patch.object(svc, "execute_rpc", new=AsyncMock(return_value=b"")) as exec_mock:
-        # Forbidden: system_version is not granted.
-        await svc.handle_cloud_edge_dispatch(
-            _pkt(
-                1,
-                gateway_control_pb2.EdgeDispatchRequest(operation="rpc.pb.SystemService/GetVersion"),
-            ),
-            mock_writer,
-        )
-        assert _status_code() == 403
-        exec_mock.assert_not_awaited()
-
-        # Allowed: digital_write is granted.
-        await svc.handle_cloud_edge_dispatch(
-            _pkt(
-                2,
-                gateway_control_pb2.EdgeDispatchRequest(
-                    operation="rpc.pb.GpioService/DigitalWrite",
-                    request_payload=mcu_wire_pb2.DigitalWrite(pin=13, value=1).SerializeToString(),
-                ),
-            ),
-            mock_writer,
-        )
-        assert _status_code() == 200
-        exec_mock.assert_awaited_once()
-
-
-@pytest.mark.parametrize("authorization", [None, config_schema_pb2.TopicAuthorization()])
-async def test_cloud_edge_dispatch_denies_without_permissions(
-    mock_bridge_service: BridgeService, authorization: config_schema_pb2.TopicAuthorization | None
+@given(
+    auth_mode=st.sampled_from(["none", "empty", "digital_write_only"]),
+    operation=st.sampled_from(["rpc.pb.SystemService/GetVersion", "rpc.pb.GpioService/DigitalWrite"]),
+)
+def test_cloud_edge_dispatch_enforces_topic_authorization_property(
+    tmp_path_factory: pytest.TempPathFactory,
+    auth_mode: str,
+    operation: str,
 ) -> None:
-    """ADR-0007: with no authorization, or none granted, every cloud dispatch is denied (403)."""
-    svc = mock_bridge_service
-    svc.state.topic_authorization = authorization
-    written_frames: list[bytes] = []
-    mock_writer = MagicMock()
-    mock_writer.write = MagicMock(side_effect=written_frames.append)
-    mock_writer.drain = AsyncMock()
-    pkt = MagicMock()
-    pkt.payload = gateway_control_pb2.EdgeDispatchRequest(
-        operation="rpc.pb.SystemService/GetVersion"
-    ).SerializeToString()
-    pkt.call_id = 1
-    pkt.service_id = 1
-    pkt.method_id = 1
-    pkt.channel_id = 1
+    """ADR-0007: gateway dispatch enforces topic_authorization across all ACL states."""
 
-    with patch.object(svc, "execute_rpc", new=AsyncMock(return_value=b"")) as exec_mock:
-        await svc.handle_cloud_edge_dispatch(pkt, mock_writer)
-    frames = list(pw_hdlc.decode.FrameDecoder().process_valid_frames(written_frames[-1]))
-    edge_resp = gateway_control_pb2.EdgeDispatchResponse()
-    edge_resp.ParseFromString(pw_rpc.packets.decode(frames[0].data).payload)
-    assert edge_resp.status_code == 403
-    exec_mock.assert_not_awaited()
+    async def _run() -> None:
+        p = tmp_path_factory.mktemp("auth_prop")
+        cfg = RuntimeConfig(
+            file_system_root=str(p),
+            cloud_spool_dir=str(p / "spool"),
+            allow_non_tmp_paths=True,
+            topic_prefix="test/br",
+        )
+        state = create_runtime_state(cfg)
+        try:
+            svc = BridgeService(cfg, state, AsyncMock(spec=SerialTransport))
+            if auth_mode == "none":
+                svc.state.topic_authorization = None
+            elif auth_mode == "empty":
+                svc.state.topic_authorization = config_schema_pb2.TopicAuthorization()
+            else:
+                svc.state.topic_authorization = config_schema_pb2.TopicAuthorization(digital_write=True)
+
+            written_frames: list[bytes] = []
+            mock_writer = MagicMock()
+            mock_writer.write = MagicMock(side_effect=written_frames.append)
+            mock_writer.drain = AsyncMock()
+
+            req_payload = (
+                mcu_wire_pb2.DigitalWrite(pin=13, value=1).SerializeToString()
+                if operation == "rpc.pb.GpioService/DigitalWrite"
+                else b""
+            )
+            pkt = MagicMock()
+            pkt.payload = gateway_control_pb2.EdgeDispatchRequest(
+                operation=operation,
+                request_payload=req_payload,
+            ).SerializeToString()
+            pkt.call_id = 1
+            pkt.service_id = 1
+            pkt.method_id = 1
+            pkt.channel_id = 1
+
+            with patch.object(svc, "execute_rpc", new=AsyncMock(return_value=b"")) as exec_mock:
+                await svc.handle_cloud_edge_dispatch(pkt, mock_writer)
+                frames = list(pw_hdlc.decode.FrameDecoder().process_valid_frames(written_frames[-1]))
+                assert len(frames) == 1
+                edge_resp = gateway_control_pb2.EdgeDispatchResponse()
+                edge_resp.ParseFromString(pw_rpc.packets.decode(frames[0].data).payload)
+                allowed = auth_mode == "digital_write_only" and operation == "rpc.pb.GpioService/DigitalWrite"
+                assert edge_resp.status_code == (200 if allowed else 403)
+                if allowed:
+                    exec_mock.assert_awaited_once()
+                else:
+                    exec_mock.assert_not_awaited()
+        finally:
+            state.cleanup()
+
+    asyncio.run(_run())
 
 
 async def test_write_with_quota_enforces_managed_root_quota(mock_bridge_service: BridgeService, tmp_path: Path) -> None:
@@ -1821,28 +1806,81 @@ def test_file_upload_is_dispatched_from_the_mcu(mock_bridge_service: BridgeServi
     assert getattr(handler, "__name__", "") == "file_upload"
 
 
-async def test_file_transfer_push_to_linux_success(
-    mock_bridge_service: BridgeService, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@given(
+    payload=st.binary(min_size=0, max_size=512),
+    resource_id=st.integers(min_value=1, max_value=16),
+)
+def test_file_transfer_sync_round_trip_property(
+    tmp_path_factory: pytest.TempPathFactory,
+    payload: bytes,
+    resource_id: int,
 ) -> None:
-    svc = mock_bridge_service
-    svc.config.file_system_root = str(tmp_path)
-    monkeypatch.setattr(svc, "cloud_transfer_read", AsyncMock(return_value=b"payload_data"))
+    """Property: push_to_linux and fetch_from_linux preserve arbitrary payloads and byte counts."""
 
-    req = cloud_gateway_pb2.FileTransferSyncRequest(path="dest_file.bin", resource_id=2)
-    resp = await svc.file_transfer_push_to_linux(req)
-    assert resp.success is True
-    assert resp.bytes_transferred == len(b"payload_data")
-    assert (tmp_path / "dest_file.bin").read_bytes() == b"payload_data"
+    async def _run() -> None:
+        p = tmp_path_factory.mktemp("ft_sync")
+        cfg = RuntimeConfig(
+            file_system_root=str(p),
+            cloud_spool_dir=str(p / "spool"),
+            allow_non_tmp_paths=True,
+            topic_prefix="test/br",
+        )
+        state = create_runtime_state(cfg)
+        try:
+            svc = BridgeService(cfg, state, AsyncMock(spec=SerialTransport))
+            with patch.object(svc, "cloud_transfer_read", new=AsyncMock(return_value=payload)):
+                push_resp = await svc.file_transfer_push_to_linux(
+                    cloud_gateway_pb2.FileTransferSyncRequest(path="sync_file.bin", resource_id=resource_id)
+                )
+            assert push_resp.success is True
+            assert push_resp.bytes_transferred == len(payload)
+            assert (p / "sync_file.bin").read_bytes() == payload
+
+            mock_write = AsyncMock()
+            with patch.object(svc, "cloud_transfer_write", new=mock_write):
+                fetch_resp = await svc.file_transfer_fetch_from_linux(
+                    cloud_gateway_pb2.FileTransferSyncRequest(path="sync_file.bin", resource_id=resource_id)
+                )
+            assert fetch_resp.success is True
+            assert fetch_resp.bytes_transferred == len(payload)
+            mock_write.assert_awaited_once_with(resource_id, payload)
+        finally:
+            state.cleanup()
+
+    asyncio.run(_run())
 
 
-async def test_file_transfer_push_to_linux_invalid_path(mock_bridge_service: BridgeService, tmp_path: Path) -> None:
-    svc = mock_bridge_service
-    svc.config.file_system_root = str(tmp_path)
+@given(
+    bad_path=st.sampled_from(["../../etc/shadow", "../secret", "/etc/passwd", "sub/../../escape", ""]),
+)
+def test_file_transfer_sync_rejects_unsafe_paths_property(
+    tmp_path_factory: pytest.TempPathFactory,
+    bad_path: str,
+) -> None:
+    """Property: unsafe or escaping paths are rejected by both push and fetch."""
 
-    req = cloud_gateway_pb2.FileTransferSyncRequest(path="../../etc/shadow", resource_id=2)
-    resp = await svc.file_transfer_push_to_linux(req)
-    assert resp.success is False
-    assert resp.bytes_transferred == 0
+    async def _run() -> None:
+        p = tmp_path_factory.mktemp("ft_bad_path")
+        cfg = RuntimeConfig(
+            file_system_root=str(p),
+            cloud_spool_dir=str(p / "spool"),
+            allow_non_tmp_paths=True,
+            topic_prefix="test/br",
+        )
+        state = create_runtime_state(cfg)
+        try:
+            svc = BridgeService(cfg, state, AsyncMock(spec=SerialTransport))
+            req = cloud_gateway_pb2.FileTransferSyncRequest(path=bad_path, resource_id=2)
+            push_resp = await svc.file_transfer_push_to_linux(req)
+            fetch_resp = await svc.file_transfer_fetch_from_linux(req)
+            assert push_resp.success is False
+            assert push_resp.bytes_transferred == 0
+            assert fetch_resp.success is False
+            assert fetch_resp.bytes_transferred == 0
+        finally:
+            state.cleanup()
+
+    asyncio.run(_run())
 
 
 async def test_file_transfer_push_to_linux_read_error(
@@ -1870,34 +1908,6 @@ async def test_file_transfer_push_to_linux_quota_exceeded(
     resp = await svc.file_transfer_push_to_linux(req)
     assert resp.success is False
     assert "quota" in resp.message
-
-
-async def test_file_transfer_fetch_from_linux_success(
-    mock_bridge_service: BridgeService, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    svc = mock_bridge_service
-    svc.config.file_system_root = str(tmp_path)
-    test_file = tmp_path / "src_file.bin"
-    test_file.write_bytes(b"download_content")
-
-    mock_write = AsyncMock()
-    monkeypatch.setattr(svc, "cloud_transfer_write", mock_write)
-
-    req = cloud_gateway_pb2.FileTransferSyncRequest(path="src_file.bin", resource_id=2)
-    resp = await svc.file_transfer_fetch_from_linux(req)
-    assert resp.success is True
-    assert resp.bytes_transferred == len(b"download_content")
-    mock_write.assert_awaited_once_with(2, b"download_content")
-
-
-async def test_file_transfer_fetch_from_linux_invalid_path(mock_bridge_service: BridgeService, tmp_path: Path) -> None:
-    svc = mock_bridge_service
-    svc.config.file_system_root = str(tmp_path)
-
-    req = cloud_gateway_pb2.FileTransferSyncRequest(path="../../etc/shadow", resource_id=2)
-    resp = await svc.file_transfer_fetch_from_linux(req)
-    assert resp.success is False
-    assert resp.bytes_transferred == 0
 
 
 async def test_file_transfer_fetch_from_linux_not_found(mock_bridge_service: BridgeService, tmp_path: Path) -> None:

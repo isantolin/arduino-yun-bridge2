@@ -133,6 +133,25 @@ def _protocol_render_bundle_impl(ctx):
     daemon_pyi = [f for f in daemon_all if f.extension == "pyi"]
     client_py = [f for f in client_all if f.extension == "py"]
 
+    single_file_groups = {
+        "file_rpc_protocol_h": depset([cpp_files[0]]),
+        "file_rpc_hw_config_h": depset([cpp_files[1]]),
+        "file_mcubridge_uci": depset([uci_files[0]]),
+        "file_config_schema_json": depset([uci_files[1]]),
+        "file_defaults_sh": depset([script_files[0]]),
+        "file_daemon_protocol_py": depset([daemon_all[0]]),
+        "file_config_schema_pb2_py": depset([daemon_all[1]]),
+        "file_config_schema_pb2_pyi": depset([daemon_all[2]]),
+        "file_mcu_wire_pb2_py": depset([daemon_all[3]]),
+        "file_mcu_wire_pb2_pyi": depset([daemon_all[4]]),
+        "file_cloud_gateway_pb2_py": depset([daemon_all[5]]),
+        "file_cloud_gateway_pb2_pyi": depset([daemon_all[6]]),
+        "file_gateway_init_py": depset([daemon_all[7]]),
+        "file_gateway_control_pb2_py": depset([daemon_all[8]]),
+        "file_gateway_control_pb2_pyi": depset([daemon_all[9]]),
+        "file_client_protocol_py": depset([client_all[0]]),
+    }
+
     return [
         DefaultInfo(files = depset(all_outputs)),
         OutputGroupInfo(
@@ -142,6 +161,7 @@ def _protocol_render_bundle_impl(ctx):
             daemon_py = depset(daemon_py),
             daemon_pyi = depset(daemon_pyi),
             client_py = depset(client_py),
+            **single_file_groups
         ),
     ]
 
@@ -196,4 +216,121 @@ staged_py_sources = rule(
         "static_srcs": attr.label_list(allow_files = [".py"], mandatory = True),
     },
     doc = "Stages checked-in Python sources alongside Bazel-generated protocol bindings cleanly.",
+)
+def _protocol_nanopb_sources_impl(ctx):
+    out_prefix = ctx.attr.out_dir
+    pkg_prefix = ctx.label.package + "/" if ctx.label.package else ""
+    proto_root = None
+    out_root = None
+    nanopb_outputs = []
+    by_name = {}
+
+    for proto in ctx.files.srcs:
+        rel_path = proto.short_path[len(pkg_prefix):] if proto.short_path.startswith(pkg_prefix) else proto.short_path
+        if proto_root == None:
+            proto_root = proto.path[:-len(rel_path)].rstrip("/")
+        stem = rel_path[:-len(".proto")]
+        for ext in (".pb.h", ".pb.c"):
+            out_file = ctx.actions.declare_file(_join(out_prefix, stem + ext))
+            if out_root == None:
+                out_root = out_file.path[:-len(stem + ext)].rstrip("/")
+            nanopb_outputs.append(out_file)
+            by_name[stem + ext] = out_file
+
+    well_known_root = None
+    for f in ctx.files.well_known_protos:
+        if f.short_path.endswith("google/protobuf/descriptor.proto"):
+            well_known_root = f.path[:-len("/google/protobuf/descriptor.proto")]
+            break
+    if well_known_root == None:
+        fail("well_known_protos must include google/protobuf/descriptor.proto")
+
+    nanopb_args = ctx.actions.args()
+    nanopb_args.add("-I{}".format(proto_root))
+    nanopb_args.add("-I{}".format(well_known_root))
+    nanopb_args.add("--plugin=protoc-gen-custom={}".format(ctx.executable._nanopb_plugin.path))
+    nanopb_args.add("--custom_opt=-I{}".format(proto_root))
+    nanopb_args.add('--custom_opt=--library-include-format=#include "%s"')
+    nanopb_args.add("--custom_out={}".format(out_root))
+    nanopb_args.add_all(ctx.files.srcs)
+
+    ctx.actions.run(
+        inputs = ctx.files.srcs + ctx.files.options_files + ctx.files.well_known_protos,
+        outputs = nanopb_outputs,
+        tools = [
+            ctx.attr._protoc[DefaultInfo].files_to_run,
+            ctx.attr._nanopb_plugin[DefaultInfo].files_to_run,
+        ],
+        executable = ctx.executable._protoc,
+        arguments = [nanopb_args],
+        mnemonic = "BridgeNanopbProto",
+        progress_message = "Generating Nanopb C sources for Arduino library sync",
+    )
+
+    rpc_rel = ctx.file.rpc_src.short_path[len(pkg_prefix):] if ctx.file.rpc_src.short_path.startswith(pkg_prefix) else ctx.file.rpc_src.short_path
+    rpc_stem = rpc_rel[:-len(".proto")]
+    rpc_out = ctx.actions.declare_file(_join(out_prefix, rpc_stem + ".rpc.pb.h"))
+
+    rpc_args = ctx.actions.args()
+    rpc_args.add("-I{}".format(proto_root))
+    rpc_args.add("-I{}".format(well_known_root))
+    rpc_args.add("--plugin=protoc-gen-custom={}".format(ctx.executable._nanopb_rpc_plugin.path))
+    rpc_args.add("--custom_opt=-I{}".format(proto_root))
+    rpc_args.add("--custom_opt=--no-legacy-namespace")
+    rpc_args.add("--custom_out={}".format(out_root))
+    rpc_args.add(ctx.file.rpc_src)
+
+    ctx.actions.run(
+        inputs = ctx.files.srcs + ctx.files.options_files + ctx.files.well_known_protos,
+        outputs = [rpc_out],
+        tools = [
+            ctx.attr._protoc[DefaultInfo].files_to_run,
+            ctx.attr._nanopb_rpc_plugin[DefaultInfo].files_to_run,
+        ],
+        executable = ctx.executable._protoc,
+        arguments = [rpc_args],
+        mnemonic = "BridgeNanopbRpcProto",
+        progress_message = "Generating Nanopb pw_rpc header for Arduino library sync",
+    )
+
+    return [
+        DefaultInfo(files = depset(nanopb_outputs + [rpc_out])),
+        OutputGroupInfo(
+            config_schema_pb_h = depset([by_name["config_schema.pb.h"]]),
+            config_schema_pb_c = depset([by_name["config_schema.pb.c"]]),
+            mcu_wire_pb_h = depset([by_name["mcu_wire.pb.h"]]),
+            mcu_wire_pb_c = depset([by_name["mcu_wire.pb.c"]]),
+            mcu_wire_rpc_pb_h = depset([rpc_out]),
+        ),
+    ]
+
+protocol_nanopb_sources = rule(
+    implementation = _protocol_nanopb_sources_impl,
+    attrs = {
+        "out_dir": attr.string(default = "nanopb_src"),
+        "srcs": attr.label_list(allow_files = [".proto"], mandatory = True),
+        "rpc_src": attr.label(allow_single_file = [".proto"], mandatory = True),
+        "options_files": attr.label_list(allow_files = [".options"], mandatory = True),
+        "well_known_protos": attr.label(
+            default = Label("@protoc_28_3//:well_known_protos"),
+            allow_files = True,
+        ),
+        "_protoc": attr.label(
+            default = Label("@protoc_28_3//:protoc"),
+            allow_single_file = True,
+            executable = True,
+            cfg = "exec",
+        ),
+        "_nanopb_plugin": attr.label(
+            default = Label("@nanopb//:protoc-gen-nanopb"),
+            executable = True,
+            cfg = "exec",
+        ),
+        "_nanopb_rpc_plugin": attr.label(
+            default = Label("@pigweed//pw_rpc/py:plugin_nanopb"),
+            executable = True,
+            cfg = "exec",
+        ),
+    },
+    doc = "Generates raw Nanopb .pb.h/.pb.c and pw_rpc .rpc.pb.h files for source-tree sync.",
 )

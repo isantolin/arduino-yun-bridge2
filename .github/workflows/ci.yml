@@ -119,7 +119,6 @@ jobs:
             luci-app-mcubridge/root/etc/config/mcubridge
             luci-app-mcubridge/htdocs/luci-static/resources/view/mcubridge/config_schema.json
             mcubridge/scripts/defaults.sh
-            tools/protocol/.mcubridge.proto.hash
             build/cppcheck/ArduinoCoreMetadata.h
           )
           tar --exclude='__pycache__' --exclude='*.pyc' \
@@ -1142,11 +1141,11 @@ jobs:
           echo "Gateway Pigweed unit-test coverage data: $GCDA_FILE"
       - name: Build Gateway binary, dist tar, and musl OCI image with Bazel
         run: |
+          bazel build -c opt --config=linux_musl \
+            //mcubridge-gateway-cpp:mcubridge-gateway-image
           bazel build \
             //mcubridge-gateway-cpp:mcubridge-gateway-cpp \
             //mcubridge-gateway-cpp:gateway_dist_tar
-          bazel build -c opt --config=linux_musl \
-            //mcubridge-gateway-cpp:mcubridge-gateway-image
           mkdir -p build/mcubridge-gateway
           install -m 0755 \
             bazel-bin/mcubridge-gateway-cpp/mcubridge-gateway-cpp \

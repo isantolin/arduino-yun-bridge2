@@ -298,12 +298,8 @@ fi
     exit 1
 }
 
-echo "[INFO] Regenerating protocol files from spec..."
-"$PYTHON_BIN" "$REPO_ROOT/tools/protocol/generate.py" \
-    --spec "$REPO_ROOT/tools/protocol/cloud_gateway.proto" \
-    --py "$REPO_ROOT/mcubridge/mcubridge/protocol/protocol.py" \
-    --cpp "$REPO_ROOT/mcubridge-library-arduino/src/protocol/rpc_protocol.h" \
-    --py-client "$REPO_ROOT/mcubridge-client-examples/mcubridge_client/protocol.py" || exit 1
+echo "[INFO] Regenerating protocol files from spec via Bazel..."
+(cd "$REPO_ROOT" && bazel run //:sync_generated_protocol) || exit 1
 
 # --- DOWNLOAD CACHE SYMLINK SETUP ---
 setup_dl_symlink() {

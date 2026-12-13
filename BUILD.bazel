@@ -1,3 +1,4 @@
+load("@bazel_lib//lib:write_source_files.bzl", "write_source_files")
 load(
     "@pigweed//pw_ide/bazel/compile_commands:pw_compile_commands_generator.bzl",
     "pw_compile_commands_generator",
@@ -105,4 +106,43 @@ bridge_esp32_flash_images(
     elf_target = "//mcubridge-library-arduino:mesh_full_services_nano_esp32_qemu",
     flash_name = "mesh_full_services_nano_esp32_qemu_flash_image",
     image_name = "mesh_full_services_nano_esp32_qemu_image",
+)
+
+write_source_files(
+    name = "sync_generated_protocol_scripts",
+    check_that_out_file_exists = False,
+    diff_test = False,
+    executable = True,
+    files = {
+        "mcubridge/scripts/defaults.sh": "//tools/protocol:out_defaults_sh",
+    },
+)
+
+write_source_files(
+    name = "sync_generated_protocol",
+    additional_update_targets = [":sync_generated_protocol_scripts"],
+    check_that_out_file_exists = False,
+    diff_test = False,
+    files = {
+        "mcubridge-library-arduino/src/protocol/rpc_protocol.h": "//tools/protocol:out_rpc_protocol_h",
+        "mcubridge-library-arduino/src/protocol/rpc_hw_config.h": "//tools/protocol:out_rpc_hw_config_h",
+        "mcubridge-library-arduino/src/protocol/config_schema.pb.h": "//tools/protocol:out_config_schema_pb_h",
+        "mcubridge-library-arduino/src/protocol/config_schema.pb.c": "//tools/protocol:out_config_schema_pb_c",
+        "mcubridge-library-arduino/src/protocol/mcu_wire.pb.h": "//tools/protocol:out_mcu_wire_pb_h",
+        "mcubridge-library-arduino/src/protocol/mcu_wire.pb.c": "//tools/protocol:out_mcu_wire_pb_c",
+        "mcubridge-library-arduino/src/protocol/mcu_wire.rpc.pb.h": "//tools/protocol:out_mcu_wire_rpc_pb_h",
+        "luci-app-mcubridge/root/etc/config/mcubridge": "//tools/protocol:out_mcubridge_uci",
+        "luci-app-mcubridge/htdocs/luci-static/resources/view/mcubridge/config_schema.json": "//tools/protocol:out_config_schema_json",
+        "mcubridge/mcubridge/protocol/protocol.py": "//tools/protocol:out_daemon_protocol_py",
+        "mcubridge/mcubridge/protocol/config_schema_pb2.py": "//tools/protocol:out_config_schema_pb2_py",
+        "mcubridge/mcubridge/protocol/config_schema_pb2.pyi": "//tools/protocol:out_config_schema_pb2_pyi",
+        "mcubridge/mcubridge/protocol/mcu_wire_pb2.py": "//tools/protocol:out_mcu_wire_pb2_py",
+        "mcubridge/mcubridge/protocol/mcu_wire_pb2.pyi": "//tools/protocol:out_mcu_wire_pb2_pyi",
+        "mcubridge/mcubridge/protocol/cloud_gateway_pb2.py": "//tools/protocol:out_cloud_gateway_pb2_py",
+        "mcubridge/mcubridge/protocol/cloud_gateway_pb2.pyi": "//tools/protocol:out_cloud_gateway_pb2_pyi",
+        "mcubridge/mcubridge/protocol/gateway/__init__.py": "//tools/protocol:out_gateway_init_py",
+        "mcubridge/mcubridge/protocol/gateway/gateway_control_pb2.py": "//tools/protocol:out_gateway_control_pb2_py",
+        "mcubridge/mcubridge/protocol/gateway/gateway_control_pb2.pyi": "//tools/protocol:out_gateway_control_pb2_pyi",
+        "mcubridge-client-examples/mcubridge_client/protocol.py": "//tools/protocol:out_client_protocol_py",
+    },
 )

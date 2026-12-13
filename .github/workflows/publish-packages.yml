@@ -42,12 +42,7 @@ jobs:
         uses: ./.github/actions/setup-buf
 
       - name: Generate Protocol Bindings
-        run: |
-          python tools/protocol/generate.py \
-            --spec tools/protocol/cloud_gateway.proto \
-            --py mcubridge/mcubridge/protocol/protocol.py \
-            --cpp mcubridge-library-arduino/src/protocol/rpc_protocol.h \
-            --py-client mcubridge-client-examples/mcubridge_client/protocol.py
+        run: bazel run //:sync_generated_protocol
 
       - name: Build Python Package (sdist & wheel)
         run: python -m build

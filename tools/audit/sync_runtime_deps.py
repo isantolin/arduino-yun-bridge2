@@ -32,7 +32,6 @@ OPENWRT_REQUIREMENTS_PATH = ROOT / "requirements" / "openwrt.txt"
 PYPROJECT_PATH = ROOT / "pyproject.toml"
 MAKEFILE_PATH = ROOT / "mcubridge" / "Makefile"
 FEEDS_DIR = ROOT / "feeds"
-TOX_PATH = ROOT / "tox.ini"
 
 VERSION_TARGETS: tuple[tuple[str, str, str, int], ...] = (
     ("pyproject.toml", r'version\s*=\s*"[^"]+"', 'version = "{version}"', 1),
@@ -350,36 +349,6 @@ def write_openwrt_requirements(
         _render_requirement_manifest("openwrt", deps, dev_deps),
         dry_run=dry_run,
     )
-
-
-def update_tox_dev_deps(
-    dev_deps: Sequence[DevDepEntry],
-    runtime_deps: Sequence[DepEntry] = (),
-    *,
-    dry_run: bool = False,
-) -> bool:
-    """Make tox consume generated runtime/dev requirements; keep no package pins in tox.ini."""
-    if not TOX_PATH.exists():
-        return False
-    content = TOX_PATH.read_text(encoding="utf-8")
-    sections = re.split(r"(?=^\[)", content, flags=re.MULTILINE)
-    rendered: list[str] = []
-    for section in sections:
-        if not section.strip():
-            rendered.append(section)
-            continue
-        updated_section = section
-        if updated_section.startswith("[testenv]"):
-            updated_section = re.sub(
-                r"(?ms)^deps\s*=[^\n]*(?:\n[ \t]+[^\n]*)*",
-                "deps =\n    -r requirements/runtime.txt\n    -r requirements/dev.txt",
-                updated_section,
-                count=1,
-            )
-        elif updated_section.startswith("[testenv:"):
-            updated_section = re.sub(r"(?ms)^deps\s*=.*?(?=^[^\s#].*?=|^\[|\Z)", "", updated_section, count=1)
-        rendered.append(updated_section)
-    return _write_if_changed(TOX_PATH, "".join(rendered), dry_run=dry_run)
 
 
 def _parse_pip_spec(spec: str) -> tuple[str, str]:
@@ -866,7 +835,7 @@ def check_external_versions(
                 elif contains_latest is None:
                     sys.stderr.write(
                         f"[WARN] Could not verify whether {sub_path} pin {pinned_sha[:8]} "
-                        f"contains latest {gh_repo}@main {latest_sha[:8]}; skipping ancestry check\\n"
+                        f"contains latest {gh_repo}@main {latest_sha[:8]}; skipping ancestry check\n"
                     )
 
     # These two source pins are Git repositories rather than Bzlmod releases.
@@ -1074,7 +1043,6 @@ def main(
             update_toolchain_files(ROOT, MANIFEST_PATH, dry_run=no_write),
             ROOT / "requirements" / "runtime.toml",
         ),
-        (update_tox_dev_deps(dev_deps, deps, dry_run=no_write), TOX_PATH),
         (update_workflows(deps, dry_run=no_write), ROOT / ".github" / "workflows"),
     ]
     for updated, path in updates:

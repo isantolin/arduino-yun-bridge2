@@ -50,21 +50,6 @@ def test_bazel_python_lock_selection_defaults_to_manifest_pip_entries() -> None:
     assert "types-protobuf" not in names
 
 
-def test_tox_does_not_repeat_runtime_or_inherited_lint_dependencies() -> None:
-    tox = (sync_runtime_deps.ROOT / "tox.ini").read_text(encoding="utf-8")
-    base = tox.split("[testenv:protocol]", maxsplit=1)[0]
-    protocol = tox.split("[testenv:protocol]", maxsplit=1)[1].split("[testenv:lint]", maxsplit=1)[0]
-    lint = tox.split("[testenv:lint]", maxsplit=1)[1].split("\n[testenv:", maxsplit=1)[0]
-
-    assert "-r requirements/runtime.txt" in base
-    for duplicate in ("tenacity==", "pyserial==", "cryptography=="):
-        assert duplicate not in base
-    assert "black==" not in protocol
-    assert "ruff==" not in lint
-    assert "black==" not in lint
-    assert "flake8==" not in lint
-
-
 def test_load_manifest_reports_malformed_toml(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     manifest_path = tmp_path / "runtime.toml"
     manifest_path.write_text("invalid toml = [", encoding="utf-8")
@@ -258,40 +243,18 @@ def test_update_workflows_preserves_action_inputs_and_updates_literal_pins(
     assert workflow_file.read_text(encoding="utf-8") == "PROTOC_VERSION=36.2\nprotobuf==7.36.2\n"
 
 
-def test_update_tox_dev_deps_makes_tox_consume_generated_manifests(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    tox_file = tmp_path / "tox.ini"
-    tox_file.write_text(
-        "[testenv]\ndeps =\n    black==26.0.0\n    mypy-protobuf==5.0.0\n"
-        "[testenv:lint]\ndeps =\n    ruff==0.1.0\ncommands =\n    ruff check .\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(sync_runtime_deps, "TOX_PATH", tox_file)
-
-    assert sync_runtime_deps.update_tox_dev_deps([], [])
-    updated = tox_file.read_text(encoding="utf-8")
-    assert "[testenv]\ndeps =\n    -r requirements/runtime.txt\n    -r requirements/dev.txt\n" in updated
-    assert "black==" not in updated
-    assert "mypy-protobuf==" not in updated
-    assert "ruff==" not in updated
-    assert "commands =\n    ruff check ." in updated
-
-
 def test_generated_requirement_groups_come_from_one_manifest() -> None:
     import tomllib
 
     data = tomllib.loads(sync_runtime_deps.MANIFEST_PATH.read_text(encoding="utf-8"))
     rendered = render_requirements.render(data)
 
-    assert "tox==4.68.4" in rendered["bootstrap"]
-    assert "tox-uv==1.39.0" in rendered["bootstrap"]
-    assert "tox==4.68.4" not in rendered["dev"]
-    assert "tox-uv==1.39.0" not in rendered["dev"]
+    assert "tox==" not in rendered["bootstrap"]
+    assert "tox-uv==" not in rendered["bootstrap"]
+    assert "tox==" not in rendered["dev"]
+    assert "tox-uv==" not in rendered["dev"]
     assert "protobuf==5.28.3" in rendered["openwrt"]
     assert "pyright==1.1.414" not in rendered["openwrt"]
-    assert "tox-uv==1.39.0" in rendered["bootstrap"]
     assert "esptool==5.7.0" in rendered["dev"]
     assert "twine==7.0.0" in rendered["dev"]
     assert "Cython" not in rendered["sdk-build"]
@@ -397,7 +360,6 @@ def test_nanopb_toolchain_is_owned_by_bzlmod_without_duplicate_pip_generator() -
     assert not any(dep["name"] == "nanopb_core" for dep in manifest.cpp)
 
     for relative_path in (
-        "tox.ini",
         ".github/workflows/build-apk.yml",
         ".github/workflows/publish-packages.yml",
     ):
@@ -831,10 +793,10 @@ def test_ci_apt_groups_are_derived_from_runtime_manifest() -> None:
     ]
     assert "build-essential" in print_manifest_group.get_group_values(manifest, "apt", "gateway-build")
     assert "unzip" in print_manifest_group.get_group_values(manifest, "apt", "publish")
-    assert print_manifest_group.get_group_values(manifest, "apt", "tox") == ["libreadline-dev"]
+    assert print_manifest_group.get_group_values(manifest, "apt", "python-env") == ["libreadline-dev"]
 
 
-@given(group=st.sampled_from(["static-analysis", "fleet-mesh", "gateway-build", "publish", "tox"]))
+@given(group=st.sampled_from(["static-analysis", "fleet-mesh", "gateway-build", "publish", "python-env"]))
 def test_ci_apt_groups_nonempty_property(group: str) -> None:
     import tomllib
 

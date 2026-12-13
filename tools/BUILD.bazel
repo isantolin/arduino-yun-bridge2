@@ -115,6 +115,7 @@ pw_py_library(
         "emulation/protocol_fuzzer.py",
         "emulation/qemu_runner.py",
         "emulation/renode_runner.py",
+        "emulation/simavr_runner.py",
         "emulation/sync_to_vm.py",
         "emulation/test_fleet_mesh_hardware_e2e.py",
     ],
@@ -124,6 +125,7 @@ pw_py_library(
         ":tools_emulation_core_py",
         "//mcubridge:mcubridge_py",
         "//mcubridge-client-examples:mcubridge_client_py",
+        "@avr_pigweed_port//tools/pw_emu_avr:pw_emu_avr_py",
         "@bridge_pypi//asyncssh",
         "@bridge_pypi//hypothesis",
         "@bridge_pypi//pigweed",
@@ -374,4 +376,11 @@ py_binary(
         "@bridge_pypi//structlog",
         "@bridge_pypi//typer",
     ],
+)
+
+py_binary(
+    name = "simavr_runner_bin",
+    srcs = ["emulation/simavr_runner.py"],
+    main = "emulation/simavr_runner.py",
+    deps = [":tools_emulation_runners_py"],
 )

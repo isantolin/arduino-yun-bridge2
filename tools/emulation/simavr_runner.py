@@ -29,7 +29,11 @@ from tools.emulation.pw_emu_runner import (
 )
 from tools.emulation.stack_metrics import stack_watermark_metrics, write_stack_watermark_report
 
-repo_root = Path(__file__).resolve().parents[2]
+repo_root = (
+    Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    else Path(__file__).resolve().parents[2]
+)
 configure_logging(console=True)
 logger = structlog.get_logger("simavr_runner")
 
@@ -374,6 +378,8 @@ def main(
     ] = False,
 ) -> None:
     """Entrypoint for the simavr hardware emulation runner."""
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
+        os.chdir(repo_root)
     if sketch is not None:
         if frequency is not None or led_builtin_pin is not None:
             raise typer.BadParameter("Sketch matrix runs always use metadata from each target Arduino core")

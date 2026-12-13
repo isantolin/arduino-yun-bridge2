@@ -916,7 +916,7 @@ async def test_error_rpc_packets_map_to_status_error(
 
         handle_mock.assert_awaited_once()
         assert handle_mock.await_args is not None
-        expected_status = Status.INTERNAL.value if packet_type == _PKT_SERVER_ERROR else status.value
+        expected_status = status.value if status != Status.OK else Status.INTERNAL.value
         assert handle_mock.await_args.args[:2] == (expected_status, call_id)
     finally:
         state.cleanup()

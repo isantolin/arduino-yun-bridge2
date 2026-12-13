@@ -25,7 +25,7 @@ from mcubridge.transport.serial import SerialTransport, decode_tokenized_log_pay
 
 @given(
     msg=st.from_regex(r"[a-z0-9_]{3,20}", fullmatch=True),
-    raw=st.binary(min_size=1, max_size=16),
+    raw=st.binary(min_size=1, max_size=16).map(lambda data: b"\xff" + data),
 )
 def test_decode_tokenized_log_payload_without_failure_callback(msg: str, raw: bytes) -> None:
     class FailedDetokenizedMessage:

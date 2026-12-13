@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import pty
+import tty
 
 from hypothesis import given, settings, strategies as st
 
@@ -16,6 +17,7 @@ from tools.emulation.process_utils import drain_pty_nonblocking
 def test_drain_pty_returns_boot_output(payload: bytes) -> None:
     master, slave = pty.openpty()
     try:
+        tty.setraw(slave)
         os.write(master, payload)
         drained = drain_pty_nonblocking(os.ttyname(slave), timeout=0.05)
         assert payload in drained or len(drained) >= len(payload)

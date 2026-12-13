@@ -96,6 +96,7 @@ bridge_pytest_test(
     deps = [
         ":tools_ci_py",
         ":tools_core_py",
+        "@bridge_pypi//hypothesis",
     ],
 )
 

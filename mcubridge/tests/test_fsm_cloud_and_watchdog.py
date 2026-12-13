@@ -108,5 +108,10 @@ class WatchdogSupervisorStateMachine(RuleBasedStateMachine):
         self.fsm.trip_inhibit()
         assert self.fsm.critical_inhibit.is_active
 
+    @rule()
+    def stop(self) -> None:
+        self.fsm.stop()
+        assert self.fsm.shutdown.is_active
+
 
 TestWatchdogSupervisorFSM = WatchdogSupervisorStateMachine.TestCase

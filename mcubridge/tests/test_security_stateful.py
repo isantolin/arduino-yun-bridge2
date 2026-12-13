@@ -34,8 +34,8 @@ class _EncryptedFrame:
 class LinkCipherStateMachine(RuleBasedStateMachine):
     """Stateful model verifying anti-replay, AAD binding, and confidentiality."""
 
-    host_frames = Bundle("host_frames")
-    mcu_frames = Bundle("mcu_frames")
+    host_frames: Bundle[_EncryptedFrame] = Bundle("host_frames")
+    mcu_frames: Bundle[_EncryptedFrame] = Bundle("mcu_frames")
 
     def __init__(self) -> None:
         super().__init__()

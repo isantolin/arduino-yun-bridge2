@@ -26,7 +26,7 @@ class LmdbDequeStateMachine(RuleBasedStateMachine):
     """Shared behavioral model for both LmdbDeque storage backends."""
 
     persistent = False
-    items = Bundle("items")
+    items: Bundle[bytes] = Bundle("items")
 
     def __init__(self) -> None:
         super().__init__()
@@ -127,7 +127,7 @@ class LmdbCacheStateMachine(RuleBasedStateMachine):
     """Shared behavioral model for both LmdbCache storage backends."""
 
     persistent = False
-    keys = Bundle("keys")
+    keys: Bundle[str] = Bundle("keys")
 
     def __init__(self) -> None:
         super().__init__()

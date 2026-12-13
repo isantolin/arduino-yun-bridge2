@@ -15,7 +15,7 @@ from mcubridge.protocol import protocol
 
 
 @pytest.mark.fuzz
-@settings(max_examples=200, derandomize=True, deadline=None)
+@settings(max_examples=200)
 @given(raw_data=st.binary(max_size=256))
 def test_hdlc_decoder_resilience_to_fuzzing(raw_data: bytes) -> None:
     """Fuzzing property: FrameDecoder must process arbitrary binary data without unhandled exceptions."""
@@ -27,7 +27,7 @@ def test_hdlc_decoder_resilience_to_fuzzing(raw_data: bytes) -> None:
 
 
 @pytest.mark.fuzz
-@settings(max_examples=200, derandomize=True, deadline=None)
+@settings(max_examples=200)
 @given(raw_data=st.binary(max_size=256))
 def test_rpc_packet_parsing_resilience(raw_data: bytes) -> None:
     """Fuzzing property: RpcPacket protobuf parsing must either succeed or raise ProtobufDecodeError."""
@@ -42,7 +42,7 @@ def test_rpc_packet_parsing_resilience(raw_data: bytes) -> None:
 
 
 @pytest.mark.fuzz
-@settings(max_examples=60, derandomize=True, deadline=None)
+@settings(max_examples=60)
 @given(
     rpc_packets=st.lists(
         st.tuples(

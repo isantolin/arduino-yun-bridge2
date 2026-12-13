@@ -73,18 +73,6 @@ def test_runtime_config_rejects_non_positive_status_interval() -> None:
         validate_config(cfg)
 
 
-def test_runtime_config_bounds_are_driven_by_protobuf_metadata() -> None:
-    cfg = _valid_base_config()
-    cfg.cloud_port = 0
-    with pytest.raises(ValueError, match=r"cloud_port: must be >= 1"):
-        validate_config(cfg)
-
-    cfg = _valid_base_config()
-    cfg.cloud_port = 65536
-    with pytest.raises(ValueError, match=r"cloud_port: must be <= 65535"):
-        validate_config(cfg)
-
-
 def test_runtime_config_rejects_unknown_metadata_field(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         protocol,
@@ -119,5 +107,6 @@ def test_runtime_config_requires_watchdog_interval_when_enabled(interval: float)
 def test_runtime_config_rejects_invalid_cloud_port(port: int) -> None:
     cfg = _valid_base_config()
     cfg.cloud_port = port
-    with pytest.raises(ValueError, match="cloud_port"):
+    expected = r"cloud_port: must be >= 1" if port == 0 else r"cloud_port: must be <= 65535"
+    with pytest.raises(ValueError, match=expected):
         validate_config(cfg)

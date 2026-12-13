@@ -48,6 +48,7 @@ from pw_transfer import transfer_pb2
 import serial
 import typer
 
+import tools  # noqa: F401  # isort: skip
 from mcubridge.config.settings import get_config_source, load_runtime_config
 from mcubridge.protocol import cloud_gateway_pb2, config_schema_pb2, mcu_wire_pb2, protocol
 from mcubridge.security.security import LinkCipher

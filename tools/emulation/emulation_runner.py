@@ -28,6 +28,7 @@ from typing import Annotated, Any, cast
 import structlog
 import tenacity
 import typer
+import tools  # noqa: F401  # isort: skip
 from mcubridge.config.logging import configure_logging
 from mcubridge.protocol import config_schema_pb2, protocol
 from tools.arduino_core_metadata import read_metadata_json

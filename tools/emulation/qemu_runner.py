@@ -311,6 +311,8 @@ def main(
     timeout: Annotated[float, typer.Option("--timeout", "-t", help="Timeout per client script in seconds")] = 90.0,
 ) -> None:
     """Entrypoint for the QEMU Xtensa hardware emulation runner."""
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
+        os.chdir(repo_root)
     run_hardware_cli(
         QEMU_PROFILE,
         firmware=firmware,

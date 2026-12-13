@@ -43,7 +43,11 @@ from tools.emulation.process_utils import (
     write_fake_uci_module,
 )
 
-repo_root = Path(__file__).resolve().parents[2]
+repo_root = (
+    Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    else Path(__file__).resolve().parents[2]
+)
 
 # --- Constants ---
 SOCAT_PORT0 = "/tmp/ttyBRIDGE0"

@@ -29,6 +29,7 @@ pw_py_library(
     deps = [
         ":tools_core_py",
         "@bridge_pypi//coverage",
+        "@bridge_pypi//pigweed",
         "@bridge_pypi//pyelftools",
         "@bridge_pypi//pytest",
         "@bridge_pypi//typer",

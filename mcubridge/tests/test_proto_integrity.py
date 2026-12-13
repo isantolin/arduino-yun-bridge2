@@ -448,12 +448,14 @@ def test_spi_config_uses_canonical_enums() -> None:
 
 
 @given(
-    data_mode=st.sampled_from([
-        mcu_wire_pb2.SpiDataMode.SPI_DATA_MODE_0,
-        mcu_wire_pb2.SpiDataMode.SPI_DATA_MODE_1,
-        mcu_wire_pb2.SpiDataMode.SPI_DATA_MODE_2,
-        mcu_wire_pb2.SpiDataMode.SPI_DATA_MODE_3,
-    ])
+    data_mode=st.sampled_from(
+        [
+            mcu_wire_pb2.SpiDataMode.SPI_DATA_MODE_0,
+            mcu_wire_pb2.SpiDataMode.SPI_DATA_MODE_1,
+            mcu_wire_pb2.SpiDataMode.SPI_DATA_MODE_2,
+            mcu_wire_pb2.SpiDataMode.SPI_DATA_MODE_3,
+        ]
+    )
 )
 def test_spi_data_modes_round_trip(data_mode: mcu_wire_pb2.SpiDataMode.ValueType) -> None:
     restored = mcu_wire_pb2.SpiConfig.FromString(mcu_wire_pb2.SpiConfig(data_mode=data_mode).SerializeToString())

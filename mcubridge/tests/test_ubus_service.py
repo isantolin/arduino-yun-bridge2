@@ -438,11 +438,16 @@ def test_ubus_handle_file_write_property(payload: bytes) -> None:
         assert res_hex == {"status": "accepted", "path": "bin.dat", "bytes_requested": len(payload)}
         mock_rt.file_write.assert_awaited_once_with("bin.dat", payload)
 
+        text: str | None = None
+        decode_error: UnicodeDecodeError | None = None
         try:
             text = payload.decode("utf-8")
         except UnicodeDecodeError as exc:
-            assert exc.encoding == "utf-8"
-        else:
+            decode_error = exc
+
+        if decode_error is not None:
+            assert decode_error.encoding == "utf-8"
+        elif text is not None:
             mock_rt.file_write.reset_mock()
             res_utf8 = service.ubus_handle_file_write(MagicMock(), {"path": "test.txt", "data": text})
             assert res_utf8 == {"status": "accepted", "path": "test.txt", "bytes_requested": len(payload)}

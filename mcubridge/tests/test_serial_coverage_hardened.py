@@ -343,6 +343,7 @@ def test_link_cipher_rpc_roundtrip_property(
     secret: bytes, host_nonce: bytes, mcu_nonce: bytes, payload: bytes
 ) -> None:
     host_cipher = LinkCipher.for_host(secret, host_nonce, mcu_nonce)
-    mcu_cipher = LinkCipher.for_mcu(secret, host_nonce, mcu_nonce)
+    host_to_mcu, mcu_to_host = derive_link_keys(secret, host_nonce, mcu_nonce)
+    mcu_cipher = LinkCipher(mcu_to_host, host_to_mcu)
     encrypted = host_cipher.encrypt(protocol.HDLC_ADDRESS_RPC, payload)
     assert mcu_cipher.decrypt(protocol.HDLC_ADDRESS_RPC, encrypted) == payload

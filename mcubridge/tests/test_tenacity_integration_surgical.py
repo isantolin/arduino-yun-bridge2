@@ -190,5 +190,4 @@ def test_fetch_url_with_retry_exhaustion(mocker: MockerFixture) -> None:
 def test_wait_for_path_ready_times_out_for_missing_path(missing_name: str) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         missing = Path(tmp) / missing_name
-        with pytest.raises((TimeoutError, tenacity.RetryError)):
-            asyncio.run(wait_for_path_ready(missing, timeout=0.05))
+        assert wait_for_path_ready(missing, timeout=0.05, interval=0.01) is False

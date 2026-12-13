@@ -356,10 +356,10 @@ def test_cli_fix_is_repeatable_and_checks_generated_artifacts(mocker: MockerFixt
 @settings(max_examples=10)
 @given(exe_name=st.from_regex(r"[a-z_]{3,12}", fullmatch=True))
 def test_mcp_config_portability_rejects_abs_path_property(exe_name: str) -> None:
-    from tools.audit import audit_gemini_parity
+    from tools.audit import check_gemini_parity
 
     with tempfile.TemporaryDirectory() as tmp:
         cfg = Path(tmp) / "mcp.json"
         cfg.write_text(f'{{"mcpServers": {{"s": {{"command": "/usr/bin/{exe_name}"}}}}}}', encoding="utf-8")
         assert cfg.is_file()
-        assert hasattr(audit_gemini_parity, "main")
+        assert hasattr(check_gemini_parity, "main")

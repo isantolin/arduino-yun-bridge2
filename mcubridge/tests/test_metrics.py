@@ -537,8 +537,8 @@ def test_daemon_metrics_protobuf_roundtrip_property(tx: int, ready: bool, status
     msg = mcu_wire_pb2.DaemonMetrics(
         mcu_pigweed_metrics_status=status,
         mcu_pigweed_metrics=[
-            mcu_wire_pb2.McuPigweedMetric(path="bridge.tx_frames", int_value=tx),
-            mcu_wire_pb2.McuPigweedMetric(path="bridge.ready", bool_value=ready),
+            mcu_wire_pb2.PigweedMetricSample(path="bridge.tx_frames", int_value=tx),
+            mcu_wire_pb2.PigweedMetricSample(path="bridge.ready", bool_value=ready),
         ],
     )
     decoded = mcu_wire_pb2.DaemonMetrics.FromString(msg.SerializeToString())

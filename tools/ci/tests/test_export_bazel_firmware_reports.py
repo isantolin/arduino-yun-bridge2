@@ -56,7 +56,10 @@ def test_measures_flash_and_sram_from_linked_elf(
             FakeSection(".noinit", noinit_b),
             FakeSection(".eeprom", 32),
         ]
-        with patch.object(reports, "ELFFile", cast(Any, lambda _s: FakeElf(sections))):
+        def _elf_factory(_stream: object) -> FakeElf:
+            return FakeElf(sections)
+
+        with patch.object(reports, "ELFFile", cast(Any, _elf_factory)):
             report = reports.measure_elf(elf_path)
 
         ram_used = data_b + bss_b + noinit_b

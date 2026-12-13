@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Generator, Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, cast
@@ -54,7 +54,7 @@ def _isolated_bridge_service(
     prefix: str,
     *,
     with_rpc_method: bool = False,
-) -> Iterator[tuple[BridgeService, Path, AsyncMock]]:
+) -> Generator[tuple[BridgeService, Path, AsyncMock]]:
     root = tmp_path_factory.mktemp(prefix)
     cfg = RuntimeConfig(
         file_system_root=str(root),

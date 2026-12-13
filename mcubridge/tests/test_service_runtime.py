@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, cast
-from unittest.mock import ANY, AsyncMock, MagicMock, patch
+from unittest.mock import patch, ANY, AsyncMock, MagicMock
 
 from google.protobuf.message import DecodeError as ProtobufDecodeError
 import lmdb
@@ -1555,33 +1555,35 @@ async def test_unknown_mcu_rpc_reports_unimplemented_on_its_call(
     mock_serial.send_rpc_message.assert_awaited_once_with((0x1234, 0x5678), call_id=9, status=Status.UNIMPLEMENTED)
 
 
-@pytest.mark.parametrize(
-    ("callback", "status", "expected"),
-    [("on_completed", "OK", True), ("on_error", "UNAVAILABLE", False)],
-)
-async def test_send_cloud_telemetry_resolves_pw_rpc_callbacks(
-    mock_bridge_service: BridgeService, callback: str, status: str, expected: bool
+@given(case=st.sampled_from([("on_completed", "OK", True), ("on_error", "UNAVAILABLE", False)]))
+def test_send_cloud_telemetry_resolves_pw_rpc_callbacks(
+    tmp_path_factory: pytest.TempPathFactory, case: tuple[str, str, bool]
 ) -> None:
     """pw_rpc invokes every callback as callback(call, arg); both outcomes must resolve without waiting 5 s."""
     import pw_status
 
-    svc = mock_bridge_service
-    writer = MagicMock()
-    writer.drain = AsyncMock()
-    svc.cloud_writer = writer
+    callback, status_name, expected = case
 
-    def _invoke(_req: Any, *, on_completed: Any, on_error: Any) -> None:
-        fn = on_completed if callback == "on_completed" else on_error
-        fn(MagicMock(), getattr(pw_status.Status, status))
+    async def _run() -> None:
+        with _isolated_bridge_service(tmp_path_factory, "telemetry_cb") as (svc, _, _):
+            writer = MagicMock()
+            writer.drain = AsyncMock()
+            svc.cloud_writer = writer
 
-    method = MagicMock()
-    method.invoke.side_effect = _invoke
-    client = MagicMock()
-    client.channel.return_value.rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry = method
-    svc.cloud_rpc_client = client
+            def _invoke(_req: Any, *, on_completed: Any, on_error: Any) -> None:
+                fn = on_completed if callback == "on_completed" else on_error
+                fn(MagicMock(), getattr(pw_status.Status, status_name))
 
-    async with asyncio.timeout(1.0):
-        assert await svc.send_cloud_telemetry(system_status_blob=b"x") is expected
+            method = MagicMock()
+            method.invoke.side_effect = _invoke
+            client = MagicMock()
+            client.channel.return_value.rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry = method
+            svc.cloud_rpc_client = client
+
+            async with asyncio.timeout(1.0):
+                assert await svc.send_cloud_telemetry(system_status_blob=b"x") is expected
+
+    asyncio.run(_run())
 
 
 async def test_send_cloud_telemetry_timeout_cancels_pending_pw_rpc_call(
@@ -1700,64 +1702,64 @@ async def test_file_upload_reads_mcu_resource_and_stores_file(
     assert _status_args(status)[:2] == (Status.OK, 7)
 
 
-@pytest.mark.parametrize(
-    ("request_msg", "expected"),
-    [
-        (mcu_wire_pb2.FileUpload(path="../../etc/passwd", size=4), Status.PERMISSION_DENIED),
-        (mcu_wire_pb2.FileUpload(path="empty.bin", size=0), Status.OUT_OF_RANGE),
-        (mcu_wire_pb2.FileUpload(path="huge.bin", size=10_000_000), Status.OUT_OF_RANGE),
-    ],
+@given(
+    case=st.one_of(
+        st.just(("../../etc/passwd", 4, Status.PERMISSION_DENIED)),
+        st.just(("empty.bin", 0, Status.OUT_OF_RANGE)),
+        st.integers(min_value=1025, max_value=10_000_000).map(lambda sz: ("huge.bin", sz, Status.OUT_OF_RANGE)),
+    )
 )
-async def test_file_upload_rejects_before_reading(
-    mock_bridge_service: BridgeService,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    request_msg: mcu_wire_pb2.FileUpload,
-    expected: Status,
+def test_file_upload_rejects_before_reading(
+    tmp_path_factory: pytest.TempPathFactory, case: tuple[str, int, Status]
 ) -> None:
-    svc = mock_bridge_service
-    svc.config.file_system_root = str(tmp_path)
-    svc.state.file_system_root = str(tmp_path)
-    svc.state.file_write_max_bytes = 1024
-    read = AsyncMock(return_value=b"x")
-    monkeypatch.setattr(svc.serial, "transfer_read", read)
-    status = AsyncMock(return_value=True)
-    monkeypatch.setattr(svc, "send_mcu_status", status)
-    await _run_upload(svc, request_msg)
-    read.assert_not_awaited()
-    assert _status_args(status)[0] == expected
+    req_path, size, expected = case
+
+    async def _run() -> None:
+        with _isolated_bridge_service(tmp_path_factory, "upload_reject") as (svc, _, _):
+            svc.state.file_write_max_bytes = 1024
+            read = AsyncMock(return_value=b"x")
+            status = AsyncMock(return_value=True)
+            with (
+                patch.object(svc.serial, "transfer_read", read),
+                patch.object(svc, "send_mcu_status", status),
+            ):
+                await _run_upload(svc, mcu_wire_pb2.FileUpload(path=req_path, size=size))
+                read.assert_not_awaited()
+                assert _status_args(status)[0] == expected
+
+    asyncio.run(_run())
 
 
-@pytest.mark.parametrize(
-    ("read_result", "write_ok", "expected"),
-    [
+@given(
+    case=st.sampled_from([
         (b"short", True, Status.DATA_LOSS),
         (ConnectionError("link down"), True, Status.UNAVAILABLE),
         (b"0123456789", False, Status.RESOURCE_EXHAUSTED),
-    ],
+    ])
 )
-async def test_file_upload_reports_transfer_and_storage_failures(
-    mock_bridge_service: BridgeService,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    read_result: bytes | Exception,
-    write_ok: bool,
-    expected: Status,
+def test_file_upload_reports_transfer_and_storage_failures(
+    tmp_path_factory: pytest.TempPathFactory,
+    case: tuple[bytes | Exception, bool, Status],
 ) -> None:
-    svc = mock_bridge_service
-    svc.config.file_system_root = str(tmp_path)
-    svc.state.file_system_root = str(tmp_path)
-    read = (
-        AsyncMock(side_effect=read_result)
-        if isinstance(read_result, Exception)
-        else AsyncMock(return_value=read_result)
-    )
-    monkeypatch.setattr(svc.serial, "transfer_read", read)
-    monkeypatch.setattr(svc, "write_with_quota", AsyncMock(return_value=write_ok))
-    status = AsyncMock(return_value=True)
-    monkeypatch.setattr(svc, "send_mcu_status", status)
-    await _run_upload(svc, mcu_wire_pb2.FileUpload(path="data.bin", size=10))
-    assert _status_args(status)[0] == expected
+    read_result, write_ok, expected = case
+
+    async def _run() -> None:
+        with _isolated_bridge_service(tmp_path_factory, "upload_fail") as (svc, _, _):
+            read = (
+                AsyncMock(side_effect=read_result)
+                if isinstance(read_result, Exception)
+                else AsyncMock(return_value=read_result)
+            )
+            status = AsyncMock(return_value=True)
+            with (
+                patch.object(svc.serial, "transfer_read", read),
+                patch.object(svc, "write_with_quota", AsyncMock(return_value=write_ok)),
+                patch.object(svc, "send_mcu_status", status),
+            ):
+                await _run_upload(svc, mcu_wire_pb2.FileUpload(path="data.bin", size=10))
+                assert _status_args(status)[0] == expected
+
+    asyncio.run(_run())
 
 
 async def test_file_upload_completion_without_serial(

@@ -299,16 +299,16 @@ jobs:
       - name: Export hermetic Bloaty binary for firmware profiling
         run: |
           set -euo pipefail
+          mkdir -p arduino-logs/bazel/bin
+          install -m 0644 bazel-bin/mcubridge-library-arduino/bridge_firmware_mega2560_tokens.csv arduino-logs/bazel/bridge_firmware_mega2560_tokens.csv
+          install -m 0644 bazel-bin/mcubridge-library-arduino/bridge_firmware_mega2560_bloaty_report.txt arduino-logs/bazel/bridge_firmware_mega2560_bloaty_report.txt
           bazel build @bloaty_linux_amd64//:bin/bloaty
           bloaty_rel="$(bazel cquery --output=files @bloaty_linux_amd64//:bin/bloaty | head -n 1)"
-          bloaty_bin="$(bazel info execution_root)/${bloaty_rel}"
-          [ -f "$bloaty_bin" ] || bloaty_bin="$(bazel info output_base)/${bloaty_rel}"
-          mkdir -p arduino-logs/bazel/bin
+          bloaty_bin="$(bazel info output_base)/${bloaty_rel}"
+          [ -f "$bloaty_bin" ] || bloaty_bin="$(bazel info execution_root)/${bloaty_rel}"
           cp "$bloaty_bin" arduino-logs/bazel/bin/bloaty
           chmod 0755 arduino-logs/bazel/bin/bloaty
           arduino-logs/bazel/bin/bloaty --version
-          install -m 0644 bazel-bin/mcubridge-library-arduino/bridge_firmware_mega2560_tokens.csv arduino-logs/bazel/bridge_firmware_mega2560_tokens.csv
-          install -m 0644 bazel-bin/mcubridge-library-arduino/bridge_firmware_mega2560_bloaty_report.txt arduino-logs/bazel/bridge_firmware_mega2560_bloaty_report.txt
       - name: Upload Bazel AVR firmware reports
         uses: actions/upload-artifact@v7
         with:

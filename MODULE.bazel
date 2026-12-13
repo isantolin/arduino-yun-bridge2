@@ -119,6 +119,11 @@ git_override(
     module_name = "avr_pigweed_port",
     remote = "https://github.com/isantolin/avr_pigweed_port.git",
     commit = "4a31530676019818d46e3d7dc434447bf37964a7",
+    patch_cmds = [
+        # Expose arduino_library_export to downstream Bzlmod consumers
+        # (//mcubridge-library-arduino:arduino_library_bundle).
+        "sed -i.bak -e 's|manifest = \":arduino_export_manifest\",|manifest = \":arduino_export_manifest\", visibility = [\"//visibility:public\"],|' BUILD.bazel && rm -f BUILD.bazel.bak",
+    ],
 )
 
 # Use the same upstream Nanopb source revision as the AVR port. This replaces
@@ -175,6 +180,9 @@ git_repository(
         # ('subs' rather than legacy divided-syntax 'sub') and the low-register
         # constraint '+l' (r0-r7) for 16-bit Thumb immediate subtract.
         "sed -i.bak -e 's/sub %0, #1/subs %0, #1/' -e 's/\"+r\" (n)/\"+l\" (n)/' cores/arduino/delay.c && rm -f cores/arduino/delay.c.bak",
+        # ArduinoCore-API/api/Common.h declares void analogReference(uint8_t mode);
+        # match that prototype in C under Clang.
+        "sed -i.bak -e 's/void analogReference(eAnalogReference mode)/void analogReference(uint8_t mode)/' cores/arduino/wiring_analog.c && rm -f cores/arduino/wiring_analog.c.bak",
     ],
 )
 

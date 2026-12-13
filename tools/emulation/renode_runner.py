@@ -15,7 +15,7 @@ import typer
 from pw_emu.core import Error as PwEmuError
 from pw_emu.frontend import Emulator
 
-import tools  # noqa: F401  # isort: skip
+import tools  # noqa: F401  # isort: skip  # pyright: ignore[reportUnusedImport]
 from mcubridge.config.logging import configure_logging
 from tools.arduino_core_metadata import read_metadata_json
 from tools.boards import RENODE_BOARDS as MATRIX_BOARDS

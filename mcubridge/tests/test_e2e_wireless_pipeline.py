@@ -342,9 +342,7 @@ async def test_e2e_wireless_tcp_analog_read_and_datastore(
     payload=st.binary(min_size=1, max_size=32),
     call_id=st.integers(min_value=1, max_value=1000),
 )
-def test_wireless_mcu_rpc_frame_roundtrip_property(
-    secret: bytes, nonce: bytes, payload: bytes, call_id: int
-) -> None:
+def test_wireless_mcu_rpc_frame_roundtrip_property(secret: bytes, nonce: bytes, payload: bytes, call_id: int) -> None:
     req = RpcPacket(
         type=PacketType.REQUEST,
         channel_id=1,

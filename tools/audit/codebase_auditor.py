@@ -195,9 +195,7 @@ def audit_semgrep() -> list[str]:
     """Audit Python and C++ source files using declarative Semgrep rules."""
     semgrep_bin = shutil.which("semgrep")
     if not semgrep_bin:
-        for candidate in (
-            Path.home() / ".local" / "bin" / "semgrep",
-        ):
+        for candidate in (Path.home() / ".local" / "bin" / "semgrep",):
             if candidate.is_file() and os.access(candidate, os.X_OK):
                 semgrep_bin = str(candidate)
                 break

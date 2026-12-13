@@ -339,9 +339,7 @@ async def test_serial_transport_feed_hdlc_log_frame(tmp_path: Path, monkeypatch:
     mcu_nonce=st.binary(min_size=16, max_size=16),
     payload=st.binary(min_size=1, max_size=32),
 )
-def test_link_cipher_rpc_roundtrip_property(
-    secret: bytes, host_nonce: bytes, mcu_nonce: bytes, payload: bytes
-) -> None:
+def test_link_cipher_rpc_roundtrip_property(secret: bytes, host_nonce: bytes, mcu_nonce: bytes, payload: bytes) -> None:
     host_cipher = LinkCipher.for_host(secret, host_nonce, mcu_nonce)
     host_to_mcu, mcu_to_host = derive_link_keys(secret, host_nonce, mcu_nonce)
     mcu_cipher = LinkCipher(mcu_to_host, host_to_mcu)

@@ -452,9 +452,7 @@ async def test_publish_cloud_message_telemetry_failure_does_not_increment_metric
     prefix=st.from_regex(r"[a-z]{2,8}/[a-z]{2,8}", fullmatch=True),
     payload=st.binary(min_size=1, max_size=32),
 )
-def test_publish_cloud_message_failure_preserves_zero_counter_property(
-    prefix: str, payload: bytes
-) -> None:
+def test_publish_cloud_message_failure_preserves_zero_counter_property(prefix: str, payload: bytes) -> None:
     cfg = _make_config()
     cfg.topic_prefix = prefix
     state = create_runtime_state(cfg)

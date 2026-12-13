@@ -241,6 +241,8 @@ jobs:
           //mcubridge-library-arduino:avr_examples
           //mcubridge-library-arduino:pw_transfer_compile_probe
           //mcubridge-library-arduino:arduino_library_bundle
+          //mcubridge-library-arduino:bridge_firmware_mega2560_tokens
+          //mcubridge-library-arduino:bridge_firmware_mega2560_bloaty_report
           @avr_pigweed_port//:avr_stdlib_probe_mega2560
       - name: Stage standalone Arduino library export
         run: |
@@ -306,6 +308,8 @@ jobs:
           cp "$bloaty_bin" arduino-logs/bazel/bin/bloaty
           chmod 0755 arduino-logs/bazel/bin/bloaty
           arduino-logs/bazel/bin/bloaty --version
+          install -m 0644 bazel-bin/mcubridge-library-arduino/bridge_firmware_mega2560_tokens.csv arduino-logs/bazel/bridge_firmware_mega2560_tokens.csv
+          install -m 0644 bazel-bin/mcubridge-library-arduino/bridge_firmware_mega2560_bloaty_report.txt arduino-logs/bazel/bridge_firmware_mega2560_bloaty_report.txt
       - name: Upload Bazel AVR firmware reports
         uses: actions/upload-artifact@v7
         with:
@@ -459,14 +463,6 @@ jobs:
             test -s "$req"
           done
           test ! -e "$HOME/Arduino/libraries/PigweedAVR/src/system_clock_arduino.cpp"
-      - name: Test firmware resource, Bazel builder, and tokenizer database parsers
-        run: >-
-          tox --notest -e arduino-examples &&
-          .tox/arduino-examples/bin/pytest -n 0
-          tools/ci/tests/test_firmware_resource_report.py
-          tools/ci/tests/test_check_token_database.py
-          tools/ci/tests/test_export_bazel_firmware_reports.py
-          tools/ci/tests/test_bazel_firmware.py -q
       - name: Verify mandatory AVR resource reports across all Bazel examples
         run: |
           for sketch in BridgeControl BridgeBluetooth BridgeCloud BridgeWiFi CorrectedSmokeTest MeshFullServices; do

@@ -30,8 +30,8 @@ BINARY = Path(
 
 def _extract_cli_flags_from_source() -> set[str]:
     source = GATEWAY_MAIN.read_text(encoding="utf-8")
-    flags = {f"--{name}" for name in re.findall(r'\{"([a-z-]+)",\s*required_argument,', source)}
-    assert flags, "Could not locate getopt_long required_argument flags in gateway_main.cc"
+    flags = {f"--{name}" for name in re.findall(r'add_option\("--([a-z-]+)"', source)}
+    assert flags, "Could not locate CLI11 add_option flags in gateway_main.cc"
     return flags
 
 

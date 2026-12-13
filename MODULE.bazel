@@ -74,6 +74,7 @@ bazel_dep(name = "protobuf", version = "36.2", repo_name = "com_google_protobuf"
 bazel_dep(name = "nanopb", version = "0.4.9.3")
 bazel_dep(name = "rules_python", version = "2.5.2")
 bazel_dep(name = "rules_cc", version = "0.2.30")
+bazel_dep(name = "cli11", version = "2.7.2")
 bazel_dep(name = "rules_oci", version = "2.3.5")
 bazel_dep(name = "rules_pkg", version = "1.4.0")
 

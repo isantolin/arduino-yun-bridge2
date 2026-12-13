@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -174,7 +175,7 @@ def main() -> int:
     parser.add_argument("--skip-build", action="store_true")
     args = parser.parse_args()
 
-    workspace = Path.cwd().resolve()
+    workspace = Path(os.environ.get("BUILD_WORKSPACE_DIRECTORY") or Path.cwd()).resolve()
     if args.examples:
         if not args.skip_build:
             print("Building //mcubridge-library-arduino:avr_examples with Bazel...", flush=True)

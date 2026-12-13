@@ -2,6 +2,7 @@ load("@pigweed//pw_unit_test:pw_cc_test.bzl", "pw_cc_test")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+load("//tools/testing:pytest.bzl", "bridge_pytest_test")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -209,4 +210,25 @@ oci_load(
     name = "mcubridge-gateway-load",
     image = ":mcubridge-gateway-image",
     repo_tags = ["mcubridge-gateway:latest"],
+)
+
+bridge_pytest_test(
+    name = "gateway_integration_tests",
+    tests = glob(["integration_tests/test_*.py"]),
+    data = [
+        ":mcubridge-gateway-cpp",
+        "BUILD.bazel",
+        "deploy/mcubridge-gateway.env.example",
+        "deploy/mcubridge-gateway.service",
+        "src/gateway_main.cc",
+    ],
+    env = {
+        "MCUBRIDGE_GATEWAY_BINARY": "$(rootpath :mcubridge-gateway-cpp)",
+    },
+    tags = ["manual"],
+    deps = [
+        "//mcubridge:mcubridge_py",
+        "@bridge_pypi//hypothesis",
+        "@bridge_pypi//pigweed",
+    ],
 )

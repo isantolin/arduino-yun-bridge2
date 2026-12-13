@@ -28,7 +28,11 @@ from tools.emulation.pw_emu_runner import (
     stop_pw_emu_emulator,
 )
 
-repo_root = Path(__file__).resolve().parents[2]
+repo_root = (
+    Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    else Path(__file__).resolve().parents[2]
+)
 configure_logging(console=True)
 logger = structlog.get_logger("renode_runner")
 

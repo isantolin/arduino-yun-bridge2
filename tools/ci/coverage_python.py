@@ -18,7 +18,11 @@ app = typer.Typer(
     add_completion=False,
 )
 
-ROOT_DIR = Path(__file__).resolve().parents[2]
+ROOT_DIR = (
+    Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    else Path(__file__).resolve().parents[2]
+)
 DEFAULT_COVERAGE_ROOT = ROOT_DIR / "coverage" / "python"
 DEFAULT_TARGETS = ("mcubridge/tests", "mcubridge-client-examples/tests")
 
@@ -36,6 +40,8 @@ def main(
         list[str] | None, typer.Argument(help="Optional extra arguments or test paths passed to pytest")
     ] = None,
 ) -> None:
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
+        os.chdir(ROOT_DIR)
     output_root.mkdir(parents=True, exist_ok=True)
     coverage_file = output_root / ".coverage"
     os.environ["COVERAGE_FILE"] = str(coverage_file)

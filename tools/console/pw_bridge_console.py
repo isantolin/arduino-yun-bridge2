@@ -48,7 +48,7 @@ from pw_transfer import transfer_pb2
 import serial
 import typer
 
-import tools  # noqa: F401  # isort: skip  # pyright: ignore[reportUnusedImport]
+from tools.emulation.emulation_runner import resolve_firmware_token_database
 from mcubridge.config.settings import get_config_source, load_runtime_config
 from mcubridge.protocol import cloud_gateway_pb2, config_schema_pb2, mcu_wire_pb2, protocol
 from mcubridge.security.security import LinkCipher
@@ -58,7 +58,6 @@ from mcubridge.transport.serial import (
     decode_tokenized_log_payload,
     resolve_serial_url,
 )
-from tools.emulation.emulation_runner import resolve_firmware_token_database
 
 APP_TITLE: Final[str] = "Arduino MCU Bridge 2 Console"
 DEFAULT_CHANNEL_ID: Final[int] = protocol.HDLC_ADDRESS_RPC

@@ -17,9 +17,8 @@ import typer
 from pw_emu.frontend import Emulator
 from pw_emu_avr.diagnostics import symbolize_diagnostics
 
-import tools  # noqa: F401  # isort: skip  # pyright: ignore[reportUnusedImport]
-from mcubridge.config.logging import configure_logging
 from tools.arduino_core_metadata import read_metadata_json, resolve_core_metadata
+from mcubridge.config.logging import configure_logging
 from tools.boards import SIMAVR_BOARDS as MATRIX_BOARDS
 from tools.emulation.emulation_runner import PW_EMU_CONFIG_PATH, EmulationState, default_client_test_paths
 from tools.emulation.pw_emu_runner import (

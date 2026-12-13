@@ -28,10 +28,9 @@ from typing import Annotated, Any, cast
 import structlog
 import tenacity
 import typer
-import tools  # noqa: F401  # isort: skip  # pyright: ignore[reportUnusedImport]
+from tools.arduino_core_metadata import read_metadata_json
 from mcubridge.config.logging import configure_logging
 from mcubridge.protocol import config_schema_pb2, protocol
-from tools.arduino_core_metadata import read_metadata_json
 from tools.audit.audit_bridge_status import audit_status_dict
 from tools.emulation.emulation_pki import EMULATION_CLIENT_ID, get_emulation_pki
 from tools.emulation.process_utils import (

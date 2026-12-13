@@ -11,6 +11,7 @@ import asyncio
 import socket
 from unittest.mock import AsyncMock, MagicMock
 
+from hypothesis import given, strategies as st
 import pytest
 from typing import Any, cast
 import serial
@@ -27,24 +28,21 @@ from mcubridge.transport.serial import (
 logger = structlog.get_logger(__name__)
 
 
-def test_resolve_serial_url() -> None:
+@given(
+    scheme=st.sampled_from(["tcp://", "wifi://", "socket://", ""]),
+    host=st.from_regex(r"[a-z0-9][a-z0-9.-]{1,18}[a-z0-9]", fullmatch=True),
+    port=st.one_of(st.none(), st.integers(min_value=1, max_value=65535)),
+    tty=st.from_regex(r"/dev/(tty|rfcomm)[A-Za-z0-9]{1,8}", fullmatch=True),
+)
+def test_resolve_serial_url(scheme: str, host: str, port: int | None, tty: str) -> None:
     """Verify robust URL canonicalization for pyserial transport dispatch."""
-    # 1. TCP and WiFi URIs canonicalized to socket:// with default port if missing
-    assert resolve_serial_url("tcp://192.168.1.100:9000") == "socket://192.168.1.100:9000"
-    assert resolve_serial_url("tcp://192.168.1.100") == "socket://192.168.1.100:9000"
-    assert resolve_serial_url("wifi://lamp.local:8888") == "socket://lamp.local:8888"
-    assert resolve_serial_url("wifi://lamp.local") == "socket://lamp.local:9000"
-
-    # 2. Native socket:// kept intact or canonicalized
-    assert resolve_serial_url("socket://10.0.0.5:9999") == "socket://10.0.0.5:9999"
-    assert resolve_serial_url("socket://10.0.0.5") == "socket://10.0.0.5:9000"
-
-    # 3. Plain IP:Port converted to socket://
-    assert resolve_serial_url("127.0.0.1:9555") == "socket://127.0.0.1:9555"
-
-    # 4. Standard POSIX /dev/tty ports untouched
-    assert resolve_serial_url("/dev/ttyATH0") == "/dev/ttyATH0"
-    assert resolve_serial_url("/dev/rfcomm0") == "/dev/rfcomm0"
+    if scheme:
+        url = f"{scheme}{host}:{port}" if port is not None else f"{scheme}{host}"
+        expected_port = port if port is not None else 9000
+        assert resolve_serial_url(url) == f"socket://{host}:{expected_port}"
+    elif port is not None:
+        assert resolve_serial_url(f"{host}:{port}") == f"socket://{host}:{port}"
+    assert resolve_serial_url(tty) == tty
     assert resolve_serial_url("") == ""
 
 

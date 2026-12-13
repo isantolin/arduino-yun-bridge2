@@ -12,11 +12,11 @@ Project map:
 - LuCI application: luci-app-mcubridge/
 - Shared tooling: tools/
 - Canonical schemas: tools/protocol/config_schema.proto, tools/protocol/mcu_wire.proto, tools/protocol/cloud_gateway.proto
-- Runtime/tool requirements: pyproject.toml, requirements/, tox.ini
+- Runtime/tool requirements: pyproject.toml, requirements/, MODULE.bazel, BUILD.bazel
 - CI/build: .github/workflows/, .github/actions/, tools/ci/
 - Architecture docs: docs/
 
-Inspect tools/protocol/generate.py and tox.ini before assuming generator commands or outputs. Repository source, active configuration, generated artifacts, and executed behavior are evidence. Documentation may be stale; resolve discrepancies against canonical sources. Do not hardcode release versions in this guide.
+Inspect tools/protocol/generate.py, BUILD.bazel, and .github/workflows/ci.yml before assuming generator commands or outputs. Repository source, active configuration, generated artifacts, and executed behavior are evidence. Documentation may be stale; resolve discrepancies against canonical sources. Do not hardcode release versions in this guide.
 
 ## Permanent engineering principles
 
@@ -70,7 +70,7 @@ Before changes, identify callers, consumers, producers, generated artifacts, pub
 - Prefer real behavior and boundary-based test doubles. Mocks may isolate external I/O or nondeterministic boundaries; do not mock away primary behavior.
 - Add regression tests for defects missed by existing tests.
 - Run focused tests and static checks first. Before treating a PR as ready, run or obtain the complete repository CI.
-- Use actual commands in tox.ini, pyproject.toml, and workflows. Follow supported tooling; do not force global package installation or prohibit virtual environments.
+- Use actual commands in BUILD.bazel, pyproject.toml, and workflows. Follow supported tooling; do not force global package installation or prohibit virtual environments.
 - Distinguish unit tests, integration, emulation, and physical-hardware validation.
 - Verbose output is useful for diagnosing failures, not mandatory for every routine command.
 

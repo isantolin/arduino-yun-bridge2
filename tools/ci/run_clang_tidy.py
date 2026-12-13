@@ -135,9 +135,32 @@ def _clang_supports_xtensa() -> bool:
     return probe.returncode == 0
 
 
+COMPILE_COMMAND_TARGETS: tuple[str, ...] = (
+    "//:gateway_compile_commands",
+    "//:arduino_compile_commands",
+    "//:avr_compile_commands",
+)
+XTENSA_CXX = ROOT / ".toolchains" / "xtensa-esp-elf" / "bin" / "xtensa-esp-elf-g++"
+
+
+def _refresh_compile_databases() -> None:
+    targets: list[str] = list(COMPILE_COMMAND_TARGETS)
+    if XTENSA_CXX.is_file() and os.access(XTENSA_CXX, os.X_OK):
+        targets.append("//:esp32s3_compile_commands")
+    for target in targets:
+        subprocess.run(["bazel", "run", target, "--", "--verbose"], cwd=ROOT, check=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args(argv)
+    parser.add_argument(
+        "--skip-refresh",
+        action="store_true",
+        help="Skip regenerating Bazel compile_commands databases before running clang-tidy",
+    )
+    args = parser.parse_args(argv)
+    if not args.skip_refresh:
+        _refresh_compile_databases()
     requested_clang_tidy = os.environ.get("CLANG_TIDY", "clang-tidy-21")
     clang_tidy = shutil.which(requested_clang_tidy) or shutil.which("clang-tidy")
     if clang_tidy is None:

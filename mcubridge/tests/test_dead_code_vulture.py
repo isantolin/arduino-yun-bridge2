@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from hypothesis import given, settings, strategies as st
 import pytest
 import vulture
 
@@ -26,12 +27,17 @@ def test_vulture_zero_dead_code_in_production() -> None:
     assert unused == [], "Dead code detected by Vulture:\n" + "\n".join(messages)
 
 
-def test_vulture_detects_dead_code_positively() -> None:
+@settings(max_examples=20)
+@given(
+    fn_name=st.from_regex(r"_dead_[a-z]{3,12}", fullmatch=True),
+    val=st.integers(min_value=0, max_value=1000),
+)
+def test_vulture_detects_dead_code_positively(fn_name: str, val: int) -> None:
     """Positive test: verify Vulture detects dead functions when present."""
     v = vulture.Vulture()
     code = (
-        "def _dead_unused_worker():\n"
-        "    return 100\n\n"
+        f"def {fn_name}():\n"
+        f"    return {val}\n\n"
         "def _active_worker():\n"
         "    return 200\n\n"
         "result = _active_worker()\n"
@@ -39,4 +45,4 @@ def test_vulture_detects_dead_code_positively() -> None:
     v.scan(code, filename="synthetic_test.py")
     unused = v.get_unused_code(min_confidence=60)
     messages = [item.message for item in unused]
-    assert any("unused function '_dead_unused_worker'" in m for m in messages)
+    assert any(f"unused function '{fn_name}'" in m for m in messages)

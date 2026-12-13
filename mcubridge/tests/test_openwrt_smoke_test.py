@@ -5,13 +5,20 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from hypothesis import given, strategies as st
 import pytest
 import typer
 
 from tools.emulation import openwrt_smoke_test
 
 
-def test_build_qemu_cmd_ci_and_standalone_port_forwarding() -> None:
+@given(
+    mem=st.integers(min_value=128, max_value=2048),
+    ssh=st.integers(min_value=1024, max_value=65535),
+    luci=st.integers(min_value=1024, max_value=65535),
+    gw=st.integers(min_value=1024, max_value=65535),
+)
+def test_build_qemu_cmd_ci_and_standalone_port_forwarding(mem: int, ssh: int, luci: int, gw: int) -> None:
     """CI mode keeps default SLIRP networking; standalone mode adds hostfwd and optional APK disk."""
     ci_cmd = openwrt_smoke_test.build_qemu_cmd("apks.img", "extroot.img")
     assert "file=apks.img,format=raw,if=ide" in ci_cmd
@@ -21,17 +28,17 @@ def test_build_qemu_cmd_ci_and_standalone_port_forwarding() -> None:
     standalone_cmd = openwrt_smoke_test.build_qemu_cmd(
         None,
         "extroot.img",
-        memory_mb=512,
-        ssh_port=2222,
-        luci_port=8080,
-        gateway_port=5555,
+        memory_mb=mem,
+        ssh_port=ssh,
+        luci_port=luci,
+        gateway_port=gw,
     )
     assert "file=apks.img,format=raw,if=ide" not in standalone_cmd
-    assert "512" in standalone_cmd
+    assert str(mem) in standalone_cmd
     netdev_arg = standalone_cmd[standalone_cmd.index("-netdev") + 1]
-    assert "hostfwd=tcp::2222-:22" in netdev_arg
-    assert "hostfwd=tcp::8080-:80" in netdev_arg
-    assert "hostfwd=tcp::5555-:5555" in netdev_arg
+    assert f"hostfwd=tcp::{ssh}-:22" in netdev_arg
+    assert f"hostfwd=tcp::{luci}-:80" in netdev_arg
+    assert f"hostfwd=tcp::{gw}-:5555" in netdev_arg
 
 
 def test_main_validation_and_standalone_skip_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

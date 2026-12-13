@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-import ssl
 from pathlib import Path
+import ssl
+import tempfile
 
-import pytest
 from cryptography import x509
+from hypothesis import given, settings, strategies as st
 from mcubridge_client.cli import build_gateway_ssl_context
+import pytest
 
 from tools.emulation.emulation_pki import CLIENT_URI_PREFIX, DEVICE_URI_PREFIX, EmulationPki
 
@@ -18,13 +20,16 @@ def _uris(cert_path: Path) -> list[str]:
     return san.get_values_for_type(x509.UniformResourceIdentifier)
 
 
-def test_emulation_pki_issues_single_spiffe_identities(tmp_path: Path) -> None:
-    pki = EmulationPki(tmp_path)
-    assert _uris(pki.client.cert) == [f"{CLIENT_URI_PREFIX}emulation"]
-    device = pki.device("yun-01")
-    assert _uris(device.cert) == [f"{DEVICE_URI_PREFIX}yun-01"]
-    assert pki.device("yun-01") is device
-    assert (device.key.stat().st_mode & 0o777) == 0o600
+@settings(max_examples=10)
+@given(device_id=st.from_regex(r"yun-[a-z0-9]{2,10}", fullmatch=True))
+def test_emulation_pki_issues_single_spiffe_identities(device_id: str) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        pki = EmulationPki(Path(tmp))
+        assert _uris(pki.client.cert) == [f"{CLIENT_URI_PREFIX}emulation"]
+        device = pki.device(device_id)
+        assert _uris(device.cert) == [f"{DEVICE_URI_PREFIX}{device_id}"]
+        assert pki.device(device_id) is device
+        assert (device.key.stat().st_mode & 0o777) == 0o600
 
 
 def test_build_gateway_ssl_context_from_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

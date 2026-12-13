@@ -17,7 +17,7 @@ import tempfile
 from typing import Annotated, Any, ClassVar, cast
 
 import hypothesis.stateful as h_stateful
-from hypothesis import strategies as st
+from hypothesis import settings as hypothesis_settings, strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 from pw_hdlc.encode import ui_frame
 from pw_rpc.internal.packet_pb2 import PacketType, RpcPacket
@@ -69,9 +69,7 @@ def resolve_emulator_binary() -> Path:
     return emulator_bin
 
 
-run_state_machine_as_test: Callable[[type[RuleBasedStateMachine]], None] = cast(
-    Any, h_stateful
-).run_state_machine_as_test
+run_state_machine_as_test: Callable[..., None] = cast(Any, h_stateful).run_state_machine_as_test
 
 cli = typer.Typer(help="[MIL-SPEC/SIL-2] McuBridge Protocol Stateful Fuzzer", add_completion=False)
 logger = structlog.get_logger("protocol_fuzzer")
@@ -257,7 +255,10 @@ def main(
     ProtocolFuzzerStateMachine.baudrate = baud
 
     try:
-        run_state_machine_as_test(ProtocolFuzzerStateMachine)
+        run_state_machine_as_test(
+            ProtocolFuzzerStateMachine,
+            settings=hypothesis_settings(max_examples=max(1, count // 10), stateful_step_count=50),
+        )
         logger.info("fuzzing_complete", steps=count)
     except KeyboardInterrupt:
         logger.info("fuzzing_interrupted_by_user")

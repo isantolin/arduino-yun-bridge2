@@ -8,6 +8,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import anyio
+from hypothesis import given, strategies as st
 import pytest
 from mcubridge.metrics import (
     publish_bridge_snapshots,
@@ -525,3 +526,23 @@ async def test_mcu_metric_service_to_daemon_cloud_enqueue_pipeline(
     assert samples["bridge.tx_frames"].int_value == 23
     assert samples["bridge.wcet_us"].float_value == 4.5
     assert samples["bridge.ready"].bool_value is True
+
+
+@given(
+    tx=st.integers(min_value=0, max_value=10_000),
+    ready=st.booleans(),
+    status=st.sampled_from(["ok", "degraded", "offline"]),
+)
+def test_daemon_metrics_protobuf_roundtrip_property(tx: int, ready: bool, status: str) -> None:
+    msg = mcu_wire_pb2.DaemonMetrics(
+        mcu_pigweed_metrics_status=status,
+        mcu_pigweed_metrics=[
+            mcu_wire_pb2.PigweedMetricSample(path="bridge.tx_frames", int_value=tx),
+            mcu_wire_pb2.PigweedMetricSample(path="bridge.ready", bool_value=ready),
+        ],
+    )
+    decoded = mcu_wire_pb2.DaemonMetrics.FromString(msg.SerializeToString())
+    samples = {s.path: s for s in decoded.mcu_pigweed_metrics}
+    assert decoded.mcu_pigweed_metrics_status == status
+    assert samples["bridge.tx_frames"].int_value == tx
+    assert samples["bridge.ready"].bool_value is ready

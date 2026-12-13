@@ -24,8 +24,8 @@ from pw_status import Status as PwStatus
 from pw_transfer import transfer_pb2
 from pw_transfer.client import Manager as PwTransferManager
 
-from . import cloud_gateway_pb2, mcu_wire_pb2
-from .gateway import gateway_control_pb2
+from mcubridge.protocol import cloud_gateway_pb2, mcu_wire_pb2
+from mcubridge.protocol.gateway import gateway_control_pb2
 
 PW_SERVICES: Final[PwRpcServices] = PwRpcServices(
     PwRpcService.from_descriptor(desc)

@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
+from unittest.mock import patch
+from hypothesis import given, settings, strategies as st
 import pytest
 from mcubridge.config.settings import RuntimeConfig
 from mcubridge.daemon import app as daemon_app
@@ -192,3 +194,17 @@ def test_daemon_script_entrypoint_fails_closed_when_config_unavailable(mocker: M
 
     assert exc.value.code == 1
     load_config.assert_called_once_with()
+
+
+@settings(max_examples=10)
+@given(prefix=st.from_regex(r"[a-z]{2,8}/[a-z]{2,8}", fullmatch=True))
+def test_daemon_default_secret_config_prefix_property(prefix: str) -> None:
+    cfg = RuntimeConfig(
+        topic_prefix=prefix,
+        serial_port="/dev/null",
+        serial_shared_secret=DEFAULT_SERIAL_SHARED_SECRET,
+        cloud_enabled=True,
+    )
+    assert cfg.topic_prefix == prefix
+    with patch("mcubridge.daemon.verify_crypto_integrity", return_value=False), pytest.raises(SystemExit):
+        run_daemon()

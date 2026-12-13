@@ -11,6 +11,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 from dirty_equals import Contains, IsPartialDict
+from hypothesis import given, strategies as st
 import pytest
 from pytest_mock import MockerFixture
 
@@ -54,15 +55,18 @@ def cgi_env() -> Callable[..., dict[str, Any]]:
     return _make_env
 
 
-def test_extract_pin_from_path() -> None:
+@given(
+    prefix=st.sampled_from(["", "/", "/arduino", "arduino"]),
+    kind=st.sampled_from(["pin", "digital"]),
+    pin=st.integers(min_value=0, max_value=255),
+    query=st.sampled_from(["", "?foo=bar", "?v=1"]),
+    bad=st.sampled_from(["", "/invalid/path", "/pin/notanumber", "/analog/3"]),
+)
+def test_extract_pin_from_path(prefix: str, kind: str, pin: int, query: str, bad: str) -> None:
     """Validate declarative URI pin parser across supported route patterns."""
-    assert extract_pin_from_path("/pin/13") == 13
-    assert extract_pin_from_path("arduino/pin/5") == 5
-    assert extract_pin_from_path("/digital/7") == 7
-    assert extract_pin_from_path("/arduino/digital/9?foo=bar") == 9
-    assert extract_pin_from_path("/invalid/path") is None
-    assert extract_pin_from_path("/pin/notanumber") is None
-    assert extract_pin_from_path("") is None
+    path = f"{prefix}/{kind}/{pin}{query}" if prefix else f"/{kind}/{pin}{query}"
+    assert extract_pin_from_path(path) == pin
+    assert extract_pin_from_path(bad) is None
 
 
 def test_cgi_success(cgi_env: Any, mocker: MockerFixture) -> None:

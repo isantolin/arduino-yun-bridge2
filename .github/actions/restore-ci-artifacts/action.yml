@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-action.json
+name: Restore CI Artifacts
+description: Download and restore generated protocol sources and runtime dependency lockfiles
+
+inputs:
+  protocol:
+    description: Restore canonical generated protocol sources
+    required: false
+    default: 'true'
+  requirements:
+    description: Download runtime dependency lockfiles into requirements/
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Download canonical generated protocol sources
+      if: inputs.protocol == 'true'
+      uses: actions/download-artifact@v8
+      with:
+        name: protocol-generated-sources
+        path: build/protocol-generated
+    - name: Restore canonical generated protocol sources
+      if: inputs.protocol == 'true'
+      shell: bash
+      run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
+    - name: Download runtime dependency lockfile
+      if: inputs.requirements == 'true'
+      uses: actions/download-artifact@v8
+      with:
+        name: runtime-dependencies
+        path: requirements

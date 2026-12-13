@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hypothesis import given, strategies as st
 from typer.testing import CliRunner
 
 from tools.boards import (
@@ -105,3 +106,10 @@ def test_cli_list() -> None:
     assert "Arduino Mega 2560 | FQBN: arduino:avr:mega" in result.stdout
     assert "Arduino MKR WiFi 1010 | FQBN: arduino:samd:mkrwifi1010" not in result.stdout
     assert "Arduino Nano ESP32 | FQBN: esp32:esp32:nano_nora" in result.stdout
+
+
+@given(slug=st.sampled_from(list(BOARDS_BY_SLUG)))
+def test_board_lookup_roundtrip_property(slug: str) -> None:
+    board = get_board_by_slug(slug)
+    assert board is not None
+    assert get_board_by_fqbn(board.fqbn) == board

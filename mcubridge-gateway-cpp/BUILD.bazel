@@ -51,6 +51,62 @@ pw_cc_test(
     ],
 )
 
+cc_library(
+    name = "gateway_transport",
+    hdrs = ["src/gateway_transport.h"],
+    includes = ["src"],
+    deps = [
+        "@pigweed//pw_assert:check",
+        "@pigweed//pw_bytes",
+        "@pigweed//pw_chrono:system_clock",
+        "@pigweed//pw_hdlc",
+        "@pigweed//pw_hdlc:rpc_channel_output",
+        "@pigweed//pw_log",
+        "@pigweed//pw_metric:metric",
+        "@pigweed//pw_result",
+        "@pigweed//pw_rpc",
+        "@pigweed//pw_status",
+        "@pigweed//pw_stream",
+        "@pigweed//pw_string:builder",
+        "@pigweed//pw_sync:lock_annotations",
+        "@pigweed//pw_sync:mutex",
+        "@pigweed//pw_sync:scoped_locker",
+        "@pigweed//pw_sync:timed_thread_notification",
+        "@wolfssl//:wolfssl_tls",
+    ],
+)
+
+cc_library(
+    name = "gateway_sessions",
+    hdrs = ["src/gateway_sessions.h"],
+    includes = ["src"],
+    deps = [
+        ":gateway_core",
+        ":gateway_transport",
+        ":pw_rpc_config",
+        "//tools/protocol:gateway_control_pwpb_rpc",
+        "@pigweed//pw_bytes",
+        "@pigweed//pw_chrono:system_clock",
+        "@pigweed//pw_hdlc",
+        "@pigweed//pw_log",
+        "@pigweed//pw_metric:metric_service_pwpb",
+        "@pigweed//pw_protobuf",
+        "@pigweed//pw_result",
+        "@pigweed//pw_rpc",
+        "@pigweed//pw_rpc:client_server",
+        "@pigweed//pw_rpc/pwpb:client_api",
+        "@pigweed//pw_rpc/pwpb:server_api",
+        "@pigweed//pw_status",
+        "@pigweed//pw_sync:lock_annotations",
+        "@pigweed//pw_sync:mutex",
+        "@pigweed//pw_sync:scoped_locker",
+        "@pigweed//pw_sync:timed_thread_notification",
+        "@pigweed//pw_thread:thread",
+        "@pigweed//pw_thread_stl:thread",
+        "@pigweed//pw_transfer",
+    ],
+)
+
 cc_binary(
     name = "mcubridge-gateway-cpp",
     srcs = ["src/gateway_main.cc"],
@@ -62,34 +118,18 @@ cc_binary(
     linkopts = ["-lpthread"],
     deps = [
         ":gateway_core",
-        ":pw_rpc_config",
-        "//tools/protocol:gateway_control_pwpb_rpc",
+        ":gateway_sessions",
+        ":gateway_transport",
+        "@cli11//:cli11_header_only",
         "@pigweed//pw_assert:backend_impl",
-        "@pigweed//pw_assert:check",
-        "@pigweed//pw_bytes",
-        "@pigweed//pw_chrono:system_clock",
-        "@pigweed//pw_hdlc",
-        "@pigweed//pw_hdlc:rpc_channel_output",
         "@pigweed//pw_log",
         "@pigweed//pw_log:backend_impl",
         "@pigweed//pw_log_basic",
-        "@pigweed//pw_metric:metric",
-        "@pigweed//pw_metric:metric_service_pwpb",
-        "@pigweed//pw_protobuf",
         "@pigweed//pw_result",
-        "@pigweed//pw_rpc",
-        "@pigweed//pw_rpc/pwpb:client_api",
-        "@pigweed//pw_rpc/pwpb:server_api",
         "@pigweed//pw_status",
-        "@pigweed//pw_stream",
         "@pigweed//pw_string:builder",
-        "@pigweed//pw_sync:lock_annotations",
-        "@pigweed//pw_sync:mutex",
-        "@pigweed//pw_sync:scoped_locker",
-        "@pigweed//pw_sync:timed_thread_notification",
         "@pigweed//pw_thread:thread",
         "@pigweed//pw_thread_stl:thread",
-        "@pigweed//pw_transfer",
     ],
 )
 
@@ -119,6 +159,16 @@ pkg_tar(
     ],
 )
 
+pkg_tar(
+    name = "gateway_runtime_dirs",
+    empty_dirs = [
+        "/etc/mcubridge-gateway",
+        "/var/lib/mcubridge-gateway",
+    ],
+    mode = "0750",
+    owner = "10001.10001",
+)
+
 oci_image(
     name = "mcubridge-gateway-image",
     base = "@debian_bookworm_slim",
@@ -141,7 +191,17 @@ oci_image(
     entrypoint = ["/usr/local/bin/mcubridge-gateway-cpp"],
     env = {"MCUBRIDGE_GATEWAY_PORT": "8443"},
     exposed_ports = ["8443/tcp"],
-    tars = [":gateway_layer"],
+    labels = {
+        "org.opencontainers.image.title": "mcubridge-gateway-cpp",
+        "org.opencontainers.image.description": "Standalone Pigweed C++20 mTLS 1.3 Gateway for Arduino MCU Bridge 2",
+        "org.opencontainers.image.source": "https://github.com/isantolin/arduino-yun-bridge2",
+        "org.opencontainers.image.licenses": "GPL-3.0-or-later",
+    },
+    tars = [
+        ":gateway_layer",
+        ":gateway_runtime_dirs",
+    ],
+    user = "10001:10001",
     workdir = "/var/lib/mcubridge-gateway",
 )
 

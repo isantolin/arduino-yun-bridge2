@@ -68,11 +68,13 @@ single_version_override(
     version = "0.10.0",
 )
 bazel_dep(name = "avr_libstdcpp", version = "0.1.0")
+bazel_dep(name = "bazel_lib", version = "3.9.0")
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "protobuf", version = "36.2", repo_name = "com_google_protobuf")
 bazel_dep(name = "nanopb", version = "0.4.9.3")
 bazel_dep(name = "rules_python", version = "2.5.2")
 bazel_dep(name = "rules_cc", version = "0.2.30")
+bazel_dep(name = "cli11", version = "2.7.2")
 bazel_dep(name = "rules_oci", version = "2.3.5")
 bazel_dep(name = "rules_pkg", version = "1.4.0")
 
@@ -116,7 +118,12 @@ git_override(
 git_override(
     module_name = "avr_pigweed_port",
     remote = "https://github.com/isantolin/avr_pigweed_port.git",
-    commit = "622cb28839758a5b818de7f921801a85112719c9",
+    commit = "4a31530676019818d46e3d7dc434447bf37964a7",
+    patch_cmds = [
+        # Expose arduino_library_export to downstream Bzlmod consumers
+        # (//mcubridge-library-arduino:arduino_library_bundle).
+        "sed -i.bak -e 's|manifest = \":arduino_export_manifest\",|manifest = \":arduino_export_manifest\", visibility = [\"//visibility:public\"],|' BUILD.bazel && rm -f BUILD.bazel.bak",
+    ],
 )
 
 # Use the same upstream Nanopb source revision as the AVR port. This replaces
@@ -158,6 +165,38 @@ git_repository(
     remote = "https://github.com/arduino/ArduinoCore-avr.git",
     commit = "86df345b3cf46754a5db38fb983ec2808ce31303",
     build_file = "//tools/bazel:arduino_avr_core.BUILD",
+)
+
+# Consume the SAMD21 device/CMSIS headers from the official Arduino SAMD core.
+# This is a header-only architecture dependency; it does not pull AVR Port into
+# the ARM build graph or claim that the Arduino core is a complete Pigweed target.
+git_repository(
+    name = "arduino_samd_cmsis",
+    remote = "https://github.com/arduino/ArduinoCore-samd.git",
+    commit = "6cecaad43b1ecab694b9f53048e7fa0f7a8ce84e",
+    build_file = "//tools/bazel:arduino_samd_cmsis.BUILD",
+    patch_cmds = [
+        # Clang's ARMv6-M integrated assembler requires unified Thumb-1 syntax
+        # ('subs' rather than legacy divided-syntax 'sub') and the low-register
+        # constraint '+l' (r0-r7) for 16-bit Thumb immediate subtract.
+        "sed -i.bak -e 's/sub %0, #1/subs %0, #1/' -e 's/\"+r\" (n)/\"+l\" (n)/' cores/arduino/delay.c && rm -f cores/arduino/delay.c.bak",
+        # ArduinoCore-API/api/Common.h declares void analogReference(uint8_t mode);
+        # match that prototype in C under Clang.
+        "sed -i.bak -e 's/void analogReference(eAnalogReference mode)/void analogReference(uint8_t mode)/' cores/arduino/wiring_analog.c && rm -f cores/arduino/wiring_analog.c.bak",
+        # ArduinoCore-API/api/Common.h declares unsigned long pulseIn(..., unsigned long timeout);
+        # match that prototype in C under Clang (uint32_t is unsigned int on ARMv6-M).
+        "sed -i.bak -e 's/uint32_t pulseIn(pin_size_t pin, uint8_t state, uint32_t timeout)/unsigned long pulseIn(pin_size_t pin, uint8_t state, unsigned long timeout)/' cores/arduino/pulse.c && rm -f cores/arduino/pulse.c.bak",
+    ],
+)
+
+# Approved SAMD21 persistent boot-epoch storage. Checksum comes from the
+# official Arduino library index; the two FlashStorage objects occupy two rows.
+http_archive(
+    name = "flashstorage_samd",
+    sha256 = "2f5a349e1c5dc4ec7f7e22268c0f998af3f471b98ed873abd6e671ac67940e39",
+    strip_prefix = "FlashStorage-1.0.0",
+    urls = ["https://downloads.arduino.cc/libraries/github.com/cmaglie/FlashStorage-1.0.0.zip"],
+    build_file = "//tools/bazel:flashstorage_samd.BUILD",
 )
 
 # Full upstream wolfSSL source is required for Linux TLS 1.3. The Arduino
@@ -214,4 +253,77 @@ use_repo(
 # independently of the AVR port.
 register_toolchains(
     "@pigweed//pw_toolchain/arm_clang:arm_clang_cc_toolchain_cortex-m0plus",
+)
+
+
+# ArduinoCore-API is the official hardware-independent API shared by the SAMD
+# core. Keep it as a separate pinned dependency instead of vendoring API code.
+git_repository(
+    name = "arduino_core_api",
+    remote = "https://github.com/arduino/ArduinoCore-API.git",
+    commit = "0f4e57ea193a00163ae59f0f0ff478feae7eb5db",
+    build_file = "//tools/bazel:arduino_core_api.BUILD",
+    patch_cmds = [
+        "python3 -c 'from pathlib import Path; p = Path(\"api/Common.h\"); s = p.read_text(); old = \"int atexit(void (*func)()) __attribute__((weak));\"; new = \"#ifdef __cplusplus\\nint atexit(void (*func)()) noexcept __attribute__((weak));\\n#else\\nint atexit(void (*func)()) __attribute__((weak));\\n#endif\"; assert old in s; p.write_text(s.replace(old, new, 1))'",
+    ],
+)
+
+# Hermetic Bloaty binary for Pigweed pw_bloat firmware size reports on Linux x86_64.
+http_archive(
+    name = "bloaty_linux_amd64",
+    build_file_content = """
+package(default_visibility = ["//visibility:public"])
+exports_files(["bin/bloaty"])
+""",
+    sha256 = "86bb02aeeaf27afa47da8cf3de0452de124067f944377a19add7c92742ad7d40",
+    type = "zip",
+    urls = [
+        "https://chrome-infra-packages.appspot.com/dl/fuchsia/third_party/3pp/bloaty/linux-amd64/+/version:2@4a601b636e2347322d0371c8bf8ca5eaeaca4bac",
+    ],
+)
+
+# Hermetic static musl C/C++ toolchain for portable Linux gateway OCI images.
+# Scoped to //platforms:musl_libc so host, AVR, SAMD21, and ESP32-S3 toolchains remain unaffected.
+bazel_dep(name = "toolchains_musl", version = "0.2.0", dev_dependency = True)
+toolchains_musl = use_extension(
+    "@toolchains_musl//:toolchains_musl.bzl",
+    "toolchains_musl",
+    dev_dependency = True,
+)
+toolchains_musl.config(
+    extra_target_compatible_with = ["//platforms:musl_libc"],
+)
+use_repo(toolchains_musl, "musl_toolchains_hub")
+register_toolchains("@musl_toolchains_hub//:all", dev_dependency = True)
+
+# Hermetic Renode portable distribution for SAMD21/fleet emulation on Linux x86_64.
+http_archive(
+    name = "renode_linux_amd64",
+    build_file_content = """
+package(default_visibility = ["//visibility:public"])
+filegroup(
+    name = "renode_bundle",
+    srcs = glob(["**"]),
+)
+""",
+    sha256 = "ac94177678f0ad8f76f0a95bb1b8ad666b448d9a71545b1a06c80b3a847f8d9c",
+    urls = [
+        "https://github.com/renode/renode/releases/download/v1.17.1/renode-1.17.1.linux-portable.tar.gz",
+    ],
+)
+
+# Hermetic Espressif QEMU Xtensa fork (with -M esp32s3 support) for Linux x86_64.
+http_archive(
+    name = "espressif_qemu_linux_amd64",
+    build_file_content = """
+package(default_visibility = ["//visibility:public"])
+filegroup(
+    name = "qemu_bundle",
+    srcs = glob(["**"]),
+)
+""",
+    sha256 = "fbc3bffa9fa71192847969a627a584aabe2e86d85bed4902a096ff06c2b8a815",
+    urls = [
+        "https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20261109/qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz",
+    ],
 )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hypothesis import given, strategies as st
 import pytest
 from mcubridge.config import common
 from mcubridge.config.settings import load_runtime_config
@@ -75,22 +76,27 @@ def test_override_flag_allows_unsafe_fs_root(mocker: MockerFixture) -> None:
     assert config.file_system_root == "/etc/custom"
 
 
-@pytest.mark.parametrize(
-    ("root", "accepted"),
-    [
-        ("/srv/mcubridge/files", True),
-        ("/mnt/sda1/mcubridge", True),
-        ("/tmp/mcubridge-files", True),
-        ("/srv/mcubridge-evil", False),
-        ("/srv/mcubridge/../../etc", False),
-        ("/mntx/data", False),
-        ("relative/path", False),
-    ],
+@given(
+    case=st.one_of(
+        st.tuples(
+            st.sampled_from(["/srv/mcubridge", "/mnt", "/tmp"]),
+            st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789_-", min_size=1, max_size=16),
+        ).map(lambda pair: (f"{pair[0]}/{pair[1]}", True)),
+        st.sampled_from(
+            [
+                ("/srv/mcubridge-evil", False),
+                ("/srv/mcubridge/../../etc", False),
+                ("/mntx/data", False),
+                ("relative/path", False),
+            ]
+        ),
+    )
 )
-def test_persistent_storage_roots_are_confined(root: str, accepted: bool) -> None:
+def test_persistent_storage_roots_are_confined(case: tuple[str, bool]) -> None:
     """ADR-0007: approved roots are matched as whole path components, after normalization."""
     from mcubridge.protocol import protocol
 
+    root, accepted = case
     roots = protocol.VOLATILE_STORAGE_PATHS | protocol.PERSISTENT_STORAGE_PATHS
     assert protocol.path_within_roots(root, roots) is accepted
 
@@ -99,8 +105,6 @@ def test_default_file_system_root_is_persistent() -> None:
     """ADR-0007: the default storage root is persistent and accepted without allow_non_tmp_paths."""
     from mcubridge.protocol import protocol
 
-    # The test environment replaces get_default_config() paths with temporary
-    # directories, so check the generated schema defaults directly.
     assert protocol.DEFAULT_FILE_SYSTEM_ROOT == "/srv/mcubridge/files"
     assert protocol.DEFAULT_FILE_STORAGE_QUOTA_BYTES == 2 * 1024 * 1024
     assert protocol.RUNTIME_CONFIG_METADATA["file_system_root"].get("volatile") is False

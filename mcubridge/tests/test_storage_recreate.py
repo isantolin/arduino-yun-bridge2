@@ -6,34 +6,42 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import lmdb
+import asyncio
+import tempfile
+from unittest.mock import patch
+from hypothesis import given, settings, strategies as st
 import pytest
 from mcubridge.state.storage import LmdbCache, LmdbDeque, vacuum_lmdb_env
 from pytest_mock import MockerFixture
 
 
-async def test_sqlite_deque_recreate_on_corrupt(tmp_path: object, mocker: MockerFixture) -> None:
-    db_path = str(tmp_path) + "/deque_test"
-    db_error = lmdb.Error("Corrupt DB")
+@settings(max_examples=10)
+@given(item=st.binary(min_size=1, max_size=32))
+def test_sqlite_deque_recreate_on_corrupt(item: bytes) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        db_path = f"{tmp}/deque_test"
+        db_error = lmdb.Error("Corrupt DB")
+        mock_env = MagicMock()
+        mock_env.open_db.return_value = MagicMock()
+        mock_txn = MagicMock()
+        mock_txn.get.return_value = None
+        mock_txn.cursor.return_value = MagicMock(
+            first=MagicMock(return_value=False), last=MagicMock(return_value=False)
+        )
+        mock_env.begin.return_value.__enter__.return_value = mock_txn
 
-    mock_env = MagicMock()
-    mock_env.open_db.return_value = MagicMock()
-    mock_txn = MagicMock()
-    mock_txn.get.return_value = None
-    mock_txn.cursor.return_value = MagicMock(first=MagicMock(return_value=False), last=MagicMock(return_value=False))
-    mock_env.begin.return_value.__enter__.return_value = mock_txn
-
-    mock_open = mocker.patch("lmdb.open", side_effect=[db_error, mock_env])
-    mock_logger = mocker.patch("mcubridge.state.storage.logger")
-
-    dq = LmdbDeque(db_path)
-    await dq.append(b"item")
-
-    assert mock_open.call_count == 2
-    mock_logger.warning.assert_any_call(
-        "LMDB database corrupt or invalid, recreating",
-        path=db_path,
-        error=str(db_error),
-    )
+        with (
+            patch("lmdb.open", side_effect=[db_error, mock_env]) as mock_open,
+            patch("mcubridge.state.storage.logger") as mock_logger,
+        ):
+            dq = LmdbDeque(db_path)
+            asyncio.run(dq.append(item))
+            assert mock_open.call_count == 2
+            mock_logger.warning.assert_any_call(
+                "LMDB database corrupt or invalid, recreating",
+                path=db_path,
+                error=str(db_error),
+            )
 
 
 async def test_lmdb_deque_unlink_os_error(tmp_path: object, mocker: MockerFixture) -> None:

@@ -11,6 +11,7 @@ import asyncio
 import fnmatch
 import io
 import socket
+import subprocess
 import sys
 import tarfile
 from pathlib import Path
@@ -140,9 +141,7 @@ def sync(
 
     # 0. Ensure protocol definitions, defaults and schemas are generated
     print("\n[0/7] Ensuring generated protocol definitions and schemas are up-to-date...")
-    from tools.protocol.generate import main as generate_protocol
-
-    generate_protocol(spec_file=REPO_ROOT / "tools" / "protocol" / "cloud_gateway.proto")
+    subprocess.run(["bazel", "run", "//:sync_generated_protocol"], cwd=REPO_ROOT, check=True)
 
     # 1. Sync mcubridge python package
     pkg_src = REPO_ROOT / "mcubridge" / "mcubridge"

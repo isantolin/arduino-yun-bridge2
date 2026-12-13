@@ -1,6 +1,8 @@
 import types
 from unittest.mock import MagicMock
 
+from hypothesis import given, strategies as st
+
 from mcubridge.config import common
 from mcubridge.protocol import protocol
 
@@ -17,15 +19,20 @@ def test_get_default_config_matches_constants() -> None:
     assert config["serial_response_timeout"] == protocol.DEFAULT_SERIAL_RESPONSE_TIMEOUT
 
 
-def test_get_uci_config_preserves_types() -> None:
+@given(
+    serial_port=st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789/_-", min_size=1, max_size=16),
+    cloud_port=st.integers(min_value=1, max_value=65535),
+    queue_limit=st.integers(min_value=1, max_value=1000),
+)
+def test_get_uci_config_preserves_types(serial_port: str, cloud_port: int, queue_limit: int) -> None:
     payload = {
         ".name": "general",
         ".type": "mcubridge",
-        "serial_port": "uci-port",
+        "serial_port": serial_port,
         "cloud_host": "127.0.0.1",
-        "cloud_port": 1883,
+        "cloud_port": cloud_port,
         "allowed_commands": ("ls", "echo"),
-        "cloud_queue_limit": 42,
+        "cloud_queue_limit": queue_limit,
     }
 
     mock_cursor = MagicMock()
@@ -39,10 +46,10 @@ def test_get_uci_config_preserves_types() -> None:
 
     config = common.get_uci_config(uci_module=module)
 
-    assert config["serial_port"] == "uci-port"
-    # Raw tuple preserved in raw reader
+    assert config["serial_port"] == serial_port
+    assert config["cloud_port"] == cloud_port
     assert config["allowed_commands"] == ("ls", "echo")
-    assert config["cloud_queue_limit"] == 42
+    assert config["cloud_queue_limit"] == queue_limit
 
 
 def test_get_uci_config_falls_back_on_errors() -> None:

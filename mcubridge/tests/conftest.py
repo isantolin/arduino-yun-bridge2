@@ -62,9 +62,9 @@ hyp_settings.register_profile(
 hyp_settings.register_profile(
     "fuzz",
     max_examples=200,
-    derandomize=True,
+    derandomize=False,
     deadline=None,
-    phases=(Phase.explicit, Phase.reuse, Phase.generate, Phase.shrink),
+    phases=(Phase.explicit, Phase.reuse, Phase.generate, Phase.target, Phase.shrink),
 )
 hyp_settings.load_profile(os.getenv("HYPOTHESIS_PROFILE", "dev"))
 

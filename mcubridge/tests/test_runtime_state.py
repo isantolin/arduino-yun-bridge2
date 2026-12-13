@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 from unittest.mock import MagicMock
 
+from hypothesis import given, strategies as st
 from dirty_equals import IsFloat, IsPartialDict, IsPositiveInt
 from mcubridge.config.settings import RuntimeConfig
 from mcubridge.protocol import mcu_wire_pb2 as pb
@@ -25,11 +26,36 @@ def test_create_runtime_state_initializes_queues(runtime_config: RuntimeConfig) 
         state.cleanup()
 
 
-def test_configure_updates_derived_values(runtime_config: RuntimeConfig) -> None:
-    runtime_config.topic_prefix = "custom/prefix"
-    state = create_runtime_state(runtime_config)
+@given(
+    prefix=st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789/_-", min_size=1, max_size=24),
+    pending=st.integers(min_value=0, max_value=500),
+    major=st.integers(min_value=0, max_value=10),
+    minor=st.integers(min_value=0, max_value=20),
+    patch_ver=st.integers(min_value=0, max_value=50),
+)
+def test_runtime_state_snapshots_and_prefix_property(
+    prefix: str, pending: int, major: int, minor: int, patch_ver: int
+) -> None:
+    cfg = RuntimeConfig(topic_prefix=prefix, allow_non_tmp_paths=True)
+    state = create_runtime_state(cfg)
     try:
-        assert state.topic_prefix == "custom/prefix"
+        assert state.topic_prefix == prefix
+        state.cloud_spool_degraded = pending > 0
+        state.cloud_spool_failure_reason = "disk-full" if pending > 0 else ""
+        state.cloud_spool_pending_messages = pending
+        m_snap = state.build_metrics_snapshot()
+        assert m_snap.cloud_spool_degraded is (pending > 0)
+        assert m_snap.cloud_spool_pending_messages == pending
+
+        state.mcu_version = (major, minor, patch_ver)
+        state.mcu_capabilities = pb.Capabilities(watchdog=True, eeprom=True)
+        b_snap = state.build_bridge_snapshot()
+        assert (b_snap.mcu_version.major, b_snap.mcu_version.minor, b_snap.mcu_version.patch) == (
+            major,
+            minor,
+            patch_ver,
+        )
+        assert b_snap.capabilities.watchdog is True
     finally:
         state.cleanup()
 

@@ -195,10 +195,7 @@ def audit_semgrep() -> list[str]:
     """Audit Python and C++ source files using declarative Semgrep rules."""
     semgrep_bin = shutil.which("semgrep")
     if not semgrep_bin:
-        for candidate in (
-            ROOT / ".tox" / "semgrep" / "bin" / "semgrep",
-            Path.home() / ".local" / "bin" / "semgrep",
-        ):
+        for candidate in (Path.home() / ".local" / "bin" / "semgrep",):
             if candidate.is_file() and os.access(candidate, os.X_OK):
                 semgrep_bin = str(candidate)
                 break
@@ -378,11 +375,6 @@ _PROTO_USAGE_IGNORED = {
 _PROTO_GENERATED_NAMES = {
     "config_schema.json",
     "defaults.sh",
-    "config_schema.nanopb.c",
-    "config_schema.nanopb.h",
-    "mcu_wire.nanopb.c",
-    "mcu_wire.nanopb.h",
-    "mcu_wire.nanopb_rpc.pb.h",
     "config_schema.pb.c",
     "config_schema.pb.h",
     "mcu_wire.pb.c",
@@ -395,14 +387,11 @@ _PROTO_GENERATED_SUFFIXES = (
     "_pb2.py",
     "_pb2.pyi",
     "_grpc.py",
-    ".nanopb.h",
-    ".nanopb.c",
-    ".nanopb_rpc.pb.h",
     ".pwpb.h",
     ".raw_rpc.pb.h",
+    ".rpc.pb.h",
     ".pb.h",
     ".pb.c",
-    ".rpc.pb.h",
 )
 _PROD_PROTO_REL_ROOTS: tuple[tuple[str, ...], ...] = (
     ("mcubridge", "mcubridge"),

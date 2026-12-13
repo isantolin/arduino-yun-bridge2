@@ -20,7 +20,7 @@ struct DataStoreValueContext {
 bool encodeDataStoreValue(pb_ostream_t* stream, const pb_field_t* field,
                           void* const* arg) {
   const auto* context = static_cast<const DataStoreValueContext*>(*arg);
-  if (context == nullptr || context->size == 0U) return true;
+  if (context->size == 0U) return true;
   return pb_encode_tag_for_field(stream, field) &&
          pb_encode_string(stream, context->data, context->size);
 }

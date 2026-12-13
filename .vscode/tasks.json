@@ -13,7 +13,7 @@
     {
       "label": "Compile All Host Tests",
       "type": "shell",
-      "command": "./tools/ci_arduino_host_tests.sh --install-only",
+      "command": "bazel build --config=arduino_host //mcubridge-library-arduino:host_tests",
       "group": "build",
       "problemMatcher": [
         "$gcc"

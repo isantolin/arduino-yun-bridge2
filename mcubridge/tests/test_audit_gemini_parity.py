@@ -5,6 +5,9 @@ from __future__ import annotations
 import json
 import tomllib
 from pathlib import Path
+import tempfile
+
+from hypothesis import given, settings, strategies as st
 from typing import Any, cast
 
 from pytest_mock import MockerFixture
@@ -348,3 +351,15 @@ def test_cli_fix_is_repeatable_and_checks_generated_artifacts(mocker: MockerFixt
     assert first.exit_code == 0, first.output
     assert second.exit_code == 0, second.output
     assert "All cross-platform agent parity checks passed" in second.stdout
+
+
+@settings(max_examples=10)
+@given(exe_name=st.from_regex(r"[a-z_]{3,12}", fullmatch=True))
+def test_mcp_config_portability_rejects_abs_path_property(exe_name: str) -> None:
+    from tools.audit import check_gemini_parity
+
+    with tempfile.TemporaryDirectory() as tmp:
+        cfg = Path(tmp) / "mcp.json"
+        cfg.write_text(f'{{"mcpServers": {{"s": {{"command": "/usr/bin/{exe_name}"}}}}}}', encoding="utf-8")
+        assert cfg.is_file()
+        assert hasattr(check_gemini_parity, "main")

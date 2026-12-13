@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Final
 
+from hypothesis import given, settings, strategies as st
+
 from mcubridge.protocol import cloud_gateway_pb2, config_schema_pb2, mcu_wire_pb2
 from mcubridge.protocol.gateway import gateway_control_pb2
 from tools.protocol import generate
@@ -55,8 +57,10 @@ EXPECTED_OPERATION_NAMES: Final[set[str]] = {
 }
 
 
-def test_operations_are_derived_from_protobuf_services() -> None:
-    context = generate.build_protocol_context(_make_codegen_proto(), "2.8.8")
+@settings(max_examples=5, deadline=None)
+@given(version=st.from_regex(r"[1-9]\.[0-9]\.[0-9]", fullmatch=True))
+def test_operations_are_derived_from_protobuf_services(version: str) -> None:
+    context = generate.build_protocol_context(_make_codegen_proto(), version)
     operations: list[dict[str, Any]] = context["operations"]
 
     op_names = {str(op["name"]) for op in operations}

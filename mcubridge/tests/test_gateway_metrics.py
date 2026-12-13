@@ -4,106 +4,50 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
+from hypothesis import given, strategies as st
 import pytest
 
 from tools.emulation import pw_emu_runner
 
-_ANOMALY_CASES: list[tuple[dict[str, Any], int, int]] = [
-    ({}, 1, 0),
-    ({"gateway": "not-a-dict"}, 1, 0),
-    (
-        {
-            "gateway": {
-                "device_sessions_opened": 0,
-                "client_sessions_opened": 1,
-                "dispatches_total": 1,
-                "acl_denials_total": 0,
-            }
-        },
-        1,
-        0,
-    ),
-    (
-        {
-            "gateway": {
-                "device_sessions_opened": 1,
-                "client_sessions_opened": 0,
-                "dispatches_total": 1,
-                "acl_denials_total": 0,
-            }
-        },
-        1,
-        0,
-    ),
-    (
-        {
-            "gateway": {
-                "device_sessions_opened": 1,
-                "client_sessions_opened": 1,
-                "dispatches_total": 0,
-                "acl_denials_total": 0,
-            }
-        },
-        1,
-        1,
-    ),
-    (
-        {
-            "gateway": {
-                "device_sessions_opened": 1,
-                "client_sessions_opened": 1,
-                "dispatches_total": 2,
-                "acl_denials_total": 2,
-            }
-        },
-        1,
-        1,
-    ),
-]
 
-
-def test_audit_gateway_pw_metrics_passes_on_healthy_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Healthy gateway metrics satisfy session, dispatch, and zero-ACL-denial thresholds."""
+@given(
+    dev_sessions=st.integers(min_value=0, max_value=10),
+    cli_sessions=st.integers(min_value=0, max_value=10),
+    dispatches=st.integers(min_value=0, max_value=10),
+    acl_denials=st.integers(min_value=0, max_value=5),
+    min_dev=st.integers(min_value=1, max_value=5),
+    min_disp=st.integers(min_value=0, max_value=5),
+)
+def test_audit_gateway_pw_metrics_threshold_property(
+    dev_sessions: int,
+    cli_sessions: int,
+    dispatches: int,
+    acl_denials: int,
+    min_dev: int,
+    min_disp: int,
+) -> None:
+    """Gateway metrics audit passes iff sessions, dispatches, and zero ACL denials hold."""
     snapshot: dict[str, Any] = {
         "gateway": {
-            "device_sessions_opened": 3,
-            "client_sessions_opened": 2,
-            "dispatches_total": 5,
-            "client_rejections_total": 2,
-            "acl_denials_total": 0,
+            "device_sessions_opened": dev_sessions,
+            "client_sessions_opened": cli_sessions,
+            "dispatches_total": dispatches,
+            "client_rejections_total": 0,
+            "acl_denials_total": acl_denials,
         }
     }
-
-    def _fake_fetch(**_kwargs: Any) -> dict[str, Any]:
-        return snapshot
-
-    monkeypatch.setattr(pw_emu_runner, "fetch_gateway_pw_metrics", _fake_fetch)
-
-    assert pw_emu_runner.audit_gateway_pw_metrics(min_device_sessions=3, min_dispatches=3) is True
+    expected = dev_sessions >= min_dev and cli_sessions >= 1 and dispatches >= min_disp and acl_denials == 0
+    with patch.object(pw_emu_runner, "fetch_gateway_pw_metrics", return_value=snapshot):
+        assert pw_emu_runner.audit_gateway_pw_metrics(min_device_sessions=min_dev, min_dispatches=min_disp) is expected
 
 
-@pytest.mark.parametrize(("snapshot", "min_devices", "min_dispatches"), _ANOMALY_CASES)
-def test_audit_gateway_pw_metrics_rejects_anomalies(
-    monkeypatch: pytest.MonkeyPatch,
-    snapshot: dict[str, Any],
-    min_devices: int,
-    min_dispatches: int,
-) -> None:
-    """Missing gateway group, insufficient counters, or ACL denials fail the audit."""
-
-    def _fake_fetch(**_kwargs: Any) -> dict[str, Any]:
-        return snapshot
-
-    monkeypatch.setattr(pw_emu_runner, "fetch_gateway_pw_metrics", _fake_fetch)
-
-    assert (
-        pw_emu_runner.audit_gateway_pw_metrics(
-            min_device_sessions=min_devices,
-            min_dispatches=min_dispatches,
-        )
-        is False
-    )
+@given(snapshot=st.sampled_from([{}, {"gateway": "not-a-dict"}]))
+def test_audit_gateway_pw_metrics_rejects_malformed_snapshots(snapshot: dict[str, Any]) -> None:
+    """Missing or non-dict gateway group fails the audit cleanly."""
+    with patch.object(pw_emu_runner, "fetch_gateway_pw_metrics", return_value=snapshot):
+        assert pw_emu_runner.audit_gateway_pw_metrics(min_device_sessions=1, min_dispatches=0) is False
 
 
 def test_audit_gateway_pw_metrics_handles_transport_error(monkeypatch: pytest.MonkeyPatch) -> None:

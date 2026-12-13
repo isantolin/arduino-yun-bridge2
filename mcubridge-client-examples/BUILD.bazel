@@ -10,11 +10,7 @@ staged_py_sources(
     package_root_marker = "mcubridge_client",
     static_srcs = glob(
         ["mcubridge_client/**/*.py"],
-        exclude = [
-            "mcubridge_client/protocol.py",
-            "mcubridge_client/*_pb2.py",
-            "mcubridge_client/gateway/**",
-        ],
+        exclude = ["mcubridge_client/protocol.py"],
     ),
 )
 
@@ -23,6 +19,7 @@ pw_py_library(
     srcs = [":mcubridge_client_staged_srcs"],
     imports = ["_staged"],
     deps = [
+        "//mcubridge:mcubridge_protocol_py",
         "//mcubridge:mcubridge_py",
         "@bridge_pypi//pigweed",
         "@bridge_pypi//protobuf",

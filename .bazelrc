@@ -1,6 +1,7 @@
 common --enable_bzlmod
 common --repo_env=DO_NOT_TRACK=1
 
+build --@com_google_protobuf//bazel/toolchains:prefer_prebuilt_protoc
 build --cxxopt=-std=c++20
 build --host_cxxopt=-std=c++20
 build --features=-supports_start_end_lib
@@ -14,6 +15,8 @@ build --@pigweed//pw_sys_io:backend=@pigweed//pw_sys_io_stdio
 build --@pigweed//pw_assert:assert_backend=@pigweed//pw_assert_basic
 build --@pigweed//pw_assert:check_backend=@pigweed//pw_assert_basic
 build --@pigweed//pw_assert:backend_impl=@pigweed//pw_assert_basic:impl
+# Route Pigweed's SHA-256 facade through the existing no-malloc wolfCrypt provider.
+build --@pigweed//pw_crypto:sha256_backend=//mcubridge-library-arduino:pw_crypto_wolfcrypt_backend
 
 # Reuse the canonical Arduino host platform so backend selection has one
 # owner for both CI builds and generated compile commands.
@@ -72,3 +75,7 @@ build:esp32s3_target --@pigweed//pw_log:backend_impl=@avr_pigweed_port//pw_log_a
 build:esp32s3_target --@pigweed//pw_assert:check_backend_impl=@pigweed//pw_build:empty_cc_library
 build:esp32s3_target --@pigweed//pw_chrono:system_clock_backend=@avr_pigweed_port//pw_chrono_mcu:pw_chrono_esp32s3_system_clock
 build:esp32s3_target --@pigweed//pw_chrono:system_timer_backend=@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer_esp32s3
+
+# Static musl Linux platforms for portable mcubridge-gateway-cpp OCI images.
+build:linux_musl --platforms=//platforms:linux_x86_64_musl
+build:linux_musl_arm64 --platforms=//platforms:linux_arm64_musl

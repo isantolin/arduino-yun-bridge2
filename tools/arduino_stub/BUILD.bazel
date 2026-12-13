@@ -19,4 +19,26 @@ cc_library(
     visibility = ["//visibility:public"],
 )
 
+genrule(
+    name = "avr_host_test_metadata_header",
+    srcs = ["@arduino_avr_core//:core_metadata_files"],
+    outs = ["ArduinoCoreMetadata.h"],
+    cmd = (
+        "BOARDS=$$(printf '%s\\n' $(locations @arduino_avr_core//:core_metadata_files) | grep '/boards\\.txt$$' | head -n 1); " +
+        "$(location //tools:arduino_core_metadata_bin) --host-test --core-root \"$$(dirname \"$$BOARDS\")\" --write-header $@"
+    ),
+    tools = ["//tools:arduino_core_metadata_bin"],
+    visibility = ["//visibility:public"],
+)
 
+genrule(
+    name = "avr_mega_emulation_metadata_json",
+    srcs = ["@arduino_avr_core//:core_metadata_files"],
+    outs = ["arduino_core_metadata.json"],
+    cmd = (
+        "BOARDS=$$(printf '%s\\n' $(locations @arduino_avr_core//:core_metadata_files) | grep '/boards\\.txt$$' | head -n 1); " +
+        "$(location //tools:arduino_core_metadata_bin) --fqbn arduino:avr:mega --core-root \"$$(dirname \"$$BOARDS\")\" --json-output $@"
+    ),
+    tools = ["//tools:arduino_core_metadata_bin"],
+    visibility = ["//visibility:public"],
+)

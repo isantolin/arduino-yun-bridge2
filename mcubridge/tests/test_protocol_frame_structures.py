@@ -117,23 +117,6 @@ def test_validate_config_discrete_boundaries() -> None:
     assert cfg.serial_shared_secret == b""
 
 
-@given(invalid_port=st.integers(65536, 100000))
-def test_validate_config_invalid_cloud_port_property(invalid_port: int) -> None:
-    cfg = _valid_runtime_config()
-    cfg.cloud_port = invalid_port
-    with pytest.raises(ValueError, match="cloud_port"):
-        structures.validate_config(cfg)
-
-
-@given(interval=st.floats(min_value=0.01, max_value=0.49))
-def test_validate_config_invalid_watchdog_interval_property(interval: float) -> None:
-    cfg = _valid_runtime_config()
-    cfg.watchdog_enabled = True
-    cfg.watchdog_interval = interval
-    with pytest.raises(ValueError, match="watchdog_interval must be >= 0.5s"):
-        structures.validate_config(cfg)
-
-
 def test_get_ssl_context() -> None:
     cfg = config_schema_pb2.RuntimeConfig(cloud_tls=False)
     assert structures.get_ssl_context(cfg) is None

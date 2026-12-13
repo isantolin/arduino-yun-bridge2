@@ -11,4 +11,4 @@ Review allocation, stack use, static buffers, ISR safety, blocking calls, concur
 
 For meaningful firmware changes, inspect the latest Arduino Symbol Profiling artifact or run tools/profiling/arduino_symbol_profiler.py against actual build output. Record before/after SRAM and Flash deltas when comparable. Do not invent WCET bounds; measure them or label estimates.
 
-Choose validation by target: host C++ tests/cppcheck, Arduino example compilation, simavr for supported AVR, Renode for supported ARM, QEMU for supported ESP32/Xtensa, or physical hardware when available. Inspect tox.ini and CI for commands. Report exact board/emulator and limitations. Compilation is not runtime validation; emulation is not a physical-hardware test.
+Choose validation by target: host C++ tests/cppcheck, Arduino example compilation, simavr for supported AVR, Renode for supported ARM, QEMU for supported ESP32/Xtensa, or physical hardware when available. Inspect BUILD.bazel and CI for commands. Report exact board/emulator and limitations. Compilation is not runtime validation; emulation is not a physical-hardware test.

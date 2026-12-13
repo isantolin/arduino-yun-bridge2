@@ -24,44 +24,41 @@ _UV_RELEASES = {
     ),
 }
 
-# Packages supplied by Bzlmod C++ deps, CLI-only linters outside Bazel, or
-# typing stubs superseded by pigweed==0.0.24 transitive metadata.
-_EXCLUDED_PKGS = {
-    "nanopb": True,
-    "ruff": True,
-    "pyright": True,
-    "pyrefly": True,
-    "flake8": True,
-    "semgrep": True,
-    "clang-format": True,
-    "gcovr": True,
-    "types-protobuf": True,
-    "types-psutil": True,
-    "types-pexpect": True,
-    "types-pyserial": True,
-    "types-pyyaml": True,
-}
-
 def _extract_requirements(toml_content):
     section = ""
+    current_spec = ""
+    bazel_enabled = True
     specs = []
-    for raw_line in toml_content.splitlines():
+
+    for raw_line in toml_content.splitlines() + ["[[end_of_manifest]]"]:
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
+
         if line.startswith("["):
+            if current_spec and bazel_enabled:
+                specs.append(current_spec)
             section = line
+            current_spec = ""
+            bazel_enabled = True
             continue
-        if section in ("[[dependency]]", "[[dev_dependency]]") and line.startswith("pip"):
-            key, sep, rhs = line.partition("=")
-            if not sep or key.strip() != "pip":
-                continue
-            spec = rhs.split("#")[0].strip().strip('"').strip("'")
-            if not spec:
-                continue
-            pkg = spec.split("==")[0].split("[")[0].strip().lower().replace("_", "-")
-            if pkg not in _EXCLUDED_PKGS:
-                specs.append(spec)
+
+        if section not in ("[[dependency]]", "[[dev_dependency]]"):
+            continue
+
+        key, sep, rhs = line.partition("=")
+        if not sep:
+            continue
+        key = key.strip()
+        value = rhs.split("#")[0].strip()
+
+        if key == "pip":
+            current_spec = value.strip('"').strip("'")
+        elif key == "bazel":
+            if value not in ("true", "false"):
+                fail("Invalid bazel flag for dependency {}".format(current_spec or "(unnamed)"))
+            bazel_enabled = value == "true"
+
     return specs
 
 def _bridge_pip_lock_impl(rctx):
@@ -91,22 +88,28 @@ def _bridge_pip_lock_impl(rctx):
         uv_exec = str(host_uv)
 
     rctx.file("requirements.in", "\n".join(specs) + "\n")
+    exclude_newer = rctx.os.environ.get("UV_EXCLUDE_NEWER", "").strip()
+    compile_cmd = [
+        uv_exec,
+        "pip",
+        "compile",
+        "--generate-hashes",
+        "--python-version",
+        rctx.attr.python_version,
+        "--python-platform",
+        uv_platform,
+        "--no-header",
+        "--no-cache",
+    ]
+    if exclude_newer:
+        compile_cmd.extend(["--exclude-newer", exclude_newer])
+    compile_cmd.extend([
+        "--output-file",
+        "requirements.txt",
+        "requirements.in",
+    ])
     res = rctx.execute(
-        [
-            uv_exec,
-            "pip",
-            "compile",
-            "--generate-hashes",
-            "--python-version",
-            rctx.attr.python_version,
-            "--python-platform",
-            uv_platform,
-            "--no-header",
-            "--no-cache",
-            "--output-file",
-            "requirements.txt",
-            "requirements.in",
-        ],
+        compile_cmd,
         environment = {"HOME": str(rctx.path("."))},
     )
     if res.return_code != 0:
@@ -126,6 +129,7 @@ def _bridge_pip_lock_impl(rctx):
 
 bridge_pip_lock = repository_rule(
     implementation = _bridge_pip_lock_impl,
+    environ = ["UV_EXCLUDE_NEWER"],
     attrs = {
         "manifest": attr.label(
             mandatory = True,

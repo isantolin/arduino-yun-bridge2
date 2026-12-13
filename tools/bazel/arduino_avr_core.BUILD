@@ -95,3 +95,12 @@ cc_library(
     includes = ["libraries/EEPROM/src"],
     deps = [":core"],
 )
+
+filegroup(
+    name = "core_metadata_files",
+    srcs = [
+        "boards.txt",
+        "variants/mega/pins_arduino.h",
+        "variants/standard/pins_arduino.h",
+    ],
+)

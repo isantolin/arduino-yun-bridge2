@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import cast
 
-from . import mcu_wire_pb2
+from mcubridge.protocol import mcu_wire_pb2
 from .client import GatewayClient
 from .protocol import SpiBitOrder, SpiDataMode
 

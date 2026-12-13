@@ -1,130 +1,42 @@
-import subprocess
 from pathlib import Path
+import tempfile
 
-import pytest
+from hypothesis import given, settings, strategies as st
 
 from tools.protocol import generate
 
 
-def test_incremental_build_invalidates_changed_inputs_and_missing_outputs(tmp_path: Path) -> None:
-    proto_dir = tmp_path / "tools" / "protocol"
-    template_dir = proto_dir / "templates"
-    template_dir.mkdir(parents=True)
-    input_files = {
-        proto_dir / "mcubridge.proto": 'syntax = "proto3";\n',
-        proto_dir / "BUILD.bazel": "filegroup(name='protocol')\n",
-        tmp_path / "MODULE.bazel": "module(name='test')\n",
-        tmp_path / "MODULE.bazel.lock": '{"lockFileVersion":1}\n',
-        proto_dir / "mcubridge.options": "mcubridge.Message max_size:64\n",
-        template_dir / "protocol.py.j2": "{{ protocol_version }}\n",
-        tmp_path / "VERSION": "2.1.0\n",
-    }
-    for path, content in input_files.items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
-
-    args = generate.GenerationArgs(
-        spec=proto_dir / "mcubridge.proto",
-        cpp=tmp_path / "out" / "cpp" / "rpc_protocol.h",
-        py=tmp_path / "out" / "python" / "protocol.py",
-        py_client=tmp_path / "out" / "client" / "protocol_client.py",
-    )
-    up_to_date, hash_file, current_hash = generate.check_incremental_build(
-        args,
-        "2.1.0",
-        repo_root=tmp_path,
-    )
-    assert not up_to_date
-
-    outputs = generate.expected_generation_outputs(args, repo_root=tmp_path)
-    assert outputs
-    for output in outputs:
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text("generated\n", encoding="utf-8")
-    hash_file.write_text(current_hash, encoding="utf-8")
-
-    cached, _, _ = generate.check_incremental_build(args, "2.1.0", repo_root=tmp_path)
-    assert cached
-
-    for changed_input in (
-        proto_dir / "mcubridge.options",
-        proto_dir / "BUILD.bazel",
-        template_dir / "protocol.py.j2",
+def test_bazel_sync_generated_protocol_covers_canonical_outputs() -> None:
+    root_build = (generate.REPO_ROOT / "BUILD.bazel").read_text(encoding="utf-8")
+    assert 'name = "sync_generated_protocol"' in root_build
+    assert 'name = "sync_generated_protocol_scripts"' in root_build
+    for expected_path in (
+        "mcubridge-library-arduino/src/protocol/rpc_protocol.h",
+        "mcubridge-library-arduino/src/protocol/rpc_hw_config.h",
+        "mcubridge-library-arduino/src/protocol/config_schema.pb.h",
+        "mcubridge-library-arduino/src/protocol/config_schema.pb.c",
+        "mcubridge-library-arduino/src/protocol/mcu_wire.pb.h",
+        "mcubridge-library-arduino/src/protocol/mcu_wire.pb.c",
+        "mcubridge-library-arduino/src/protocol/mcu_wire.rpc.pb.h",
+        "luci-app-mcubridge/root/etc/config/mcubridge",
+        "luci-app-mcubridge/htdocs/luci-static/resources/view/mcubridge/config_schema.json",
+        "mcubridge/scripts/defaults.sh",
+        "mcubridge/mcubridge/protocol/protocol.py",
+        "mcubridge/mcubridge/protocol/config_schema_pb2.py",
+        "mcubridge/mcubridge/protocol/mcu_wire_pb2.py",
+        "mcubridge/mcubridge/protocol/cloud_gateway_pb2.py",
+        "mcubridge/mcubridge/protocol/gateway/__init__.py",
+        "mcubridge/mcubridge/protocol/gateway/gateway_control_pb2.py",
+        "mcubridge-client-examples/mcubridge_client/protocol.py",
     ):
-        original_content = changed_input.read_text(encoding="utf-8")
-        changed_input.write_text(original_content + "# changed\n", encoding="utf-8")
-        invalidated, _, changed_hash = generate.check_incremental_build(
-            args,
-            "2.1.0",
-            repo_root=tmp_path,
-        )
-        assert not invalidated
-        assert changed_hash != current_hash
-        changed_input.write_text(original_content, encoding="utf-8")
-        restored, _, restored_hash = generate.check_incremental_build(
-            args,
-            "2.1.0",
-            repo_root=tmp_path,
-        )
-        assert restored
-        assert restored_hash == current_hash
-
-    hash_file.write_text(current_hash, encoding="utf-8")
-    outputs[0].unlink()
-    missing_output, _, _ = generate.check_incremental_build(args, "2.1.0", repo_root=tmp_path)
-    assert not missing_output
+        assert expected_path in root_build
 
 
-def test_bazel_protocol_outputs_are_staged_for_arduino_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    proto_dir = tmp_path / "tools" / "protocol"
-    proto_dir.mkdir(parents=True)
-    generated_root = tmp_path / "bazel-out" / "k8-fastbuild" / "bin" / "tools" / "protocol"
-    outputs = {
-        "nanopb_bundle": [
-            "config_schema.pb.h",
-            "config_schema.pb.c",
-            "mcu_wire.pb.h",
-            "mcu_wire.pb.c",
-            "mcu_wire.rpc.pb.h",
-        ],
-        "py_proto": [
-            "config_schema_pb2.py",
-            "config_schema_pb2.pyi",
-            "mcu_wire_pb2.py",
-            "mcu_wire_pb2.pyi",
-            "cloud_gateway_pb2.py",
-            "cloud_gateway_pb2.pyi",
-            "gateway/gateway_control_pb2.py",
-            "gateway/gateway_control_pb2.pyi",
-        ],
-    }
-    cquery_lines: list[str] = []
-    for subdir, names in outputs.items():
-        subdir_root = generated_root / subdir
-        for name in names:
-            path = subdir_root / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("# generated\n", encoding="utf-8")
-            cquery_lines.append(path.relative_to(tmp_path).as_posix())
-
-    def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        if command[1] in {"build", "mod"}:
-            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
-        if command[1] == "cquery":
-            assert "--output=files" in command
-            return subprocess.CompletedProcess(command, 0, stdout="\n".join(cquery_lines) + "\n", stderr="")
-        raise AssertionError(f"Unexpected Bazel command: {command}")
-
-    monkeypatch.setattr(generate.subprocess, "run", fake_run)
-    generate.run_bazel_protocol_generate(tmp_path, proto_dir)
-
-    for names in outputs.values():
-        for name in names:
-            assert (proto_dir / name).is_file()
-    assert (proto_dir / "gateway" / "__init__.py").is_file()
-
-
-def test_render_bundle_emits_templates_and_relative_imports(tmp_path: Path) -> None:
+@settings(max_examples=5, deadline=None)
+@given(version=st.from_regex(r"[1-9]\.[0-9]\.[0-9]", fullmatch=True))
+def test_render_bundle_emits_templates_and_relative_imports(version: str) -> None:
+    tmp_ctx = tempfile.TemporaryDirectory()
+    tmp_path = Path(tmp_ctx.name)
     from mcubridge.protocol import cloud_gateway_pb2, config_schema_pb2, mcu_wire_pb2
     from mcubridge.protocol.gateway import gateway_control_pb2
 
@@ -154,7 +66,8 @@ def test_render_bundle_emits_templates_and_relative_imports(tmp_path: Path) -> N
     (gw_dir / "gateway_control_pb2.pyi").write_text("import config_schema_pb2\n", encoding="utf-8")
 
     bundle_dir = tmp_path / "bundle"
-    generate.render_bundle(bundle_dir, pb2_dir, "2.8.9")
+    proto_file = generate.REPO_ROOT / "tools" / "protocol" / "cloud_gateway.proto"
+    generate.render_bundle(bundle_dir, pb2_dir, proto_file, version)
 
     assert (bundle_dir / "cpp" / "rpc_protocol.h").is_file()
     assert (bundle_dir / "cpp" / "rpc_hw_config.h").is_file()
@@ -165,8 +78,20 @@ def test_render_bundle_emits_templates_and_relative_imports(tmp_path: Path) -> N
     client_dir = bundle_dir / "client" / "mcubridge_client"
     assert (daemon_dir / "protocol.py").is_file()
     assert (client_dir / "protocol.py").is_file()
+    assert (daemon_dir / "config_schema_pb2.py").is_file()
+    assert (daemon_dir / "mcu_wire_pb2.py").is_file()
+    assert (daemon_dir / "cloud_gateway_pb2.py").is_file()
+    assert (daemon_dir / "gateway" / "__init__.py").is_file()
+    daemon_protocol = (daemon_dir / "protocol.py").read_text(encoding="utf-8")
+    client_protocol = (client_dir / "protocol.py").read_text(encoding="utf-8")
+    assert "from mcubridge.protocol.topics import topic_path" in daemon_protocol
+    assert "from mcubridge.protocol.topics import topic_path" in client_protocol
+    assert "def topic_path(" not in daemon_protocol
+    assert "def _topic_path(" not in client_protocol
     assert "from . import config_schema_pb2" in (daemon_dir / "mcu_wire_pb2.py").read_text(encoding="utf-8")
     assert "from .. import config_schema_pb2" in (daemon_dir / "gateway" / "gateway_control_pb2.pyi").read_text(
         encoding="utf-8"
     )
-    assert (client_dir / "gateway" / "__init__.py").is_file()
+    assert not (client_dir / "mcu_wire_pb2.py").exists()
+
+    tmp_ctx.cleanup()

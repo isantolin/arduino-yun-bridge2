@@ -7,6 +7,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import tempfile
+from hypothesis import given, settings, strategies as st
 import pytest
 import typer
 from pw_emu.core import Error as PwEmuError
@@ -480,3 +482,15 @@ def test_run_qemu_emulation_full_lifecycle(tmp_path: Path, monkeypatch: pytest.M
 
     monkeypatch.setattr(qemu_runner, "start_qemu_emulator", mock_start_error)
     assert not qemu_runner.run_qemu_emulation(flash_image=fake_img, test_scripts=[], timeout_seconds=5.0)
+
+
+@settings(max_examples=10)
+@given(led_pin=st.integers(min_value=1, max_value=48))
+def test_qemu_board_metadata_led_pin_property(led_pin: int) -> None:
+    from tools.arduino_core_metadata import read_metadata_json
+
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp)
+        _write_board_metadata(out, "esp32:esp32:nano_nora", led_pin=led_pin)
+        loaded = read_metadata_json(out / "arduino_core_metadata.json")
+        assert loaded.led_builtin == led_pin

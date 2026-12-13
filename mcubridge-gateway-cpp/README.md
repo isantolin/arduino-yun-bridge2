@@ -90,15 +90,10 @@ Install that package on the host:
 
     sudo tar -xf bazel-bin/mcubridge-gateway-cpp/gateway_dist_tar.tar -C /
 
-To load the Bazel-built OCI image into the local Docker daemon (Docker must be
-installed and running):
+To load the static musl Bazel-built OCI image into the local Docker daemon
+(Docker must be installed and running):
 
-    bazel run -c opt //mcubridge-gateway-cpp:mcubridge-gateway-load
-
-The same production OCI image can be built from the repository root with the
-multi-stage Dockerfile:
-
-    docker build -f mcubridge-gateway-cpp/Dockerfile -t mcubridge-gateway:latest .
+    bazel run -c opt --config=linux_musl //mcubridge-gateway-cpp:mcubridge-gateway-load
 
 ## Run
 
@@ -116,20 +111,17 @@ SAN. There is no insecure mode or metadata identity fallback.
 
 ## Production Deployment
 
-### Hardened OCI / Docker Container (`Dockerfile`)
+### Hardened OCI / Docker Container (`rules_oci` + `toolchains_musl`)
 
-Build from the **repository root** (required because Bazel resolves Pigweed
-through Bzlmod and uses schemas from `tools/protocol`;
-`mcubridge-gateway-cpp/Dockerfile.dockerignore` scopes the BuildKit context
-without affecting `build-apk.yml`'s `Dockerfile.apk-feed`):
+Build and load the production OCI image directly with Bazel using the static
+musl toolchain (`--config=linux_musl` for `x86_64`, `--config=linux_musl_arm64`
+for `arm64`):
 
-    docker build -f mcubridge-gateway-cpp/Dockerfile -t mcubridge-gateway:latest .
+    bazel run -c opt --config=linux_musl //mcubridge-gateway-cpp:mcubridge-gateway-load
 
-The multi-stage `debian:bookworm-slim` image compiles the optimized Bazel binary in the
-`builder` stage and copies only the stripped executable onto a minimal runtime image (wolfSSL is
-statically linked) running as unprivileged user `mcubridge:mcubridge` (UID/GID
-`10001`), exposing `8443/tcp`, handling `SIGTERM`, and verifying the listening
-socket via `/proc/net/tcp{,6}` in `HEALTHCHECK`.
+The `rules_oci` image layers the statically linked musl binary (including
+wolfSSL) onto `debian:bookworm-slim` running as unprivileged UID/GID `10001`
+and exposing `8443/tcp`.
 
 Run with read-only credentials/ACL and a private `0700` staging directory owned
 by UID/GID `10001`:

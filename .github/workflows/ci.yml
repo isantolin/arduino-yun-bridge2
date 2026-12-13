@@ -16,7 +16,10 @@ permissions:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  MCUBRIDGE_PROTOCOL_ARTIFACT_ONLY: "1"
   HYPOTHESIS_PROFILE: ci
+  PYRIGHT_PYTHON_FORCE_VERSION: "1.1.414"
+  PYTHONPATH: typings:typings/stubs:.:mcubridge:mcubridge-client-examples:mcubridge-client-examples/tests:third_party/avr_pigweed_port/tools/pw_emu_avr/python
 
 jobs:
   # ═══════════════════════════════════════════════════════════════════════════
@@ -35,44 +38,75 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: requirements/runtime.toml
-      - name: Install dependency manifest tooling
-        run: python -m pip install packaging==26.4 typer==0.29.3 tenacity==9.2.1 httpx==0.29.0
-      - name: Generate and validate runtime dependency lockfile
+          cache-dependency-path: |
+            requirements/runtime.toml
+            tools/audit/render_requirements.py
+      - name: Set up centralized runtime and development dependencies
+        uses: ./.github/actions/setup-runtime-dependencies
+      - name: Validate generated dependency artifacts
         run: |
-          python tools/audit/sync_runtime_deps.py
           test -s requirements/runtime.txt
+          test -s requirements/dev.txt
+          test -s requirements/bootstrap.txt
+          test -s requirements/sdk-build.txt
+          test -s requirements/openwrt.txt
       - name: Upload runtime dependency lockfile
         uses: actions/upload-artifact@v7
         with:
           name: runtime-dependencies
-          path: requirements/runtime.txt
+          path: |
+            requirements/runtime.txt
+            requirements/dev.txt
+            requirements/bootstrap.txt
+            requirements/sdk-build.txt
+            requirements/openwrt.txt
           if-no-files-found: error
           retention-days: 1
-      - uses: bazel-contrib/setup-bazel@0.19.2
-        with:
-          bazelisk-version: 1.31.0
-      - name: Restore canonical Bzlmod lockfile cache
-        id: bzlmod-lockfile-cache
+      - uses: ./.github/actions/setup-bazel
+      - name: Restore Bzlmod lockfile cache
+        id: bzlmod-lock-cache
         uses: actions/cache@v6
         with:
           path: MODULE.bazel.lock
-          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
-      - name: Resolve and verify the pinned Bzlmod graph
+          key: bzlmod-lock-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '.bazelversion', 'requirements/runtime.toml', 'tools/bazel/**', 'third_party/avr_pigweed_port/**') }}
+      - name: Generate or refresh Bzlmod lockfile
         run: |
-          if [[ "${{ steps.bzlmod-lockfile-cache.outputs.cache-hit }}" != "true" ]]; then
+          if [ "${{ steps.bzlmod-lock-cache.outputs.cache-hit }}" != "true" ] || ! bazel mod deps --lockfile_mode=error; then
             bazel mod deps --lockfile_mode=update
           fi
-          bazel mod deps --lockfile_mode=error
+      - name: Verify generated Bzlmod lockfile
+        run: bazel mod deps --lockfile_mode=error
+      - name: Upload verified Bzlmod lockfile
+        uses: actions/upload-artifact@v7
+        with:
+          name: bzlmod-lockfile
+          path: MODULE.bazel.lock
+          if-no-files-found: error
+          retention-days: 1
+      - name: Restore resolved Bzlmod graph cache
+        id: bzlmod-graph-cache
+        uses: actions/cache@v6
+        with:
+          path: build/bzlmod-graph.json
+          key: bzlmod-graph-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/avr_pigweed_port/MODULE.bazel', 'tools/audit/sync_runtime_deps.py', 'requirements/runtime.toml') }}
+      - name: Generate resolved Bzlmod graph on cache miss
+        if: steps.bzlmod-graph-cache.outputs.cache-hit != 'true'
+        run: |
           mkdir -p build
           bazel mod graph --output=json > build/bzlmod-graph.json
-          python tools/audit/sync_runtime_deps.py --check --check-latest --strict-external --bzlmod-graph build/bzlmod-graph.json
-      - uses: ./.github/actions/setup-python-tox
-        with:
-          install-buf: "false"
-          cache-suffix: protocol-codegen
+      - name: Audit resolved Bzlmod graph
+        run: python tools/audit/sync_runtime_deps.py --check --check-latest --strict-external --bzlmod-graph build/bzlmod-graph.json
+      - uses: ./.github/actions/setup-buf
       - name: Generate canonical Bazel protocol bindings
-        run: tox -e protocol
+        run: bazel run //:sync_generated_protocol
+      - name: Compile Nanopb protocol probe
+        run: bazel build //tools/protocol:protocol_nanopb_compile_probe
+      - name: Generate canonical AVR host-test metadata header via Bazel
+        run: |
+          set -euo pipefail
+          bazel build //tools/arduino_stub:avr_host_test_metadata_header
+          install -D -m 0644 bazel-bin/tools/arduino_stub/ArduinoCoreMetadata.h build/cppcheck/ArduinoCoreMetadata.h
+          test -s build/cppcheck/ArduinoCoreMetadata.h
       - name: Package canonical generated protocol sources
         run: |
           mkdir -p build
@@ -83,7 +117,7 @@ jobs:
             luci-app-mcubridge/root/etc/config/mcubridge
             luci-app-mcubridge/htdocs/luci-static/resources/view/mcubridge/config_schema.json
             mcubridge/scripts/defaults.sh
-            tools/protocol/.mcubridge.proto.hash
+            build/cppcheck/ArduinoCoreMetadata.h
           )
           tar --exclude='__pycache__' --exclude='*.pyc' \
             -czf build/protocol-generated.tar.gz "${protocol_paths[@]}"
@@ -95,8 +129,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  tox-checks:
-    name: Tox (${{ matrix.env }})
+  checks:
+    name: Checks (${{ matrix.env }})
     runs-on: ubuntu-26.04
     needs: [prepare-runtime]
     timeout-minutes: 30
@@ -116,39 +150,20 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
+          requirements: "false"
 
-      - uses: ./.github/actions/setup-arduino-cache
-        if: matrix.env == 'cppcheck' || matrix.env == 'lint'
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          cache-scope: avr
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
-      - uses: ./.github/actions/setup-python-tox
+          protocol: "false"
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: ${{ (matrix.env == 'lint' || matrix.env == 'codebase-auditor') && 'true' || 'false' }}
           cache-suffix: ${{ matrix.env }}
       - name: Install Static Analysis Tools
         if: matrix.env == 'cppcheck' || matrix.env == 'lint'
-        run: bash tools/ci/apt_update_with_fallback.sh cppcheck clang-tidy
-      - name: Install Arduino CLI and AVR core metadata
-        if: matrix.env == 'cppcheck' || matrix.env == 'lint'
-        run: |
-          mkdir -p "$GITHUB_WORKSPACE/bin"
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
-          echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
-          export PATH="$GITHUB_WORKSPACE/bin:$PATH"
-          arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
-          arduino-cli core install arduino:avr
+        run: bash tools/ci/install_ci_apt_group.sh static-analysis
       - name: Verify canonical Pigweed patches and AVR STL mapping
         if: matrix.env == 'lint'
         run: bash tools/ci/check_avr_pigweed_upstream_only.sh
@@ -180,43 +195,59 @@ jobs:
             fi
           fi
           echo "✅ No hardcoded secrets"
-      - name: Run Tox Environment
-        run: tox -e ${{ matrix.env }}
+      - name: Run LuCI validation
+        if: matrix.env == 'luci'
+        run: python tools/audit/validate_luci.py
+      - name: Run cppcheck
+        if: matrix.env == 'cppcheck'
+        run: |
+          python tools/arduino_core_metadata.py --host-test --if-missing --write-header build/cppcheck/ArduinoCoreMetadata.h
+          cppcheck --enable=warning,style,performance,portability \
+            -i mcubridge-library-arduino/src/protocol \
+            --suppress=uninitMemberVarNoCtor:mcubridge-library-arduino/src/protocol/*.pb.h \
+            --error-exitcode=1 \
+            --std=c++20 -DPROGMEM="" -DPB_PROTO_HEADER_VERSION=40 \
+            -DARDUINO_STUB_CUSTOM_MILLIS -DBRIDGE_PLATFORM_HOST \
+            -I mcubridge-library-arduino/src -I build/cppcheck -I tools/arduino_stub/include \
+            mcubridge-library-arduino/src
+      - name: Run typecheck (pyright & pyrefly)
+        if: matrix.env == 'typecheck'
+        run: |
+          pyright
+          pyrefly check
+      - name: Run lint (buf, clang-format, clang-tidy, black, ruff, flake8, vulture)
+        if: matrix.env == 'lint'
+        run: |
+          buf format -d tools/protocol --exit-code
+          find mcubridge-library-arduino/src mcubridge-library-arduino/tests mcubridge-library-arduino/examples \( -name "*.cpp" -o -name "*.h" -o -name "*.ino" \) -not -path "*/src/protocol/*" -print0 | xargs -0 clang-format -i
+          python tools/ci/run_clang_tidy.py
+          black --check --diff .
+          ruff check mcubridge mcubridge-client-examples tools mcubridge/scripts
+          flake8
+          vulture
+      - name: Run agent parity check
+        if: matrix.env == 'agent-parity'
+        run: python tools/audit/check_gemini_parity.py
+      - name: Run codebase auditor and test integrity audit
+        if: matrix.env == 'codebase-auditor'
+        run: |
+          python tools/audit/codebase_auditor.py
+          python tools/audit/audit_test_integrity.py
 
   bazel-avr-firmware:
     name: Bazel ATmega2560 Bridge Firmware
     runs-on: ubuntu-26.04
-    needs: [tox-checks]
+    needs: [checks]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: bazel-contrib/setup-bazel@0.19.2
+      - uses: ./.github/actions/setup-bazel
         with:
-          bazelisk-version: 1.31.0
-      - name: Restore canonical Bzlmod lockfile cache
-        id: bzlmod-lockfile-cache
-        uses: actions/cache@v6
-        with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
-      - name: Resolve and verify the pinned Bzlmod graph
-        run: |
-          bazel mod deps --lockfile_mode=error
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
-        with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
-      - uses: ./.github/actions/setup-python-tox
+          verify-lockfile: "true"
+      - uses: ./.github/actions/restore-ci-artifacts
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: bazel-avr-firmware
@@ -225,7 +256,24 @@ jobs:
           bazel build --strategy=CppLink=local --sandbox_debug --verbose_failures --config=avr
           //mcubridge-library-arduino:avr_examples
           //mcubridge-library-arduino:pw_transfer_compile_probe
+          //mcubridge-library-arduino:arduino_library_bundle
+          //mcubridge-library-arduino:bridge_firmware_mega2560_tokens
+          //mcubridge-library-arduino:bridge_firmware_mega2560_bloaty_report
           @avr_pigweed_port//:avr_stdlib_probe_mega2560
+      - name: Stage standalone Arduino library export
+        run: |
+          set -euo pipefail
+          bundle="$(bazel cquery --config=avr --output=files //mcubridge-library-arduino:arduino_library_bundle | head -n 1)"
+          test -s "$bundle"
+          mkdir -p build/arduino-library-export
+          cp "$bundle" build/arduino-library-export/arduino_library_bundle.tar.gz
+      - name: Upload standalone Arduino library export
+        uses: actions/upload-artifact@v7
+        with:
+          name: arduino-library-export
+          path: build/arduino-library-export
+          if-no-files-found: error
+          retention-days: 1
       - name: Export AVR linker memory map for SRAM attribution
         if: always()
         run: |
@@ -261,10 +309,23 @@ jobs:
           retention-days: 3
       - name: Export ELF resource, tokenizer, and stack reports
         run: >-
-          tox -e bazel-firmware-reports --
+          python tools/ci/export_bazel_firmware_reports.py
           --skip-build
           --examples
           --examples-dir arduino-logs/bazel/arduino-avr-mega
+      - name: Export hermetic Bloaty binary for firmware profiling
+        run: |
+          set -euo pipefail
+          mkdir -p arduino-logs/bazel/bin
+          install -m 0644 bazel-bin/mcubridge-library-arduino/bridge_firmware_mega2560_tokens.csv arduino-logs/bazel/bridge_firmware_mega2560_tokens.csv
+          install -m 0644 bazel-bin/mcubridge-library-arduino/bridge_firmware_mega2560_bloaty_report.txt arduino-logs/bazel/bridge_firmware_mega2560_bloaty_report.txt
+          bazel build @bloaty_linux_amd64//:bin/bloaty
+          bloaty_rel="$(bazel cquery --output=files @bloaty_linux_amd64//:bin/bloaty | head -n 1)"
+          bloaty_bin="$(bazel info output_base)/${bloaty_rel}"
+          [ -f "$bloaty_bin" ] || bloaty_bin="$(bazel info execution_root)/${bloaty_rel}"
+          cp "$bloaty_bin" arduino-logs/bazel/bin/bloaty
+          chmod 0755 arduino-logs/bazel/bin/bloaty
+          arduino-logs/bazel/bin/bloaty --version
       - name: Upload Bazel AVR firmware reports
         uses: actions/upload-artifact@v7
         with:
@@ -276,13 +337,21 @@ jobs:
   bazel-esp32s3-toolchain:
     name: Bazel ESP32-S3 SDK Firmware Build
     runs-on: ubuntu-26.04
-    needs: [tox-checks]
+    needs: [checks]
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - name: Cache pinned Xtensa ESP32-S3 toolchain
+        id: cache-xtensa
+        uses: actions/cache@v6
+        with:
+          path: .toolchains/xtensa-esp-elf
+          key: xtensa-${{ runner.os }}-${{ runner.arch }}-esp-16.2.0_20261109-085098d02d56c7b2
+
       - name: Provision pinned Xtensa ESP32-S3 toolchain
+        if: steps.cache-xtensa.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -293,29 +362,21 @@ jobs:
           echo "$expected_sha256  $archive" | sha256sum --check
           mkdir -p .toolchains/xtensa-esp-elf
           tar -xJf "$archive" --strip-components=1 -C .toolchains/xtensa-esp-elf
+
+      - name: Validate Xtensa ESP32-S3 toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
           test -x .toolchains/xtensa-esp-elf/bin/xtensa-esp-elf-g++
           test -s .toolchains/xtensa-esp-elf/lib/xtensa_esp32s3.so
           test -s .toolchains/xtensa-esp-elf/xtensa-esp-elf/include/c++/16.2.0/array
           test -s .toolchains/xtensa-esp-elf/lib/gcc/xtensa-esp-elf/16.2.0/include/stdarg.h
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - uses: bazel-contrib/setup-bazel@0.19.2
+          requirements: "false"
+      - uses: ./.github/actions/setup-bazel
         with:
-          bazelisk-version: 1.31.0
-      - name: Restore canonical Bzlmod lockfile cache
-        id: bzlmod-lockfile-cache
-        uses: actions/cache@v6
-        with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
-      - name: Resolve and verify the pinned Bzlmod graph
-        run: |
-          bazel mod deps --lockfile_mode=error
+          verify-lockfile: "true"
       - name: Compile and link Bridge firmware with the canonical port-owned toolchain
         run: >-
           bazel build --verbose_failures --config=esp32s3_target
@@ -363,7 +424,7 @@ jobs:
   arduino-examples:
     name: Arduino Examples & Standalone Export Verification
     runs-on: ubuntu-26.04
-    needs: [tox-checks, bazel-avr-firmware, bazel-esp32s3-toolchain]
+    needs: [checks, bazel-avr-firmware, bazel-esp32s3-toolchain]
     timeout-minutes: 15
     env:
       ARDUINO_METRICS_DIR: arduino-logs
@@ -371,34 +432,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
-        with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - uses: bazel-contrib/setup-bazel@0.19.2
-        with:
-          bazelisk-version: 1.31.0
-      - name: Restore canonical Bzlmod lockfile cache
-        id: bzlmod-lockfile-cache
-        uses: actions/cache@v6
-        with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
-      - name: Resolve and verify the pinned Bzlmod graph
-        run: |
-          bazel mod deps --lockfile_mode=error
-      - uses: ./.github/actions/setup-arduino-cache
-        with:
-          cache-scope: avr
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
-      - uses: ./.github/actions/setup-python-tox
+      - uses: ./.github/actions/restore-ci-artifacts
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: arduino-examples
@@ -407,9 +442,15 @@ jobs:
         with:
           name: bazel-avr-firmware-reports
           path: arduino-logs/bazel
+      - name: Download standalone Arduino library export
+        uses: actions/download-artifact@v8
+        with:
+          name: arduino-library-export
+          path: build/arduino-library-export
       - name: Verify standalone PigweedAVR and McuBridge Arduino library export
         run: |
-          bash mcubridge-library-arduino/tools/install.sh "$HOME/Arduino/libraries"
+          mkdir -p "$HOME/Arduino/libraries"
+          tar -xzf build/arduino-library-export/arduino_library_bundle.tar.gz -C "$HOME/Arduino/libraries"
           for req in \
             "$HOME/Arduino/libraries/Nanopb/src/pb.h" \
             "$HOME/Arduino/libraries/McuBridge/src/Bridge.h" \
@@ -423,14 +464,6 @@ jobs:
             test -s "$req"
           done
           test ! -e "$HOME/Arduino/libraries/PigweedAVR/src/system_clock_arduino.cpp"
-      - name: Test firmware resource, Bazel builder, and tokenizer database parsers
-        run: >-
-          tox --notest -e arduino-examples &&
-          .tox/arduino-examples/bin/pytest -n 0
-          tools/ci/tests/test_firmware_resource_report.py
-          tools/ci/tests/test_check_token_database.py
-          tools/ci/tests/test_export_bazel_firmware_reports.py
-          tools/ci/tests/test_bazel_firmware.py -q
       - name: Verify mandatory AVR resource reports across all Bazel examples
         run: |
           for sketch in BridgeControl BridgeBluetooth BridgeCloud BridgeWiFi CorrectedSmokeTest MeshFullServices; do
@@ -449,24 +482,14 @@ jobs:
           python3 tools/ci/check_token_database.py \
             --bundled mcubridge/mcubridge/tokens.csv \
             --firmware arduino-logs/bazel/arduino-avr-mega/BridgeControl/tokens.csv
-      - name: Cache Bloaty (Pigweed pw_bloat)
-        if: always()
-        uses: actions/cache@v6
-        with:
-          path: ${{ github.workspace }}/bin/bloaty
-          key: bloaty-${{ runner.os }}-${{ hashFiles('tools/ci/install_bloaty.sh') }}
-      - name: Install Bloaty (Pigweed pw_bloat)
-        if: always()
-        run: |
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_bloaty.sh
-          echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
-          export PATH="$GITHUB_WORKSPACE/bin:$PATH"
       - name: Profile Memory Usage
         if: always()
         run: |
           mkdir -p arduino-logs
-          tox -e arduino-profile -- arduino-logs/bazel/arduino-avr-mega --output arduino-logs/symbol_profile.md
-          tox -e arduino-profile -- arduino-logs/bazel/arduino-avr-mega/BridgeControl --output arduino-logs/bazel_mega2560_bridge_profile.md
+          chmod 0755 "$GITHUB_WORKSPACE/arduino-logs/bazel/bin/bloaty"
+          export PATH="$GITHUB_WORKSPACE/arduino-logs/bazel/bin:$PATH"
+          python tools/profiling/arduino_symbol_profiler.py arduino-logs/bazel/arduino-avr-mega --output arduino-logs/symbol_profile.md
+          python tools/profiling/arduino_symbol_profiler.py arduino-logs/bazel/arduino-avr-mega/BridgeControl --output arduino-logs/bazel_mega2560_bridge_profile.md
           if ! grep -q "Pigweed Size Report (pw_bloat)" arduino-logs/bazel_mega2560_bridge_profile.md; then
             echo "::error::Expected pw_bloat size report for Bazel firmware ELF"
             exit 1
@@ -484,35 +507,33 @@ jobs:
   # ═══════════════════════════════════════════════════════════════════════════
 
 
-  # Validate the upstream ARMv6-M compiler independently of Bridge firmware.
-  # This deliberately does not build or link any SAMD hardware backend.
+  # Validate the upstream ARMv6-M toolchain, official Arduino core and the
+  # consolidated SAMD21 HAL provider. Production firmware remains disabled.
   samd21-toolchain:
     name: SAMD21 Pigweed Portable API Compile
     runs-on: ubuntu-26.04
-    needs: [tox-checks]
+    needs: [checks]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: bazel-contrib/setup-bazel@0.19.2
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          bazelisk-version: 1.31.0
-      - name: Restore canonical Bzlmod lockfile cache
-        id: bzlmod-lockfile-cache
-        uses: actions/cache@v6
+          requirements: "false"
+      - uses: ./.github/actions/setup-bazel
         with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
-      - name: Resolve and verify the pinned Bzlmod graph
-        run: |
-          bazel mod deps --lockfile_mode=error
+          verify-lockfile: "true"
       - name: Compile upstream Pigweed portable APIs for ARMv6-M
         run: |
           set -euo pipefail
-          bazel build --config=samd21 //tools/bazel:samd21_pigweed_portable_probe
+          bazel build --config=samd21 \
+            //tools/bazel:samd21_pigweed_portable_probe \
+            //tools/bazel:samd21_boot_probe_elf \
+            //tools/bazel:samd21_arduino_core_compile \
+            //mcubridge-library-arduino:samd21_hal_backend_compile
           bazel cquery --config=samd21 \
-            'deps(//tools/bazel:samd21_pigweed_portable_probe)' \
+            'deps(//tools/bazel:samd21_pigweed_portable_probe) union deps(//tools/bazel:samd21_arduino_core_compile) union deps(//mcubridge-library-arduino:samd21_hal_backend_compile)' \
             --output=label > "$RUNNER_TEMP/samd21-dependency-graph.txt"
           if grep -q 'avr_pigweed_port' "$RUNNER_TEMP/samd21-dependency-graph.txt"; then
             echo "::error::SAMD21 portable graph must not depend on avr_pigweed_port"
@@ -523,44 +544,29 @@ jobs:
   unified-tests:
     name: Unified Host Tests & Coverage
     runs-on: ubuntu-26.04
-    needs: [tox-checks]
+    needs: [checks]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - uses: bazel-contrib/setup-bazel@0.19.2
+          requirements: "false"
+      - uses: ./.github/actions/setup-bazel
         with:
-          bazelisk-version: 1.31.0
-      - name: Restore canonical Bzlmod lockfile cache
-        id: bzlmod-lockfile-cache
-        uses: actions/cache@v6
-        with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
-      - name: Resolve and verify the pinned Bzlmod graph
-        run: |
-          bazel mod deps --lockfile_mode=error
+          verify-lockfile: "true"
       - uses: ./.github/actions/setup-ccache
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          name: runtime-dependencies
-          path: requirements
-      - uses: ./.github/actions/setup-python-tox
+          protocol: "false"
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: coverage
       - name: Install Build Tools
         run: |
-          bash tools/ci/apt_update_with_fallback.sh g++ make
+          bash tools/ci/install_ci_apt_group.sh avr-port-build
       - name: Enforce upstream Pigweed RPC and transfer
         run: bash tools/ci/check_avr_pigweed_upstream_only.sh
       - name: Build AVR port cooperative transfer target with Bazel
@@ -575,7 +581,18 @@ jobs:
             //mcubridge:mcubridge_protocol_codegen_tests \
             //mcubridge:mcubridge_unit_tests
       - name: Run All Tests with Coverage
-        run: tox -e coverage
+        env:
+          CONSOLIDATE_EMULATION_SUMMARY: "1"
+          MCUBRIDGE_PROTOCOL_GENERATED: "1"
+          PYTHON_COVERAGE_MIN: "95"
+          PYTHON_COVERAGE_MIN_BRANCH: "95"
+          ARDUINO_COVERAGE_MIN_LINE: "95"
+          ARDUINO_COVERAGE_MIN_BRANCH: "95"
+          ARDUINO_COVERAGE_MIN_FUNCTION: "95"
+        run: |
+          bazel run //:sync_generated_protocol
+          python tools/ci/coverage_python.py
+          python tools/ci/coverage_arduino.py
       - name: Upload Python Coverage
         if: always()
         uses: actions/upload-artifact@v7
@@ -595,73 +612,43 @@ jobs:
   arduino-emulation-build:
     name: Build shared Arduino host emulation binaries
     runs-on: ubuntu-26.04
-    needs: [tox-checks]
+    needs: [checks]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
+          requirements: "false"
       - uses: ./.github/actions/setup-ccache
-      - uses: bazel-contrib/setup-bazel@0.19.2
+      - uses: ./.github/actions/setup-bazel
         with:
-          bazelisk-version: 1.31.0
-      - name: Restore canonical Bzlmod lockfile cache
-        id: bzlmod-lockfile-cache
-        uses: actions/cache@v6
+          verify-lockfile: "true"
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
-      - name: Resolve and verify the pinned Bzlmod graph
-        run: |
-          bazel mod deps --lockfile_mode=error
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
-      - uses: ./.github/actions/setup-python-tox
+          protocol: "false"
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: emulation-build
-      - uses: ./.github/actions/setup-arduino-cache
-        with:
-          cache-scope: avr
-      - name: Install Arduino CLI and AVR core
+      - name: Compile both host emulators and SimAVR runner once
         run: |
-          mkdir -p "$GITHUB_WORKSPACE/bin"
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
-          echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
-          export PATH="$GITHUB_WORKSPACE/bin:$PATH"
-          arduino-cli core update-index || {
-            mkdir -p "$HOME/.arduino15"
-            curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"
-          }
-          arduino-cli core install arduino:avr
-      - name: Verify canonical protocol artifact is current
-        run: |
-          tox -e protocol
-          git diff --exit-code
-      - name: Compile both host emulators once
-        run: |
+          set -euo pipefail
           bazel build --config=arduino_host \
             //mcubridge-library-arduino:bridge_emulator \
             //mcubridge-library-arduino:bridge_control_emulator
+          bazel build @avr_pigweed_port//tools/pw_emu_avr:simavr_pty_runner
+          simavr_runner="$(bazel cquery --output=files @avr_pigweed_port//tools/pw_emu_avr:simavr_pty_runner | head -n 1)"
           mkdir -p build/emulation-artifacts
           install -m 0755 bazel-bin/mcubridge-library-arduino/bridge_emulator build/emulation-artifacts/bridge_emulator
           install -m 0755 bazel-bin/mcubridge-library-arduino/bridge_control_emulator build/emulation-artifacts/bridge_control_emulator
+          install -m 0755 "$simavr_runner" build/emulation-artifacts/simavr_pty_runner
       - name: Generate the AVR board metadata required by the emulation runner
         run: |
-          mkdir -p build/emulation-artifacts
-          .tox/protocol/bin/python tools/arduino_core_metadata.py \
-            --fqbn arduino:avr:mega \
-            --json-output build/emulation-artifacts/arduino_core_metadata.json
+          set -euo pipefail
+          bazel build //tools/arduino_stub:avr_mega_emulation_metadata_json
+          install -D -m 0644 bazel-bin/tools/arduino_stub/arduino_core_metadata.json build/emulation-artifacts/arduino_core_metadata.json
           test -s build/emulation-artifacts/arduino_core_metadata.json
       - name: Upload shared emulator binaries and board metadata
         uses: actions/upload-artifact@v7
@@ -674,7 +661,7 @@ jobs:
   arduino-emulation:
     name: Arduino Emulation (${{ matrix.name }})
     runs-on: ubuntu-26.04
-    needs: [tox-checks, gateway-cpp, arduino-emulation-build]
+    needs: [checks, gateway-cpp, arduino-emulation-build]
     env:
       MCUBRIDGE_GATEWAY_BINARY: ${{ github.workspace }}/build/mcubridge-gateway/mcubridge-gateway-cpp
     strategy:
@@ -708,24 +695,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
-        with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
-      - uses: ./.github/actions/setup-python-tox
+      - uses: ./.github/actions/restore-ci-artifacts
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: emulation
       - name: Install Emulation Tools
-        run: bash tools/ci/apt_update_with_fallback.sh socat
+        run: bash tools/ci/install_ci_apt_group.sh emulation
       - name: Download shared emulator binaries and board metadata
         uses: actions/download-artifact@v8
         with:
@@ -741,14 +717,17 @@ jobs:
       - name: Make Gateway binary executable
         run: chmod +x build/mcubridge-gateway/mcubridge-gateway-cpp
       - name: Run Emulation
+        env:
+          MCUBRIDGE_LOG_STREAM: "1"
+          MCUBRIDGE_NON_INTERACTIVE: "1"
         run: |
-          tox -e e2e -- --firmware "${{ matrix.firmware }}" \
+          python tools/emulation/emulation_runner.py --firmware "${{ matrix.firmware }}" \
             ${{ matrix.scripts }}
 
   protocol-fuzzing:
     name: Protocol Stress Test (Fuzzing)
     runs-on: ubuntu-26.04
-    needs: [tox-checks, arduino-emulation-build]
+    needs: [checks, arduino-emulation-build]
     timeout-minutes: 10
     env:
       MCUBRIDGE_EMULATOR_BINARY: ${{ github.workspace }}/build/emulation/bridge_control_emulator
@@ -756,24 +735,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
-        with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
-      - uses: ./.github/actions/setup-python-tox
+      - uses: ./.github/actions/restore-ci-artifacts
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: fuzz
       - name: Install Emulation Tools
-        run: bash tools/ci/apt_update_with_fallback.sh socat
+        run: bash tools/ci/install_ci_apt_group.sh emulation
       - name: Download shared emulator binaries
         uses: actions/download-artifact@v8
         with:
@@ -782,45 +750,25 @@ jobs:
       - name: Make downloaded emulator executable
         run: chmod +x build/emulation/bridge_control_emulator
       - name: Run Fuzzing Campaign
-        run: tox -e fuzz
+        run: python tools/emulation/protocol_fuzzer.py --emulator --count 500
 
   simavr-emulation:
     name: simavr AVR Emulation (Bazel ATmega2560 Firmware)
     runs-on: ubuntu-26.04
-    needs: [tox-checks, gateway-cpp, bazel-avr-firmware]
+    needs: [checks, gateway-cpp, bazel-avr-firmware, arduino-emulation-build]
     timeout-minutes: 15
     env:
       SIMAVR_METRICS_DIR: simavr-logs
       CONSOLIDATE_EMULATION_SUMMARY: "1"
       MCUBRIDGE_GATEWAY_BINARY: ${{ github.workspace }}/build/mcubridge-gateway/mcubridge-gateway-cpp
       SIMAVR_FIRMWARE: ${{ github.workspace }}/arduino-logs/bazel/arduino-avr-mega/BridgeControl/firmware.elf
+      PW_EMU_AVR_RUNNER: ${{ github.workspace }}/build/emulation-artifacts/simavr_pty_runner
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
-        with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - uses: bazel-contrib/setup-bazel@0.19.2
-        with:
-          bazelisk-version: 1.31.0
-      - name: Restore canonical Bzlmod lockfile cache
-        id: bzlmod-lockfile-cache
-        uses: actions/cache@v6
-        with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
-      - uses: ./.github/actions/setup-ccache
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
-      - uses: ./.github/actions/setup-python-tox
+      - uses: ./.github/actions/restore-ci-artifacts
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: simavr
@@ -829,17 +777,24 @@ jobs:
         with:
           name: bazel-avr-firmware-reports
           path: arduino-logs/bazel
+      - name: Download shared emulator binaries
+        uses: actions/download-artifact@v8
+        with:
+          name: arduino-emulation-binaries
+          path: build/emulation-artifacts
       - name: Download standalone Gateway binary
         uses: actions/download-artifact@v7
         with:
           name: gateway-binary
           path: build/mcubridge-gateway
-      - name: Make Gateway binary executable
-        run: chmod +x build/mcubridge-gateway/mcubridge-gateway-cpp
+      - name: Make binaries executable
+        run: |
+          chmod +x build/mcubridge-gateway/mcubridge-gateway-cpp
+          chmod +x build/emulation-artifacts/simavr_pty_runner
       - name: Run simavr E2E Test Suite
         run: |
           mkdir -p simavr-logs
-          tox -e simavr
+          MCUBRIDGE_PROTOCOL_GENERATED=1 python tools/emulation/simavr_runner.py --board atmega2560 --frequency 16000000 --led-builtin-pin 13 --firmware "${SIMAVR_FIRMWARE:-build/simavr/arduino-avr-mega/firmware.elf}"
       - name: Upload simavr Logs
         if: always()
         uses: actions/upload-artifact@v7
@@ -865,7 +820,7 @@ jobs:
     if: false
     name: "Renode SAMD21 Emulation (paused: upstream backend unavailable)"
     runs-on: ubuntu-26.04
-    needs: [tox-checks, gateway-cpp, arduino-emulation-build]
+    needs: [checks, gateway-cpp, arduino-emulation-build]
     timeout-minutes: 15
     env:
       RENODE_METRICS_DIR: renode-logs
@@ -875,37 +830,25 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: ./.github/actions/setup-arduino-cache
+      - uses: ./.github/actions/setup-bazel
         with:
-          cache-scope: samd
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
-        with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
-      - uses: ./.github/actions/setup-python-tox
+          verify-lockfile: "true"
+      - uses: ./.github/actions/restore-ci-artifacts
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: renode
-      - name: Setup Arduino CLI & Tools
+      - name: Install ARM host toolchain
+        run: bash tools/ci/install_ci_apt_group.sh arm-toolchain
+      - name: Provision hermetic Renode via Bazel
         run: |
-          bash tools/ci/apt_update_with_fallback.sh gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
-          echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
-      - name: Install Arduino SAMD Core & Libraries
-        run: |
-          arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
-
-          arduino-cli lib install WiFiNINA
-      - name: Install Renode
-        uses: ./.github/actions/setup-renode
+          set -euo pipefail
+          bazel build @renode_linux_amd64//:renode_bundle
+          renode_rel="$(bazel cquery --output=files @renode_linux_amd64//:renode_bundle | grep '/renode$' | head -n 1)"
+          renode_bin="$(bazel info output_base)/${renode_rel}"
+          [ -x "$renode_bin" ] || renode_bin="$(bazel info execution_root)/${renode_rel}"
+          test -x "$renode_bin"
+          echo "$(dirname "$renode_bin")" >> "$GITHUB_PATH"
       - name: Download standalone Gateway binary
         uses: actions/download-artifact@v7
         with:
@@ -916,7 +859,7 @@ jobs:
       - name: Run Renode E2E Test Suite
         run: |
           mkdir -p renode-logs
-          tox -e renode
+          MCUBRIDGE_PROTOCOL_GENERATED=1 python tools/emulation/renode_runner.py --sketch mcubridge-library-arduino/examples/BridgeControl/BridgeControl.ino
       - name: Upload Renode Logs
         if: always()
         uses: actions/upload-artifact@v7
@@ -937,7 +880,7 @@ jobs:
   qemu-esp32-emulation:
     name: QEMU Xtensa Emulation (Bazel Bridge Firmware)
     runs-on: ubuntu-26.04
-    needs: [tox-checks, gateway-cpp, bazel-esp32s3-toolchain, arduino-emulation-build]
+    needs: [checks, gateway-cpp, bazel-esp32s3-toolchain, arduino-emulation-build]
     timeout-minutes: 15
     env:
       QEMU_METRICS_DIR: qemu-logs
@@ -948,46 +891,26 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
+      - uses: ./.github/actions/setup-bazel
         with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
-      - uses: ./.github/actions/setup-python-tox
+          verify-lockfile: "true"
+      - uses: ./.github/actions/restore-ci-artifacts
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: qemu-esp32
       - name: Install QEMU runtime dependencies
-        run: bash tools/ci/apt_update_with_fallback.sh libgcrypt20 libpixman-1-0 libsdl2-2.0-0 libslirp0
-      - name: Cache Espressif QEMU
-        id: cache-qemu-esp32
-        uses: actions/cache@v6
-        with:
-          path: /opt/qemu-esp32
-          key: qemu-xtensa-softmmu-9.2.2-20261109-x86_64
-      - name: Install Espressif QEMU
-        if: steps.cache-qemu-esp32.outputs.cache-hit != 'true'
+        run: bash tools/ci/install_ci_apt_group.sh qemu-runtime
+      - name: Provision hermetic Espressif QEMU via Bazel
         run: |
-          QEMU_URL="https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20261109/qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz"
-          if curl -fsSL -o /tmp/qemu-esp32.tar.xz "$QEMU_URL"; then
-            sudo mkdir -p /opt/qemu-esp32
-            sudo tar -xf /tmp/qemu-esp32.tar.xz -C /opt/qemu-esp32 --strip-components=1
-            rm -f /tmp/qemu-esp32.tar.xz
-          else
-            echo "::warning::Failed to download Espressif QEMU. Fallback to skip mode."
-          fi
-      - name: Add QEMU to PATH
-        run: |
-          if [ -d "/opt/qemu-esp32/bin" ]; then
-            echo "/opt/qemu-esp32/bin" >> "$GITHUB_PATH"
-          fi
+          set -euo pipefail
+          bazel build @espressif_qemu_linux_amd64//:qemu_bundle
+          qemu_rel="$(bazel cquery --output=files @espressif_qemu_linux_amd64//:qemu_bundle | grep '/qemu-system-xtensa$' | head -n 1)"
+          qemu_bin="$(bazel info output_base)/${qemu_rel}"
+          [ -x "$qemu_bin" ] || qemu_bin="$(bazel info execution_root)/${qemu_rel}"
+          test -x "$qemu_bin"
+          "$qemu_bin" -machine help | grep -qi esp32s3
+          echo "$(dirname "$qemu_bin")" >> "$GITHUB_PATH"
       - name: Download QEMU UART0 Bridge firmware
         uses: actions/download-artifact@v8
         with:
@@ -1003,7 +926,7 @@ jobs:
       - name: Run QEMU ESP32-S3 E2E Test Suite
         run: |
           mkdir -p qemu-logs
-          tox -e qemu-esp32
+          MCUBRIDGE_PROTOCOL_GENERATED=1 python tools/emulation/qemu_runner.py --firmware "${QEMU_FIRMWARE:-build/esp32s3/qemu_firmware_flash.bin}"
       - name: Record QEMU runtime and firmware diagnostics
         if: always()
         run: |
@@ -1050,7 +973,7 @@ jobs:
     if: ${{ false }}
     name: "Master Fleet Mesh Emulation (paused: SAMD21 upstream support unavailable)"
     runs-on: ubuntu-26.04
-    needs: [tox-checks, gateway-cpp]
+    needs: [checks, gateway-cpp]
     timeout-minutes: 25
     env:
       CONSOLIDATE_EMULATION_SUMMARY: "1"
@@ -1059,65 +982,36 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: bazel-contrib/setup-bazel@0.19.2
-        with:
-          bazelisk-version: 1.31.0
-      - name: Restore canonical Bzlmod lockfile cache
-        id: bzlmod-lockfile-cache
-        uses: actions/cache@v6
-        with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
+      - uses: ./.github/actions/setup-bazel
       - uses: ./.github/actions/setup-ccache
-      - uses: ./.github/actions/setup-arduino-cache
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          cache-scope: all
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
-      - uses: ./.github/actions/setup-python-tox
+          protocol: "false"
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "true"
           cache-suffix: fleet-mesh
-      - name: Setup System Packages & Tools
+      - name: Install emulation system packages
+        run: bash tools/ci/install_ci_apt_group.sh fleet-mesh
+      - name: Provision hermetic Renode via Bazel
         run: |
-          bash tools/ci/apt_update_with_fallback.sh libgcrypt20 libpixman-1-0 libsdl2-2.0-0 libslirp0 gcc-avr avr-libc
-          BINDIR="$GITHUB_WORKSPACE/bin" bash tools/ci/install_arduino_cli.sh
-          echo "$GITHUB_WORKSPACE/bin" >> $GITHUB_PATH
-      - name: Install Arduino Cores & Libraries
+          set -euo pipefail
+          bazel build @renode_linux_amd64//:renode_bundle
+          renode_rel="$(bazel cquery --output=files @renode_linux_amd64//:renode_bundle | grep '/renode$' | head -n 1)"
+          renode_bin="$(bazel info output_base)/${renode_rel}"
+          [ -x "$renode_bin" ] || renode_bin="$(bazel info execution_root)/${renode_rel}"
+          test -x "$renode_bin"
+          echo "$(dirname "$renode_bin")" >> "$GITHUB_PATH"
+      - name: Provision hermetic Espressif QEMU via Bazel
         run: |
-          arduino-cli core update-index || { mkdir -p "$HOME/.arduino15" && curl -fsSL "https://downloads.arduino.cc/packages/package_index.tar.bz2" | tar -xjf - -C "$HOME/.arduino15"; }
-          arduino-cli core install arduino:avr
-
-          bash tools/ci/install_espressif_core.sh
-          arduino-cli lib install WiFiNINA
-          python -m pip install pyserial esptool
-      - name: Install Renode
-        uses: ./.github/actions/setup-renode
-      - name: Cache Espressif QEMU
-        id: cache-qemu-esp32
-        uses: actions/cache@v6
-        with:
-          path: /opt/qemu-esp32
-          key: qemu-xtensa-softmmu-9.2.2-20261109-x86_64
-      - name: Install Espressif QEMU
-        if: steps.cache-qemu-esp32.outputs.cache-hit != 'true'
-        run: |
-          QEMU_URL="https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20261109/qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz"
-          if curl -fsSL -o /tmp/qemu-esp32.tar.xz "$QEMU_URL"; then
-            sudo mkdir -p /opt/qemu-esp32
-            sudo tar -xf /tmp/qemu-esp32.tar.xz -C /opt/qemu-esp32 --strip-components=1
-            rm -f /tmp/qemu-esp32.tar.xz
-          else
-            echo "::warning::Failed to download Espressif QEMU."
-          fi
-      - name: Add QEMU to PATH
-        run: |
-          if [ -d "/opt/qemu-esp32/bin" ]; then
-            echo "/opt/qemu-esp32/bin" >> "$GITHUB_PATH"
-          fi
+          set -euo pipefail
+          bazel build @espressif_qemu_linux_amd64//:qemu_bundle
+          qemu_rel="$(bazel cquery --output=files @espressif_qemu_linux_amd64//:qemu_bundle | grep '/qemu-system-xtensa$' | head -n 1)"
+          qemu_bin="$(bazel info output_base)/${qemu_rel}"
+          [ -x "$qemu_bin" ] || qemu_bin="$(bazel info execution_root)/${qemu_rel}"
+          test -x "$qemu_bin"
+          "$qemu_bin" -machine help | grep -qi esp32s3
+          echo "$(dirname "$qemu_bin")" >> "$GITHUB_PATH"
       - name: Download standalone Gateway binary
         uses: actions/download-artifact@v7
         with:
@@ -1127,7 +1021,7 @@ jobs:
         run: chmod +x build/mcubridge-gateway/mcubridge-gateway-cpp
       - name: Run Fleet Mesh Hardware E2E Suite
         run: |
-          tox -e fleet-mesh-hardware
+          MCUBRIDGE_PROTOCOL_GENERATED=1 python tools/emulation/test_fleet_mesh_hardware_e2e.py
 
   gateway-cpp:
     name: Standalone Pigweed Linux Gateway
@@ -1138,38 +1032,22 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - uses: bazel-contrib/setup-bazel@0.19.2
+          requirements: "false"
+      - uses: ./.github/actions/setup-ccache
+      - uses: ./.github/actions/setup-bazel
         with:
-          bazelisk-version: 1.31.0
-      - name: Restore canonical Bzlmod lockfile cache
-        id: bzlmod-lockfile-cache
-        uses: actions/cache@v6
+          verify-lockfile: "true"
+      - uses: ./.github/actions/restore-ci-artifacts
         with:
-          path: MODULE.bazel.lock
-          key: bzlmod-lockfile-${{ runner.os }}-${{ hashFiles('MODULE.bazel', '**/MODULE.bazel', '.bazelversion', 'third_party/avr_pigweed_port/patches/**', 'third_party/avr_pigweed_port/tools/bazel/patches/**') }}
-      - name: Resolve and verify the pinned Bzlmod graph
-        run: |
-          bazel mod deps --lockfile_mode=error
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
-      - uses: ./.github/actions/setup-python-tox
+          protocol: "false"
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: gateway
       - name: Install Gateway build dependencies
-        run: bash tools/ci/apt_update_with_fallback.sh build-essential
-      - name: Generate daemon protocol bindings for Gateway tests
-        run: tox -e protocol
+        run: bash tools/ci/install_ci_apt_group.sh gateway-build
       - name: Run Gateway Pigweed native unit tests
         run: bazel test --test_output=errors //mcubridge-gateway-cpp:gateway_core_test
       - name: Record Gateway Pigweed unit-test coverage
@@ -1179,6 +1057,7 @@ jobs:
           # beside Bazel's .gcno objects, which the Gateway gcovr step scans.
           bazel build \
             --strategy=CppCompile=local \
+            --disk_cache= \
             --collect_code_coverage \
             --instrument_test_targets \
             --instrumentation_filter='^//mcubridge-gateway-cpp[/:]' \
@@ -1195,12 +1074,13 @@ jobs:
             exit 1
           fi
           echo "Gateway Pigweed unit-test coverage data: $GCDA_FILE"
-      - name: Build Gateway binary, dist tar, and OCI image with Bazel
+      - name: Build Gateway binary, dist tar, and musl OCI image with Bazel
         run: |
+          bazel build -c opt --config=linux_musl \
+            //mcubridge-gateway-cpp:mcubridge-gateway-image
           bazel build \
             //mcubridge-gateway-cpp:mcubridge-gateway-cpp \
-            //mcubridge-gateway-cpp:gateway_dist_tar \
-            //mcubridge-gateway-cpp:mcubridge-gateway-image
+            //mcubridge-gateway-cpp:gateway_dist_tar
           mkdir -p build/mcubridge-gateway
           install -m 0755 \
             bazel-bin/mcubridge-gateway-cpp/mcubridge-gateway-cpp \
@@ -1226,6 +1106,7 @@ jobs:
           # Root gcovr at Bazel's execroot so generated source paths outside the checkout resolve.
           bazel build \
             --strategy=CppCompile=local \
+            --disk_cache= \
             --collect_code_coverage \
             --instrument_test_targets \
             --instrumentation_filter='^//mcubridge-gateway-cpp[/:]' \
@@ -1234,10 +1115,9 @@ jobs:
           chmod -R u+w "$(bazel info bazel-bin)/mcubridge-gateway-cpp/_objs" || true
           export PYTHONPATH=.:mcubridge
           export MCUBRIDGE_GATEWAY_BINARY="$PWD/bazel-bin/mcubridge-gateway-cpp/mcubridge-gateway-cpp"
-          .tox/protocol/bin/pytest mcubridge-gateway-cpp/integration_tests -vv --timeout=30 --timeout-method=thread
+          pytest mcubridge-gateway-cpp/integration_tests -vv --timeout=30 --timeout-method=thread
       - name: Generate Gateway Coverage Report
         run: |
-          python -m pip install "gcovr==8.9"
           mkdir -p coverage/gateway
           EXECUTION_ROOT="$(bazel info execution_root)"
           BAZEL_BIN="$(bazel info bazel-bin)"
@@ -1261,13 +1141,11 @@ jobs:
           name: coverage-gateway
           path: coverage/gateway
           if-no-files-found: ignore
-      - name: Build and verify Gateway OCI image
-        env:
-          DOCKER_BUILDKIT: "1"
+      - name: Load and verify Gateway static musl OCI image
         run: |
-          docker build -f mcubridge-gateway-cpp/Dockerfile -t mcubridge-gateway-cpp:ci .
-          docker run --rm mcubridge-gateway-cpp:ci --help
-          test "$(docker run --rm --entrypoint id mcubridge-gateway-cpp:ci -u)" = "10001"
+          bazel run -c opt --config=linux_musl //mcubridge-gateway-cpp:mcubridge-gateway-load
+          docker run --rm mcubridge-gateway:latest --help
+          test "$(docker run --rm --entrypoint id mcubridge-gateway:latest -u)" = "10001"
 
   # ═══════════════════════════════════════════════════════════════════════════
   # STAGE 3: Consolidation - ~2min
@@ -1294,19 +1172,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Download canonical generated protocol sources
-        uses: actions/download-artifact@v8
-        with:
-          name: protocol-generated-sources
-          path: build/protocol-generated
-      - name: Restore canonical generated protocol sources
-        run: tar -xzf build/protocol-generated/protocol-generated.tar.gz -C "$GITHUB_WORKSPACE"
-      - name: Download runtime dependency lockfile
-        uses: actions/download-artifact@v8
-        with:
-          name: runtime-dependencies
-          path: requirements
-      - uses: ./.github/actions/setup-python-tox
+      - uses: ./.github/actions/restore-ci-artifacts
+      - uses: ./.github/actions/setup-python-env
         with:
           install-buf: "false"
           cache-suffix: summary
@@ -1396,8 +1263,6 @@ jobs:
 
       - name: Generate Coverage Summary
         run: |
-          python -m pip install --upgrade pip setuptools
-          python -m pip install -r requirements/runtime.txt coverage
           echo "## 📊 Test & Coverage Summary" >> "$GITHUB_STEP_SUMMARY"
           if [ -f coverage/python/.coverage ]; then
             echo "### 🐍 Python Coverage (coverage.py native)" >> "$GITHUB_STEP_SUMMARY"

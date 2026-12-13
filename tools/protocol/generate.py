@@ -11,12 +11,9 @@ Copyright (C) 2025-2026 Ignacio Santolin and contributors
 from __future__ import annotations
 
 import functools
-import hashlib
 import importlib
 import importlib.util
 import re
-import shutil
-import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -49,101 +46,6 @@ if MISSING_DEPS:
     for dep in MISSING_DEPS:
         sys.stderr.write(f"  - {dep} (Python)\n")
     sys.exit(1)
-
-
-def _resolve_cquery_output(rel_path: Path, repo_root: Path, exec_root: Path | None) -> tuple[Path, Path | None]:
-    candidate = repo_root / rel_path
-    if candidate.is_file():
-        return candidate, exec_root
-    if exec_root is None:
-        exec_root_result = subprocess.run(
-            ["bazel", "info", "execution_root"],
-            check=True,
-            capture_output=True,
-            text=True,
-            cwd=repo_root,
-        )
-        exec_root = Path(exec_root_result.stdout.strip())
-    return exec_root / rel_path, exec_root
-
-
-def run_bazel_protocol_generate(repo_root: Path, proto_dir: Path) -> None:
-    """Generate every protocol binding through the canonical Bazel/Pigweed graph."""
-    labels = (
-        "//tools/protocol:protocol_nanopb_sources",
-        "//tools/protocol:protocol_py_proto",
-    )
-    subprocess.run(["bazel", "build", "--remote_download_outputs=all", *labels], check=True, cwd=repo_root)
-    cquery = subprocess.run(
-        ["bazel", "cquery", "--output=files", f"set({' '.join(labels)})"],
-        check=True,
-        capture_output=True,
-        text=True,
-        cwd=repo_root,
-    )
-
-    generated_names = {
-        "config_schema.pb.h",
-        "config_schema.pb.c",
-        "mcu_wire.pb.h",
-        "mcu_wire.pb.c",
-        "mcu_wire.rpc.pb.h",
-        "config_schema_pb2.py",
-        "config_schema_pb2.pyi",
-        "mcu_wire_pb2.py",
-        "mcu_wire_pb2.pyi",
-        "cloud_gateway_pb2.py",
-        "cloud_gateway_pb2.pyi",
-        "gateway_control_pb2.py",
-        "gateway_control_pb2.pyi",
-    }
-    discovered: dict[str, Path] = {}
-    exec_root: Path | None = None
-    for raw_line in cquery.stdout.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        rel_path = Path(line)
-        if rel_path.name not in generated_names:
-            continue
-        source, exec_root = _resolve_cquery_output(rel_path, repo_root, exec_root)
-        if source.is_file():
-            discovered.setdefault(rel_path.name, source)
-
-    for name, source in discovered.items():
-        if name.endswith((".pb.h", ".pb.c", ".rpc.pb.h")):
-            destination = proto_dir / name
-        else:
-            destination_dir = proto_dir / "gateway" if name.startswith("gateway_control_") else proto_dir
-            destination = destination_dir / name
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        if source.resolve() != destination.resolve():
-            shutil.copy2(source, destination)
-
-    required = (
-        "config_schema.pb.h",
-        "config_schema.pb.c",
-        "mcu_wire.pb.h",
-        "mcu_wire.pb.c",
-        "mcu_wire.rpc.pb.h",
-        "config_schema_pb2.py",
-        "config_schema_pb2.pyi",
-        "mcu_wire_pb2.py",
-        "mcu_wire_pb2.pyi",
-        "cloud_gateway_pb2.py",
-        "cloud_gateway_pb2.pyi",
-        "gateway/gateway_control_pb2.py",
-        "gateway/gateway_control_pb2.pyi",
-    )
-    missing = [proto_dir / name for name in required if not (proto_dir / name).is_file()]
-    if missing:
-        raise FileNotFoundError(
-            "Bazel protocol generation did not produce required artifacts: "
-            + ", ".join(str(path) for path in missing)
-            + f"\ncquery stdout:\n{cquery.stdout}"
-        )
-    init_file = proto_dir / "gateway" / "__init__.py"
-    init_file.write_text('"""Generated Gateway protobuf package."""\n', encoding="utf-8")
 
 
 @dataclass(frozen=True, slots=True)
@@ -533,9 +435,14 @@ def build_protocol_context(spec_or_pb: Any, version: str) -> dict[str, Any]:
     return consts_ctx | ops_ctx | cfg_ctx
 
 
-def load_spec_from_proto(proto_path: Path, pb_module: Any = None) -> dict[str, Any]:
+def load_spec_from_proto(
+    proto_path: Path,
+    pb_module: Any = None,
+    *,
+    python_module_dir: Path | None = None,
+) -> dict[str, Any]:
     if pb_module is None:
-        proto_dir = str(proto_path.parent)
+        proto_dir = str(python_module_dir or proto_path.parent)
         if proto_dir not in sys.path:
             sys.path.insert(0, proto_dir)
         for mod_name in (
@@ -598,141 +505,6 @@ class JinjaGenerator:
             out_path.write_text(rendered, encoding="utf-8")
         if executable:
             out_path.chmod(0o755)
-
-
-def _resolve_proto_path(spec_path: Path) -> Path:
-    resolved_spec = spec_path.resolve()
-    if resolved_spec.is_dir():
-        candidate = resolved_spec / "cloud_gateway.proto"
-        return candidate.resolve() if candidate.exists() else resolved_spec
-    if resolved_spec.name in ("mcubridge.proto", "mcubridge.toml"):
-        candidate = resolved_spec.parent / "cloud_gateway.proto"
-        if candidate.exists() or not resolved_spec.exists():
-            return candidate.resolve()
-    return resolved_spec
-
-
-def _template_target_specs(args: Any, repo_root: Path) -> list[tuple[str, str, Path | None, bool, bool]]:
-    cpp_dir = args.cpp.parent if args.cpp else None
-    luci_root = repo_root / "luci-app-mcubridge"
-    specs: list[tuple[str, str, Path | None, bool, bool]] = [
-        ("rpc_hw_config.h.j2", "common", cpp_dir / "rpc_hw_config.h" if cpp_dir else None, False, False),
-        ("protocol.py.j2", "python", args.py, False, True),
-        ("protocol_client.py.j2", "client", args.py_client, False, True),
-        ("mcubridge_uci.j2", "common", luci_root / "root/etc/config/mcubridge", False, False),
-        ("defaults_sh.j2", "common", repo_root / "mcubridge/scripts/defaults.sh", True, False),
-        (
-            "config_schema_json.j2",
-            "common",
-            luci_root / "htdocs/luci-static/resources/view/mcubridge/config_schema.json",
-            False,
-            False,
-        ),
-    ]
-    if args.cpp:
-        specs.append(("rpc_protocol.h.j2", "common", args.cpp, False, False))
-    return specs
-
-
-def expected_generation_outputs(args: Any, *, repo_root: Path = REPO_ROOT) -> list[Path]:
-    explicit_outputs = [path for path in (args.cpp, args.py, args.py_client) if path]
-    outputs = list(explicit_outputs)
-    if args.cpp:
-        for stem in ("config_schema", "mcu_wire"):
-            outputs.extend((args.cpp.parent / f"{stem}.pb.h", args.cpp.parent / f"{stem}.pb.c"))
-        outputs.append(repo_root / "mcubridge-library-arduino/src/protocol/mcu_wire.rpc.pb.h")
-
-    for output_dir in {path.parent for path in (args.py, args.py_client) if path}:
-        for stem in ("config_schema", "mcu_wire", "cloud_gateway"):
-            outputs.extend((output_dir / f"{stem}_pb2.py", output_dir / f"{stem}_pb2.pyi"))
-        outputs.extend(
-            (
-                output_dir / "gateway" / "gateway_control_pb2.py",
-                output_dir / "gateway" / "gateway_control_pb2.pyi",
-                output_dir / "gateway" / "__init__.py",
-            )
-        )
-
-    explicit_output_dirs = {path.parent for path in explicit_outputs}
-    luci_root = repo_root / "luci-app-mcubridge"
-    outputs.extend(
-        target
-        for _, _, target, _, _ in _template_target_specs(args, repo_root)
-        if target
-        and (
-            target.parent.exists()
-            or (luci_root.is_dir() and target.is_relative_to(luci_root))
-            or target in explicit_outputs
-            or target.parent in explicit_output_dirs
-        )
-    )
-    return list(dict.fromkeys(outputs))
-
-
-def _generation_input_paths(args: Any, proto_path: Path, repo_root: Path) -> list[Path]:
-    templates_dir = repo_root / "tools" / "protocol" / "templates"
-    template_paths = sorted(templates_dir.glob("*.j2"))
-    if not template_paths:
-        raise FileNotFoundError(f"No protocol templates found in {templates_dir}")
-
-    input_paths = [
-        proto_path.resolve(),
-        Path(__file__).resolve(),
-        *sorted(proto_path.parent.rglob("*.proto")),
-        *sorted(proto_path.parent.rglob("*.options")),
-        *sorted(proto_path.parent.rglob("*.pwpb_options")),
-        repo_root / "tools/protocol/BUILD.bazel",
-        repo_root / "MODULE.bazel",
-        *template_paths,
-    ]
-    input_paths.extend(
-        extra_input
-        for extra_input in (
-            repo_root / "MODULE.bazel.lock",
-            repo_root / ".bazelrc",
-            repo_root / ".bazelversion",
-            repo_root / "VERSION",
-            repo_root / "tools/protocol/protocol_codegen.bzl",
-        )
-        if extra_input.is_file()
-    )
-
-    unique_paths = list(dict.fromkeys(path.resolve() for path in input_paths))
-    missing = [path for path in unique_paths if not path.is_file()]
-    if missing:
-        raise FileNotFoundError(f"Protocol generation inputs are missing: {', '.join(str(p) for p in missing)}")
-    return unique_paths
-
-
-def check_incremental_build(args: Any, version: str, *, repo_root: Path = REPO_ROOT) -> tuple[bool, Path, str]:
-    lockfile = repo_root / "MODULE.bazel.lock"
-    if not lockfile.is_file():
-        subprocess.run(
-            ["bazel", "mod", "deps", "--lockfile_mode=update"],
-            check=True,
-            cwd=repo_root,
-        )
-    proto_path = _resolve_proto_path(args.spec)
-    input_paths = _generation_input_paths(args, proto_path, repo_root)
-    repo_resolved = repo_root.resolve()
-    h = hashlib.sha256()
-    for input_path in input_paths:
-        input_name = (
-            input_path.relative_to(repo_resolved).as_posix()
-            if input_path.is_relative_to(repo_resolved)
-            else input_path.as_posix()
-        )
-        h.update(input_name.encode("utf-8"))
-        h.update(input_path.stat().st_size.to_bytes(8, "big"))
-        with input_path.open("rb") as f:
-            h.update(hashlib.file_digest(f, "sha256").digest())
-    h.update(version.encode("utf-8"))
-    current_hash = h.hexdigest()
-
-    hash_file = proto_path.parent / ".mcubridge.proto.hash"
-    outputs_exist = all(output.is_file() for output in expected_generation_outputs(args, repo_root=repo_root))
-    up_to_date = outputs_exist and hash_file.is_file() and hash_file.read_text(encoding="utf-8").strip() == current_hash
-    return up_to_date, hash_file, current_hash
 
 
 def _sanitize_pb2(text: str) -> str:
@@ -800,31 +572,31 @@ def _dispatch_generated_file(
 
 def _dispatch_py_bindings(
     src_dir: Path,
-    py_targets: list[Path | None],
+    target_dir: Path,
     *,
     remove_src: bool = True,
 ) -> None:
+    """Place the generated Python bindings in the canonical mcubridge.protocol package."""
+    target_dir.mkdir(parents=True, exist_ok=True)
     for stem in ("config_schema", "mcu_wire", "cloud_gateway"):
-        _dispatch_generated_file(src_dir / f"{stem}_pb2.py", py_targets, _sanitize_pb2, remove_src=remove_src)
-        _dispatch_generated_file(src_dir / f"{stem}_pb2.pyi", py_targets, _sanitize_pb2, remove_src=remove_src)
+        for suffix in (".py", ".pyi"):
+            _dispatch_generated_file(
+                src_dir / f"{stem}_pb2{suffix}",
+                [target_dir],
+                _sanitize_pb2,
+                remove_src=remove_src,
+            )
 
-    gateway_src_dir = src_dir / "gateway"
-    gateway_targets: list[Path | None] = [target / "gateway" if target else None for target in py_targets]
-    for target in filter(None, gateway_targets):
-        target.mkdir(parents=True, exist_ok=True)
-        (target / "__init__.py").write_text('"""Pigweed Gateway protocol bindings."""\n', encoding="utf-8")
-    _dispatch_generated_file(
-        gateway_src_dir / "gateway_control_pb2.py",
-        gateway_targets,
-        _sanitize_gateway_pb2,
-        remove_src=remove_src,
-    )
-    _dispatch_generated_file(
-        gateway_src_dir / "gateway_control_pb2.pyi",
-        gateway_targets,
-        _sanitize_gateway_pb2,
-        remove_src=remove_src,
-    )
+    gateway_dir = target_dir / "gateway"
+    gateway_dir.mkdir(parents=True, exist_ok=True)
+    for suffix in (".py", ".pyi"):
+        _dispatch_generated_file(
+            src_dir / "gateway" / f"gateway_control_pb2{suffix}",
+            [gateway_dir],
+            _sanitize_gateway_pb2,
+            remove_src=remove_src,
+        )
+    (gateway_dir / "__init__.py").write_text('"""Generated Gateway protobuf package."""\n', encoding="utf-8")
 
 
 def _build_template_contexts(context: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -839,16 +611,16 @@ def _build_template_contexts(context: dict[str, Any]) -> dict[str, dict[str, Any
     }
 
 
-def render_bundle(bundle_dir: Path, pb2_dir: Path, version: str) -> None:
+def render_bundle(bundle_dir: Path, pb2_dir: Path, proto_file: Path, version: str) -> None:
     """Render templates and sanitized Python bindings into a Bazel output bundle."""
-    proto_spec = load_spec_from_proto(pb2_dir / "cloud_gateway.proto")
+    proto_spec = load_spec_from_proto(proto_file, python_module_dir=pb2_dir)
     context = build_protocol_context(proto_spec, version)
     template_contexts = _build_template_contexts(context)
     gen = JinjaGenerator()
 
     daemon_dir = bundle_dir / "daemon" / "mcubridge" / "protocol"
     client_dir = bundle_dir / "client" / "mcubridge_client"
-    _dispatch_py_bindings(pb2_dir, [daemon_dir, client_dir], remove_src=False)
+    _dispatch_py_bindings(pb2_dir, daemon_dir, remove_src=False)
 
     bundle_specs: list[tuple[str, str, Path, bool, bool]] = [
         ("rpc_protocol.h.j2", "common", bundle_dir / "cpp" / "rpc_protocol.h", False, False),
@@ -870,25 +642,14 @@ def render_bundle(bundle_dir: Path, pb2_dir: Path, version: str) -> None:
         )
 
 
-@dataclass(frozen=True, slots=True)
-class GenerationArgs:
-    spec: Path
-    cpp: Path | None
-    py: Path | None
-    py_client: Path | None
-
-
 cli = typer.Typer(help="Protocol binding generator for MCU Bridge v2.", add_completion=False)
 
 
 @cli.command()
 def main(
-    spec_file: Annotated[Path | None, typer.Option("--spec", help="Protocol specification file (.proto)")] = None,
-    cpp: Annotated[Path | None, typer.Option("--cpp", help="C++ header output")] = None,
-    py: Annotated[Path | None, typer.Option("--py", help="Python output")] = None,
-    py_client: Annotated[Path | None, typer.Option("--py-client", help="Python client output")] = None,
-    bundle_dir: Annotated[Path | None, typer.Option("--bundle-dir", help="Bazel bundle output directory")] = None,
-    pb2_dir: Annotated[Path | None, typer.Option("--pb2-dir", help="Directory with pre-built raw *_pb2 files")] = None,
+    spec_file: Annotated[Path, typer.Option("--spec", help="Protocol specification file (.proto)")],
+    bundle_dir: Annotated[Path, typer.Option("--bundle-dir", help="Bazel bundle output directory")],
+    pb2_dir: Annotated[Path, typer.Option("--pb2-dir", help="Directory with pre-built raw *_pb2 files")],
     version_file: Annotated[Path | None, typer.Option("--version-file", help="Path to VERSION file")] = None,
 ) -> None:
     resolved_version_file = version_file or VERSION_PATH
@@ -896,85 +657,7 @@ def main(
     if version == "0.0.0":
         sys.stderr.write(f"Warning: VERSION file not found at {resolved_version_file}, using fallback.\n")
 
-    if bundle_dir is not None:
-        if pb2_dir is None:
-            raise typer.BadParameter("--pb2-dir is required when --bundle-dir is set")
-        render_bundle(bundle_dir, pb2_dir, version)
-        return
-
-    if spec_file is None:
-        raise typer.BadParameter("--spec is required unless --bundle-dir is provided")
-
-    args = GenerationArgs(spec=spec_file, cpp=cpp, py=py, py_client=py_client)
-    install_sh = REPO_ROOT / "mcubridge-library-arduino" / "tools" / "install.sh"
-    if install_sh.is_file():
-        install_sh.chmod(0o755)
-    gen = JinjaGenerator()
-
-    proto_path = _resolve_proto_path(args.spec)
-    if not proto_path.is_file():
-        raise FileNotFoundError(f"Protocol specification not found: {proto_path}")
-
-    up_to_date, hash_file, current_hash = check_incremental_build(args, version)
-    if up_to_date:
-        sys.stderr.write("Protocol bindings up-to-date, skipping generation.\n")
-        return
-
-    sys.stderr.write(f"Generating protocol bindings from {proto_path} via Bazel...\n")
-    run_bazel_protocol_generate(REPO_ROOT, proto_path.parent)
-    proto_spec = load_spec_from_proto(proto_path)
-    context = build_protocol_context(proto_spec, version)
-    py_targets = [args.py.parent if args.py else None, args.py_client.parent if args.py_client else None]
-    cpp_targets = [args.cpp.parent if args.cpp else None]
-
-    for stem in ("config_schema", "mcu_wire"):
-        _dispatch_generated_file(
-            proto_path.parent / f"{stem}.pb.h",
-            cpp_targets,
-        )
-        _dispatch_generated_file(proto_path.parent / f"{stem}.pb.c", cpp_targets)
-
-    _dispatch_generated_file(proto_path.parent / "mcu_wire.rpc.pb.h", cpp_targets)
-    _dispatch_py_bindings(proto_path.parent, py_targets)
-
-    gateway_proto_dir = proto_path.parent / "gateway"
-    for orphan_nanopb in (
-        gateway_proto_dir / "gateway_control.nanopb.h",
-        gateway_proto_dir / "gateway_control.nanopb.c",
-        proto_path.parent / "cloud_gateway.nanopb.h",
-        proto_path.parent / "cloud_gateway.nanopb.c",
-    ):
-        orphan_nanopb.unlink(missing_ok=True)
-
-    template_contexts = _build_template_contexts(context)
-    explicit_outputs = (args.cpp, args.py, args.py_client)
-    luci_root = REPO_ROOT / "luci-app-mcubridge"
-    for template_name, context_name, target_path, executable, is_py in _template_target_specs(args, REPO_ROOT):
-        if target_path and (
-            target_path.parent.exists()
-            or (luci_root.is_dir() and target_path.is_relative_to(luci_root))
-            or target_path in explicit_outputs
-            or target_path.parent in {path.parent for path in explicit_outputs if path}
-        ):
-            gen.render_template(
-                template_name,
-                template_contexts[context_name],
-                target_path,
-                create_parent=True,
-                executable=executable,
-                format_python=is_py,
-            )
-            sys.stderr.write(f"Generated {target_path}\n")
-
-    missing_outputs = [output for output in expected_generation_outputs(args) if not output.is_file()]
-    if missing_outputs:
-        missing_str = ", ".join(map(str, missing_outputs))
-        raise RuntimeError(f"Protocol generation did not create expected artifacts: {missing_str}")
-
-    # Bazel may materialize or normalize the module lock while resolving
-    # toolchains. Fingerprint the final resolved graph, not the pre-build file.
-    _, hash_file, current_hash = check_incremental_build(args, version, repo_root=REPO_ROOT)
-    hash_file.write_text(current_hash, encoding="utf-8")
+    render_bundle(bundle_dir, pb2_dir, spec_file, version)
 
 
 if __name__ == "__main__":

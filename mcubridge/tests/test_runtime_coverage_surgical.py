@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 from google.protobuf.message import EncodeError as ProtobufSerializationError
 from mcubridge.protocol import cloud_gateway_pb2, mcu_wire_pb2
+from hypothesis import given, settings, strategies as st
 import pytest
 from mcubridge.config.settings import RuntimeConfig
 from mcubridge.protocol import protocol
@@ -444,3 +445,25 @@ async def test_publish_cloud_message_telemetry_failure_does_not_increment_metric
 
     assert await svc.publish_cloud_message(message) is False
     assert mock_bridge_state.metrics.cloud_messages_published == 0
+
+
+@settings(max_examples=10)
+@given(
+    prefix=st.from_regex(r"[a-z]{2,8}/[a-z]{2,8}", fullmatch=True),
+    payload=st.binary(min_size=1, max_size=32),
+)
+def test_publish_cloud_message_failure_preserves_zero_counter_property(prefix: str, payload: bytes) -> None:
+    cfg = _make_config()
+    cfg.topic_prefix = prefix
+    state = create_runtime_state(cfg)
+    svc = BridgeService(cfg, state, MagicMock())
+    svc.cloud_rpc_client = MagicMock()
+    svc.cloud_writer = MagicMock()
+    svc.send_cloud_telemetry = AsyncMock(return_value=False)
+    msg = cloud_gateway_pb2.CloudQueuedPublish(
+        topic_name=f"{state.cloud_topic_prefix}/evt/rpc.pb.SystemService/Metrics",
+        payload=payload,
+    )
+    assert asyncio.run(svc.publish_cloud_message(msg)) is False
+    assert state.metrics.cloud_messages_published == 0
+    state.cleanup()

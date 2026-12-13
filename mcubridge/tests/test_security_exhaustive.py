@@ -6,6 +6,8 @@ Copyright (C) 2025-2026 Ignacio Santolin and contributors
 from typing import Any
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 from pytest_mock import MockerFixture
 
 from mcubridge.protocol import protocol
@@ -60,14 +62,10 @@ def test_link_cipher_rejects_replay_and_truncated_frames() -> None:
         mcu.decrypt(protocol.HDLC_ADDRESS_RPC, b"\x00" * (protocol.AEAD_COUNTER_SIZE - 1))
 
 
-def test_link_key_derivation_rejects_empty_secret_and_invalid_nonce() -> None:
+def test_link_key_derivation_rejects_empty_secret() -> None:
     nonce = bytes(range(protocol.HANDSHAKE_NONCE_LENGTH))
     with pytest.raises(ValueError, match="shared secret is empty"):
         derive_link_keys(b"", nonce, bytes(range(16, 32)))
-    with pytest.raises(ValueError, match="nonce has an invalid length"):
-        derive_link_keys(b"secret", nonce[:-1], bytes(range(16, 32)))
-    with pytest.raises(ValueError, match="nonce has an invalid length"):
-        derive_link_keys(b"secret", nonce, bytes(range(16, 31)))
 
 
 def test_link_keys_bind_mcu_nonce() -> None:
@@ -80,23 +78,25 @@ def test_link_keys_bind_mcu_nonce() -> None:
     assert first[1] != replay[1]
 
 
-@pytest.mark.parametrize(
-    ("tx_key", "rx_key"),
-    [
-        (b"\x00" * (protocol.AEAD_KEY_SIZE - 1), b"\x00" * protocol.AEAD_KEY_SIZE),
-        (b"\x00" * protocol.AEAD_KEY_SIZE, b"\x00" * (protocol.AEAD_KEY_SIZE - 1)),
-    ],
+@given(
+    tx_key=st.binary(max_size=64),
+    rx_key=st.binary(max_size=64),
 )
 def test_link_cipher_rejects_invalid_key_lengths(tx_key: bytes, rx_key: bytes) -> None:
-    with pytest.raises(ValueError, match="keys have an invalid length"):
-        LinkCipher(tx_key, rx_key)
+    if len(tx_key) == protocol.AEAD_KEY_SIZE and len(rx_key) == protocol.AEAD_KEY_SIZE:
+        cipher = LinkCipher(tx_key, rx_key)
+        assert isinstance(cipher, LinkCipher)
+    else:
+        with pytest.raises(ValueError, match="keys have an invalid length"):
+            LinkCipher(tx_key, rx_key)
 
 
-def test_link_cipher_rejects_invalid_address() -> None:
+@given(address=st.one_of(st.integers(min_value=-1000, max_value=-1), st.integers(min_value=256, max_value=10000)))
+def test_link_cipher_rejects_invalid_address(address: int) -> None:
     key = b"\x00" * protocol.AEAD_KEY_SIZE
     cipher = LinkCipher(key, key)
     with pytest.raises(ValueError, match="address is out of range"):
-        cipher.encrypt(-1, b"request")
+        cipher.encrypt(address, b"request")
 
 
 @pytest.mark.parametrize(
@@ -116,3 +116,35 @@ def test_verify_crypto_integrity_failure_branches(mocker: MockerFixture, target:
     """Verify KAT branch failure paths in verify_crypto_integrity using mocker.patch. [SIL-2]"""
     mocker.patch(target, **kwargs)
     assert not verify_crypto_integrity()
+
+
+@given(
+    secret=st.binary(min_size=1, max_size=128),
+    host_nonce=st.binary(min_size=protocol.HANDSHAKE_NONCE_LENGTH, max_size=protocol.HANDSHAKE_NONCE_LENGTH),
+    mcu_nonce=st.binary(min_size=16, max_size=16),
+    payload=st.binary(max_size=512),
+    address=st.sampled_from([protocol.HDLC_ADDRESS_RPC, protocol.HDLC_ADDRESS_CONSOLE]),
+)
+def test_link_cipher_property_round_trip(
+    secret: bytes, host_nonce: bytes, mcu_nonce: bytes, payload: bytes, address: int
+) -> None:
+    """Every valid secret/nonce/payload tuple round-trips without changing bytes."""
+    tx_key, rx_key = derive_link_keys(secret, host_nonce, mcu_nonce)
+    sender = LinkCipher(tx_key, rx_key)
+    receiver = LinkCipher(rx_key, tx_key)
+    envelope = sender.encrypt(address, payload)
+    assert receiver.decrypt(address, envelope) == payload
+
+
+@given(
+    host_nonce=st.binary(max_size=protocol.HANDSHAKE_NONCE_LENGTH * 2),
+    mcu_nonce=st.binary(max_size=protocol.HANDSHAKE_NONCE_LENGTH * 2),
+)
+def test_link_key_derivation_rejects_invalid_nonce_lengths_property(host_nonce: bytes, mcu_nonce: bytes) -> None:
+    if len(host_nonce) == protocol.HANDSHAKE_NONCE_LENGTH and len(mcu_nonce) == protocol.HANDSHAKE_NONCE_LENGTH:
+        tx_key, rx_key = derive_link_keys(b"non-empty-secret", host_nonce, mcu_nonce)
+        assert len(tx_key) == protocol.AEAD_KEY_SIZE
+        assert len(rx_key) == protocol.AEAD_KEY_SIZE
+    else:
+        with pytest.raises(ValueError, match="nonce has an invalid length"):
+            derive_link_keys(b"non-empty-secret", host_nonce, mcu_nonce)

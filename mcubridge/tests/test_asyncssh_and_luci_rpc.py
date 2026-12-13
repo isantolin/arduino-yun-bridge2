@@ -6,18 +6,24 @@ import asyncio
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
+from unittest.mock import patch
+from hypothesis import given, settings, strategies as st
 import pytest
 from pytest_mock import MockerFixture
 from tools.audit import validate_luci
 from tools.emulation import hardware_harness, sync_to_vm
 
 
-def test_validate_luci_rpc_endpoint_success(mocker: MockerFixture) -> None:
+@settings(max_examples=15)
+@given(
+    host=st.from_regex(r"192\.168\.[0-9]{1,3}\.[0-9]{1,3}", fullmatch=True),
+    user=st.from_regex(r"[a-z]{3,8}", fullmatch=True),
+)
+def test_validate_luci_rpc_endpoint_success(host: str, user: str) -> None:
     mock_rpc = MagicMock()
     mock_rpc.is_logged_in.return_value = True
-
-    mocker.patch("openwrt_luci_rpc.OpenWrtRpc", return_value=mock_rpc)
-    code = validate_luci.validate_luci_rpc_endpoint("192.168.1.1", "root", "secret")
+    with patch("openwrt_luci_rpc.OpenWrtRpc", return_value=mock_rpc):
+        code = validate_luci.validate_luci_rpc_endpoint(host, user, "secret")
     assert code == 0
     mock_rpc.is_logged_in.assert_called_once()
 

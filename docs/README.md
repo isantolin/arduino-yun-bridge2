@@ -63,7 +63,7 @@ Este proyecto re-imagina la comunicación entre el microcontrolador (MCU) y el p
 ### Novedades (agosto 2026)
 
 - **Soporte Nativo Inalámbrico (WiFi TCP & Bluetooth SPP/BLE) (v2.8.5)**: Expansión del transporte a enlaces inalámbricos transparentes. Se implementa `AsyncTcpConnection` y detección automática de prefijos de red (`tcp://`, `wifi://`, `socket://`) en el Linux MPU daemon, junto con ejemplos de referencia en Arduino (`BridgeWiFi.ino` y `BridgeBluetooth.ino`). Mantiene idéntica máquina de estados, framing `pw_hdlc` (CRC-32 FCS) y autenticación sobre sockets de red.
-- **Actualización Nanopb 0.4.9.1 & Deserialización Estática Zero-Copy (`pb_decode_noinit`)**: Migración de todo el ecosistema C++ y herramientas de generación a la versión oficial Nanopb 0.4.9.1, adoptando `pb_decode_noinit` para eliminar limpiezas `memset` redundantes en estructuras estáticas pre-inicializadas.
+- **Actualización Nanopb 0.4.9.3 & Deserialización Estática Zero-Copy (`pb_decode_noinit`)**: Migración de todo el ecosistema C++ y herramientas de generación a la versión oficial Nanopb 0.4.9.3, adoptando `pb_decode_noinit` para eliminar limpiezas `memset` redundantes en estructuras estáticas pre-inicializadas.
 - **Soporte TLS 1.3 Nativo para Enlace Cloud Gateway**: Configuración determinista de contextos SSL (`ssl.create_default_context`) delegando la reanudación y gestión de tickets de sesión TLS 1.3 de forma transparente en OpenSSL y el módulo estándar `ssl`.
 - **Topología Canónica de Tópicos Cloud & Cero Backward (v2.8.8)**: Estandarización estricta de rutas en `{prefix}/{req|res|evt}/{method}` y `devices/{device_id}/{req|res|evt}/{method}`, erradicando prefijos heterogéneos y ramas de compatibilidad legacy.
 - **Suite Unificada de Benchmarks & Memory Profiling (`tools/profiling/benchmark_performance.py`)**: Ejecuta microbenchmarks host-side de framing HDLC, primitivas AEAD de Python, Protobuf y LMDB; no implica que AEAD proteja el enlace MCU. Reporta RSS/VMS y asignaciones trazadas del proceso Python. Los valores dependen del runner y no representan latencia/rendimiento AVR, SRAM del MCU ni WCET.
@@ -150,7 +150,7 @@ uci commit mcubridge
 
 | Capa | Estado actual | Próximo paso controlado | Cómo se valida |
 | --- | --- | --- | --- |
-| Python (daemon en el MPU) | Base en Python 3.13+ (última versión del sistema). | Mantener compatibilidad con futuras versiones. | `tox -e py` |
+| Python (daemon en el MPU) | Base en Python 3.13+ (última versión del sistema). | Mantener compatibilidad con futuras versiones. | `bazel test //mcubridge:mcubridge_unit_tests` / `pytest` |
 | Toolchain OpenWrt | SDK 25.12.6 (APK). | Compilación de paquetes APK. | `./1_compile.sh` |
 | MCU Firmware | C++17 / Pigweed; almacenamiento acotado y diseño orientado a seguridad. | Compilación y cobertura según la configuración elegida. | `./tools/ci/coverage_arduino.sh` |
 
@@ -158,10 +158,9 @@ uci commit mcubridge
 	```sh
 	./1_compile.sh 23.05.5 ath79/generic
 	```
-- Este repositorio incluye `tox.ini` con el entorno `py` adaptado a la última versión de Python instalada en el sistema.
 - Cuando se ejecute una rama candidata, usa el siguiente comando para asegurar que los tests pasan:
 	```sh
-	tox -e py -- --maxfail=1 --durations=10
+	pytest --maxfail=1 --durations=10
 	```
 
 ### Automatización operativa
@@ -219,6 +218,6 @@ EOF
 ## Verificación y control de calidad
 
 - **Tipado estático:** Ejecuta `pyright` en la raíz del repositorio.
-- **Guardia del protocolo:** Corre `tox -e protocol` para asegurar consistencia del contrato binario.
-- **Cobertura Python & C++:** Lanza `tox -e coverage` para obtener reportes de cobertura consolidados.
+- **Guardia del protocolo:** Corre `bazel run //:sync_generated_protocol` para asegurar consistencia del contrato binario.
+- **Cobertura Python & C++:** Lanza `python tools/ci/coverage_python.py` y `python tools/ci/coverage_arduino.py` para obtener reportes de cobertura consolidados.
 - **Métricas:** Consulta `/tmp/mcubridge_status.json` localmente en el dispositivo o el endpoint consolidado `/metrics` (puerto 9100) en el servidor central `mcubridge-gateway`.

@@ -2,6 +2,7 @@ import asyncio
 import datetime
 import socket
 import ssl
+import tempfile
 import threading
 import time
 from collections.abc import Callable
@@ -15,9 +16,11 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 import pw_hdlc.decode
 import pw_hdlc.encode
+from hypothesis import given, strategies as st
 import pytest
 from mcubridge_client import GatewayClient, GatewayConnection, cloud_gateway_pb2, config_schema_pb2, mcu_wire_pb2
-from mcubridge_client.gateway import gateway_control_pb2
+from mcubridge.protocol.gateway import gateway_control_pb2
+from mcubridge.protocol.topics import topic_path
 from pw_status import Status as PwStatus
 from mcubridge_client.definitions import (
     build_bridge_args,
@@ -48,54 +51,6 @@ async def test_client_connect_disconnect(mock_grpc: tuple[MagicMock, MagicMock])
     assert mock_stub is not None
 
 
-async def test_client_digital_write(mock_grpc: tuple[MagicMock, MagicMock]) -> None:
-    _, mock_stub = mock_grpc
-    msg = mcu_wire_pb2.DigitalWrite(pin=13, value=1)
-    await mock_stub.DigitalWrite(msg)
-    mock_fn = cast(AsyncMock, mock_stub.DigitalWrite)
-    mock_fn.assert_awaited_once_with(msg)
-    call_args = mock_fn.call_args
-    assert call_args is not None
-    sent = cast(mcu_wire_pb2.DigitalWrite, call_args[0][0])
-    assert sent.pin == 13
-    assert sent.value == 1
-
-
-async def test_client_analog_write(mock_grpc: tuple[MagicMock, MagicMock]) -> None:
-    _, mock_stub = mock_grpc
-    msg = mcu_wire_pb2.AnalogWrite(pin=3, value=128)
-    await mock_stub.AnalogWrite(msg)
-    mock_fn = cast(AsyncMock, mock_stub.AnalogWrite)
-    mock_fn.assert_awaited_once_with(msg)
-    call_args = mock_fn.call_args
-    assert call_args is not None
-    sent = cast(mcu_wire_pb2.AnalogWrite, call_args[0][0])
-    assert sent.pin == 3
-    assert sent.value == 128
-
-
-async def test_client_datastore_put(mock_grpc: tuple[MagicMock, MagicMock]) -> None:
-    _, mock_stub = mock_grpc
-    mock_fn = cast(AsyncMock, mock_stub.DatastorePut)
-    mock_fn.return_value = cloud_gateway_pb2.GenericResponse(status="ok")
-    msg = mcu_wire_pb2.DatastorePut(key="test_key", value=b"test_value")
-    res = cast(cloud_gateway_pb2.GenericResponse, await mock_stub.DatastorePut(msg))
-    mock_fn.assert_awaited_once_with(msg)
-    assert res.status == "ok"
-    call_args = mock_fn.call_args
-    assert call_args is not None
-    sent = cast(mcu_wire_pb2.DatastorePut, call_args[0][0])
-    assert sent.key == "test_key"
-    assert sent.value == b"test_value"
-
-
-async def test_client_push_bytes(mock_grpc: tuple[MagicMock, MagicMock]) -> None:
-    _, mock_stub = mock_grpc
-    await mock_stub.push_bytes_to_device(b"content", "test.txt")
-    mock_fn = cast(AsyncMock, mock_stub.push_bytes_to_device)
-    mock_fn.assert_awaited_once_with(b"content", "test.txt")
-
-
 async def test_client_analog_read_timeout(mock_grpc: tuple[MagicMock, MagicMock]) -> None:
     _, mock_stub = mock_grpc
     mock_fn = cast(AsyncMock, mock_stub.AnalogRead)
@@ -105,27 +60,51 @@ async def test_client_analog_read_timeout(mock_grpc: tuple[MagicMock, MagicMock]
         await mock_stub.AnalogRead(msg)
 
 
-async def test_client_pin_subscribe(mock_grpc: tuple[MagicMock, MagicMock]) -> None:
-    _, mock_stub = mock_grpc
-    mock_fn = cast(AsyncMock, mock_stub.PinSubscribe)
-    mock_fn.return_value = mcu_wire_pb2.PinSubscribeResponse(pin=13, success=True)
-    msg = mcu_wire_pb2.PinSubscribeRequest(
-        pin=13,
-        mode=config_schema_pb2.PinModeType.PIN_INPUT,
-        interval_ms=100,
-        hysteresis=1,
-        enabled=True,
-    )
-    res = cast(mcu_wire_pb2.PinSubscribeResponse, await mock_stub.PinSubscribe(msg))
-    mock_fn.assert_awaited_once_with(msg)
-    assert res.pin == 13
-    assert res.success is True
-    call_args = mock_fn.call_args
-    assert call_args is not None
-    sent = cast(mcu_wire_pb2.PinSubscribeRequest, call_args[0][0])
-    assert sent.pin == 13
-    assert sent.interval_ms == 100
-    assert sent.enabled is True
+@given(
+    pin=st.integers(min_value=0, max_value=255),
+    val=st.integers(min_value=0, max_value=255),
+    key=st.text(min_size=1, max_size=24),
+    payload=st.binary(max_size=128),
+)
+def test_client_stub_dispatch_property(pin: int, val: int, key: str, payload: bytes) -> None:
+    async def _run() -> None:
+        mock_stub = MagicMock(spec=GatewayClient)
+        digital_write = AsyncMock()
+        analog_write = AsyncMock()
+        push_bytes = AsyncMock(return_value=len(payload))
+        mock_stub.DigitalWrite = digital_write
+        mock_stub.AnalogWrite = analog_write
+        mock_stub.DatastorePut = AsyncMock(return_value=cloud_gateway_pb2.GenericResponse(status="ok"))
+        mock_stub.push_bytes_to_device = push_bytes
+        mock_stub.PinSubscribe = AsyncMock(return_value=mcu_wire_pb2.PinSubscribeResponse(pin=pin, success=True))
+
+        d_msg = mcu_wire_pb2.DigitalWrite(pin=pin, value=val & 1)
+        await mock_stub.DigitalWrite(d_msg)
+        digital_write.assert_awaited_once_with(d_msg)
+
+        a_msg = mcu_wire_pb2.AnalogWrite(pin=pin, value=val)
+        await mock_stub.AnalogWrite(a_msg)
+        analog_write.assert_awaited_once_with(a_msg)
+
+        ds_msg = mcu_wire_pb2.DatastorePut(key=key, value=payload)
+        ds_res = cast(cloud_gateway_pb2.GenericResponse, await mock_stub.DatastorePut(ds_msg))
+        assert ds_res.status == "ok"
+
+        await mock_stub.push_bytes_to_device(payload, "test.txt")
+        push_bytes.assert_awaited_once_with(payload, "test.txt")
+
+        sub_msg = mcu_wire_pb2.PinSubscribeRequest(
+            pin=pin,
+            mode=config_schema_pb2.PinModeType.PIN_INPUT,
+            interval_ms=100,
+            hysteresis=1,
+            enabled=True,
+        )
+        sub_res = cast(mcu_wire_pb2.PinSubscribeResponse, await mock_stub.PinSubscribe(sub_msg))
+        assert sub_res.pin == pin
+        assert sub_res.success is True
+
+    asyncio.run(_run())
 
 
 def test_definitions_build_bridge_args() -> None:
@@ -147,6 +126,9 @@ def test_client_defaults_match_generated_protocol(monkeypatch: pytest.MonkeyPatc
     monkeypatch.delenv("MCUBRIDGE_CLOUD_PORT", raising=False)
 
     assert Topic.PREFIX == CLOUD_DEFAULT_TOPIC_PREFIX
+    assert Topic.build("evt", "rpc.pb.SystemService", "VersionResponse") == topic_path(
+        CLOUD_DEFAULT_TOPIC_PREFIX, "evt", "rpc.pb.SystemService", "VersionResponse"
+    )
     args = build_bridge_args(device_id="dev1")
     assert args["host"] == DEFAULT_CLOUD_HOST
     assert args["port"] == DEFAULT_CLOUD_PORT
@@ -935,111 +917,63 @@ async def test_gateway_client_timeout_configuration(monkeypatch: pytest.MonkeyPa
         GatewayClient(mock_conn, target_device_id="dev-4")
 
 
-async def test_gateway_client_push_file_to_device(tmp_path: Path) -> None:
-    mock_conn = MagicMock()
-    mock_manager = MagicMock()
-    client = GatewayClient(mock_conn, target_device_id="dev-test", transfer_manager=mock_manager)
+@given(payload=st.binary(max_size=256), resource_id=st.integers(min_value=1, max_value=16))
+def test_gateway_client_file_transfer_round_trip_property(payload: bytes, resource_id: int) -> None:
+    async def _run() -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            mock_manager = MagicMock()
+            mock_manager.read.return_value = payload
+            client = GatewayClient(MagicMock(), target_device_id="dev-test", transfer_manager=mock_manager)
+            ok_resp = cloud_gateway_pb2.FileTransferSyncResponse(
+                success=True, bytes_transferred=len(payload), message="OK"
+            ).SerializeToString()
+            mock_dispatch = AsyncMock(return_value=ok_resp)
+            client.dispatch = mock_dispatch
 
-    local_file = tmp_path / "local.txt"
-    local_file.write_bytes(b"hello world")
+            local_file = tmp_path / "local.txt"
+            local_file.write_bytes(payload)
+            assert await client.push_file_to_device(local_file, "/etc/config/test.txt", resource_id=resource_id) == len(
+                payload
+            )
+            mock_manager.write.assert_called_with(resource_id, payload)
+            assert mock_dispatch.call_args[0][0] == "rpc.pb.FileTransferService/PushToLinux"
+            assert mock_dispatch.call_args[0][1].resource_id == resource_id
 
-    success_resp = cloud_gateway_pb2.FileTransferSyncResponse(
-        success=True, bytes_transferred=11, message="OK"
-    ).SerializeToString()
+            dest_file = tmp_path / "subdir" / "dest.txt"
+            assert await client.fetch_file_from_device("/var/log/messages", dest_file, resource_id=resource_id) == len(
+                payload
+            )
+            assert dest_file.read_bytes() == payload
+            assert mock_dispatch.call_args[0][0] == "rpc.pb.FileTransferService/FetchFromLinux"
 
-    mock_dispatch = AsyncMock(return_value=success_resp)
-    client.dispatch = mock_dispatch
+            assert await client.push_bytes_to_device(payload, "/tmp/bytes.bin", resource_id=resource_id) == len(payload)
+            assert await client.fetch_bytes_from_device("/tmp/bytes.bin", resource_id=resource_id) == payload
 
-    transferred = await client.push_file_to_device(local_file, "/etc/config/test.txt", resource_id=2)
-    assert transferred == 11
-    mock_manager.write.assert_called_once_with(2, b"hello world")
-    mock_dispatch.assert_awaited_once()
-    op, req = mock_dispatch.call_args[0][:2]
-    assert op == "rpc.pb.FileTransferService/PushToLinux"
-    assert req.path == "/etc/config/test.txt"
-    assert req.resource_id == 2
-
-
-async def test_gateway_client_push_file_to_device_failure(tmp_path: Path) -> None:
-    mock_conn = MagicMock()
-    mock_manager = MagicMock()
-    client = GatewayClient(mock_conn, target_device_id="dev-test", transfer_manager=mock_manager)
-
-    local_file = tmp_path / "local.txt"
-    local_file.write_bytes(b"fail data")
-
-    fail_resp = cloud_gateway_pb2.FileTransferSyncResponse(
-        success=False, bytes_transferred=0, message="Quota exceeded"
-    ).SerializeToString()
-
-    client.dispatch = AsyncMock(return_value=fail_resp)
-
-    with pytest.raises(RuntimeError, match="Push to Linux device failed: Quota exceeded"):
-        await client.push_file_to_device(local_file, "/etc/config/test.txt")
+    asyncio.run(_run())
 
 
-async def test_gateway_client_fetch_file_from_device(tmp_path: Path) -> None:
-    mock_conn = MagicMock()
-    mock_manager = MagicMock()
-    mock_manager.read.return_value = b"remote content"
-    client = GatewayClient(mock_conn, target_device_id="dev-test", transfer_manager=mock_manager)
+@given(
+    direction=st.sampled_from(["push", "fetch"]),
+    err_msg=st.text(alphabet=st.characters(whitelist_categories=("Ll", "Lu", "Nd", "Zs")), min_size=1, max_size=32),
+)
+def test_gateway_client_file_transfer_failure_property(direction: str, err_msg: str) -> None:
+    async def _run() -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            client = GatewayClient(MagicMock(), target_device_id="dev-test", transfer_manager=MagicMock())
+            fail_resp = cloud_gateway_pb2.FileTransferSyncResponse(
+                success=False, bytes_transferred=0, message=err_msg
+            ).SerializeToString()
+            client.dispatch = AsyncMock(return_value=fail_resp)
 
-    dest_file = tmp_path / "subdir" / "dest.txt"
+            if direction == "push":
+                local_file = tmp_path / "local.txt"
+                local_file.write_bytes(b"fail data")
+                with pytest.raises(RuntimeError, match="Push to Linux device failed:"):
+                    await client.push_file_to_device(local_file, "/etc/config/test.txt")
+            else:
+                with pytest.raises(RuntimeError, match="Fetch from Linux device failed:"):
+                    await client.fetch_file_from_device("/var/log/missing", tmp_path / "dest.txt")
 
-    success_resp = cloud_gateway_pb2.FileTransferSyncResponse(
-        success=True, bytes_transferred=14, message="OK"
-    ).SerializeToString()
-
-    mock_dispatch = AsyncMock(return_value=success_resp)
-    client.dispatch = mock_dispatch
-
-    transferred = await client.fetch_file_from_device("/var/log/messages", dest_file, resource_id=2)
-    assert transferred == 14
-    mock_dispatch.assert_awaited_once()
-    op, req = mock_dispatch.call_args[0][:2]
-    assert op == "rpc.pb.FileTransferService/FetchFromLinux"
-    assert req.path == "/var/log/messages"
-    assert req.resource_id == 2
-    mock_manager.read.assert_called_once_with(2)
-    assert dest_file.read_bytes() == b"remote content"
-
-
-async def test_gateway_client_fetch_file_from_device_failure(tmp_path: Path) -> None:
-    mock_conn = MagicMock()
-    mock_manager = MagicMock()
-    client = GatewayClient(mock_conn, target_device_id="dev-test", transfer_manager=mock_manager)
-
-    dest_file = tmp_path / "dest.txt"
-
-    fail_resp = cloud_gateway_pb2.FileTransferSyncResponse(
-        success=False, bytes_transferred=0, message="File not found"
-    ).SerializeToString()
-
-    client.dispatch = AsyncMock(return_value=fail_resp)
-
-    with pytest.raises(RuntimeError, match="Fetch from Linux device failed: File not found"):
-        await client.fetch_file_from_device("/var/log/missing", dest_file)
-
-
-async def test_gateway_client_push_fetch_bytes() -> None:
-    mock_conn = MagicMock()
-    mock_manager = MagicMock()
-    mock_manager.read.return_value = b"bytes content"
-    client = GatewayClient(mock_conn, target_device_id="dev-test", transfer_manager=mock_manager)
-
-    push_resp = cloud_gateway_pb2.FileTransferSyncResponse(
-        success=True, bytes_transferred=13, message="OK"
-    ).SerializeToString()
-    fetch_resp = cloud_gateway_pb2.FileTransferSyncResponse(
-        success=True, bytes_transferred=13, message="OK"
-    ).SerializeToString()
-
-    client.dispatch = AsyncMock(side_effect=[push_resp, fetch_resp])
-
-    transferred = await client.push_bytes_to_device(b"bytes content", "/tmp/bytes.bin", resource_id=3)
-    assert transferred == 13
-    mock_manager.write.assert_called_once_with(3, b"bytes content")
-
-    fetched = await client.fetch_bytes_from_device("/tmp/bytes.bin", resource_id=3)
-    assert fetched == b"bytes content"
-    mock_manager.read.assert_called_once_with(3)
+    asyncio.run(_run())

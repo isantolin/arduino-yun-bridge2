@@ -5,16 +5,37 @@ load("//tools/testing:pytest.bzl", "bridge_pytest_test")
 package(default_visibility = ["//visibility:public"])
 
 staged_py_sources(
-    name = "mcubridge_staged_srcs",
+    name = "mcubridge_protocol_staged_srcs",
     generated_srcs = ["//tools/protocol:daemon_protocol_py"],
     package_root_marker = "mcubridge",
     static_srcs = glob(
-        ["mcubridge/**/*.py"],
+        ["mcubridge/protocol/**/*.py"],
         exclude = [
             "mcubridge/protocol/protocol.py",
             "mcubridge/protocol/*_pb2.py",
             "mcubridge/protocol/gateway/**",
         ],
+    ),
+)
+
+pw_py_library(
+    name = "mcubridge_protocol_py",
+    srcs = [":mcubridge_protocol_staged_srcs"],
+    imports = ["_staged"],
+    deps = [
+        "@bridge_pypi//pigweed",
+        "@bridge_pypi//protobuf",
+        "@bridge_pypi//structlog",
+    ],
+)
+
+staged_py_sources(
+    name = "mcubridge_staged_srcs",
+    generated_srcs = [],
+    package_root_marker = "mcubridge",
+    static_srcs = glob(
+        ["mcubridge/**/*.py"],
+        exclude = ["mcubridge/protocol/**"],
     ),
 )
 
@@ -30,6 +51,7 @@ pw_py_library(
     ),
     imports = ["_staged"],
     deps = [
+        ":mcubridge_protocol_py",
         "@bridge_pypi//anyio",
         "@bridge_pypi//cryptography",
         "@bridge_pypi//lmdb",
@@ -70,7 +92,7 @@ pw_py_library(
 )
 
 # Repository-wide audit/host-CLI tests inspect full git checkouts, git submodules,
-# host toolchains (vulture, arduino-cli, make, openwrt-sdk), or tox environments.
+# or host toolchains (vulture, arduino-cli, make, openwrt-sdk).
 REPO_AUDIT_TESTS = [
     "tests/test_arduino_symbol_profiler.py",
     "tests/test_asyncssh_and_luci_rpc.py",
@@ -91,7 +113,6 @@ REPO_AUDIT_TESTS = [
     "tests/test_file_push_script.py",
     "tests/test_fleet_mesh_e2e.py",
     "tests/test_hardware_harness.py",
-    "tests/test_install_renode.py",
     "tests/test_mcu_dispatch_codegen.py",
     "tests/test_mega_physical_hardware_runner.py",
     "tests/test_openwrt_smoke_test.py",

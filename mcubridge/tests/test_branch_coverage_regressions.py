@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import Mock
 
+from hypothesis import given, strategies as st
 import pytest
 
 import mcubridge.state.storage as storage_mod
@@ -28,21 +29,30 @@ def test_lmdb_cache_survives_persistent_open_failure(
     assert cache.db is None
 
 
-def test_runtime_state_restores_explicit_metric_counters() -> None:
+@given(
+    unknown=st.integers(min_value=0, max_value=1000),
+    decode=st.integers(min_value=0, max_value=1000),
+    attempts=st.integers(min_value=0, max_value=1000),
+    successes=st.integers(min_value=0, max_value=1000),
+    beats=st.integers(min_value=0, max_value=1000),
+)
+def test_runtime_state_restores_explicit_metric_counters(
+    unknown: int, decode: int, attempts: int, successes: int, beats: int
+) -> None:
     """Explicit persisted counters must be copied into the live metrics object."""
     state = RuntimeState(
-        unknown_command_count=7,
-        serial_decode_errors=3,
-        handshake_attempts=11,
-        handshake_successes=8,
-        watchdog_beats=19,
+        unknown_command_count=unknown,
+        serial_decode_errors=decode,
+        handshake_attempts=attempts,
+        handshake_successes=successes,
+        watchdog_beats=beats,
     )
 
-    assert state.unknown_command_count == 7
-    assert state.serial_decode_errors == 3
-    assert state.handshake_attempts == 11
-    assert state.handshake_successes == 8
-    assert state.watchdog_beats == 19
+    assert state.unknown_command_count == unknown
+    assert state.serial_decode_errors == decode
+    assert state.handshake_attempts == attempts
+    assert state.handshake_successes == successes
+    assert state.watchdog_beats == beats
 
 
 def test_runtime_state_initializes_degraded_cloud_link() -> None:

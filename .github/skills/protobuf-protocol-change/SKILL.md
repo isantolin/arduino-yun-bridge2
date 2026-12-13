@@ -19,7 +19,7 @@ Inspect imports, options, custom descriptors, generators, and consumers before e
 3. Identify producers/consumers, command IDs, dispatch tables, validation, payload bounds, error responses, and capability/version checks.
 4. Determine wire compatibility and mixed-version/partial-upgrade behavior. Never claim compatibility without checking wire semantics and consumers.
 5. Check whether removed/changed fields are used by generated code, persisted data, clients, or integrations.
-6. Update canonical schemas and regenerate outputs. Inspect tools/protocol/generate.py and tox.ini before running the generator.
+6. Update canonical schemas and regenerate outputs. Inspect tools/protocol/generate.py, BUILD.bazel, and .github/workflows/ci.yml before running the generator.
 7. Update functional, malformed-input, boundary, symmetry, and regression tests. Verify both encoding and decoding.
 8. Run protocol generation/checks and relevant Python, C++, emulator, and CI validation.
 

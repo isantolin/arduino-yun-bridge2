@@ -3,6 +3,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from hypothesis import given, strategies as st
 import pytest
 
 from tools.boards import BOARD_MEGA, BOARD_MKRWIFI1010, BOARD_NANO_ESP32
@@ -43,11 +44,15 @@ def test_resolve_firmware_spec_returns_none_for_paused_samd21() -> None:
     assert resolve_firmware_spec("BridgeControl", BOARD_MKRWIFI1010.fqbn) is None
 
 
-def test_resolve_firmware_spec_rejects_unknown_sketch_or_board() -> None:
+@given(
+    sketch=st.from_regex(r"Unknown[A-Za-z0-9]{2,12}", fullmatch=True),
+    bad_fqbn=st.from_regex(r"arduino:[a-z_]{3,10}:[a-z0-9]{3,10}", fullmatch=True),
+)
+def test_resolve_firmware_spec_rejects_unknown_sketch_or_board(sketch: str, bad_fqbn: str) -> None:
     with pytest.raises(ValueError, match="no AVR Bazel target"):
-        resolve_firmware_spec("UnknownSketch", BOARD_MEGA.fqbn)
+        resolve_firmware_spec(sketch, BOARD_MEGA.fqbn)
     with pytest.raises(ValueError, match="Unsupported board FQBN"):
-        resolve_firmware_spec("BridgeControl", "arduino:renesas_uno:unor4wifi")
+        resolve_firmware_spec("BridgeControl", bad_fqbn)
 
 
 def test_build_firmware_with_bazel_returns_none_for_samd21(tmp_path: Path) -> None:

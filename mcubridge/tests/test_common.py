@@ -6,20 +6,28 @@ import types
 from typing import Any
 from unittest.mock import MagicMock
 
+from hypothesis import given, strategies as st
+
 from mcubridge.config import common
 from mcubridge.protocol import protocol
 from mcubridge.protocol.structures import create_allowed_policy
 
 
-def test_normalise_commands() -> None:
-    cmds = ["cmd1 ", "CMD2", "cmd1", "*"]
-    policy = create_allowed_policy(cmds)
-    assert tuple(policy.entries) == ("*",)
-
-    # Case is preserved: policy matching is case-sensitive.
-    cmds = ["cmd1", "CMD2"]
-    policy = create_allowed_policy(cmds)
-    assert tuple(policy.entries) == ("CMD2", "cmd1")
+@given(
+    cmds=st.lists(
+        st.text(alphabet="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-", min_size=1, max_size=8),
+        min_size=1,
+        max_size=6,
+    ),
+    include_wildcard=st.booleans(),
+)
+def test_normalise_commands(cmds: list[str], include_wildcard: bool) -> None:
+    raw = [*cmds, "*"] if include_wildcard else cmds
+    policy = create_allowed_policy(raw)
+    if include_wildcard:
+        assert tuple(policy.entries) == ("*",)
+    else:
+        assert tuple(policy.entries) == tuple(sorted({c.strip() for c in cmds if c.strip()}))
 
 
 def test_get_uci_config_success() -> None:
@@ -103,7 +111,7 @@ def test_get_uci_config_skips_internal_keys() -> None:
     assert "_meta" not in config
 
 
-def test_encode_status_reason_trims_to_max_payload() -> None:
-    reason = "x" * (protocol.MAX_PAYLOAD_SIZE + 50)
+@given(reason=st.text(min_size=0, max_size=protocol.MAX_PAYLOAD_SIZE + 64))
+def test_encode_status_reason_trims_to_max_payload(reason: str) -> None:
     payload = reason.encode("utf-8", errors="strict")[: protocol.MAX_PAYLOAD_SIZE]
-    assert len(payload) == protocol.MAX_PAYLOAD_SIZE
+    assert len(payload) <= protocol.MAX_PAYLOAD_SIZE

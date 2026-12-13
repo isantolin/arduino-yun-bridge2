@@ -6,6 +6,7 @@ import asyncio
 import threading
 from unittest.mock import AsyncMock, MagicMock, PropertyMock
 
+from hypothesis import given, strategies as st
 import pytest
 from pw_hdlc.encode import ui_frame
 from mcubridge.config.settings import load_runtime_config
@@ -208,13 +209,27 @@ async def test_pw_transfer_rejects_disconnected_link(
         await transport.transfer_read(0x1001)
 
 
-def test_switch_local_baudrate_failure(mock_serial_setup: tuple[SerialTransport, RuntimeState, MagicMock]) -> None:
-    transport, _state, mock_serial = mock_serial_setup
+def _build_mock_transport() -> tuple[SerialTransport, RuntimeState, MagicMock]:
+    config = load_runtime_config({"serial_port": "/dev/ttyMOCK", "serial_baud": 115200})
+    state = RuntimeState()
+    transport = SerialTransport(config, state, AsyncMock())
+    mock_serial = MagicMock()
+    mock_serial.baudrate = 115200
+    mock_serial.read_until = MagicMock(return_value=b"")
+    mock_serial.write = MagicMock(return_value=None)
+    transport.serial = mock_serial
+    state.serial_writer = mock_serial
+    state.serial_tx_allowed.set()
+    return transport, state, mock_serial
+
+
+@given(baudrate=st.integers(min_value=1200, max_value=2000000))
+def test_switch_local_baudrate_failure(baudrate: int) -> None:
+    transport, _state, mock_serial = _build_mock_transport()
     type(mock_serial).baudrate = PropertyMock(side_effect=OSError("Baudrate error"))
 
-    switch_fn = transport.switch_local_baudrate
     with pytest.raises(RuntimeError, match="UART access failed"):
-        switch_fn(9600)
+        transport.switch_local_baudrate(baudrate)
 
 
 async def test_read_loop_decode_error(
@@ -253,21 +268,17 @@ async def test_read_loop_crc_error_recovery(
     assert transport.consecutive_crc_errors == 1
 
 
-async def test_read_loop_valid_frame_dispatch(
-    mock_serial_setup: tuple[SerialTransport, RuntimeState, MagicMock],
-) -> None:
-    transport, _state, mock_serial = mock_serial_setup
+@given(payload=st.binary(min_size=1, max_size=64))
+def test_read_loop_valid_frame_dispatch(payload: bytes) -> None:
+    transport, _state, mock_serial = _build_mock_transport()
+    hdlc_frame = ui_frame(protocol.HDLC_ADDRESS_CONSOLE, payload)
+    mock_serial.read_until.side_effect = [hdlc_frame, asyncio.CancelledError()]
 
-    hdlc_frame = ui_frame(protocol.HDLC_ADDRESS_CONSOLE, b"test_payload")
+    async def _run() -> None:
+        with pytest.raises(asyncio.CancelledError):
+            await transport.read_loop(mock_serial)
 
-    mock_serial.read_until.side_effect = [
-        hdlc_frame,
-        asyncio.CancelledError(),
-    ]
-
-    read_loop_fn = transport.read_loop
-    with pytest.raises(asyncio.CancelledError):
-        await read_loop_fn(mock_serial)
+    asyncio.run(_run())
     assert transport.consecutive_crc_errors == 0
 
 

@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-action.json
+
+name: Setup Central Python Dependencies
+description: Render and install all pinned runtime and development Python dependencies from runtime.toml
+
+inputs:
+  python-command:
+    description: Python executable configured by the calling workflow
+    required: false
+    default: python
+
+runs:
+  using: composite
+  steps:
+    - name: Render dependency manifests
+      shell: bash
+      run: ${{ inputs.python-command }} tools/audit/render_requirements.py
+
+    - name: Install centralized runtime and development dependencies
+      shell: bash
+      run: |
+        ${{ inputs.python-command }} -m pip install -r requirements/runtime.txt -r requirements/dev.txt
+
+    - name: Synchronize derived files and verify generated manifests
+      shell: bash
+      run: |
+        ${{ inputs.python-command }} tools/audit/sync_runtime_deps.py --skip-network
+        ${{ inputs.python-command }} tools/audit/render_requirements.py --check

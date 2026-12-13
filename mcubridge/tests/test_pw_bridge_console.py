@@ -6,6 +6,7 @@ import json
 import logging
 from pathlib import Path
 import queue
+import re
 import socket
 import threading
 from typing import Any, cast
@@ -21,6 +22,9 @@ from pw_status import Status
 from pw_stream.stream_readers import CancellableReader
 from pw_tokenizer.encode import encode_token_and_args
 from pw_tokenizer.tokens import Database as TokenDatabase, TokenizedStringEntry, pw_tokenizer_65599_hash, write_binary
+import tempfile
+from unittest.mock import patch
+from hypothesis import given, settings, strategies as st
 import pytest
 
 from tests.rpc_packet_utils import encode_rpc_packet
@@ -662,7 +666,7 @@ def test_main_help_exits_cleanly(capsys: pytest.CaptureFixture[str]) -> None:
     """Verify CLI entry point renders help and exits with code 0."""
     exit_code = pw_bridge_console.main(["--help"])
     assert exit_code == 0
-    output = capsys.readouterr().out
+    output = re.sub(r"\x1b\[[0-9;]*m", "", capsys.readouterr().out)
     assert "--device" in output
     assert "--token-database" in output
     assert "--check" in output
@@ -762,4 +766,46 @@ def test_fetch_gateway_metrics_closes_socket_and_uses_detokenizer(
         keyfile=tmp_path / "key.pem",
     )
     assert res == {"gateway": {"active_device_sessions": 2}}
+    assert closed == [True]
+
+
+@settings(max_examples=10)
+@given(
+    sessions=st.integers(min_value=0, max_value=64),
+    port=st.integers(min_value=1024, max_value=65535),
+)
+def test_fetch_gateway_metrics_sessions_property(sessions: int, port: int) -> None:
+    closed: list[bool] = []
+
+    class _FakeTlsSocket:
+        def settimeout(self, _t: float) -> None:
+            pass
+
+        def recv(self, _n: int) -> bytes:
+            return b""
+
+        def sendall(self, _data: bytes) -> None:
+            pass
+
+        def close(self) -> None:
+            closed.append(True)
+
+    with (
+        tempfile.TemporaryDirectory() as tmp,
+        patch.object(pw_bridge_console, "open_gateway_tls_socket", return_value=_FakeTlsSocket()),
+        patch.object(
+            pw_bridge_console,
+            "collect_metrics_tree",
+            return_value={"gateway": {"active_device_sessions": sessions}},
+        ),
+    ):
+        tmp_path = Path(tmp)
+        res = pw_bridge_console.fetch_gateway_metrics(
+            "127.0.0.1",
+            port,
+            cafile=tmp_path / "ca.pem",
+            certfile=tmp_path / "cert.pem",
+            keyfile=tmp_path / "key.pem",
+        )
+    assert res == {"gateway": {"active_device_sessions": sessions}}
     assert closed == [True]

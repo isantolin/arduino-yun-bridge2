@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import tempfile
+from hypothesis import given, settings, strategies as st
 import pytest
 from pw_hdlc.encode import ui_frame
 from pw_tokenizer.encode import encode_token_and_args
@@ -37,17 +39,21 @@ def test_resolve_firmware_token_database_priority(tmp_path: Path) -> None:
     assert resolve_firmware_token_database(fw_elf) == empty_csv
 
 
-def test_setup_fake_uci_exports_token_database(tmp_path: Path) -> None:
+@settings(max_examples=15)
+@given(device_id=st.from_regex(r"tok-[a-z0-9]{2,8}", fullmatch=True))
+def test_setup_fake_uci_exports_token_database(device_id: str) -> None:
     """Verify setup_fake_uci propagates MCUBRIDGE_TOKEN_DATABASE when provided."""
-    tokens_csv = tmp_path / "tokens.csv"
-    tokens_csv.write_text('f5db307c,          ,"","BRIDGE_SAFE_STATE"\n', encoding="utf-8")
-    _, _, daemon_env = setup_fake_uci(
-        "/dev/null",
-        device_id="token-test",
-        base_dir=tmp_path / "node",
-        token_database=tokens_csv,
-    )
-    assert daemon_env["MCUBRIDGE_TOKEN_DATABASE"] == str(tokens_csv)
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        tokens_csv = tmp_path / "tokens.csv"
+        tokens_csv.write_text('f5db307c,          ,"","BRIDGE_SAFE_STATE"\n', encoding="utf-8")
+        _, _, daemon_env = setup_fake_uci(
+            "/dev/null",
+            device_id=device_id,
+            base_dir=tmp_path / "node",
+            token_database=tokens_csv,
+        )
+        assert daemon_env["MCUBRIDGE_TOKEN_DATABASE"] == str(tokens_csv)
 
 
 @pytest.mark.asyncio

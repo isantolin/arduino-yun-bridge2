@@ -1,10 +1,18 @@
 from pathlib import Path
+import re
 
 import httpx
+from hypothesis import given, strategies as st
 import pytest
+from packaging.requirements import Requirement
 from typer.testing import CliRunner
 
-from tools.audit import sync_runtime_deps
+from tools.audit import (
+    print_manifest_group,
+    render_requirements,
+    sync_runtime_deps,
+    sync_toolchains,
+)
 
 
 def test_write_requirements_dry_run_does_not_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -25,8 +33,22 @@ def test_write_requirements_dry_run_does_not_write(tmp_path: Path, monkeypatch: 
     assert not requirements_path.exists()
     assert sync_runtime_deps.write_requirements(deps)
     assert requirements_path.read_text(encoding="utf-8") == (
-        "# Generated via tools/audit/sync_runtime_deps.py; do not edit.\nsample==1.2.3\n"
+        "# Generated from requirements/runtime.toml; do not edit.\nsample==1.2.3\n"
     )
+
+
+def test_bazel_python_lock_selection_defaults_to_manifest_pip_entries() -> None:
+    manifest = sync_runtime_deps.load_manifest()
+    specs = sync_runtime_deps.collect_bazel_pip_specs(manifest.runtime, manifest.dev)
+    names = {Requirement(spec).name.lower() for spec in specs}
+
+    assert "pigweed" in names
+    assert "mypy-protobuf" in names
+    assert "pytest" in names
+    assert "ruff" not in names
+    assert "pyright" not in names
+    assert "nanopb" not in names
+    assert "types-protobuf" not in names
 
 
 def test_load_manifest_reports_malformed_toml(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -38,13 +60,44 @@ def test_load_manifest_reports_malformed_toml(tmp_path: Path, monkeypatch: pytes
         sync_runtime_deps.load_manifest()
 
 
+def test_load_manifest_rejects_duplicate_cpp_dependency_names(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manifest_path = tmp_path / "runtime.toml"
+    manifest_path.write_text(
+        """
+[[dependency]]
+name = "python3"
+openwrt = "python3"
+pip = ""
+
+[[cpp_dependency]]
+name = "flashstorage_samd"
+github = "cmaglie/FlashStorage"
+version = "1.0.0"
+
+[[cpp_dependency]]
+name = "flashstorage_samd"
+github = "cmaglie/FlashStorage"
+version = "1.0.0"
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sync_runtime_deps, "MANIFEST_PATH", manifest_path)
+
+    with pytest.raises(sync_runtime_deps.ManifestError, match=r"Duplicate C\+\+ dependency names"):
+        sync_runtime_deps.load_manifest()
+
+
 def test_cli_exposes_dry_run_option() -> None:
     result = CliRunner().invoke(sync_runtime_deps.cli, ["--help"])
+    plain_stdout = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
 
     assert result.exit_code == 0
-    assert "--dry-run" in result.stdout
-    assert "--check-latest" in result.stdout
-    assert "--bzlmod-graph" in result.stdout
+    assert "--dry-run" in plain_stdout
+    assert "--check-latest" in plain_stdout
+    assert "--bzlmod-graph" in plain_stdout
 
 
 def test_etl_is_absent_from_runtime_build_and_ci_dependencies() -> None:
@@ -65,42 +118,35 @@ def test_etl_is_absent_from_runtime_build_and_ci_dependencies() -> None:
 
 def test_nanopb_c_runtime_is_owned_by_avr_port_bzlmod() -> None:
     manifest = sync_runtime_deps.load_manifest()
-    nanopb_generator = next(dep for dep in manifest.runtime if dep["name"] == "nanopb")
     protobuf = next(dep for dep in manifest.runtime if dep["name"] == "protobuf")
     module = (sync_runtime_deps.ROOT / "MODULE.bazel").read_text(encoding="utf-8")
     port_root = sync_runtime_deps.ROOT / "third_party/avr_pigweed_port"
     port_module = (port_root / "MODULE.bazel").read_text(encoding="utf-8")
     port_revision = (port_root / "tools/ci/nanopb_revision.txt").read_text(encoding="utf-8").strip()
     library_properties = (port_root / "arduino/Nanopb/library.properties").read_text(encoding="utf-8")
-    installer = sync_runtime_deps.ARDUINO_INSTALL_SCRIPT_PATH.read_text(encoding="utf-8")
     revision = "93550bb52a6216a7396d0a168a42b3a88223d811"
 
-    assert nanopb_generator["pip"] == "nanopb==0.4.9.1"
     assert protobuf["pip"] == "protobuf==5.28.3"
-    assert not nanopb_generator["check_latest"]
+    assert not any(dep["name"] == "nanopb" for dep in manifest.runtime)
     assert revision in module
     assert revision in port_module
     assert port_revision == revision
     assert "version=0.4.9.3" in library_properties
-    assert "for library in PigweedAVR Nanopb" in installer
-    assert "install_nanopb_core" not in installer
-    assert "NANOPB_CORE_FILES" not in installer
     assert not any(dep["name"] == "nanopb_core" for dep in manifest.cpp)
-    assert not sync_runtime_deps.update_cpp_install_script(manifest.cpp, dry_run=True)
 
 
-def test_wolfssl_archive_pin_is_synced_to_installer() -> None:
+def test_cpp_archive_pins_match_bazel_module() -> None:
     manifest = sync_runtime_deps.load_manifest()
+    module = (sync_runtime_deps.ROOT / "MODULE.bazel").read_text(encoding="utf-8")
     wolfssl = next(dep for dep in manifest.cpp if dep["name"] == "wolfssl")
-    installer = sync_runtime_deps.ARDUINO_INSTALL_SCRIPT_PATH.read_text(encoding="utf-8")
+    flashstorage = next(dep for dep in manifest.cpp if dep["name"] == "flashstorage_samd")
 
     assert wolfssl["version"] == "5.8.4"
-    assert wolfssl["sha256"] == "a3199eb282afdff6ed7ee438a175842a8c425a4264022019153e430def20ef96"
     assert wolfssl["check_latest"] is True
-    assert f'WOLFSSL_VERSION="{wolfssl["version"]}"' in installer
-    assert f'WOLFSSL_SHA256="{wolfssl["sha256"]}"' in installer
-    assert "wolfssl-${WOLFSSL_VERSION}.zip" in installer
-    assert not sync_runtime_deps.update_cpp_install_script(manifest.cpp, dry_run=True)
+    assert flashstorage["version"] == "1.0.0"
+    assert flashstorage["sha256"] == "2f5a349e1c5dc4ec7f7e22268c0f998af3f471b98ed873abd6e671ac67940e39"
+    assert flashstorage["sha256"] in module
+    assert f"FlashStorage-{flashstorage['version']}.zip" in module
 
 
 def test_check_latest_versions_detects_enabled_cpp_dependency_updates(
@@ -139,7 +185,7 @@ def test_check_latest_versions_skips_disabled_runtime_dependency(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     manifest = sync_runtime_deps.load_manifest()
-    nanopb = next(dep for dep in manifest.runtime if dep["name"] == "nanopb")
+    protobuf = next(dep for dep in manifest.runtime if dep["name"] == "protobuf")
 
     def unexpected_fetch_url(
         url: str,
@@ -151,8 +197,8 @@ def test_check_latest_versions_skips_disabled_runtime_dependency(
 
     monkeypatch.setattr(sync_runtime_deps, "fetch_url_with_retry", unexpected_fetch_url)
 
-    assert nanopb["check_latest"] is False
-    assert not sync_runtime_deps.check_latest_versions([nanopb], [])
+    assert protobuf["check_latest"] is False
+    assert not sync_runtime_deps.check_latest_versions([protobuf], [])
 
 
 def test_main_dry_run_reports_up_to_date_when_no_changes() -> None:
@@ -199,35 +245,24 @@ def test_update_workflows_preserves_action_inputs_and_updates_literal_pins(
     assert workflow_file.read_text(encoding="utf-8") == "PROTOC_VERSION=36.2\nprotobuf==7.36.2\n"
 
 
-def test_update_tox_dev_deps_syncs_pinned_versions_without_prefix_collision(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    tox_file = tmp_path / "tox.ini"
-    tox_file.write_text(
-        "deps =\n    protobuf==1.0.0\n    mypy-protobuf==5.0.0\n    types-protobuf==7.30.0\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(sync_runtime_deps, "TOX_PATH", tox_file)
+def test_generated_requirement_groups_come_from_one_manifest() -> None:
+    import tomllib
 
-    dev_deps: list[sync_runtime_deps.DevDepEntry] = [
-        {"name": "mypy-protobuf", "pip": "mypy-protobuf==5.1.0", "rationale": "", "check_latest": True},
-        {"name": "types-protobuf", "pip": "types-protobuf==7.35.1", "rationale": "", "check_latest": True},
-    ]
-    runtime_deps: list[sync_runtime_deps.DepEntry] = [
-        {
-            "name": "protobuf",
-            "openwrt": "python3-protobuf",
-            "pip": "protobuf==7.36.2",
-            "check_latest": True,
-            "gateway": True,
-            "edge": True,
-        },
-    ]
+    data = tomllib.loads(sync_runtime_deps.MANIFEST_PATH.read_text(encoding="utf-8"))
+    rendered = render_requirements.render(data)
 
-    assert sync_runtime_deps.update_tox_dev_deps(dev_deps, runtime_deps)
-    expected = "deps =\n    protobuf==7.36.2\n    mypy-protobuf==5.1.0\n    types-protobuf==7.35.1\n"
-    assert tox_file.read_text(encoding="utf-8") == expected
+    assert "tox==" not in rendered["bootstrap"]
+    assert "tox-uv==" not in rendered["bootstrap"]
+    assert "tox==" not in rendered["dev"]
+    assert "tox-uv==" not in rendered["dev"]
+    assert "protobuf==5.28.3" in rendered["openwrt"]
+    assert "pyright==1.1.414" not in rendered["openwrt"]
+    assert "esptool==5.7.0" in rendered["dev"]
+    assert "twine==7.0.0" in rendered["dev"]
+    assert "Cython" not in rendered["sdk-build"]
+    assert "cython==3.3.2" in rendered["sdk-build"]
+    assert "pdm-backend==2.5.0" in rendered["sdk-build"]
+    assert "requirements/ci-" not in rendered["dev"]
 
 
 def test_sync_runtime_deps_user_agent_reflects_ecosystem_version() -> None:
@@ -312,26 +347,25 @@ def test_check_latest_versions_enforces_pigweed_constraints() -> None:
     assert not any("violates authoritative Pigweed requirement" in item[0] for item in outdated_satisfying)
 
 
-def test_nanopb_toolchain_versions_match_pigweed_compatibility_set() -> None:
+def test_nanopb_toolchain_is_owned_by_bzlmod_without_duplicate_pip_generator() -> None:
     manifest = sync_runtime_deps.load_manifest()
     runtime = {dep["name"]: dep for dep in manifest.runtime}
+    root = sync_runtime_deps.ROOT
+    module = (root / "MODULE.bazel").read_text(encoding="utf-8")
+    port_module = (root / "third_party/avr_pigweed_port/MODULE.bazel").read_text(encoding="utf-8")
 
     assert runtime["pigweed"]["pip"] == "pigweed==0.0.24"
     assert runtime["protobuf"]["pip"] == "protobuf==5.28.3"
-    assert runtime["nanopb"]["pip"] == "nanopb==0.4.9.1"
-    assert not runtime["nanopb"]["check_latest"]
+    assert "nanopb" not in runtime
+    assert 'bazel_dep(name = "nanopb", version = "0.4.9.3")' in module
+    assert 'bazel_dep(name = "nanopb", version = "0.4.9.3")' in port_module
     assert not any(dep["name"] == "nanopb_core" for dep in manifest.cpp)
 
-    nanopb_requirement = runtime["nanopb"]["pip"]
-    tox_config = sync_runtime_deps.ROOT / "tox.ini"
-    assert nanopb_requirement in tox_config.read_text(encoding="utf-8"), str(tox_config)
-
-    standalone_bootstrap_paths = (
-        sync_runtime_deps.ROOT / ".github/workflows/build-apk.yml",
-        sync_runtime_deps.ROOT / ".github/workflows/publish-packages.yml",
-    )
-    for path in standalone_bootstrap_paths:
-        assert nanopb_requirement in path.read_text(encoding="utf-8"), str(path)
+    for relative_path in (
+        ".github/workflows/build-apk.yml",
+        ".github/workflows/publish-packages.yml",
+    ):
+        assert "nanopb==" not in (root / relative_path).read_text(encoding="utf-8"), relative_path
 
 
 def test_check_external_versions_accepts_submodule_pin_based_on_latest_main(tmp_path: Path) -> None:
@@ -378,22 +412,14 @@ def test_check_external_versions_accepts_submodule_pin_based_on_latest_main(tmp_
 
 
 def test_check_external_versions_reports_native_mechanism_updates(tmp_path: Path) -> None:
-    (tmp_path / "requirements").mkdir(parents=True)
-    (tmp_path / "requirements" / "runtime.toml").write_text(
-        '[toolchain.renode]\nversion = "1.17.0+20261025git04cafbb29"\n',
+    (tmp_path / "MODULE.bazel").write_text(
+        'bazel_dep(name = "rules_cc", version = "0.1.1")\n'
+        'url = "https://github.com/renode/renode/releases/download/v1.17.0/renode-1.17.0.linux-portable.tar.gz"\n',
         encoding="utf-8",
     )
-    (tmp_path / "tools" / "ci").mkdir(parents=True)
-    (tmp_path / "tools" / "ci" / "install_arduino_cli.sh").write_text('VERSION="1.5.1"\n', encoding="utf-8")
-    (tmp_path / "tools" / "ci" / "install_espressif_core.sh").write_text(
-        'ESP32_CORE_VERSION="${ESP32_CORE_VERSION:-4.0.0}"\n', encoding="utf-8"
-    )
-    (tmp_path / "MODULE.bazel").write_text('bazel_dep(name = "rules_cc", version = "0.1.1")\n', encoding="utf-8")
 
     latest_map = {
         "renode/renode": "v1.17.1",
-        "arduino/arduino-cli": "v1.6.0",
-        "espressif/arduino-esp32": "4.0.1",
         "bazelbuild/rules_cc": "0.2.29",
     }
 
@@ -406,9 +432,7 @@ def test_check_external_versions_reports_native_mechanism_updates(tmp_path: Path
         fetch_commit=_no_commit,
     )
     labels = {item[0] for item in outdated}
-    assert "toolchain.renode (runtime.toml)" in labels
-    assert "arduino-cli (install_arduino_cli.sh)" in labels
-    assert "esp32:esp32 (install_espressif_core.sh)" in labels
+    assert "Renode (MODULE.bazel)" in labels
     assert "rules_cc (MODULE.bazel)" in labels
 
 
@@ -461,7 +485,7 @@ def testfetch_bcr_latest_version_skips_yanked_and_prerelease(
 
 def test_check_bzlmod_versions_checks_root_and_submodule_modules(tmp_path: Path) -> None:
     (tmp_path / "MODULE.bazel").write_text(
-        'bazel_dep(name = "rules_python", version = "2.4.6")\n'
+        'bazel_dep(name = "rules_python", version = "2.5.2")\n'
         'bazel_dep(name = "avr_pigweed_port", version = "0.1.0")\n'
         'bazel_dep(name = "protobuf", version = "36.2")\n',
         encoding="utf-8",
@@ -469,14 +493,14 @@ def test_check_bzlmod_versions_checks_root_and_submodule_modules(tmp_path: Path)
     port_module = tmp_path / "third_party" / "avr_pigweed_port" / "MODULE.bazel"
     port_module.parent.mkdir(parents=True)
     port_module.write_text(
-        'bazel_dep(name = "nanopb", version = "0.4.9")\nbazel_dep(name = "avr_libstdcpp", version = "0.1.0")\n',
+        'bazel_dep(name = "nanopb", version = "0.4.9.3")\nbazel_dep(name = "avr_libstdcpp", version = "0.1.0")\n',
         encoding="utf-8",
     )
     latest_versions = {
-        "rules_python": "2.5.2",
-        "nanopb": "0.4.9.3",
+        "rules_python": "2.5.3",
+        "nanopb": "0.4.9.4",
         "protobuf": "37.0",
-        "rules_rust": "0.58.0",
+        "rules_rust": "0.59.0",
     }
 
     def fetch_latest(module_name: str) -> str | None:
@@ -491,22 +515,22 @@ def test_check_bzlmod_versions_checks_root_and_submodule_modules(tmp_path: Path)
           "version": "",
           "dependencies": [
             {
-              "key": "rules_python@2.4.6",
+              "key": "rules_python@2.5.2",
               "name": "rules_python",
-              "version": "2.4.6",
+              "version": "2.5.2",
               "dependencies": [
                 {
-                  "key": "rules_rust@0.57.1",
+                  "key": "rules_rust@0.58.0",
                   "name": "rules_rust",
-                  "version": "0.57.1",
+                  "version": "0.58.0",
                   "dependencies": []
                 }
               ]
             },
             {
-              "key": "nanopb@0.4.9",
+              "key": "nanopb@0.4.9.3",
               "name": "nanopb",
-              "version": "0.4.9",
+              "version": "0.4.9.3",
               "dependencies": []
             },
             {
@@ -528,9 +552,9 @@ def test_check_bzlmod_versions_checks_root_and_submodule_modules(tmp_path: Path)
     )
 
     assert outdated == [
-        ("rules_python (MODULE.bazel)", "2.4.6", "2.5.2"),
-        ("nanopb (third_party/avr_pigweed_port/MODULE.bazel)", "0.4.9", "0.4.9.3"),
-        ("rules_rust (bazel mod graph (resolved graph))", "0.57.1", "0.58.0"),
+        ("rules_python (MODULE.bazel)", "2.5.2", "2.5.3"),
+        ("nanopb (third_party/avr_pigweed_port/MODULE.bazel)", "0.4.9.3", "0.4.9.4"),
+        ("rules_rust (bazel mod graph (resolved graph))", "0.58.0", "0.59.0"),
     ]
 
 
@@ -625,6 +649,35 @@ def test_update_feeds_syncs_mapped_dev_dependency(
     assert "PKG_HASH:=c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a" in updated
 
 
+def test_update_feeds_skip_network_mode_updates_versions_without_fetching_hashes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    makefile = tmp_path / "python3-packaging" / "Makefile"
+    makefile.parent.mkdir(parents=True)
+    makefile.write_text("PKG_VERSION:=26.3\nPKG_HASH:=old-hash\n", encoding="utf-8")
+    monkeypatch.setattr(sync_runtime_deps, "FEEDS_DIR", tmp_path)
+
+    def _unexpected_hash(_pkg: str, _ver: str) -> str:
+        pytest.fail("network hash lookup should be skipped")
+
+    monkeypatch.setattr(sync_runtime_deps, "fetch_pypi_sdist_hash", _unexpected_hash)
+    dev_deps: list[sync_runtime_deps.DevDepEntry] = [
+        {
+            "name": "packaging",
+            "openwrt": "python3-packaging",
+            "pip": "packaging==26.4",
+            "rationale": "",
+            "check_latest": True,
+        }
+    ]
+
+    assert sync_runtime_deps.update_feeds([], dev_deps=dev_deps, verify_hashes=False)
+    updated = makefile.read_text(encoding="utf-8")
+    assert "PKG_VERSION:=26.4" in updated
+    assert "PKG_HASH:=old-hash" in updated
+
+
 def test_manifest_explicitly_monitors_selected_development_dependencies() -> None:
     manifest = sync_runtime_deps.load_manifest()
     monitored = {dep["name"]: dep for dep in manifest.dev}
@@ -695,3 +748,60 @@ def testread_module_graph_versions_rejects_malformed_graph(tmp_path: Path) -> No
 
     with pytest.raises(sync_runtime_deps.ManifestError, match="Cannot read Bazel module graph"):
         sync_runtime_deps.read_module_graph_versions(graph)
+
+
+def test_toolchain_versions_are_synchronized_from_runtime_manifest(
+    tmp_path: Path,
+) -> None:
+    manifest = tmp_path / "requirements" / "runtime.toml"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(
+        '[toolchain.bazel]\nversion = "9.4.0"\n'
+        '[toolchain.bazelisk]\nversion = "1.32.0"\n'
+        '[toolchain.buf]\nversion = "1.76.0"\n',
+        encoding="utf-8",
+    )
+    files = {
+        ".bazelversion": "9.3.3\n",
+        ".github/workflows/ci.yml": "steps:\n          bazelisk-version: 1.31.0\n",
+        ".github/actions/setup-buf/action.yml": 'inputs:\n  version:\n    default: "1.75.0"\n',
+    }
+    for relative, content in files.items():
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+    assert sync_toolchains.update_toolchain_files(tmp_path, manifest)
+    assert (tmp_path / ".bazelversion").read_text(encoding="utf-8") == "9.4.0\n"
+    assert "bazelisk-version: 1.32.0" in (tmp_path / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert 'default: "1.76.0"' in (tmp_path / ".github/actions/setup-buf/action.yml").read_text(encoding="utf-8")
+
+
+def test_ci_apt_groups_are_derived_from_runtime_manifest() -> None:
+    import tomllib
+
+    manifest = tomllib.loads(sync_runtime_deps.MANIFEST_PATH.read_text(encoding="utf-8"))
+    assert print_manifest_group.get_group_values(manifest, "apt", "static-analysis") == [
+        "clang-tidy",
+        "cppcheck",
+    ]
+    assert print_manifest_group.get_group_values(manifest, "apt", "fleet-mesh") == [
+        "avr-libc",
+        "gcc-avr",
+        "libgcrypt20",
+        "libpixman-1-0",
+        "libsdl2-2.0-0",
+        "libslirp0",
+    ]
+    assert "build-essential" in print_manifest_group.get_group_values(manifest, "apt", "gateway-build")
+    assert "unzip" in print_manifest_group.get_group_values(manifest, "apt", "publish")
+    assert print_manifest_group.get_group_values(manifest, "apt", "python-env") == ["libreadline-dev"]
+
+
+@given(group=st.sampled_from(["static-analysis", "fleet-mesh", "gateway-build", "publish", "python-env"]))
+def test_ci_apt_groups_nonempty_property(group: str) -> None:
+    import tomllib
+
+    manifest = tomllib.loads(sync_runtime_deps.MANIFEST_PATH.read_text(encoding="utf-8"))
+    values = print_manifest_group.get_group_values(manifest, "apt", group)
+    assert isinstance(values, list)

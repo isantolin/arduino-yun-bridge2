@@ -1,7 +1,10 @@
+load("@rules_python//python:defs.bzl", "py_binary")
 load("@pigweed//pw_build:python.bzl", "pw_py_library")
 load("//tools/testing:pytest.bzl", "bridge_pytest_test")
 
 package(default_visibility = ["//visibility:public"])
+
+exports_files(["profiling/bloaty_mcu.config"])
 
 pw_py_library(
     name = "tools_core_py",
@@ -93,5 +96,16 @@ bridge_pytest_test(
     deps = [
         ":tools_ci_py",
         ":tools_core_py",
+        "@bridge_pypi//hypothesis",
+    ],
+)
+
+py_binary(
+    name = "arduino_core_metadata_bin",
+    srcs = ["arduino_core_metadata.py"],
+    main = "arduino_core_metadata.py",
+    deps = [
+        "@bridge_pypi//parse",
+        "@bridge_pypi//typer",
     ],
 )

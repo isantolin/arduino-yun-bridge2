@@ -11,7 +11,7 @@ import operator
 import stat
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, ClassVar, Final, cast
 
@@ -240,6 +240,10 @@ class BridgeService:
         if serial is None or spec is None or spec.service_id is None or spec.method_id is None:
             return False
         return await serial.send_rpc_message(spec, call_id=seq_id, status=status)
+
+    async def _reply_mcu_rpc(self, method: str, response: ProtobufMessage, call_id: object, *, send: bool) -> None:
+        if send and self.serial:
+            await self.serial.send_rpc_message(method, response, call_id=cast(int, call_id))
 
     # --- External Interface ---
 
@@ -546,8 +550,7 @@ class BridgeService:
         res = (await cache.get(key, b"")) if cache else b""
         val = res if isinstance(res, bytes) else b""
         resp = mcu_wire_pb2.DatastoreGetResponse(value=val[: protocol.MAX_DATASTORE_VALUE_SIZE])
-        if p is not None and self.serial:
-            await self.serial.send_rpc_message("rpc.pb.DataStoreService/Get", resp, call_id=cast(int, req_or_key))
+        await self._reply_mcu_rpc("rpc.pb.DataStoreService/Get", resp, req_or_key, send=p is not None)
         return resp
 
     # --- Mailbox Subsystem ---
@@ -558,10 +561,7 @@ class BridgeService:
         if p is not None:
             await self.state.mailbox_incoming_queue.append(p.data)
             await self.publish_mcu_message(p, p.data)
-            if self.serial:
-                await self.serial.send_rpc_message(
-                    "rpc.pb.MailboxService/Push", mcu_wire_pb2.Empty(), call_id=cast(int, req_or_data)
-                )
+            await self._reply_mcu_rpc("rpc.pb.MailboxService/Push", mcu_wire_pb2.Empty(), req_or_data, send=True)
             return mcu_wire_pb2.Empty()
         data = req_or_data.data if isinstance(req_or_data, mcu_wire_pb2.MailboxPush) else cast(bytes, req_or_data)
         # Push first. Queue only when the MCU did not take the message, so the
@@ -587,8 +587,7 @@ class BridgeService:
         except IndexError:
             content = b""
         resp = mcu_wire_pb2.MailboxReadResponse(content=content)
-        if from_mcu and self.serial:
-            await self.serial.send_rpc_message("rpc.pb.MailboxService/Read", resp, call_id=req_or_seq)
+        await self._reply_mcu_rpc("rpc.pb.MailboxService/Read", resp, req_or_seq, send=from_mcu)
         return resp
 
     async def mailbox_available(self, _seq: int, _p: Any) -> bool:
@@ -716,14 +715,7 @@ class BridgeService:
                 await anyio.to_thread.run_sync(os.replace, temporary_path, path)
                 return True
             finally:
-                try:
-                    await anyio.Path(temporary_path).unlink()
-                except FileNotFoundError as exc:
-                    logger.debug(
-                        "Atomic transfer temporary file already published",
-                        path=str(temporary_path),
-                        error=str(exc),
-                    )
+                await anyio.Path(temporary_path).unlink(missing_ok=True)
 
     def get_cloud_transfer_manager(self) -> PwTransferManager:
         if self.cloud_rpc_client is None:
@@ -919,8 +911,7 @@ class BridgeService:
                         stdout_truncated=to,
                         stderr_truncated=te,
                     )
-        if p is not None and self.serial:
-            await self.serial.send_rpc_message("rpc.pb.ProcessService/Poll", resp, call_id=cast(int, req_or_pid))
+        await self._reply_mcu_rpc("rpc.pb.ProcessService/Poll", resp, req_or_pid, send=p is not None)
         return resp
 
     def release_process(self, pid: int) -> ProcessContext | None:
@@ -1126,22 +1117,16 @@ class BridgeService:
                 wait=getattr(rs.next_action, "sleep", 0),
             )
 
-        retryer = tenacity.AsyncRetrying(
-            wait=tenacity.wait_exponential(multiplier=reconnect_delay, max=60) + tenacity.wait_random(0, 2),
-            retry=tenacity.retry_if_exception_type(
-                (
-                    ConnectionError,
-                    OSError,
-                    TimeoutError,
-                )
-            ),
-            before_sleep=_before_sleep,
-            after=lambda rs: self.state.metrics.retries.update(("cloud_connect",)),
-            reraise=True,
-        )
-
         try:
-            await retryer(functools.partial(self.connect_cloud_session, tls_context))
+            await self.supervise(
+                "cloud_connect",
+                functools.partial(self.connect_cloud_session, tls_context),
+                retry_exceptions=(ConnectionError, OSError, TimeoutError),
+                min_backoff=float(reconnect_delay),
+                max_backoff=60.0,
+                jitter=2.0,
+                on_before_sleep=_before_sleep,
+            )
         except asyncio.CancelledError:
             self.state.cloud_fsm.disable()
             logger.info("Cloud transport stopping.")
@@ -1177,78 +1162,76 @@ class BridgeService:
                 frame = pw_hdlc.encode.ui_frame(1, packet)
                 self.cloud_writer.write(frame)
 
-        self.cloud_rpc_client = PwRpcClient(
+        rpc_client = PwRpcClient(
             PwCallbackClientImpl(),
             [PwRpcChannel(1, _send_channel_packet)],
             protocol.PW_SERVICES,
         )
+        self.cloud_rpc_client = rpc_client
 
         self.state.cloud_fsm.connect_tls()
         logger.info("Connected to Cloud Gateway via Pigweed HDLC over TLS.")
 
         # The reader below is the only consumer of Gateway responses and EdgeControl
         # requests, so nothing that awaits a Gateway response may run before it starts.
-        session_tasks: set[asyncio.Task[None]] = set()
-
-        def _spawn(coro: Coroutine[Any, Any, None], name: str) -> None:
-            task = asyncio.create_task(coro, name=name)
-            session_tasks.add(task)
-            task.add_done_callback(session_tasks.discard)
-
         async def _announce_online() -> None:
             await self.send_cloud_event("status_online", "info", "Device online")
             await self.flush_cloud_spool()
 
-        _spawn(_announce_online(), "mcubridge-cloud-online")
-
         decoder = pw_hdlc.decode.FrameDecoder()
         try:
-            while not self.lifecycle_fsm.stopped.is_active:
-                chunk = await reader.read(4096)
-                if not chunk:
-                    raise ConnectionError("Cloud Gateway connection closed by peer")
-                for frame in decoder.process(chunk):
-                    if not frame.ok() or frame.address != 1:
-                        continue
-                    try:
-                        pkt = pw_rpc.packets.decode(frame.data)
-                    except (ValueError, ProtobufDecodeError) as exc:
-                        logger.warning("Failed to decode Pigweed RPC packet from cloud", error=str(exc))
-                        continue
+            async with anyio.create_task_group() as session_tg:
+                session_tg.start_soon(_announce_online, name="mcubridge-cloud-online")
+                try:
+                    while not self.lifecycle_fsm.stopped.is_active:
+                        chunk = await reader.read(4096)
+                        if not chunk:
+                            raise ConnectionError("Cloud Gateway connection closed by peer")
+                        for frame in decoder.process(chunk):
+                            if not frame.ok() or frame.address != 1:
+                                continue
+                            try:
+                                pkt = pw_rpc.packets.decode(frame.data)
+                            except (ValueError, ProtobufDecodeError) as exc:
+                                logger.warning("Failed to decode Pigweed RPC packet from cloud", error=str(exc))
+                                continue
 
-                    if pkt.type == packet_pb2.PacketType.REQUEST:
-                        _spawn(self.handle_cloud_edge_dispatch(pkt, writer), "mcubridge-edge-dispatch")
-                    elif pkt.type in (
-                        packet_pb2.PacketType.RESPONSE,
-                        packet_pb2.PacketType.SERVER_ERROR,
-                        packet_pb2.PacketType.SERVER_STREAM,
-                    ):
-                        logger.debug(
-                            "Gateway RPC response packet received",
-                            packet_type=int(pkt.type),
-                            call_id=pkt.call_id,
-                            channel_id=pkt.channel_id,
-                            service_id=pkt.service_id,
-                            method_id=pkt.method_id,
-                            payload_bytes=len(pkt.payload),
-                        )
-                        self.cloud_rpc_client.process_packet(frame.data)
-        except (ConnectionError, OSError, EOFError) as exc:
+                            if pkt.type == packet_pb2.PacketType.REQUEST:
+                                session_tg.start_soon(
+                                    self.handle_cloud_edge_dispatch, pkt, writer, name="mcubridge-edge-dispatch"
+                                )
+                            elif pkt.type in (
+                                packet_pb2.PacketType.RESPONSE,
+                                packet_pb2.PacketType.SERVER_ERROR,
+                                packet_pb2.PacketType.SERVER_STREAM,
+                            ):
+                                logger.debug(
+                                    "Gateway RPC response packet received",
+                                    packet_type=int(pkt.type),
+                                    call_id=pkt.call_id,
+                                    channel_id=pkt.channel_id,
+                                    service_id=pkt.service_id,
+                                    method_id=pkt.method_id,
+                                    payload_bytes=len(pkt.payload),
+                                )
+                                rpc_client.process_packet(frame.data)
+                finally:
+                    # Prevent new transfers from acquiring a Manager tied to this
+                    # session while the task group cancels and drains workers.
+                    self.cloud_writer = None
+                    self.cloud_rpc_client = None
+                    session_tg.cancel_scope.cancel()
+        except* (ConnectionError, OSError, EOFError) as exc_group:
             cur_task = asyncio.current_task()
             if cur_task and cur_task.cancelling():
                 logger.debug("Cloud session terminated during cancellation")
                 raise asyncio.CancelledError() from None
-            logger.warning("Cloud session stream disconnected", error=str(exc))
-            raise ConnectionError(f"Cloud session stream disconnected: {exc}") from exc
+            first_exc = exc_group.exceptions[0]
+            logger.warning("Cloud session stream disconnected", error=str(first_exc))
+            raise ConnectionError(f"Cloud session stream disconnected: {first_exc}") from first_exc
         finally:
-            for task in tuple(session_tasks):
-                task.cancel()
-            # Prevent new transfers from acquiring a Manager tied to this
-            # session, then wait for cancelled transfer workers to drain.
             self.cloud_writer = None
             self.cloud_rpc_client = None
-            if session_tasks:
-                await asyncio.gather(*tuple(session_tasks), return_exceptions=True)
             await self._reset_cloud_transfer_session()
             self.state.cloud_fsm.degrade()
             try:
@@ -1379,14 +1362,30 @@ class BridgeService:
         name: str,
         factory: Callable[[], Awaitable[None]],
         fatal_exceptions: tuple[type[BaseException], ...] = (),
+        retry_exceptions: tuple[type[BaseException], ...] | None = None,
         max_restarts: int | None = None,
         min_backoff: float = SUPERVISOR_DEFAULT_MIN_BACKOFF,
         max_backoff: float = SUPERVISOR_DEFAULT_MAX_BACKOFF,
         jitter: float = 1.0,
+        on_before_sleep: Callable[[tenacity.RetryCallState], None] | None = None,
     ) -> None:
         """[SIL-2] Supervise a critical daemon task with automatic restarts using tenacity."""
 
         log = logger.bind(task=name)
+        retry_policy: tenacity.retry_base = (
+            tenacity.retry_if_exception_type(retry_exceptions)
+            if retry_exceptions is not None
+            else tenacity.retry_if_not_exception_type((asyncio.CancelledError, *fatal_exceptions))
+        )
+
+        def _default_before_sleep(rs: tenacity.RetryCallState) -> None:
+            log.error(
+                "Task supervisor restarting",
+                attempt=rs.attempt_number,
+                error=str(rs.outcome.exception()) if rs.outcome else None,
+            )
+
+        before_sleep = on_before_sleep or _default_before_sleep
 
         retryer = tenacity.AsyncRetrying(
             stop=tenacity.stop_after_attempt(max_restarts) if max_restarts else tenacity.stop_never,
@@ -1395,12 +1394,8 @@ class BridgeService:
                 if jitter > 0
                 else tenacity.wait_exponential(multiplier=min_backoff, max=max_backoff)
             ),
-            retry=tenacity.retry_if_not_exception_type((asyncio.CancelledError, *fatal_exceptions)),
-            before_sleep=lambda rs: log.error(
-                "Task supervisor restarting",
-                attempt=rs.attempt_number,
-                error=str(rs.outcome.exception()) if rs.outcome else None,
-            ),
+            retry=retry_policy,
+            before_sleep=before_sleep,
             after=lambda rs: self.state.metrics.retries.update((name,)),
             reraise=True,
         )

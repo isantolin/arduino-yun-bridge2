@@ -8,6 +8,7 @@ import subprocess
 from typing import Any, cast
 
 from google.protobuf.descriptor import FieldDescriptor
+from hypothesis import given, strategies as st
 import pytest
 from pytest_mock import MockerFixture
 from typer.testing import CliRunner
@@ -446,51 +447,57 @@ def test_spi_config_uses_canonical_enums() -> None:
     }
 
 
-@pytest.mark.parametrize(
-    "data_mode_name",
-    [
-        mcu_wire_pb2.SpiDataMode.Name(mcu_wire_pb2.SpiDataMode.SPI_DATA_MODE_0),
-        mcu_wire_pb2.SpiDataMode.Name(mcu_wire_pb2.SpiDataMode.SPI_DATA_MODE_1),
-        mcu_wire_pb2.SpiDataMode.Name(mcu_wire_pb2.SpiDataMode.SPI_DATA_MODE_2),
-        mcu_wire_pb2.SpiDataMode.Name(mcu_wire_pb2.SpiDataMode.SPI_DATA_MODE_3),
-    ],
+@given(
+    data_mode=st.sampled_from(
+        [
+            mcu_wire_pb2.SpiDataMode.SPI_DATA_MODE_0,
+            mcu_wire_pb2.SpiDataMode.SPI_DATA_MODE_1,
+            mcu_wire_pb2.SpiDataMode.SPI_DATA_MODE_2,
+            mcu_wire_pb2.SpiDataMode.SPI_DATA_MODE_3,
+        ]
+    )
 )
-def test_spi_data_modes_round_trip(data_mode_name: str) -> None:
-    data_mode = mcu_wire_pb2.SpiDataMode.Value(data_mode_name)
+def test_spi_data_modes_round_trip(data_mode: mcu_wire_pb2.SpiDataMode.ValueType) -> None:
     restored = mcu_wire_pb2.SpiConfig.FromString(mcu_wire_pb2.SpiConfig(data_mode=data_mode).SerializeToString())
     assert restored.data_mode == data_mode
 
 
-def test_rpc_envelope_strong_typing() -> None:
+@given(
+    channel_id=st.integers(min_value=0, max_value=0xFFFFFFFF),
+    service_id=st.integers(min_value=0, max_value=0xFFFFFFFF),
+    method_id=st.integers(min_value=0, max_value=0xFFFFFFFF),
+    call_id=st.integers(min_value=0, max_value=0xFFFFFFFF),
+    payload=st.binary(max_size=128),
+)
+def test_rpc_envelope_strong_typing(
+    channel_id: int, service_id: int, method_id: int, call_id: int, payload: bytes
+) -> None:
     """SIL-2: Verify Pigweed RpcPacket fields and roundtrip serialization."""
     from pw_rpc.internal.packet_pb2 import PacketType, RpcPacket
 
-    pkt_fields = RpcPacket.DESCRIPTOR.fields_by_name
-    type_field = pkt_fields["type"]
+    type_field = RpcPacket.DESCRIPTOR.fields_by_name["type"]
     assert type_field.type == FieldDescriptor.TYPE_ENUM
     assert type_field.enum_type is not None
     assert type_field.enum_type.name == "PacketType"
 
-    # Roundtrip test
     packet = RpcPacket(
         type=PacketType.REQUEST,
-        channel_id=1,
-        service_id=0x1234,
-        method_id=0x5678,
-        call_id=10,
-        payload=b"test_payload",
+        channel_id=channel_id,
+        service_id=service_id,
+        method_id=method_id,
+        call_id=call_id,
+        payload=payload,
     )
-    serialized = packet.SerializeToString()
-
     restored = RpcPacket()
-    restored.ParseFromString(serialized)
-
-    assert restored.type == PacketType.REQUEST
-    assert restored.channel_id == 1
-    assert restored.service_id == 0x1234
-    assert restored.method_id == 0x5678
-    assert restored.call_id == 10
-    assert restored.payload == b"test_payload"
+    restored.ParseFromString(packet.SerializeToString())
+    assert (restored.type, restored.channel_id, restored.service_id, restored.method_id, restored.call_id) == (
+        PacketType.REQUEST,
+        channel_id,
+        service_id,
+        method_id,
+        call_id,
+    )
+    assert restored.payload == payload
 
 
 def test_mcubridge_options_cleanliness() -> None:

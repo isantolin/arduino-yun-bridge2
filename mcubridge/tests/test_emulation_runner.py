@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
+from hypothesis import given, strategies as st
 import pytest
 
 from tools.emulation import emulation_runner
@@ -374,3 +375,13 @@ def test_setup_fake_uci_defaults_emulator_filesystem_to_writable_temp_root(
     assert fs_root == storage_path / "fs"
     assert fs_root.is_dir()
     assert daemon_env["MCUBRIDGE_FILE_SYSTEM_ROOT"] == str(fs_root)
+
+
+@given(
+    source=st.from_regex(r"[a-z_]{2,10}", fullmatch=True),
+    msg=st.from_regex(r"[A-Za-z0-9_.-]{1,24}", fullmatch=True),
+)
+def test_emulation_state_on_line_strips_and_records_property(source: str, msg: str) -> None:
+    state = emulation_runner.EmulationState()
+    state.on_line(f"  {msg}  ", source)
+    assert state.output_lines == [(source, msg)]

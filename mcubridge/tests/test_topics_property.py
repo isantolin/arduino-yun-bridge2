@@ -7,6 +7,7 @@ from typing import Any, cast
 from hypothesis import given
 from hypothesis import strategies as st
 from mcubridge.protocol import mcu_wire_pb2 as pb
+from mcubridge.protocol.topics import topic_path as shared_topic_path
 from mcubridge.protocol.protocol import (
     OPERATIONS,
     get_operation,
@@ -21,6 +22,10 @@ _SAFE_TEXT = st.text(
 )
 
 _KNOWN_OP_NAMES = [spec.name for spec in OPERATIONS if spec.cloud_topic is not None]
+
+
+def test_protocol_reexports_shared_topic_path() -> None:
+    assert topic_path is shared_topic_path
 
 
 @given(

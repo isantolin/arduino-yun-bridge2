@@ -1,0 +1,36 @@
+name: Set up Buf CLI
+description: Restore or install the pinned Buf CLI once per runner architecture.
+
+inputs:
+  version:
+    description: Pinned Buf CLI version
+    required: false
+    default: "1.76.0"
+
+runs:
+  using: composite
+  steps:
+    - name: Cache pinned Buf CLI
+      id: buf-cache
+      uses: actions/cache@v6
+      with:
+        path: ${{ runner.temp }}/buf/${{ inputs.version }}
+        key: buf-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}
+
+    - name: Install Buf CLI on cache miss
+      if: steps.buf-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        destination="$RUNNER_TEMP/buf/${{ inputs.version }}"
+        mkdir -p "$destination"
+        npm install --global --prefix "$destination" --allow-scripts=@bufbuild/buf "@bufbuild/buf@${{ inputs.version }}"
+
+    - name: Add Buf CLI to PATH and verify
+      shell: bash
+      run: |
+        set -euo pipefail
+        executable="$RUNNER_TEMP/buf/${{ inputs.version }}/bin/buf"
+        test -x "$executable"
+        echo "$RUNNER_TEMP/buf/${{ inputs.version }}/bin" >> "$GITHUB_PATH"
+        "$executable" --version

@@ -10,6 +10,8 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
+import tempfile
+from hypothesis import given, settings, strategies as st
 import pytest
 import tenacity
 from mcubridge.config.settings import RuntimeConfig
@@ -181,3 +183,11 @@ def test_fetch_url_with_retry_exhaustion(mocker: MockerFixture) -> None:
     )
     with pytest.raises(httpx.HTTPError):
         fetch_url_with_retry("http://test.local/pkg", attempts=2)
+
+
+@settings(max_examples=10)
+@given(missing_name=st.from_regex(r"missing_[a-z0-9]{3,10}\.sock", fullmatch=True))
+def test_wait_for_path_ready_times_out_for_missing_path(missing_name: str) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        missing = Path(tmp) / missing_name
+        assert wait_for_path_ready(missing, timeout=0.05, interval=0.01) is False

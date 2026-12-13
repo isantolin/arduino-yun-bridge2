@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from dataclasses import replace
+from hypothesis import given, strategies as st
 import pytest
 
 from tools.arduino_core_metadata import (
@@ -9,6 +11,7 @@ from tools.arduino_core_metadata import (
     metadata_from_properties,
     metadata_header,
     read_metadata_json,
+    resolve_core_metadata_from_core_dir,
     write_header,
     write_metadata_json,
 )
@@ -127,3 +130,28 @@ def test_metadata_resolves_transitive_macro_definitions(tmp_path: Path) -> None:
         i2c_sda=11,
         i2c_scl=12,
     )
+
+
+def test_metadata_resolves_directly_from_core_dir(tmp_path: Path) -> None:
+    _core_files(tmp_path)
+    (tmp_path / "boards.txt").write_text(
+        "mega.build.f_cpu=16000000L\n"
+        "mega.build.variant=mega\n"
+        "mega.menu.cpu.atmega2560=ATmega2560\n"
+        "mega.menu.cpu.atmega2560.build.mcu=atmega2560\n",
+        encoding="utf-8",
+    )
+
+    metadata = resolve_core_metadata_from_core_dir("arduino:avr:mega", tmp_path)
+    assert metadata == MEGA_METADATA
+
+
+@given(
+    led_pin=st.integers(min_value=1, max_value=53),
+    freq=st.integers(min_value=1_000_000, max_value=48_000_000),
+)
+def test_metadata_header_reflects_led_and_frequency(led_pin: int, freq: int) -> None:
+    meta = replace(MEGA_METADATA, led_builtin=led_pin, frequency_hz=freq)
+    hdr = metadata_header(meta)
+    assert str(led_pin) in hdr
+    assert str(freq) in hdr

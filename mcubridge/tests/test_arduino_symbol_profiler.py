@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, cast
 
+from hypothesis import given, strategies as st
 from typer.testing import CliRunner
 
 from tools.profiling.arduino_symbol_profiler import (
@@ -218,3 +219,17 @@ def test_extract_stack_usage_report(tmp_path: Path) -> None:
     assert "BridgeClass::process()" in report
     assert "dynamic,bounded" in report
     assert "not a whole-program worst-case" in report
+
+
+@given(
+    slug=st.sampled_from(["arduino-avr-mega", "arduino-samd-mkrwifi1010", "esp32-esp32-nano_nora"]),
+    cur=st.integers(min_value=0, max_value=100_000),
+    prev=st.integers(min_value=0, max_value=100_000),
+)
+def test_board_label_and_format_delta_property(slug: str, cur: int, prev: int) -> None:
+    build_dir = Path("/tmp/build")
+    label = detect_board_label(build_dir, build_dir / slug / "BridgeControl" / "BridgeControl.ino.elf")
+    assert label != slug
+    delta = format_delta(cur, prev)
+    assert isinstance(delta, str)
+    assert len(delta) > 0

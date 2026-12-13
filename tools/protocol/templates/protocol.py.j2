@@ -23,8 +23,9 @@ from pw_status import Status as Status
 from pw_transfer import transfer_pb2
 import structlog
 
-from . import cloud_gateway_pb2, mcu_wire_pb2
-from .gateway import gateway_control_pb2
+from mcubridge.protocol import cloud_gateway_pb2, mcu_wire_pb2
+from mcubridge.protocol.topics import topic_path
+from mcubridge.protocol.gateway import gateway_control_pb2
 
 PW_SERVICES: Final[PwRpcServices] = PwRpcServices(
     PwRpcService.from_descriptor(desc)
@@ -238,11 +239,6 @@ def get_operation(key: Any) -> OperationSpec | None:
         return BY_TYPE.get(type(key))
     return None
 
-
-def topic_path(prefix: str, *segments: str | int) -> str:
-    """[SIL-2] Construct topic path using direct join/filter delegation."""
-    parts = [clean for s in (prefix, *segments) if (clean := str(s).strip("/"))]
-    return posixpath.join(*parts) if parts else ""
 
 
 def get_topic_for_message(

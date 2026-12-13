@@ -7,6 +7,9 @@ from pathlib import Path
 from typing import cast
 from unittest.mock import MagicMock
 
+import tempfile
+from unittest.mock import patch
+from hypothesis import given, settings, strategies as st
 import pytest
 
 from tools import ensure_mcp_servers
@@ -25,17 +28,20 @@ def test_stop_gateway_no_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     assert not fake_pid.exists()
 
 
-def test_stop_gateway_with_pid(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    fake_pid = tmp_path / "gateway.pid"
-    fake_pid.write_text("999999", encoding="utf-8")
-    monkeypatch.setattr(ensure_mcp_servers, "GATEWAY_PID_FILE", fake_pid)
-
-    mock_kill = MagicMock(side_effect=ProcessLookupError)
-    monkeypatch.setattr(ensure_mcp_servers.os, "kill", mock_kill)
-
-    ensure_mcp_servers.terminate_gateway()
-    assert not fake_pid.exists()
-    mock_kill.assert_called_once_with(999999, 15)
+@settings(max_examples=20)
+@given(pid=st.integers(min_value=10000, max_value=999999))
+def test_stop_gateway_with_pid(pid: int) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        fake_pid = Path(tmp) / "gateway.pid"
+        fake_pid.write_text(str(pid), encoding="utf-8")
+        mock_kill = MagicMock(side_effect=ProcessLookupError)
+        with (
+            patch.object(ensure_mcp_servers, "GATEWAY_PID_FILE", fake_pid),
+            patch.object(ensure_mcp_servers.os, "kill", mock_kill),
+        ):
+            ensure_mcp_servers.terminate_gateway()
+        assert not fake_pid.exists()
+        mock_kill.assert_called_once_with(pid, 15)
 
 
 def test_sync_mcp_configs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

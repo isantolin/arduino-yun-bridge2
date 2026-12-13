@@ -22,12 +22,11 @@ This library provides the MCU-side runtime for the Arduino MCU Bridge v2 project
 - `docs/`
   - Additional documentation and diagrams describing the protocol and library design (`../docs/PROTOCOL.md`).
 - `tools/`
-  - Maintenance scripts such as `install.sh` to deploy the library into an Arduino environment.
   - The protocol schemas live in `tools/protocol/` (`config_schema.proto`, `mcu_wire.proto`, `cloud_gateway.proto`); running `python3 tools/protocol/generate.py` refreshes the shared headers in `src/protocol/` alongside the Python daemon bindings.
 
 ## Installation
 
-1. Run `tools/install.sh` to copy the library into your Arduino libraries folder.
+1. Build and extract the standalone Arduino library bundle with `bazel build --config=avr //mcubridge-library-arduino:arduino_library_bundle` into your Arduino libraries folder.
 2. Open Arduino IDE and locate the `BridgeControl`, `BridgeWiFi`, or `BridgeBluetooth` example under **File > Examples > McuBridge**.
 3. Upload to your Arduino MCU to validate the end-to-end communication with the bridge daemon.
 

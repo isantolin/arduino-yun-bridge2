@@ -164,6 +164,8 @@ jobs:
 
       - name: Set up centralized runtime and development dependencies
         uses: ./.github/actions/setup-runtime-dependencies
+      - name: Set up Bazel
+        uses: ./.github/actions/setup-bazel
       - name: Install Verification Dependencies
         run: bash tools/ci/install_ci_apt_group.sh openwrt-verify
 
@@ -178,7 +180,7 @@ jobs:
           # Flatten APKs into a single directory for the test script
           mkdir -p apks-flat
           find bin-download/ -name "*.apk" -exec cp {} apks-flat/ \;
-          python3 tools/emulation/openwrt_smoke_test.py apks-flat/
+          bazel run //tools:openwrt_smoke_test_bin -- apks-flat/
 
   publish-apk-feed-oci:
     name: Publish OpenWrt APK Feed to GHCR

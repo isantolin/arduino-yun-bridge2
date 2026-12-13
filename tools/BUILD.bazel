@@ -362,3 +362,16 @@ py_binary(
     main = "emulation/test_fleet_mesh_hardware_e2e.py",
     deps = [":tools_emulation_runners_py"],
 )
+
+py_binary(
+    name = "test_mega_physical_e2e_bin",
+    srcs = ["hardware/test_mega_physical_e2e.py"],
+    main = "hardware/test_mega_physical_e2e.py",
+    deps = [
+        ":tools_core_py",
+        ":tools_emulation_core_py",
+        ":tools_emulation_runners_py",
+        "@bridge_pypi//structlog",
+        "@bridge_pypi//typer",
+    ],
+)

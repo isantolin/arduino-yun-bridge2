@@ -599,7 +599,13 @@ def main(
     if memory_mb <= 0:
         raise typer.BadParameter("--memory-mb must be greater than zero")
 
-    repo_root = Path(__file__).resolve().parents[2]
+    repo_root = (
+        Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
+        if os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+        else Path(__file__).resolve().parents[2]
+    )
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
+        os.chdir(repo_root)
     resolved_apk_dir = apk_directory.resolve() if apk_directory is not None else None
     orig_cwd = Path.cwd()
     if workdir is not None:

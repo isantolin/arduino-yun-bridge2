@@ -479,7 +479,7 @@ jobs:
             fi
             python -m json.tool "$report" >/dev/null
           done
-          python3 tools/ci/check_token_database.py \
+          bazel run //tools:check_token_database_bin -- \
             --bundled mcubridge/mcubridge/tokens.csv \
             --firmware arduino-logs/bazel/arduino-avr-mega/BridgeControl/tokens.csv
       - name: Profile Memory Usage

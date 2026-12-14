@@ -14,14 +14,15 @@ from mcubridge.protocol import protocol
 from mcubridge.services.runtime import BridgeService
 from mcubridge.state.context import RuntimeState
 from mcubridge.transport.serial import SerialTransport
+from hypothesis import example
+from mcubridge.protocol import cloud_gateway_pb2 as pb
+from tests.conftest import st_cloud_queued_publish
 
 
 def _make_config() -> RuntimeConfig:
-    return RuntimeConfig(
-        allowed_commands=("echo", "ls"),
-        serial_shared_secret=b"testsharedsecret",
-        allow_non_tmp_paths=True,
-    )
+    from tests.conftest import make_test_config
+
+    return make_test_config()
 
 
 def _make_service() -> tuple[BridgeService, RuntimeState, AsyncMock, AsyncMock]:
@@ -147,3 +148,18 @@ async def test_mcu_pin_update_event_forwarding(
     finally:
         state.cleanup()
         svc.cleanup()
+
+
+# --- Consolidated from test_cloud_messages.py ---
+
+
+@given(message=st_cloud_queued_publish())
+@example(message=pb.CloudQueuedPublish(topic_name="br/test", payload=b""))
+@example(message=pb.CloudQueuedPublish(topic_name="br/telemetry", payload=b"\x00\xff" * 128))
+def test_queued_publish_protobuf_roundtrip(message: pb.CloudQueuedPublish) -> None:
+    """Verify that CloudQueuedPublish correctly roundtrips via protobuf serialization for any valid inputs."""
+    encoded = message.SerializeToString()
+    restored = pb.CloudQueuedPublish.FromString(encoded)
+
+    assert restored.topic_name == message.topic_name
+    assert restored.payload == message.payload

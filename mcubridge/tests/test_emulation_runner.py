@@ -13,6 +13,10 @@ import pytest
 
 from tools.emulation import emulation_runner
 from tools.emulation.emulation_pki import EmulationPki
+import typer
+from tools.emulation import hardware_harness
+from tools.emulation.emulation_runner import EmulationState
+from tools.hardware.test_mega_physical_e2e import wait_for_log_marker
 
 
 def test_default_output_lines() -> None:
@@ -385,3 +389,33 @@ def test_emulation_state_on_line_strips_and_records_property(source: str, msg: s
     state = emulation_runner.EmulationState()
     state.on_line(f"  {msg}  ", source)
     assert state.output_lines == [(source, msg)]
+
+
+# --- Consolidated from test_hardware_harness.py ---
+
+
+def test_hardware_harness_requires_core_led_pin_for_led_example() -> None:
+    with pytest.raises(typer.BadParameter, match="--led-builtin-pin is required"):
+        hardware_harness.run(test_name="led13_test.py")
+
+
+@given(name=st.from_regex(r"[a-z0-9_]{1,12}_test\.py", fullmatch=True).filter(lambda s: "led" not in s))
+def test_hardware_harness_does_not_require_led_pin_for_other_examples(name: str) -> None:
+    assert hardware_harness.requires_led_builtin_pin(name) is False
+
+
+# --- Consolidated from test_mega_physical_hardware_runner.py ---
+
+
+@given(marker=st.from_regex(r"[A-Z0-9_]{4,24}", fullmatch=True))
+def test_physical_mega_runner_observes_detokenized_pw_log_marker(marker: str) -> None:
+    state = EmulationState()
+    with state.lock:
+        state.output_lines.append(("daemon", f'MCU log log="{marker}"'))
+    assert wait_for_log_marker(state, marker, timeout_seconds=0.01)
+
+
+@given(marker=st.from_regex(r"[A-Z0-9_]{4,24}", fullmatch=True))
+def test_physical_mega_runner_rejects_missing_pw_log_marker(marker: str) -> None:
+    state = EmulationState()
+    assert not wait_for_log_marker(state, marker, timeout_seconds=0.01)

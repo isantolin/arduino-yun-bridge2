@@ -10,9 +10,8 @@ from typing import Annotated, Any
 
 import structlog
 import typer
-from mcubridge.transport.ubus_client import ubus_connection
+from mcubridge.transport.ubus_client import load_ubus_module, ubus_call
 
-# [SIL-2] Structured logging towards syslog/stderr
 logger = structlog.get_logger("mcubridge.rotate-credentials")
 
 try:
@@ -26,12 +25,7 @@ except (ImportError, TypeError) as exc:
     uci = None
     UciException = RuntimeError
 
-try:
-    ubus: Any = importlib.import_module("ubus")
-except (ImportError, TypeError) as exc:
-    logger.debug("Native OpenWrt UBUS module unavailable", error=str(exc))
-    ubus = None
-
+ubus: Any = load_ubus_module(logger)
 app = typer.Typer(help="Rotate MCU Bridge shared secret.", add_completion=False)
 
 
@@ -53,32 +47,23 @@ def update_uci_credentials(new_secret: str) -> None:
 def restart_service() -> None:
     """Restart the mcubridge service via native OpenWrt UBUS. [SIL-2 / Rule 37]"""
     try:
-        with ubus_connection(ubus) as conn:
-            conn.call("service", "restart", {"name": "mcubridge"})
+        ubus_call(ubus, "service", "restart", {"name": "mcubridge"})
         logger.info("Bridge service restarted successfully via ubus")
     except (OSError, RuntimeError, AttributeError) as e:
         logger.error("Failed to restart service via ubus", error=str(e))
         raise
 
 
-def generate_and_apply_credentials(
-    length: int = 32,
-    no_restart: bool = False,
-) -> str:
+def generate_and_apply_credentials(length: int = 32, no_restart: bool = False) -> str:
     """Generate and apply a new serial shared secret to UCI. [SIL-2]"""
     new_secret = secrets.token_hex(length)
-    # [SIL-2] Sensitive data masked in logs
-    masked_secret = f"{new_secret[:4]}...{new_secret[-4:]}"
-    logger.info("Generating new shared secret", masked_secret=masked_secret)
-
+    logger.info("Generating new shared secret", masked_secret=f"{new_secret[:4]}...{new_secret[-4:]}")
     update_uci_credentials(new_secret)
     sys.stdout.write(f"SERIAL_SECRET={new_secret}\n")
     sys.stdout.flush()
-
     if not no_restart:
         logger.info("Restarting bridge service...")
         restart_service()
-
     return new_secret
 
 
@@ -92,11 +77,9 @@ def main(
     if not force:
         sys.stdout.write("This will rotate the shared secret and may drop MCU connections. Continue? [y/N] ")
         sys.stdout.flush()
-        ans = sys.stdin.readline()
-        if ans.lower().strip() not in ("y", "yes"):
+        if sys.stdin.readline().lower().strip() not in ("y", "yes"):
             logger.info("Rotation aborted by user")
             sys.exit(0)
-
     generate_and_apply_credentials(length=length, no_restart=no_restart)
 
 

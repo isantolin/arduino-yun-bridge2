@@ -708,8 +708,7 @@ def _is_github_commit_descendant(repo: str, ancestor_sha: str, commit_sha: str) 
         return True if status in {"ahead", "identical"} else False if status in {"behind", "diverged"} else None
     except (httpx.HTTPError, ValueError, KeyError, tenacity.RetryError) as exc:
         sys.stderr.write(
-            f"[WARN] GitHub commit ancestry check failed for {repo} "
-            f"({ancestor_sha[:8]}...{commit_sha[:8]}): {exc}\n"
+            f"[WARN] GitHub commit ancestry check failed for {repo} ({ancestor_sha[:8]}...{commit_sha[:8]}): {exc}\n"
         )
         return None
 

@@ -7,13 +7,12 @@ import importlib
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated, Any, cast
+from typing import Annotated, Any
 
 import structlog
 import typer
-from mcubridge.transport.ubus_client import ubus_connection, unwrap_ubus_response
+from mcubridge.transport.ubus_client import ubus_call
 
-# [SIL-2] Structured logging towards syslog/stderr
 logger = structlog.get_logger("mcubridge.file-push")
 app = typer.Typer(help="Push files to MCU or Linux storage.", add_completion=False)
 
@@ -22,23 +21,17 @@ def push_file_ubus(target_path: str, data: bytes, *, ubus_module: Any = None) ->
     """Attempt file write via OpenWrt UBUS."""
     try:
         ubus_mod = ubus_module if ubus_module is not None else importlib.import_module("ubus")
-        with ubus_connection(ubus_mod) as conn:
-            try:
-                data_str = data.decode("utf-8")
-                encoding = "utf-8"
-            except UnicodeDecodeError as exc:
-                logger.debug("Payload is binary; hex encoding for UBUS transmission", error=str(exc))
-                data_str = data.hex()
-                encoding = "hex"
-            res: Any = conn.call(
-                "mcubridge", "file_write", {"path": target_path, "data": data_str, "encoding": encoding}
-            )
-        first = unwrap_ubus_response(res)
-        if isinstance(first, dict):
-            res_dict = cast(dict[str, Any], first)
-            if res_dict.get("status") in ("accepted", "ok"):
-                logger.info("File push successful via UBUS", path=target_path, size=len(data))
-                return True
+        try:
+            data_str, encoding = data.decode("utf-8"), "utf-8"
+        except UnicodeDecodeError as exc:
+            logger.debug("Payload is binary; hex encoding for UBUS transmission", error=str(exc))
+            data_str, encoding = data.hex(), "hex"
+        _, res_dict = ubus_call(
+            ubus_mod, "mcubridge", "file_write", {"path": target_path, "data": data_str, "encoding": encoding}
+        )
+        if res_dict is not None and res_dict.get("status") in ("accepted", "ok"):
+            logger.info("File push successful via UBUS", path=target_path, size=len(data))
+            return True
         return False
     except (ImportError, OSError, RuntimeError, AttributeError) as exc:
         logger.error("UBUS file push unavailable or failed", path=target_path, error=str(exc))
@@ -68,21 +61,9 @@ def main(
 
     clean_target = target.lstrip("/")
     target_path = f"mcu/{clean_target}" if mcu else clean_target
-
     data = source.read_bytes()
-
-    # [SIL-2] Binary payloads must be logged in HEXADECIMAL
-    hexdump = data[:64].hex(" ").upper()
-    if len(data) > 64:
-        hexdump += "..."
-
-    logger.info(
-        "Pushing file",
-        target_path=target_path,
-        size=len(data),
-        payload_hex=hexdump,
-    )
-
+    hexdump = data[:64].hex(" ").upper() + ("..." if len(data) > 64 else "")
+    logger.info("Pushing file", target_path=target_path, size=len(data), payload_hex=hexdump)
     push_file_handler(target_path, data)
 
 

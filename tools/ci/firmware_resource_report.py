@@ -26,8 +26,7 @@ _AVR_SECTION_RE = re.compile(r"^\.(text|data|bss|noinit)\s+(\d+)\s+", re.MULTILI
 DEFAULT_STACK_FIELDS: dict[str, Any] = {
     "runtime_stack_peak_bytes": None,
     "runtime_stack_measurement": (
-        "not measured by this static build report; target-specific "
-        "runtime stack-watermark instrumentation is required"
+        "not measured by this static build report; target-specific runtime stack-watermark instrumentation is required"
     ),
     "stack_usage_entries": 0,
     "stack_usage_dynamic_entries": 0,

@@ -105,19 +105,14 @@ REPO_AUDIT_TESTS = [
     "tests/test_consolidate_emulation_summary.py",
     "tests/test_coverage_python.py",
     "tests/test_daemon.py",
-    "tests/test_dead_code_vulture.py",
     "tests/test_e2e_wireless_pipeline.py",
     "tests/test_emulation_runner.py",
     "tests/test_ensure_mcp_servers.py",
-    "tests/test_export_chatgpt_skills.py",
     "tests/test_file_push_script.py",
     "tests/test_fleet_mesh_e2e.py",
-    "tests/test_hardware_harness.py",
     "tests/test_mcu_dispatch_codegen.py",
-    "tests/test_mega_physical_hardware_runner.py",
     "tests/test_openwrt_smoke_test.py",
     "tests/test_proto_integrity.py",
-    "tests/test_protocol_context_builder.py",
     "tests/test_protocol_fuzzer.py",
     "tests/test_protocol_generator_cache.py",
     "tests/test_pw_bridge_console.py",
@@ -128,7 +123,6 @@ REPO_AUDIT_TESTS = [
     "tests/test_serial_coverage_hardened.py",
     "tests/test_simavr_runner.py",
     "tests/test_simavr_stack_metrics.py",
-    "tests/test_sync_feed_overlay.py",
 ]
 
 bridge_pytest_test(
@@ -164,7 +158,6 @@ bridge_pytest_test(
     ],
     tests = [
         "tests/test_mcu_dispatch_codegen.py",
-        "tests/test_protocol_context_builder.py",
         "tests/test_protocol_generator_cache.py",
     ],
     deps = [

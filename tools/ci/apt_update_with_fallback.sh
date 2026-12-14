@@ -133,7 +133,9 @@ apt_install() {
 }
 
 ubuntu_archive_indexes_available() {
-  apt-get indextargets --format='$(SITE)' 2>/dev/null | grep -Eqi '(^|//)(archive|security)\.ubuntu\.com|mirror\+file:'
+  local sites
+  sites="$(apt-get indextargets --format='$(SITE)' 2>/dev/null || true)"
+  grep -Eqi '(^|//)(archive|security)\.ubuntu\.com|mirror\+file:' <<<"$sites"
 }
 
 ensure_ubuntu_archive_sources() {

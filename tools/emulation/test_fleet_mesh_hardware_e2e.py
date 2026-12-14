@@ -19,7 +19,7 @@ from typing import Annotated
 import serial
 import structlog
 import typer
-from google.protobuf.message import DecodeError
+from google.protobuf.message import DecodeError, Message
 from pw_emu.frontend import Emulator
 from pw_hdlc.decode import FrameDecoder
 from pw_hdlc.encode import ui_frame
@@ -157,7 +157,7 @@ def wait_for_firmware_uart_ready(port: str, timeout: float) -> bool:
     rx_bytes = decoded_frames = invalid_frames = rpc_responses = 0
     first_rx = bytearray()
 
-    def _send_rpc(service_id: int, method_id: int, msg: object, err_msg: str) -> int:
+    def _send_rpc(service_id: int, method_id: int, msg: Message, err_msg: str) -> int:
         nonlocal call_id
         call_id = (call_id + 1) & protocol.UINT16_MAX or 1
         frame = ui_frame(
@@ -409,9 +409,9 @@ async def verify_file_upload(node: NodeRuntime) -> bool:
     return False
 
 
-def compile_fleet_firmwares() -> (
-    tuple[tuple[Path, ArduinoCoreMetadata], tuple[Path, ArduinoCoreMetadata], tuple[Path, ArduinoCoreMetadata]]
-):
+def compile_fleet_firmwares() -> tuple[
+    tuple[Path, ArduinoCoreMetadata], tuple[Path, ArduinoCoreMetadata], tuple[Path, ArduinoCoreMetadata]
+]:
     """Compile universal firmwares and extract metadata for all 3 targets."""
     sketch_path = repo_root / "mcubridge-library-arduino" / "examples" / "MeshFullServices" / "MeshFullServices.ino"
 

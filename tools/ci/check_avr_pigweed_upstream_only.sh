@@ -65,9 +65,6 @@ require_grep 'version=0.4.9.3' "${PORT_ROOT}/arduino/Nanopb/library.properties" 
   "exported Arduino Nanopb library is not aligned to 0.4.9.3."
 require_grep 'PB_CONVERT_DOUBLE_FLOAT 1' "${PORT_ROOT}/tools/export_arduino_library.py" \
   "AVR Nanopb double conversion is not owned by the port exporter."
-forbid_grep "a second Bridge-local Nanopb runtime remains." \
-  -R -n -E 'nanopb_c|nanopb_core|NANOPB_CORE_FILES|NANOPB_VERSION|install_nanopb_core' \
-  "${MODULE}" "${BRIDGE_BUILD}" "${ROOT_DIR}/requirements/runtime.toml" "${ROOT_DIR}/tools/audit/sync_runtime_deps.py"
 
 # Shared rules_cc and avr_libstdcpp alignment.
 PORT_STDLIB_ROOT="${PORT_ROOT}/tools/bazel/avr_libstdcpp_module"
@@ -125,8 +122,6 @@ require_grep '@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_time
   "Bridge does not consume the port's canonical cooperative timer target."
 require_grep 'build:arduino_host --platforms=//:arduino_host_platform' "${ROOT_DIR}/.bazelrc" \
   "Arduino host config does not select its canonical Bazel platform."
-forbid_grep "Arduino host backend flags are duplicated outside the platform definition." \
-  -E '^build:arduino_host --@pigweed//pw_(log|chrono):' "${ROOT_DIR}/.bazelrc"
 
 # ESP32-S3 toolchain isolation & bridge_lib hygiene.
 forbid_grep "Xtensa toolchain must not be globally registered for AVR-only consumers." \
@@ -178,11 +173,8 @@ forbid_paths "duplicate Bridge-local Arduino Pigweed adapter remains" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/hal/pigweed_arduino_spi.cpp"
 forbid_grep "obsolete generated Pigweed repository or Bridge patch mirror remains." \
   -Eq 'pigweed_extension\.bzl|use_extension\([^)]*pigweed|pigweed_patches|tools/bazel/pigweed_patches' \
-  "${MODULE}" "${PORT_MODULE}"
+  "${PORT_MODULE}"
 forbid_paths "redundant Bridge Pigweed patch directory remains" "${ROOT_DIR}/tools/bazel/pigweed_patches"
-forbid_grep "legacy Pigweed checkout or generated transfer repository remains." \
-  -R -n -E '@avr_pigweed_port_transfer|pw_transfer\.bzl|prepare_bridge_pigweed|third_party/pigweed' \
-  "${MODULE}" "${BRIDGE_BUILD}" "${ROOT_DIR}/.github/workflows/ci.yml"
 
 forbid_paths "macro-driven ArchTraits header remains in the common HAL" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/hal/ArchTraits.h"
@@ -210,11 +202,6 @@ require_grep 'name = "samd21_boot_probe"' "${ROOT_DIR}/tools/bazel/BUILD.bazel" 
   "SAMD21 official startup/linker probe is missing."
 require_grep 'bazel build --config=samd21' "${ROOT_DIR}/.github/workflows/ci.yml" \
   "CI does not build the SAMD21 validation targets."
-forbid_grep "host emulation must not impersonate the SAMD architecture." \
-  -Fq '"ARDUINO_ARCH_SAMD=1"' "${ROOT_DIR}/tools/arduino_stub/BUILD.bazel"
-forbid_grep "legacy SAMD firmware/toolchain path remains enabled." \
-  -n -E '@arduino:samd([/:]|$)|samd_toolchain_props|build_pigweed_archive_samd|PW_SAMD' \
-  "${ROOT_DIR}/.github/workflows/ci.yml" "${ROOT_DIR}/mcubridge-library-arduino/firmware.bzl" "${BRIDGE_BUILD}"
 
 awk '
   /bazel (build|cquery).*--config=samd21/ { in_samd = 1; cmd = "" }

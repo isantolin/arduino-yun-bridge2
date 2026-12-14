@@ -380,6 +380,67 @@ rules:
         - "/.github/workflows/build-apk.yml"
         - "/.github/workflows/publish-packages.yml"
 
+  - id: sil2-ban-local-nanopb-runtime
+    languages: [generic]
+    severity: ERROR
+    message: "SIL-2 Violation: A second Bridge-local Nanopb runtime remains; use canonical Bzlmod @nanopb//:nanopb."
+    pattern-regex: '(nanopb_c|nanopb_core|NANOPB_CORE_FILES|NANOPB_VERSION|install_nanopb_core)'
+    paths:
+      include:
+        - "/MODULE.bazel"
+        - "/mcubridge-library-arduino/BUILD.bazel"
+        - "/requirements/runtime.toml"
+        - "/tools/audit/sync_runtime_deps.py"
+
+  - id: sil2-ban-duplicate-arduino-host-flags
+    languages: [generic]
+    severity: ERROR
+    message: "SIL-2 Violation: Arduino host backend flags are duplicated outside the platform definition."
+    pattern-regex: '(?m)^build:arduino_host --@pigweed//pw_(log|chrono):'
+    paths:
+      include:
+        - "/.bazelrc"
+
+  - id: sil2-ban-obsolete-pigweed-extension
+    languages: [generic]
+    severity: ERROR
+    message: "SIL-2 Violation: Obsolete generated Pigweed repository or Bridge patch mirror remains in MODULE.bazel."
+    pattern-regex: '(pigweed_extension\.bzl|use_extension\([^)]*pigweed|pigweed_patches|tools/bazel/pigweed_patches)'
+    paths:
+      include:
+        - "/MODULE.bazel"
+
+  - id: sil2-ban-legacy-pigweed-checkout
+    languages: [generic]
+    severity: ERROR
+    message: "SIL-2 Violation: Legacy Pigweed checkout or generated transfer repository remains."
+    pattern-regex: '(@avr_pigweed_port_transfer|pw_transfer\.bzl|prepare_bridge_pigweed|third_party/pigweed)'
+    paths:
+      include:
+        - "/MODULE.bazel"
+        - "/mcubridge-library-arduino/BUILD.bazel"
+        - "/.github/workflows/ci.yml"
+
+  - id: sil2-ban-host-samd-impersonation
+    languages: [generic]
+    severity: ERROR
+    message: "SIL-2 Violation: Host emulation must not impersonate the SAMD architecture."
+    pattern-regex: '"ARDUINO_ARCH_SAMD=1"'
+    paths:
+      include:
+        - "/tools/arduino_stub/BUILD.bazel"
+
+  - id: sil2-ban-legacy-samd-path
+    languages: [generic]
+    severity: ERROR
+    message: "SIL-2 Violation: Legacy SAMD firmware/toolchain path remains enabled."
+    pattern-regex: '(@arduino:samd([/:]|$)|samd_toolchain_props|build_pigweed_archive_samd|PW_SAMD)'
+    paths:
+      include:
+        - "/.github/workflows/ci.yml"
+        - "/mcubridge-library-arduino/firmware.bzl"
+        - "/mcubridge-library-arduino/BUILD.bazel"
+
   # ==============================================================================
   # RULE 3 & 27: ZERO-HEAP ARDUINO FIRMWARE (C++)
   # ==============================================================================

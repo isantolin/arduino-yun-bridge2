@@ -1575,18 +1575,20 @@ def test_write_with_quota_enforces_managed_root_quota(
     """file_storage_quota_bytes bounds the managed root, counting overwrites only once."""
 
     async def _run() -> None:
-        with _isolated_bridge_service(tmp_path_factory, "root_quota") as (svc, root, _):
+        with _isolated_bridge_service(tmp_path_factory, "root_quota") as (svc, _, _):
+            quota_root = tmp_path_factory.mktemp("quota_root")
+            svc.config.file_system_root = str(quota_root)
             quota = first_len + extra
             svc.state.file_write_max_bytes = 0
             svc.state.file_storage_quota_bytes = quota
             rejections = svc.state.file_storage_limit_rejections
 
-            assert await svc.write_with_quota(root / "a.bin", b"a" * first_len) is True
+            assert await svc.write_with_quota(quota_root / "a.bin", b"a" * first_len) is True
             assert svc.state.file_storage_bytes_used == 0
-            assert await svc.write_with_quota(root / "b.bin", b"b" * (extra + 1)) is False
-            assert not (root / "b.bin").exists()
+            assert await svc.write_with_quota(quota_root / "b.bin", b"b" * (extra + 1)) is False
+            assert not (quota_root / "b.bin").exists()
             assert svc.state.file_storage_limit_rejections == rejections + 1
-            assert await svc.write_with_quota(root / "a.bin", b"c" * quota) is True
+            assert await svc.write_with_quota(quota_root / "a.bin", b"c" * quota) is True
             assert svc.state.file_storage_bytes_used == first_len
 
     asyncio.run(_run())

@@ -529,3 +529,72 @@ st.register_type_strategy(mcu_wire_pb2.FileUpload, st_file_upload())
 st.register_type_strategy(mcu_wire_pb2.SpiTransfer, st_spi_transfer())
 st.register_type_strategy(cloud_gateway_pb2.CloudQueuedPublish, st_cloud_queued_publish())
 st.register_type_strategy(config_schema_pb2.RuntimeConfig, st_runtime_config())
+
+
+def make_test_config(
+    *,
+    isolated_dirs: bool = False,
+    serial_shared_secret: bytes = b"testsharedsecret",
+    allowed_commands: tuple[str, ...] = ("echo", "ls"),
+    **overrides: Any,
+) -> config_schema_pb2.RuntimeConfig:
+    """Build a canonical RuntimeConfig for unit tests with optional isolated tmp dirs."""
+    kwargs: dict[str, Any] = {
+        "allowed_commands": allowed_commands,
+        "serial_shared_secret": serial_shared_secret,
+        "allow_non_tmp_paths": True,
+    }
+    if isolated_dirs:
+        suffix = f"{os.getpid()}-{time.time_ns()}"
+        kwargs["file_system_root"] = f".tmp_tests/mcubridge-test-fs-{suffix}"
+        kwargs["cloud_spool_dir"] = f".tmp_tests/mcubridge-test-spool-{suffix}"
+    kwargs.update(overrides)
+    return RuntimeConfig(**kwargs)
+
+
+@pytest.fixture
+def mock_config() -> config_schema_pb2.RuntimeConfig:
+    return make_test_config()
+
+
+@pytest.fixture
+def mock_state(mock_config: config_schema_pb2.RuntimeConfig) -> RuntimeState:
+    return create_runtime_state(mock_config)
+
+
+def write_board_metadata(
+    output_dir: Path,
+    fqbn: str,
+    *,
+    mcu: str,
+    frequency_hz: int,
+    led_builtin: int = 13,
+    digital_pins: int = 14,
+    analog_inputs: int = 6,
+    spi_ss: int = 10,
+    spi_mosi: int = 11,
+    spi_miso: int = 12,
+    spi_sck: int = 13,
+    i2c_sda: int = 18,
+    i2c_scl: int = 19,
+) -> None:
+    """Write a synthetic arduino_core_metadata.json file for emulator runner tests."""
+    from tools.arduino_core_metadata import ArduinoCoreMetadata, write_metadata_json
+
+    write_metadata_json(
+        ArduinoCoreMetadata(
+            fqbn=fqbn,
+            mcu=mcu,
+            frequency_hz=frequency_hz,
+            led_builtin=led_builtin,
+            digital_pins=digital_pins,
+            analog_inputs=analog_inputs,
+            spi_ss=spi_ss,
+            spi_mosi=spi_mosi,
+            spi_miso=spi_miso,
+            spi_sck=spi_sck,
+            i2c_sda=i2c_sda,
+            i2c_scl=i2c_scl,
+        ),
+        output_dir / "arduino_core_metadata.json",
+    )

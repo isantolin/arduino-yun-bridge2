@@ -12,6 +12,8 @@ from google.protobuf import descriptor_pb2, descriptor_pool
 from google.protobuf.descriptor import FileDescriptor
 
 from tools.audit import audit_test_integrity, codebase_auditor
+import pytest
+import vulture
 
 
 class _DescriptorPoolLoader(Protocol):
@@ -415,3 +417,39 @@ def test_proto_reachability_excludes_google_protobuf_option_extensions() -> None
 def test_audit_proto_usage_clean_on_repository() -> None:
     """All canonical .proto schemas must have zero dead or unreachable definitions."""
     assert codebase_auditor.audit_proto_usage() == []
+
+
+# --- Consolidated from test_dead_code_vulture.py ---
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.mark.timeout(180)
+@pytest.mark.xdist_group("repo_audit")
+def test_vulture_zero_dead_code_in_production() -> None:
+    """Verify zero dead code in production modules at >= 80% confidence."""
+    v = vulture.Vulture()
+    targets = [
+        str(ROOT / "mcubridge" / "mcubridge"),
+        str(ROOT / "mcubridge-client-examples" / "mcubridge_client"),
+    ]
+    excludes = ["*_pb2.py", "*_pb2.pyi", "*_grpc.py", "openwrt-sdk", ".tox", ".tmp_tests"]
+    v.scavenge(targets, exclude=excludes)
+    unused = v.get_unused_code(min_confidence=80)
+    messages = [f"{item.filename}:{item.first_lineno}: {item.message}" for item in unused]
+    assert unused == [], "Dead code detected by Vulture:\n" + "\n".join(messages)
+
+
+@settings(max_examples=20)
+@given(
+    fn_name=st.from_regex(r"_dead_[a-z]{3,12}", fullmatch=True),
+    val=st.integers(min_value=0, max_value=1000),
+)
+def test_vulture_detects_dead_code_positively(fn_name: str, val: int) -> None:
+    """Positive test: verify Vulture detects dead functions when present."""
+    v = vulture.Vulture()
+    code = f"def {fn_name}():\n    return {val}\n\ndef _active_worker():\n    return 200\n\nresult = _active_worker()\n"
+    v.scan(code, filename="synthetic_test.py")
+    unused = v.get_unused_code(min_confidence=60)
+    messages = [item.message for item in unused]
+    assert any(f"unused function '{fn_name}'" in m for m in messages)

@@ -24,12 +24,20 @@ UBUNTU_HOST_RE='(https?://([^/[:space:]]*\.)?(archive|security|ports|old-release
 HARD_APT_ERR_RE='NO_PUBKEY|EXPKEYSIG|BADSIG|GPG error|is not signed|Hash Sum mismatch|Clearsigned file isn'\''t valid|The following signatures couldn'\''t be verified|Release file for .* is expired|Unable to locate package|has no installation candidate'
 TRANSIENT_ERR_RE='Temporary failure resolving|Could not resolve|Name or service not known|Temporary failure in name resolution|500[[:space:]]+Internal Server Error|502[[:space:]]+Bad Gateway|503[[:space:]]+Service Unavailable|504[[:space:]]+Gateway Time-?out|Could not connect|Connection timed out|Could not wait for server fd|Connection failed|Connection reset by peer|Unable to fetch some archives|Failed to fetch|Some index files failed'
 
-run_priv() { [[ -n "$APT_SUDO" ]] && "$APT_SUDO" "$@" || "$@"; }
+run_priv() {
+  if [[ -n "$APT_SUDO" ]]; then
+    "$APT_SUDO" "$@"
+  else
+    "$@"
+  fi
+}
 
 INSTALL_ARGS=("$@")
 PACKAGES=()
 for arg in "${INSTALL_ARGS[@]}"; do
-  [[ "$arg" != -* ]] && PACKAGES+=("$arg")
+  if [[ "$arg" != -* ]]; then
+    PACKAGES+=("$arg")
+  fi
 done
 
 all_packages_installed() {
@@ -113,8 +121,12 @@ apt_install() {
     rm -f "$apt_log"; return 10
   fi
   if (( apt_status != 0 )); then
-    is_recoverable_ubuntu_mirror_failure "$apt_log" && { rm -f "$apt_log"; return 10; }
-    rm -f "$apt_log"; return "$apt_status"
+    if is_recoverable_ubuntu_mirror_failure "$apt_log"; then
+      rm -f "$apt_log"
+      return 10
+    fi
+    rm -f "$apt_log"
+    return "$apt_status"
   fi
   rm -f "$apt_log"
   run_priv env DEBIAN_FRONTEND=noninteractive apt-get "${APT_OPTIONS[@]}" install --no-download -y "$@"
@@ -155,7 +167,10 @@ apt_run_cycle() {
     apt_update || return $?
     ubuntu_archive_indexes_available || { echo "::error::APT update completed without loading Ubuntu archive indexes."; return 1; }
   fi
-  (( ${#INSTALL_ARGS[@]} > 0 )) && { apt_install "${INSTALL_ARGS[@]}" || status=$?; return "$status"; }
+  if (( ${#INSTALL_ARGS[@]} > 0 )); then
+    apt_install "${INSTALL_ARGS[@]}" || status=$?
+    return "$status"
+  fi
   return 0
 }
 

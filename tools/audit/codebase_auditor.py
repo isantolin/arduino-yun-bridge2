@@ -268,10 +268,12 @@ def audit_semgrep() -> list[str]:
         raw_data: object = json.loads(res.stdout)
     except json.JSONDecodeError as exc:
         return [f"Semgrep JSON Parse Error: {exc}"]
-    if not isinstance(raw_data, dict) or not isinstance(raw_data.get("results"), list):
+    if not isinstance(raw_data, dict):
         return ["Semgrep JSON Parse Error: results must be a list"]
 
     data = cast(dict[str, object], raw_data)
+    if not isinstance(data.get("results"), list):
+        return ["Semgrep JSON Parse Error: results must be a list"]
     findings: list[str] = []
     for raw_r in cast(list[object], data["results"]):
         if not isinstance(raw_r, dict):

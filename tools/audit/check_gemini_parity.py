@@ -231,7 +231,7 @@ def check_shared_skill_parity() -> list[str]:
         return [f"Canonical shared Skills directory missing: {CANONICAL_SKILLS_DIR}"]
     source_names = {e.name for e in source_root.iterdir() if e.is_dir()}
     required_names = set(REQUIRED_SHARED_SKILLS)
-    mirror_names = {e.name for e in mirror_root.iterdir() if e.is_dir()} if mirror_root.is_dir() else set()
+    mirror_names: set[str] = {e.name for e in mirror_root.iterdir() if e.is_dir()} if mirror_root.is_dir() else set()
     errors = [
         *(
             f"Required shared Skill missing: {CANONICAL_SKILLS_DIR / n / 'SKILL.md'}"
@@ -284,7 +284,8 @@ def _check_profile(rel_profile: Path, label: str, expected_fields: dict[str, obj
         for k, expected in expected_fields.items()
         if metadata.get(k) != expected
     ]
-    if not isinstance(metadata.get("description"), str) or not cast(str, metadata["description"]).strip():
+    description = metadata.get("description")
+    if not isinstance(description, str) or not description.strip():
         errors.append(f"{rel_profile}: description must be non-empty")
     if profile_body != canonical_body:
         errors.append(f"{rel_profile}: prompt body is stale relative to GEMINI.md")
@@ -336,7 +337,8 @@ def check_copilot_instruction_parity() -> list[str]:
         except (OSError, ValueError, yaml.YAMLError) as exc:
             errors.append(f"Invalid Copilot scoped instructions {rel_path}: {exc}")
             continue
-        if not isinstance(metadata.get("applyTo"), str) or not cast(str, metadata["applyTo"]).strip():
+        apply_to = metadata.get("applyTo")
+        if not isinstance(apply_to, str) or not apply_to.strip():
             errors.append(f"{rel_path}: applyTo must be a non-empty string")
     return errors
 

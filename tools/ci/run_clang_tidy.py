@@ -13,7 +13,11 @@ import sys
 from pathlib import Path
 from typing import Any, cast
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = (
+    Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    else Path(__file__).resolve().parents[2]
+)
 DATABASE_ROOT = ROOT / ".compile_commands"
 CPP_SUFFIXES = {".cc", ".cpp", ".cxx", ".c++"}
 PROJECT_ROOTS = (

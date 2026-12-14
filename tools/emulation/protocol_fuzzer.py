@@ -29,7 +29,11 @@ from mcubridge.protocol import protocol
 from mcubridge.transport.serial import resolve_serial_url
 from tools.emulation.process_utils import terminate_process_tree, wait_for_path_ready
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = (
+    Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    else Path(__file__).resolve().parents[2]
+)
 
 
 def resolve_emulator_binary() -> Path:

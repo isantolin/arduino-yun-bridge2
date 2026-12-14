@@ -163,6 +163,8 @@ def main(
     ] = True,
 ) -> None:
     """Consolidate hardware emulation results into single matrix markdown."""
+    if workspace := os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
+        os.chdir(workspace)
     markdown_content = generate_consolidated_markdown(simavr_dir, renode_dir, qemu_dir=qemu_dir)
     print(markdown_content)
 

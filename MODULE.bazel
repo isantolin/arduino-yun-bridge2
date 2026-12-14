@@ -67,6 +67,15 @@ single_version_override(
     module_name = "rules_shell",
     version = "0.10.0",
 )
+
+# Temporary override while GitHub Release Assets returns HTTP 618 for
+# rules_jvm_external-7.2.tar.gz; fetch the identical tag archive from codeload.
+archive_override(
+    module_name = "rules_jvm_external",
+    urls = ["https://github.com/bazel-contrib/rules_jvm_external/archive/refs/tags/7.2.tar.gz"],
+    strip_prefix = "rules_jvm_external-7.2",
+    sha256 = "bc2b956931a985ea71f120bd2bebfe3834ea5a49549ee5fe59ce3894cb31de95",
+)
 bazel_dep(name = "avr_libstdcpp", version = "0.1.0")
 bazel_dep(name = "bazel_lib", version = "3.9.0")
 bazel_dep(name = "platforms", version = "1.1.0")

@@ -502,6 +502,7 @@ pw_cc_test(
             ":bridge_test_support",
             ":host_filesystem_mock",
             "@pigweed//pw_assert:backend_impl",
+            "@pigweed//pw_crypto:sha256",
             "@pigweed//pw_log:backend_impl",
             "@pigweed//pw_unit_test",
         ],

@@ -67,6 +67,46 @@ single_version_override(
     module_name = "rules_shell",
     version = "0.10.0",
 )
+single_version_override(
+    module_name = "rules_go",
+    version = "0.66.0",
+)
+single_version_override(
+    module_name = "gazelle",
+    version = "0.55.0",
+)
+single_version_override(
+    module_name = "aspect_rules_js",
+    version = "3.6.1",
+)
+single_version_override(
+    module_name = "aspect_tools_telemetry",
+    version = "0.5.2",
+)
+single_version_override(
+    module_name = "buildifier_prebuilt",
+    version = "10.3.0.2",
+)
+single_version_override(
+    module_name = "diff.bzl",
+    version = "0.6.1",
+)
+single_version_override(
+    module_name = "jq.bzl",
+    version = "0.8.0",
+)
+single_version_override(
+    module_name = "rules_multirun",
+    version = "0.14.0",
+)
+single_version_override(
+    module_name = "rules_multitool",
+    version = "1.11.1",
+)
+single_version_override(
+    module_name = "yq.bzl",
+    version = "0.4.0",
+)
 
 # Temporary override while GitHub Release Assets returns HTTP 618 for
 # rules_jvm_external-7.2.tar.gz; fetch the identical tag archive from codeload.

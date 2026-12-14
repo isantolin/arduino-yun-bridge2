@@ -1,15 +1,5 @@
 #!/usr/bin/env python3
-"""[MIL-SPEC/SIL-2] Master Multi-Architecture Hardware Mesh Acceptance Runner.
-
-Executes all 3 physical silicon emulators simultaneously:
-1. Arduino Mega 2560 (8-bit AVR via simavr)
-2. Arduino MKR WiFi 1010 (32-bit ARM Cortex-M0+ via Renode)
-3. Arduino Nano ESP32 (32-bit Xtensa LX7 via Espressif QEMU)
-
-All 3 emulators run the canonical universal reference sketch MeshFullServices.ino
-and communicate concurrently with independent McuBridge daemons routing through a
-single central ProtobufGateway.
-"""
+"""[MIL-SPEC/SIL-2] Master Multi-Architecture Hardware Mesh Acceptance Runner (simavr + Renode + QEMU)."""
 
 from __future__ import annotations
 
@@ -36,18 +26,14 @@ from pw_hdlc.encode import ui_frame
 from pw_rpc import packets as pw_packets
 from pw_rpc.descriptors import RpcIds
 from pw_rpc.internal.packet_pb2 import PacketType, RpcPacket
+
 from mcubridge.config.logging import configure_logging
 from mcubridge.protocol import protocol
 from mcubridge.services.handshake import SerialHandshakeManager
 from mcubridge_client import mcu_wire_pb2
 from mcubridge_client.cli import bridge_session
 from tools.arduino_core_metadata import ArduinoCoreMetadata, read_metadata_json, resolve_core_metadata
-from tools.boards import (
-    BOARD_MEGA,
-    BOARD_MKRWIFI1010,
-    BOARD_NANO_ESP32,
-    BoardSpec,
-)
+from tools.boards import BOARD_MEGA, BOARD_MKRWIFI1010, BOARD_NANO_ESP32, BoardSpec
 from tools.ci.bazel_firmware import build_firmware_with_bazel
 from tools.emulation.emulation_runner import (
     CLOUD_HOST,
@@ -60,23 +46,10 @@ from tools.emulation.emulation_runner import (
     setup_fake_uci,
     wait_for_daemon_sync,
 )
-from tools.emulation.process_utils import (
-    cleanup_paths,
-    start_daemon_thread,
-    stream_pump,
-    terminate_process_tree,
-)
+from tools.emulation.process_utils import cleanup_paths, start_daemon_thread, stream_pump, terminate_process_tree
 from tools.emulation.pw_emu_runner import audit_gateway_pw_metrics
-from tools.emulation.qemu_runner import (
-    find_qemu_binary,
-    start_qemu_emulator,
-    stop_qemu_emulator,
-)
-from tools.emulation.renode_runner import (
-    find_renode_binary,
-    start_renode_emulator,
-    stop_renode_emulator,
-)
+from tools.emulation.qemu_runner import find_qemu_binary, start_qemu_emulator, stop_qemu_emulator
+from tools.emulation.renode_runner import find_renode_binary, start_renode_emulator, stop_renode_emulator
 from tools.emulation.simavr_runner import (
     build_simavr_runner,
     report_simavr_diagnostics,
@@ -94,6 +67,8 @@ configure_logging(console=True)
 logger = structlog.get_logger("fleet_mesh_hardware")
 
 UART_READY_PROBE_INTERVAL_SECONDS = 0.5
+EMULATOR_LIVENESS_POLL_SECONDS = 0.5
+_FILE_UPLOAD_PROBE = b"MCUBRIDGE_UPLOAD_E6"
 
 
 @dataclass
@@ -111,9 +86,7 @@ class NodeRuntime:
 def resolve_node_metadata(board: BoardSpec, build_dir: Path) -> ArduinoCoreMetadata:
     """Resolve board metadata from build directory JSON or core definitions (Rule 15 / Rule 27)."""
     meta_json = build_dir / "arduino_core_metadata.json"
-    if meta_json.exists():
-        return read_metadata_json(meta_json)
-    return resolve_core_metadata(board.fqbn)
+    return read_metadata_json(meta_json) if meta_json.exists() else resolve_core_metadata(board.fqbn)
 
 
 def ensure_firmware_compiled(sketch_path: Path, fqbn: str, output_path: Path) -> Path:
@@ -138,10 +111,9 @@ def spawn_daemon_for_node(node: NodeRuntime, slave_name: str, log_collector: Emu
         token_database=resolve_firmware_token_database(node.firmware_path),
         label=node.name,
     )
-    daemon_cmd = [sys.executable, "-u", "-m", "mcubridge.daemon"]
     logger.info("Spawning mcubridge daemon for node", node=node.name, pty=slave_name)
     proc = subprocess.Popen(
-        daemon_cmd,
+        [sys.executable, "-u", "-m", "mcubridge.daemon"],
         env=daemon_env,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -155,8 +127,16 @@ def spawn_daemon_for_node(node: NodeRuntime, slave_name: str, log_collector: Emu
 
 def wait_for_firmware_uart_ready(port: str, timeout: float) -> bool:
     """Wait for one authenticated LinkSync response without queuing overlapping probes."""
-    sync_operation = protocol.get_operation("rpc.pb.SystemService/LinkSync")
-    if sync_operation is None or sync_operation.service_id is None or sync_operation.method_id is None:
+    sync_op = protocol.get_operation("rpc.pb.SystemService/LinkSync")
+    reset_op = protocol.get_operation("rpc.pb.SystemService/LinkReset")
+    if (
+        sync_op is None
+        or sync_op.service_id is None
+        or sync_op.method_id is None
+        or reset_op is None
+        or reset_op.service_id is None
+        or reset_op.method_id is None
+    ):
         raise RuntimeError("LinkSync is missing generated RPC metadata")
     if timeout <= 0:
         return False
@@ -171,62 +151,45 @@ def wait_for_firmware_uart_ready(port: str, timeout: float) -> bool:
         dsrdtr=False,
         do_not_open=True,
     )
-    decoder = FrameDecoder()
-    secret = DEFAULT_SHARED_SECRET.encode("utf-8")
+    decoder, secret = FrameDecoder(), DEFAULT_SHARED_SECRET.encode("utf-8")
     pending_sync: tuple[int, bytes] | None = None
-    call_id = 0
-    next_probe = 0.0
-    deadline = time.monotonic() + timeout
-    rx_bytes = 0
-    decoded_frames = 0
-    invalid_frames = 0
-    rpc_responses = 0
+    call_id, next_probe, deadline = 0, 0.0, time.monotonic() + timeout
+    rx_bytes = decoded_frames = invalid_frames = rpc_responses = 0
     first_rx = bytearray()
+
+    def _send_rpc(service_id: int, method_id: int, msg: object, err_msg: str) -> int:
+        nonlocal call_id
+        call_id = (call_id + 1) & protocol.UINT16_MAX or 1
+        frame = ui_frame(
+            protocol.HDLC_ADDRESS_RPC,
+            pw_packets.encode_request(RpcIds(protocol.HDLC_ADDRESS_RPC, service_id, method_id, call_id), msg),
+        )
+        if ser.write(frame) != len(frame):
+            raise OSError(err_msg)
+        return call_id
 
     try:
         ser.dtr = False
         ser.open()
         while time.monotonic() < deadline:
-            now = time.monotonic()
-            # Keep exactly one authenticated request in flight. On slower AVR
-            # targets the MCU may queue UART responses until POST completes;
-            # overlapping probes leave stale nonce responses for the daemon.
-            if pending_sync is None and now >= next_probe:
-                call_id = (call_id + 1) & protocol.UINT16_MAX or 1
-                reset_spec = protocol.get_operation("rpc.pb.SystemService/LinkReset")
-                assert reset_spec is not None
-                assert reset_spec.service_id is not None
-                assert reset_spec.method_id is not None
-                reset_request = ui_frame(
-                    protocol.HDLC_ADDRESS_RPC,
-                    pw_packets.encode_request(
-                        RpcIds(protocol.HDLC_ADDRESS_RPC, reset_spec.service_id, reset_spec.method_id, call_id),
-                        mcu_wire_pb2.SubscribeRequest(),
-                    ),
+            if pending_sync is None and time.monotonic() >= next_probe:
+                _send_rpc(
+                    reset_op.service_id,
+                    reset_op.method_id,
+                    mcu_wire_pb2.SubscribeRequest(),
+                    "Partial write while resetting MCU link readiness probe",
                 )
-                if ser.write(reset_request) != len(reset_request):
-                    raise OSError("Partial write while resetting MCU link readiness probe")
-
-                call_id = (call_id + 1) & protocol.UINT16_MAX or 1
                 nonce = secrets.token_bytes(protocol.HANDSHAKE_NONCE_LENGTH)
-                request_tag = SerialHandshakeManager.calculate_handshake_tag(secret, nonce)
-                sync_spec = protocol.get_operation("rpc.pb.SystemService/LinkSync")
-                assert sync_spec is not None
-                assert sync_spec.service_id is not None
-                assert sync_spec.method_id is not None
-                sync_request = ui_frame(
-                    protocol.HDLC_ADDRESS_RPC,
-                    pw_packets.encode_request(
-                        RpcIds(protocol.HDLC_ADDRESS_RPC, sync_spec.service_id, sync_spec.method_id, call_id),
-                        mcu_wire_pb2.LinkSync(nonce=nonce, tag=request_tag),
-                    ),
+                tag = SerialHandshakeManager.calculate_handshake_tag(secret, nonce)
+                sync_cid = _send_rpc(
+                    sync_op.service_id,
+                    sync_op.method_id,
+                    mcu_wire_pb2.LinkSync(nonce=nonce, tag=tag),
+                    "Partial write while probing MCU UART readiness",
                 )
-                if ser.write(sync_request) != len(sync_request):
-                    raise OSError("Partial write while probing MCU UART readiness")
-                pending_sync = (call_id, nonce)
+                pending_sync = (sync_cid, nonce)
 
-            received = ser.read(512)
-            if received:
+            if received := ser.read(512):
                 rx_bytes += len(received)
                 if len(first_rx) < 64:
                     first_rx.extend(received[: 64 - len(first_rx)])
@@ -247,31 +210,23 @@ def wait_for_firmware_uart_ready(port: str, timeout: float) -> bool:
                     rpc_responses += 1
                 if pending_sync is None or response.call_id != pending_sync[0] or response.type != PacketType.RESPONSE:
                     continue
-
                 expected_nonce = pending_sync[1]
-                # This response completes the only outstanding probe, even if
-                # authentication or RPC metadata is invalid. A fresh request
-                # may be sent afterwards, but never while the previous one is pending.
                 pending_sync = None
                 next_probe = time.monotonic() + UART_READY_PROBE_INTERVAL_SECONDS
                 if (
                     response.status != 0
-                    or response.service_id != sync_operation.service_id
-                    or response.method_id != sync_operation.method_id
+                    or response.service_id != sync_op.service_id
+                    or response.method_id != sync_op.method_id
                 ):
                     continue
                 try:
-                    sync_response = mcu_wire_pb2.LinkSync.FromString(response.payload)
-                except DecodeError:
-                    continue
-                # Handshake v2 (ADR-0005): the tag covers nonce || mcu_nonce.
-                try:
+                    sync_resp = mcu_wire_pb2.LinkSync.FromString(response.payload)
                     expected_tag = SerialHandshakeManager.calculate_handshake_response_tag(
-                        secret, expected_nonce, sync_response.mcu_nonce
+                        secret, expected_nonce, sync_resp.mcu_nonce
                     )
-                except ValueError:
+                except (DecodeError, ValueError):
                     continue
-                if sync_response.nonce == expected_nonce and hmac.compare_digest(sync_response.tag, expected_tag):
+                if sync_resp.nonce == expected_nonce and hmac.compare_digest(sync_resp.tag, expected_tag):
                     logger.info("Firmware UART authenticated after POST", port=port)
                     return True
     finally:
@@ -295,29 +250,16 @@ def wait_for_node_ready(status_file: Path, timeout: float = 30.0) -> bool:
     return wait_for_daemon_sync(status_file, timeout=timeout, require_capabilities=True)
 
 
-EMULATOR_LIVENESS_POLL_SECONDS = 0.5
-
-
 def emulator_exit_reason(name: str, handle: Emulator) -> str | None:
     """Return a failure reason if a pw_emu Emulator has exited."""
-    if not handle.running():
-        return f"emulator {name} exited during verification"
-    return None
+    return None if handle.running() else f"emulator {name} exited during verification"
 
 
-async def verify_with_emulator_watchdog(
-    nodes: tuple[NodeRuntime, ...],
-    emulators: dict[str, Emulator],
-) -> str | None:
-    """Run mesh verification, aborting as soon as any emulator process exits.
-
-    Returns None when verification passed, or a failure description. Without
-    this watchdog a dead emulator only surfaces after every RPC retry times out.
-    """
+async def verify_with_emulator_watchdog(nodes: tuple[NodeRuntime, ...], emulators: dict[str, Emulator]) -> str | None:
+    """Run mesh verification, aborting as soon as any emulator process exits."""
     verification = asyncio.create_task(verify_mesh_interoperability(nodes))
     while not verification.done():
-        reason = next((r for name, handle in emulators.items() if (r := emulator_exit_reason(name, handle))), None)
-        if reason is not None:
+        if (reason := next((r for n, h in emulators.items() if (r := emulator_exit_reason(n, h))), None)) is not None:
             verification.cancel()
             await asyncio.gather(verification, return_exceptions=True)
             return reason
@@ -326,21 +268,13 @@ async def verify_with_emulator_watchdog(
 
 
 async def get_node_version_with_reconnect(node: NodeRuntime) -> mcu_wire_pb2.VersionResponse | None:
-    """Probe GetVersion over a fresh Gateway session for each attempt.
-
-    A timed-out Gateway dispatch may leave both the client socket and the
-    device-side dispatch path unusable. Retrying the same stub then only
-    produces ConnectionResetError/BrokenPipeError. Closing that session and
-    reconnecting gives the Gateway a clean client session before retrying.
-    """
+    """Probe GetVersion over a fresh Gateway session for each attempt."""
     for attempt in range(5):
         try:
-            async with bridge_session(
-                host=CLOUD_HOST,
-                port=CLOUD_PORT,
-                device_id=node.name,
-                timeout_ms=10000,
-            ) as (_channel, stub):
+            async with bridge_session(host=CLOUD_HOST, port=CLOUD_PORT, device_id=node.name, timeout_ms=10000) as (
+                _channel,
+                stub,
+            ):
                 response = await stub.GetVersion(mcu_wire_pb2.SubscribeRequest())
             if response.major == 2 and response.minor == 8:
                 logger.info(
@@ -404,7 +338,6 @@ async def verify_mesh_interoperability(nodes: tuple[NodeRuntime, ...]) -> bool:
         logger.info("Verifying RPC services for node", node=node.name, board=node.board.label)
         if await get_node_version_with_reconnect(node) is None:
             return False
-
         async with bridge_session(host=CLOUD_HOST, port=CLOUD_PORT, device_id=node.name, timeout_ms=60000) as (
             _channel,
             stub,
@@ -432,9 +365,7 @@ async def verify_mesh_interoperability(nodes: tuple[NodeRuntime, ...]) -> bool:
 
             if (
                 await _retry_node_rpc(
-                    node.name,
-                    "MailboxPush",
-                    lambda: stub.MailboxPush(mcu_wire_pb2.MailboxPush(data=b"PING")),
+                    node.name, "MailboxPush", lambda: stub.MailboxPush(mcu_wire_pb2.MailboxPush(data=b"PING"))
                 )
                 is None
             ):
@@ -443,11 +374,7 @@ async def verify_mesh_interoperability(nodes: tuple[NodeRuntime, ...]) -> bool:
 
             if not await verify_file_upload(node):
                 return False
-
     return True
-
-
-_FILE_UPLOAD_PROBE = b"MCUBRIDGE_UPLOAD_E6"
 
 
 async def verify_file_upload(node: NodeRuntime) -> bool:
@@ -462,10 +389,7 @@ async def verify_file_upload(node: NodeRuntime) -> bool:
             continue
         if content == _FILE_UPLOAD_PROBE:
             logger.info(
-                "Node MCU-to-Linux file upload verified",
-                node=node.name,
-                path=str(uploaded_path),
-                size=len(content),
+                "Node MCU-to-Linux file upload verified", node=node.name, path=str(uploaded_path), size=len(content)
             )
             return True
         logger.error(
@@ -492,10 +416,10 @@ def compile_fleet_firmwares() -> (
     sketch_path = repo_root / "mcubridge-library-arduino" / "examples" / "MeshFullServices" / "MeshFullServices.ino"
 
     def _compile(board: BoardSpec, artifact_name: str) -> tuple[Path, ArduinoCoreMetadata]:
-        fw_path = ensure_firmware_compiled(
+        fw = ensure_firmware_compiled(
             sketch_path, board.fqbn, repo_root / "build" / str(board.emulator) / board.slug / artifact_name
         )
-        return fw_path, resolve_node_metadata(board, fw_path.parent)
+        return fw, resolve_node_metadata(board, fw.parent)
 
     return (
         _compile(BOARD_MEGA, "firmware.elf"),
@@ -505,11 +429,7 @@ def compile_fleet_firmwares() -> (
 
 
 def _init_node_runtime(
-    name: str,
-    board: BoardSpec,
-    metadata: ArduinoCoreMetadata,
-    firmware_path: Path,
-    base_temp_dir: Path,
+    name: str, board: BoardSpec, metadata: ArduinoCoreMetadata, firmware_path: Path, base_temp_dir: Path
 ) -> tuple[NodeRuntime, Path]:
     """Create a node temp workspace and return (NodeRuntime, pw_emu_wdir)."""
     temp_dir = base_temp_dir / board.slug
@@ -527,32 +447,22 @@ def _init_node_runtime(
 
 def verify_host_binaries() -> tuple[Path, str, str] | None:
     """Locate and verify all host emulation binaries (simavr_pty_runner, renode, qemu)."""
-    runner_bin = build_simavr_runner()
-    if not runner_bin:
+    if not (runner_bin := build_simavr_runner()):
         logger.error("pw_emu_avr simavr_pty_runner could not be built on host system")
         return None
-
-    renode_bin = find_renode_binary()
-    if not renode_bin:
+    if not (renode_bin := find_renode_binary()):
         logger.error("Renode binary not available on host system")
         return None
-
-    qemu_bin = find_qemu_binary()
-    if not qemu_bin:
+    if not (qemu_bin := find_qemu_binary()):
         logger.error("Espressif QEMU binary (esp32s3) not available on host system")
         return None
-
     return runner_bin, renode_bin, qemu_bin
 
 
 def run_fleet_mesh_hardware_e2e(timeout_seconds: float = 180.0) -> bool:
     """Execute all 3 hardware emulators concurrently via Pigweed pw_emu and verify mesh operations."""
-    logger.info("================================================================================")
     logger.info("Starting Master Fleet Mesh Hardware Emulation (pw_emu: simavr + Renode + QEMU)")
-    logger.info("================================================================================")
-
     (fw_mega, meta_mega), (fw_mkr, meta_mkr), (fw_esp32, meta_esp32) = compile_fleet_firmwares()
-
     if verify_host_binaries() is None:
         return False
 
@@ -563,31 +473,20 @@ def run_fleet_mesh_hardware_e2e(timeout_seconds: float = 180.0) -> bool:
     renode_emu: Emulator | None = None
     qemu_emu: Emulator | None = None
     simavr_wdir: Path | None = None
-    node_mega: NodeRuntime | None = None
-    node_mkr: NodeRuntime | None = None
-    node_esp32: NodeRuntime | None = None
+    node_mega = node_mkr = node_esp32 = None
 
     try:
-        gw_proc = ensure_cloud_gateway(log_collector)
-        if gw_proc:
+        if gw_proc := ensure_cloud_gateway(log_collector):
             all_procs.append(gw_proc)
 
-        # Node 1: Arduino Mega 2560 (simavr via Pigweed pw_emu)
         node_mega, simavr_wdir = _init_node_runtime("mega-01", BOARD_MEGA, meta_mega, fw_mega, base_temp_dir)
         simavr_emu, node_mega.pty_path = start_simavr_emulator(
-            simavr_wdir,
-            node_mega.firmware_path,
-            node_mega.metadata.mcu,
-            node_mega.metadata.frequency_hz,
-            "0",
+            simavr_wdir, node_mega.firmware_path, node_mega.metadata.mcu, node_mega.metadata.frequency_hz, "0"
         )
-
-        # Node 2: Arduino MKR WiFi 1010 (Renode via Pigweed pw_emu)
         node_mkr, renode_wdir = _init_node_runtime("mkr-02", BOARD_MKRWIFI1010, meta_mkr, fw_mkr, base_temp_dir)
         logger.info("Starting Renode via pw_emu for Node 2 (MKR WiFi 1010)")
         renode_emu, node_mkr.pty_path = start_renode_emulator(renode_wdir, node_mkr.firmware_path)
 
-        # Node 3: Arduino Nano ESP32 (QEMU via Pigweed pw_emu)
         node_esp32, qemu_wdir = _init_node_runtime("esp32-03", BOARD_NANO_ESP32, meta_esp32, fw_esp32, base_temp_dir)
         logger.info("Starting QEMU via pw_emu for Node 3 (Nano ESP32)")
         qemu_emu, node_esp32.pty_path = start_qemu_emulator(
@@ -595,13 +494,14 @@ def run_fleet_mesh_hardware_e2e(timeout_seconds: float = 180.0) -> bool:
         )
 
         nodes = (node_mega, node_mkr, node_esp32)
-        ready_deadline = time.monotonic() + timeout_seconds
+        deadline = time.monotonic() + timeout_seconds
         logger.info("Waiting for all firmware POST checks to enable their UARTs...")
         for node in nodes:
             if node.pty_path is None:
                 raise RuntimeError(f"No UART PTY configured for {node.name}")
-            remaining = ready_deadline - time.monotonic()
-            if remaining <= 0 or not wait_for_firmware_uart_ready(node.pty_path, timeout=remaining):
+            if (remaining := deadline - time.monotonic()) <= 0 or not wait_for_firmware_uart_ready(
+                node.pty_path, timeout=remaining
+            ):
                 logger.error(
                     "Firmware UART did not complete authenticated LinkSync after POST",
                     node=node.name,
@@ -615,11 +515,9 @@ def run_fleet_mesh_hardware_e2e(timeout_seconds: float = 180.0) -> bool:
                 raise RuntimeError(f"No UART PTY configured for {node.name}")
             all_procs.append(spawn_daemon_for_node(node, node.pty_path, log_collector))
 
-        sync_deadline = ready_deadline
         logger.info("Waiting for all 3 hardware emulators to complete cryptographic synchronization...")
         for node in nodes:
-            remaining = sync_deadline - time.monotonic()
-            if remaining <= 0:
+            if (remaining := deadline - time.monotonic()) <= 0:
                 logger.error("Timed out waiting for all mesh nodes to synchronize")
                 return False
             if not wait_for_node_ready(node.status_file, timeout=remaining):
@@ -631,13 +529,8 @@ def run_fleet_mesh_hardware_e2e(timeout_seconds: float = 180.0) -> bool:
                 return False
             logger.info("Node synchronized successfully", node=node.name, board=node.board.label)
 
-        emulators: dict[str, Emulator] = {
-            "simavr": simavr_emu,
-            "renode": renode_emu,
-            "qemu": qemu_emu,
-        }
-        failure = asyncio.run(verify_with_emulator_watchdog(nodes, emulators))
-        if failure is not None:
+        emulators: dict[str, Emulator] = {"simavr": simavr_emu, "renode": renode_emu, "qemu": qemu_emu}
+        if (failure := asyncio.run(verify_with_emulator_watchdog(nodes, emulators))) is not None:
             logger.error("Cross-node mesh verification failed", reason=failure)
             return False
 
@@ -652,26 +545,17 @@ def run_fleet_mesh_hardware_e2e(timeout_seconds: float = 180.0) -> bool:
             logger.error("Pigweed MetricService gateway audit failed for fleet mesh")
             return False
 
-        logger.info("================================================================================")
         logger.info("✅ SUCCESS: All 3 hardware emulations executed and communicated simultaneously!")
-        logger.info("================================================================================")
         return True
-
     finally:
         logger.info("Tearing down all emulation subprocesses...")
-        daemon_procs: list[subprocess.Popen[str]] = []
-        for node_ref in (node_mega, node_mkr, node_esp32):
-            if node_ref is not None:
-                daemon_procs.extend(node_ref.procs)
+        daemon_procs = [p for n in (node_mega, node_mkr, node_esp32) if n is not None for p in n.procs]
         terminate_process_tree(daemon_procs, timeout=3.0)
         stop_simavr_emulator(simavr_emu)
         stop_renode_emulator(renode_emu)
         stop_qemu_emulator(qemu_emu)
-        emulation_procs = [p for p in all_procs if p not in daemon_procs]
-        terminate_process_tree(emulation_procs, timeout=3.0)
+        terminate_process_tree([p for p in all_procs if p not in daemon_procs], timeout=3.0)
         if node_mega is not None and simavr_wdir is not None:
-            # The runner persists diagnostics.json atomically on exit/crash;
-            # symbolize it against the firmware ELF before cleaning up temp dirs.
             report_simavr_diagnostics(node_mega.firmware_path, simavr_wdir)
         cleanup_paths(base_temp_dir)
 
@@ -683,11 +567,10 @@ cli = typer.Typer(
 
 
 @cli.command()
-def main(
-    timeout: Annotated[float, typer.Option("--timeout", "-t", help="Timeout in seconds")] = 180.0,
-) -> None:
-    ok = run_fleet_mesh_hardware_e2e(timeout_seconds=timeout)
-    if not ok:
+def main(timeout: Annotated[float, typer.Option("--timeout", "-t", help="Timeout in seconds")] = 180.0) -> None:
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
+        os.chdir(repo_root)
+    if not run_fleet_mesh_hardware_e2e(timeout_seconds=timeout):
         sys.exit(1)
 
 

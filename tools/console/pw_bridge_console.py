@@ -247,7 +247,8 @@ def fetch_gateway_metrics(
     detokenizer, _ = build_detokenizer(token_database=token_database)
     sock = open_gateway_tls_socket(host, port, cafile=cafile, certfile=certfile, keyfile=keyfile, timeout_s=timeout_s)
     sock.settimeout(0.05)
-    io_lock, stop_event, decoder, errors = threading.Lock(), threading.Event(), FrameDecoder(), []
+    io_lock, stop_event, decoder = threading.Lock(), threading.Event(), FrameDecoder()
+    errors: list[OSError] = []
 
     def _send_packet(payload: bytes) -> None:
         with io_lock:

@@ -529,7 +529,9 @@ def run_hardware_matrix(
     build_base_dir.mkdir(parents=True, exist_ok=True)
 
     test_paths = default_client_test_paths() if test_scripts is None else test_scripts
-    compilation_status, emulation_status, fail_count = [], [], 0
+    compilation_status: list[str] = []
+    emulation_status: list[str] = []
+    fail_count = 0
 
     for board_fqbn, board_name in boards:
         out_dir = build_base_dir / board_fqbn.replace(":", "-")

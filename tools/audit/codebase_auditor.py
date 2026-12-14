@@ -26,7 +26,11 @@ import sys
 import typer
 import yaml
 
-ROOT = Path(__file__).resolve().parent.parent.parent
+ROOT = (
+    Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    else Path(__file__).resolve().parent.parent.parent
+)
 if str(ROOT / "mcubridge") not in sys.path:
     sys.path.insert(0, str(ROOT / "mcubridge"))
 IGNORED_CONFIG_DIRS = {".tox", ".git", "openwrt-sdk", "typings", ".tmp_tests", ".toolchains"}

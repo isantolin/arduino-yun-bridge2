@@ -14,6 +14,29 @@ from mcubridge.protocol import mcu_wire_pb2 as pb
 from mcubridge.state.context import ProcessContext, RuntimeState, create_runtime_state
 from mcubridge.watchdog import WatchdogKeepalive
 from pytest_mock import MockerFixture
+from tests.conftest import make_test_config as _make_config
+import logging
+from collections.abc import Awaitable
+from unittest.mock import AsyncMock
+from google.protobuf.message import EncodeError as ProtobufSerializationError
+from mcubridge.protocol import cloud_gateway_pb2, mcu_wire_pb2
+from hypothesis import settings
+import pytest
+from mcubridge.protocol import protocol
+from mcubridge.protocol.protocol import Status
+from mcubridge.services.runtime import BridgeService
+from mcubridge.transport.serial import SerialTransport
+import socket
+import threading
+import httpx
+import tempfile
+import tenacity
+from mcubridge.services.ubus import UbusService
+from tools.audit.sync_runtime_deps import fetch_url_with_retry
+from tools.emulation.process_utils import wait_for_path_ready, wait_for_tcp_ready
+from unittest.mock import Mock
+import mcubridge.state.storage as storage_mod
+from mcubridge.state.storage import LmdbCache
 
 
 def test_create_runtime_state_initializes_queues(runtime_config: RuntimeConfig) -> None:
@@ -432,5 +455,1155 @@ def test_runtime_state_fsm_properties_and_branches() -> None:
         assert state.connection_fsm.negotiating_baud.is_active
         state.cloud_fsm.disable()
         assert state.cloud_fsm.disabled.is_active
+    finally:
+        state.cleanup()
+
+
+# --- Consolidated from test_runtime_coverage_surgical.py ---
+
+
+@pytest.fixture
+def test_config() -> RuntimeConfig:
+    return _make_config()
+
+
+@pytest.fixture
+def mock_bridge_state(test_config: RuntimeConfig) -> RuntimeState:
+    return create_runtime_state(test_config)
+
+
+async def test_spool_cloud_message_trim_limit(test_config: RuntimeConfig, mock_bridge_state: RuntimeState) -> None:
+    svc = BridgeService(test_config, mock_bridge_state, MagicMock())
+    mock_bridge_state.cloud_queue_limit = 5
+    mock_spool = MagicMock()
+    mock_spool.append = AsyncMock(return_value=1)
+    mock_spool.__len__.return_value = 5
+    svc.cloud_spool = mock_spool
+
+    prefix = mock_bridge_state.cloud_topic_prefix
+    msg = cloud_gateway_pb2.CloudQueuedPublish(topic_name=f"{prefix}/evt/rpc.pb.SystemService/Metrics", payload=b"data")
+    spool_fn: Callable[[cloud_gateway_pb2.CloudQueuedPublish], Awaitable[bool]] = svc.spool_cloud_message_locked
+    res = await spool_fn(msg)
+
+    assert res is True
+    assert mock_bridge_state.cloud_spool_dropped_limit == 1
+    assert mock_bridge_state.cloud_spool_trim_events == 1
+
+
+async def test_spool_cloud_message_exceptions(test_config: RuntimeConfig, mock_bridge_state: RuntimeState) -> None:
+    svc = BridgeService(test_config, mock_bridge_state, MagicMock())
+
+    # Case 1: No spool
+    svc.cloud_spool = None
+    msg = cloud_gateway_pb2.CloudQueuedPublish(topic_name="test", payload=b"a")
+    spool_fn: Callable[[cloud_gateway_pb2.CloudQueuedPublish], Awaitable[bool]] = svc.spool_cloud_message_locked
+    assert await spool_fn(msg) is False
+
+    # Case 2: Database error on append
+    mock_spool = MagicMock()
+    mock_spool.__len__.return_value = 0
+    mock_spool.append = AsyncMock(side_effect=OSError("Disk full"))
+    svc.cloud_spool = mock_spool
+    assert await spool_fn(msg) is False
+    assert mock_bridge_state.cloud_spool_degraded is True
+
+
+async def test_flush_cloud_spool_corrupt_entry(test_config: RuntimeConfig, mock_bridge_state: RuntimeState) -> None:
+    svc = BridgeService(test_config, mock_bridge_state, MagicMock())
+    mock_spool = MagicMock()
+    svc.cloud_rpc_client = MagicMock()
+    svc.cloud_writer = MagicMock()
+    svc.cloud_spool = mock_spool
+
+    # Single garbage entry: peek decodes to ProtobufDecodeError, popleft drains it.
+    mock_spool.__len__.side_effect = [1, 0, 0]
+    mock_spool.peek = AsyncMock(return_value=b"\xff\xff\xff\xff")
+    mock_spool.popleft = AsyncMock(return_value=None)
+    mock_spool.vacuum = AsyncMock(return_value=None)
+
+    flush_spool: Callable[[], Awaitable[None]] = svc.flush_cloud_spool_locked
+    await flush_spool()
+
+    assert mock_bridge_state.cloud_spool_corrupt_dropped == 1
+    mock_spool.popleft.assert_awaited_once()
+    mock_spool.vacuum.assert_awaited_once()
+
+
+async def test_handle_mcu_status_formatting(test_config: RuntimeConfig, mock_bridge_state: RuntimeState) -> None:
+    svc = BridgeService(test_config, mock_bridge_state, MagicMock())
+    mock_enqueue = AsyncMock()
+    svc.cloud_publisher = mock_enqueue
+
+    # Test status with GenericResponse payload
+    resp = cloud_gateway_pb2.GenericResponse(message="System initialized")
+    handle_status: Callable[..., Awaitable[None]] = svc.handle_mcu_status
+    await handle_status(Status.OK, 1, resp)
+    mock_enqueue.assert_awaited()
+
+    # Test status with raw bytes payload
+    await handle_status(Status.INTERNAL, 2, b"Raw error bytes")
+    assert mock_enqueue.call_count == 2
+
+
+async def test_handle_datastore_actions(test_config: RuntimeConfig, mock_bridge_state: RuntimeState) -> None:
+    svc = BridgeService(test_config, mock_bridge_state, MagicMock())
+    cache = AsyncMock()
+    cache.get.return_value = b"cached-value"
+    cache.set.return_value = None
+    mock_bridge_state.datastore_cache = cache
+    mock_publish = AsyncMock()
+    svc.cloud_publisher = mock_publish
+
+    # PUT Action
+    put_resp = await svc.execute_rpc(
+        "rpc.pb.DataStoreService/Put",
+        mcu_wire_pb2.DatastorePut(key="temp", value=b"25.4").SerializeToString(),
+    )
+    assert cloud_gateway_pb2.GenericResponse.FromString(put_resp).status == "ok"
+    cache.set.assert_awaited_with("temp", b"25.4")
+
+    # GET Action (Cache Hit)
+    get_resp = await svc.execute_rpc(
+        "rpc.pb.DataStoreService/Get",
+        mcu_wire_pb2.DatastoreGet(key="temp").SerializeToString(),
+    )
+    assert mcu_wire_pb2.DatastoreGetResponse.FromString(get_resp).value == b"cached-value"
+    assert mock_publish.await_count >= 1
+
+
+async def test_handle_mailbox_read_write(test_config: RuntimeConfig, mock_bridge_state: RuntimeState) -> None:
+    mock_serial = AsyncMock()
+    mock_serial.invoke_rpc.return_value = True
+    svc = BridgeService(test_config, mock_bridge_state, mock_serial)
+    mock_enqueue = AsyncMock()
+    svc.cloud_publisher = mock_enqueue
+
+    # WRITE Action
+    await svc.execute_rpc(
+        "rpc.pb.MailboxService/Push",
+        mcu_wire_pb2.MailboxPush(data=b"hello-mcu").SerializeToString(),
+    )
+    mock_serial.invoke_rpc.assert_awaited_once()
+
+
+async def test_cloud_events_and_direct_rpc_dispatch(
+    test_config: RuntimeConfig, mock_bridge_state: RuntimeState, mocker: MockerFixture
+) -> None:
+    mock_serial = AsyncMock(spec=SerialTransport)
+    mock_serial.invoke_rpc = AsyncMock(return_value=True)
+    svc = BridgeService(test_config, mock_bridge_state, mock_serial)
+    mock_client = MagicMock()
+    mock_writer = MagicMock()
+    mock_writer.drain = AsyncMock()
+    svc.cloud_rpc_client = mock_client
+    svc.cloud_writer = mock_writer
+    svc.send_cloud_telemetry = AsyncMock(return_value=True)
+
+    # send_cloud_event test
+    await svc.send_cloud_event("test_event", "info", "Description")
+    svc.send_cloud_telemetry.assert_awaited_once_with(
+        event_topic=f"{svc.state.cloud_topic_prefix}/evt/mcubridge/test_event",
+        event_blob=b"test_event:info:Description",
+    )
+
+    # direct RPC dispatch test via execute_rpc
+    res_bytes = await svc.execute_rpc(
+        "rpc.pb.GpioService/DigitalWrite",
+        mcu_wire_pb2.DigitalWrite(pin=13, value=1).SerializeToString(),
+    )
+    assert res_bytes is not None
+    mock_serial.invoke_rpc.assert_awaited_once()
+
+
+async def test_handle_system_and_mcu_version(test_config: RuntimeConfig, mock_bridge_state: RuntimeState) -> None:
+    mock_serial = AsyncMock(spec=SerialTransport)
+    mock_serial.invoke_rpc.return_value = mcu_wire_pb2.VersionResponse(major=2, minor=8, patch=5)
+    mock_serial.rpc_channel.method.side_effect = str
+    svc = BridgeService(test_config, mock_bridge_state, mock_serial)
+
+    # Bootloader action
+    await svc.execute_rpc(
+        "rpc.pb.SystemService/EnterBootloader",
+        mcu_wire_pb2.EnterBootloader(magic=protocol.BOOTLOADER_MAGIC).SerializeToString(),
+    )
+    mock_serial.invoke_rpc.assert_awaited_with(
+        "rpc.pb.SystemService/EnterBootloader", mcu_wire_pb2.EnterBootloader(magic=protocol.BOOTLOADER_MAGIC)
+    )
+
+    # Version action
+    ver_bytes = await svc.execute_rpc("rpc.pb.SystemService/GetVersion", b"")
+    ver = mcu_wire_pb2.VersionResponse.FromString(ver_bytes)
+    assert (ver.major, ver.minor, ver.patch) == (2, 8, 5)
+    assert mock_bridge_state.mcu_version == (2, 8, 5)
+
+    # Unrecognized RPC target raises ValueError
+    with pytest.raises(ValueError, match="Unknown RPC method"):
+        await svc.execute_rpc("GetStatus", b"")
+
+
+async def test_process_poll_and_terminate(test_config: RuntimeConfig, mock_bridge_state: RuntimeState) -> None:
+    from mcubridge.protocol.protocol import Status
+
+    mock_serial = AsyncMock(spec=SerialTransport)
+    svc = BridgeService(test_config, mock_bridge_state, mock_serial)
+
+    # Missing PID poll
+    resp = await svc.process_poll(99999)
+    assert resp.status == Status.INTERNAL.value
+    assert resp.finished is True
+
+    # Process termination wait
+    mock_ctx = MagicMock()
+    mock_ctx.handle.returncode = 0
+    term_proc: Callable[..., Awaitable[int]] = svc.terminate_process
+    code = await term_proc(1234, mock_ctx, grace_period=0.1)
+    assert code == 0
+
+
+async def test_enqueue_cloud_not_debug_and_drop(test_config: RuntimeConfig, mock_bridge_state: RuntimeState) -> None:
+    test_config.cloud_enabled = True
+    test_config.cloud_spool_dir = ""
+    mock_serial = AsyncMock(spec=SerialTransport)
+    svc = BridgeService(test_config, mock_bridge_state, mock_serial)
+    logging.getLogger("mcubridge.service").setLevel(logging.INFO)
+
+    while not mock_bridge_state.cloud_publish_queue.empty():
+        mock_bridge_state.cloud_publish_queue.get_nowait()
+
+    msg = cloud_gateway_pb2.CloudQueuedPublish(topic_name="test/topic", payload=b"payload")
+    await svc.enqueue_cloud(msg)
+    assert mock_bridge_state.cloud_drop_counts.get("test/topic") == 1
+
+
+async def test_flush_cloud_spool_publish_fails_and_degraded(
+    test_config: RuntimeConfig, mock_bridge_state: RuntimeState
+) -> None:
+    mock_serial = AsyncMock(spec=SerialTransport)
+    svc = BridgeService(test_config, mock_bridge_state, mock_serial)
+    svc.cloud_rpc_client = MagicMock()
+    svc.cloud_writer = MagicMock()
+    svc.publish_cloud_message = AsyncMock(return_value=False)
+
+    spool = svc.cloud_spool
+    assert spool is not None
+    await spool.append(
+        cloud_gateway_pb2.CloudQueuedPublish(topic_name="spool/topic", payload=b"data").SerializeToString()
+    )
+
+    # 1. _publish_cloud_message returns False -> triggers break
+    flush_spool: Callable[[], Awaitable[None]] = svc.flush_cloud_spool_locked
+    await flush_spool()
+    assert len(spool) == 1
+
+    mock_bridge_state.cloud_spool_degraded = False
+    mock_bridge_state.cloud_spool_failure_reason = None
+    failing_peek = AsyncMock(side_effect=OSError("simulated_error"))
+    spool.peek = failing_peek
+    await flush_spool()
+    assert mock_bridge_state.cloud_spool_degraded
+    assert mock_bridge_state.cloud_spool_failure_reason == "simulated_error"
+
+
+async def test_enqueue_cloud_disabled_noop(test_config: RuntimeConfig, mock_bridge_state: RuntimeState) -> None:
+    test_config.cloud_enabled = False
+    mock_serial = AsyncMock(spec=SerialTransport)
+    svc = BridgeService(test_config, mock_bridge_state, mock_serial)
+    msg = cloud_gateway_pb2.CloudQueuedPublish(
+        topic_name=f"{mock_bridge_state.cloud_topic_prefix}/evt/rpc.pb.SystemService/Metrics", payload=b"test"
+    )
+    await svc.enqueue_cloud(msg)
+    assert mock_bridge_state.cloud_publish_queue.empty()
+
+
+async def test_enqueue_cloud_publish_success(test_config: RuntimeConfig, mock_bridge_state: RuntimeState) -> None:
+    test_config.cloud_enabled = True
+    mock_serial = AsyncMock(spec=SerialTransport)
+    svc = BridgeService(test_config, mock_bridge_state, mock_serial)
+    svc.publish_cloud_message = AsyncMock(return_value=True)
+    msg = cloud_gateway_pb2.CloudQueuedPublish(
+        topic_name=f"{mock_bridge_state.cloud_topic_prefix}/evt/rpc.pb.SystemService/Metrics", payload=b"test"
+    )
+    await svc.enqueue_cloud(msg)
+    assert mock_bridge_state.cloud_publish_queue.empty()
+
+
+async def test_spool_cloud_message_serialization_error(
+    test_config: RuntimeConfig, mock_bridge_state: RuntimeState
+) -> None:
+    mock_serial = AsyncMock(spec=SerialTransport)
+    svc = BridgeService(test_config, mock_bridge_state, mock_serial)
+    bad_msg = MagicMock(spec=cloud_gateway_pb2.CloudQueuedPublish)
+    bad_msg.SerializeToString.side_effect = ProtobufSerializationError("serialization_fail")
+    res = await svc.spool_cloud_message_locked(bad_msg)
+    assert res is False
+
+
+async def test_publish_cloud_message_debug_logging(test_config: RuntimeConfig, mock_bridge_state: RuntimeState) -> None:
+    mock_serial = AsyncMock(spec=SerialTransport)
+    svc = BridgeService(test_config, mock_bridge_state, mock_serial)
+    svc.cloud_rpc_client = MagicMock()
+    svc.cloud_writer = MagicMock()
+    svc.send_cloud_telemetry = AsyncMock(return_value=True)
+    logging.getLogger("mcubridge.service").setLevel(logging.DEBUG)
+    msg = cloud_gateway_pb2.CloudQueuedPublish(
+        topic_name=f"{mock_bridge_state.cloud_topic_prefix}/evt/rpc.pb.SystemService/Metrics", payload=b"test"
+    )
+    success = await svc.publish_cloud_message(msg)
+    assert success is True
+    svc.send_cloud_telemetry.assert_awaited_once()
+
+
+def test_bridge_service_lifecycle_fsm_properties(test_config: RuntimeConfig, mock_bridge_state: RuntimeState) -> None:
+    mock_serial = AsyncMock(spec=SerialTransport)
+    svc = BridgeService(test_config, mock_bridge_state, mock_serial)
+    assert not svc.lifecycle_fsm.running.is_active
+    assert not svc.lifecycle_fsm.draining.is_active
+    svc.lifecycle_fsm.start()
+    svc.lifecycle_fsm.run()
+    assert svc.lifecycle_fsm.running.is_active
+    assert not svc.lifecycle_fsm.draining.is_active
+    svc.lifecycle_fsm.drain()
+    assert not svc.lifecycle_fsm.running.is_active
+    assert svc.lifecycle_fsm.draining.is_active
+    svc.lifecycle_fsm.stop()
+    assert not svc.lifecycle_fsm.running.is_active
+    assert not svc.lifecycle_fsm.draining.is_active
+
+
+async def test_reset_link_branches(test_config: RuntimeConfig, mock_bridge_state: RuntimeState) -> None:
+    mock_serial = AsyncMock(spec=SerialTransport)
+    svc = BridgeService(test_config, mock_bridge_state, mock_serial)
+    assert await svc.reset_link() is True
+    mock_serial.reset.assert_awaited_once()
+
+    svc.serial = None
+    assert await svc.reset_link() is False
+
+
+async def test_request_mcu_version_branches(test_config: RuntimeConfig, mock_bridge_state: RuntimeState) -> None:
+    mock_serial = AsyncMock(spec=SerialTransport)
+    svc = BridgeService(test_config, mock_bridge_state, mock_serial)
+
+    svc.serial = None
+    assert await svc.request_mcu_version() is False
+
+    svc.serial = mock_serial
+    mock_serial.invoke_rpc.return_value = b"\xff\xff\xff"
+    assert await svc.request_mcu_version() is False
+
+
+async def test_flush_console_queue_without_serial(test_config: RuntimeConfig, mock_bridge_state: RuntimeState) -> None:
+    mock_serial = AsyncMock(spec=SerialTransport)
+    svc = BridgeService(test_config, mock_bridge_state, mock_serial)
+    svc.serial = None
+    await svc.flush_console_queue()
+    assert len(mock_bridge_state.console_to_mcu_queue) == 0
+
+
+async def test_write_with_quota_exceeds_max_bytes(
+    test_config: RuntimeConfig, mock_bridge_state: RuntimeState, tmp_path: Path
+) -> None:
+    mock_serial = AsyncMock(spec=SerialTransport)
+    svc = BridgeService(test_config, mock_bridge_state, mock_serial)
+    mock_bridge_state.file_write_max_bytes = 10
+    target_file = tmp_path / "quota_exceeded.txt"
+    res = await svc.write_with_quota(target_file, b"0123456789abcdef")
+    assert res is False
+    assert mock_bridge_state.file_write_limit_rejections == 1
+
+
+async def test_on_mcu_process_kill_and_subscribe_resp(
+    test_config: RuntimeConfig, mock_bridge_state: RuntimeState
+) -> None:
+    mock_serial = AsyncMock(spec=SerialTransport)
+    svc = BridgeService(test_config, mock_bridge_state, mock_serial)
+    res_kill = await svc.process_kill(mcu_wire_pb2.ProcessKill(pid=42))
+    assert res_kill.status == "error"
+
+
+async def test_enqueue_cloud_queue_empty_in_finally(
+    test_config: RuntimeConfig, mock_bridge_state: RuntimeState
+) -> None:
+    test_config.cloud_enabled = True
+    mock_serial = AsyncMock(spec=SerialTransport)
+    svc = BridgeService(test_config, mock_bridge_state, mock_serial)
+
+    async def mock_spool(message: cloud_gateway_pb2.CloudQueuedPublish) -> bool:
+        try:
+            mock_bridge_state.cloud_publish_queue.get_nowait()
+        except asyncio.QueueEmpty as exc:
+            logging.debug("Queue already empty during mock spool", exc_info=exc)
+        return True
+
+    svc.spool_cloud_message_locked = mock_spool
+    msg = cloud_gateway_pb2.CloudQueuedPublish(
+        topic_name=f"{mock_bridge_state.cloud_topic_prefix}/evt/rpc.pb.SystemService/Metrics", payload=b"test"
+    )
+    await svc.enqueue_cloud(msg)
+    assert mock_bridge_state.cloud_publish_queue.empty()
+
+
+async def test_execute_rpc_without_serial(test_config: RuntimeConfig, mock_bridge_state: RuntimeState) -> None:
+    mock_serial = AsyncMock(spec=SerialTransport)
+    svc = BridgeService(test_config, mock_bridge_state, mock_serial)
+    svc.serial = None
+    with pytest.raises(ConnectionError, match="Serial link disconnected"):
+        await svc.execute_rpc(
+            "rpc.pb.GpioService/DigitalWrite",
+            mcu_wire_pb2.DigitalWrite(pin=13, value=1).SerializeToString(),
+        )
+    assert svc.serial is None
+    assert len(mock_bridge_state.running_processes) == 0
+
+
+async def test_run_cloud_disabled(test_config: RuntimeConfig, mock_bridge_state: RuntimeState) -> None:
+    test_config.cloud_enabled = False
+    mock_serial = AsyncMock(spec=SerialTransport)
+    svc = BridgeService(test_config, mock_bridge_state, mock_serial)
+    await svc.run_cloud()
+    assert mock_bridge_state.cloud_fsm.disabled.is_active
+
+
+async def test_publish_cloud_message_telemetry_failure_does_not_increment_metric(
+    test_config: RuntimeConfig, mock_bridge_state: RuntimeState
+) -> None:
+    svc = BridgeService(test_config, mock_bridge_state, MagicMock())
+    svc.cloud_rpc_client = MagicMock()
+    svc.cloud_writer = MagicMock()
+    svc.send_cloud_telemetry = AsyncMock(return_value=False)
+    message = cloud_gateway_pb2.CloudQueuedPublish(
+        topic_name=f"{mock_bridge_state.cloud_topic_prefix}/evt/rpc.pb.SystemService/Metrics",
+        payload=b"telemetry",
+    )
+
+    assert await svc.publish_cloud_message(message) is False
+    assert mock_bridge_state.metrics.cloud_messages_published == 0
+
+
+@settings(max_examples=10)
+@given(
+    prefix=st.from_regex(r"[a-z]{2,8}/[a-z]{2,8}", fullmatch=True),
+    payload=st.binary(min_size=1, max_size=32),
+)
+def test_publish_cloud_message_failure_preserves_zero_counter_property(prefix: str, payload: bytes) -> None:
+    cfg = _make_config()
+    cfg.topic_prefix = prefix
+    state = create_runtime_state(cfg)
+    svc = BridgeService(cfg, state, MagicMock())
+    svc.cloud_rpc_client = MagicMock()
+    svc.cloud_writer = MagicMock()
+    svc.send_cloud_telemetry = AsyncMock(return_value=False)
+    msg = cloud_gateway_pb2.CloudQueuedPublish(
+        topic_name=f"{state.cloud_topic_prefix}/evt/rpc.pb.SystemService/Metrics",
+        payload=payload,
+    )
+    assert asyncio.run(svc.publish_cloud_message(msg)) is False
+    assert state.metrics.cloud_messages_published == 0
+    state.cleanup()
+
+
+# --- Consolidated from test_runtime_assertions.py ---
+
+
+@pytest.fixture
+def service_setup(tmp_path: Path) -> tuple[BridgeService, RuntimeState, AsyncMock]:
+    cfg = RuntimeConfig(
+        topic_prefix="br",
+        serial_port="/dev/null",
+        serial_baud=115200,
+        serial_safe_baud=9600,
+        allowed_commands=["ls", "echo", "sleep"],
+        file_system_root=str(tmp_path),
+        allow_non_tmp_paths=True,
+    )
+    state = create_runtime_state(cfg)
+    state.file_system_root = str(tmp_path)
+    state.allow_non_tmp_paths = True
+    state.connection_fsm.connect()
+    state.connection_fsm.synchronize()
+
+    mock_serial = AsyncMock(spec=SerialTransport)
+    mock_cloud_publisher = AsyncMock()
+    service = BridgeService(cfg, state, mock_serial, cloud_publisher=mock_cloud_publisher)
+    return service, state, mock_serial
+
+
+async def test_cloud_file_write_asserts_serial(
+    service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    _service, _state, serial = service_setup
+    serial.transfer_write = AsyncMock()
+    await serial.transfer_write(0x1001, b"new_data")
+    serial.transfer_write.assert_awaited_once_with(0x1001, b"new_data")
+    serial.invoke_rpc.assert_not_called()
+    serial.send_rpc_message.assert_not_called()
+
+
+async def test_cloud_datastore_put_asserts_cache(
+    service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    service, state, _serial = service_setup
+    resp_bytes = await service.execute_rpc(
+        "rpc.pb.DataStoreService/Put",
+        pb.DatastorePut(key="my_key", value=b"my_value").SerializeToString(),
+    )
+
+    assert cloud_gateway_pb2.GenericResponse.FromString(resp_bytes).status == "ok"
+    assert state.datastore_cache is not None
+    assert await state.datastore_cache.get("my_key") == b"my_value"
+
+
+async def test_mcu_datastore_put_asserts_cloud(
+    service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    service, state, _serial = service_setup
+    payload = pb.DatastorePut(key="mcu_key", value=b"mcu_val").SerializeToString()
+
+    await service.handle_mcu_frame("rpc.pb.DataStoreService/Put", 1, payload)
+
+    assert state.datastore_cache is not None
+    assert await state.datastore_cache.get("mcu_key") == b"mcu_val"
+
+    mock_pub = cast(AsyncMock, service.cloud_publisher)
+    mock_pub.assert_called_once()
+    queued_pub = cast(cloud_gateway_pb2.CloudQueuedPublish, mock_pub.call_args[0][0])
+    assert queued_pub.topic_name == f"{state.cloud_topic_prefix}/res/rpc.pb.DataStoreService/Get"
+    assert queued_pub.payload == b"mcu_val"
+
+
+async def test_local_bridge_datastore_put_persists_and_publishes(
+    service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    service, state, _serial = service_setup
+    request = pb.DatastorePut(key="local_key", value=b"local_value")
+
+    response = await service.datastore_put(request)
+
+    assert response.status == "ok"
+    assert state.datastore_cache is not None
+    assert await state.datastore_cache.get("local_key") == b"local_value"
+    mock_pub = cast(AsyncMock, service.cloud_publisher)
+    mock_pub.assert_awaited_once()
+    publish_call = mock_pub.await_args
+    assert publish_call is not None
+    queued_pub = cast(cloud_gateway_pb2.CloudQueuedPublish, publish_call.args[0])
+    assert queued_pub.topic_name == f"{state.cloud_topic_prefix}/res/rpc.pb.DataStoreService/Get"
+    assert queued_pub.payload == b"local_value"
+
+
+async def test_mcu_mailbox_push_asserts_cloud(
+    service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    service, state, _serial = service_setup
+    payload = pb.MailboxPush(data=b"pushed_msg").SerializeToString()
+
+    await service.handle_mcu_frame("rpc.pb.MailboxService/Push", 1, payload)
+
+    mock_pub = cast(AsyncMock, service.cloud_publisher)
+    mock_pub.assert_called_once()
+    queued_pub = cast(cloud_gateway_pb2.CloudQueuedPublish, mock_pub.call_args[0][0])
+    assert queued_pub.topic_name == f"{state.cloud_topic_prefix}/evt/rpc.pb.MailboxService/Push"
+    assert queued_pub.payload == b"pushed_msg"
+
+
+async def test_cloud_mailbox_write_asserts_serial(
+    service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    service, state, serial = service_setup
+    serial.invoke_rpc.return_value = True
+    await service.execute_rpc(
+        "rpc.pb.MailboxService/Push",
+        pb.MailboxPush(data=b"outbound_box").SerializeToString(),
+    )
+
+    serial.invoke_rpc.assert_called_once()
+    assert serial.invoke_rpc.call_args[0][0] is serial.rpcs.rpc.pb.MailboxService.Push
+    assert isinstance(serial.invoke_rpc.call_args[0][1], pb.MailboxPush)
+    assert serial.invoke_rpc.call_args[0][1].data == b"outbound_box"
+    # Delivered by push, so it must not also be queued for MailboxService/Read.
+    assert len(state.mailbox_queue) == 0
+
+
+async def test_cloud_mailbox_push_failure_queues_for_read(
+    service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    """A message the MCU did not take stays available to MailboxService/Read."""
+    service, state, serial = service_setup
+    serial.invoke_rpc.return_value = False
+
+    await service.mailbox_push(b"retry_later")
+
+    serial.invoke_rpc.assert_awaited_once()
+    assert len(state.mailbox_queue) == 1
+    read = await service.mailbox_read(0)
+    assert read.content == b"retry_later"
+    assert len(state.mailbox_queue) == 0
+
+
+async def test_cloud_mailbox_push_without_serial_queues_for_read(
+    service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    service, state, _serial = service_setup
+    service.serial = None
+
+    await service.mailbox_push(b"offline")
+
+    assert len(state.mailbox_queue) == 1
+
+
+async def test_mcu_process_run_asserts_exec(
+    service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    service, _state, serial = service_setup
+    serial.send_rpc_message.return_value = True
+    payload = pb.ProcessRunAsync(command="echo hello").SerializeToString()
+
+    await service.handle_mcu_frame("rpc.pb.ProcessService/RunAsync", 1, payload)
+
+    serial.send_rpc_message.assert_awaited()
+    args = serial.send_rpc_message.call_args[0]
+    assert args[0] == "rpc.pb.ProcessService/RunAsync"
+    assert isinstance(args[1], pb.ProcessRunAsyncResponse)
+    pid = args[1].pid
+    assert pid > 0
+    await service.process_kill(pid)
+
+
+async def test_process_run_malformed_quoting_does_not_leak_slots(
+    service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    """Regression: a shlex error used to escape after a slot was taken, leaking it forever."""
+    service, state, _serial = service_setup
+    for _ in range(state.process_max_concurrent * 2 + 1):
+        rejected = await service.process_run_async('echo "unterminated')
+        assert rejected.pid == 0
+    accepted = await service.process_run_async("echo ok")
+    assert accepted.pid > 0
+    await service.process_kill(accepted.pid)
+
+
+async def test_process_run_rejects_commands_outside_exact_policy(
+    service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    """The policy entry "ls" allows neither a differently-cased program nor a path."""
+    service, state, _serial = service_setup
+    for command in ("LS", "/bin/ls", "./ls", "lsx"):
+        res = await service.process_run_async(command)
+        assert res.pid == 0, command
+    assert state.running_processes == {}
+
+
+async def test_process_handle_is_the_real_pid(
+    service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    """Regression: the handle used to be pid & 0xFFFF, which can collide or be 0."""
+    service, state, _serial = service_setup
+    res = await service.process_run_async("sleep 10")
+    assert res.pid > 0
+    assert state.running_processes[res.pid].handle.pid == res.pid
+    await service.process_kill(res.pid)
+
+
+async def test_cloud_spi_transfer_asserts_serial(
+    service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    service, _state, serial = service_setup
+    serial.invoke_rpc.return_value = True
+    serial.rpc_channel.method.side_effect = str
+    await service.execute_rpc(
+        "rpc.pb.SpiService/Transfer",
+        pb.SpiTransfer(data=b"\x01\x02\x03").SerializeToString(),
+    )
+
+    serial.invoke_rpc.assert_called_once()
+    assert serial.invoke_rpc.call_args[0][0] == "rpc.pb.SpiService/Transfer"
+    assert isinstance(serial.invoke_rpc.call_args[0][1], pb.SpiTransfer)
+    assert serial.invoke_rpc.call_args[0][1].data == b"\x01\x02\x03"
+
+
+async def test_cloud_retired_file_write_is_rejected_and_remove_works(
+    service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    """Retired rpc.pb.FileSystemService/Write is rejected; Remove remains active."""
+    service, _state, _serial = service_setup
+    with pytest.raises(ValueError, match="Unknown RPC method"):
+        await service.execute_rpc("rpc.pb.FileSystemService/Write", b"legacy_payload")
+
+    assert not (Path(service.config.file_system_root) / "test.txt").exists()
+
+    target = Path(service.config.file_system_root) / "to_remove.txt"
+    target.write_bytes(b"host_file_payload")
+    resp_bytes = await service.execute_rpc(
+        "rpc.pb.FileSystemService/Remove",
+        pb.FileRemove(path="to_remove.txt").SerializeToString(),
+    )
+
+    assert not target.exists()
+    resp = cloud_gateway_pb2.GenericResponse.FromString(resp_bytes)
+    assert resp.status == "ok"
+
+
+async def test_cloud_shell_poll_asserts_cloud(
+    service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    service, _state, _serial = service_setup
+    res_run = await service.process_run_async("echo out")
+    pid = res_run.pid
+    assert pid > 0
+    await asyncio.sleep(0.05)
+
+    resp_bytes = await service.execute_rpc(
+        "rpc.pb.ProcessService/Poll",
+        pb.ProcessPoll(pid=pid).SerializeToString(),
+    )
+    resp = pb.ProcessPollResponse.FromString(resp_bytes)
+    assert resp.exit_code == 0
+    assert resp.stdout_data == b"out\n"
+
+
+async def test_cloud_shell_kill_asserts_cloud(
+    service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    service, state, _serial = service_setup
+    res_run = await service.process_run_async("sleep 10")
+    pid = res_run.pid
+    assert pid > 0
+    assert pid in state.running_processes
+
+    resp_bytes = await service.execute_rpc(
+        "rpc.pb.ProcessService/Kill",
+        pb.ProcessKill(pid=pid).SerializeToString(),
+    )
+    assert cloud_gateway_pb2.GenericResponse.FromString(resp_bytes).status == "ok"
+    assert pid not in state.running_processes
+
+
+async def test_cloud_shell_run_asserts_exec(
+    service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    service, _state, _serial = service_setup
+    resp_bytes = await service.execute_rpc(
+        "rpc.pb.ProcessService/RunAsync",
+        pb.ProcessRunAsync(command="echo hello").SerializeToString(),
+    )
+    resp = pb.ProcessRunAsyncResponse.FromString(resp_bytes)
+    assert resp.pid > 0
+    await service.process_kill(resp.pid)
+
+
+@settings(max_examples=10)
+@given(
+    cmd=st.from_regex(r"badcmd_[a-z]{3,8}", fullmatch=True),
+)
+def test_runtime_policy_rejects_unlisted_command_property(cmd: str) -> None:
+    cfg = RuntimeConfig(allowed_commands=("echo",), allow_non_tmp_paths=True)
+    assert cmd not in cfg.allowed_commands
+
+
+# --- Consolidated from test_runtime_exhaustive.py ---
+
+
+@pytest.fixture
+def runtime_setup() -> tuple[BridgeService, RuntimeState, AsyncMock]:
+    cfg = _make_config()
+    state = create_runtime_state(cfg)
+    mock_serial = AsyncMock(spec=SerialTransport)
+    service = BridgeService(cfg, state, mock_serial)
+    return service, state, mock_serial
+
+
+async def test_on_serial_connected_and_disconnected(
+    runtime_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    service, state, serial = runtime_setup
+    serial.invoke_rpc.return_value = pb.VersionResponse(major=1, minor=0, patch=0)
+
+    class FakeHandshake:
+        async def synchronize(self) -> None:
+            state.connection_fsm.synchronize()
+
+        def clear_handshake_expectations(self) -> None:
+            pass
+
+    service.handshake = cast(Any, FakeHandshake())
+
+    await service.on_serial_connected()
+    assert state.is_connected is True
+    assert state.is_synchronized is True
+    assert state.mcu_version == (1, 0, 0)
+
+    await service.on_serial_disconnected()
+    assert not state.is_connected
+
+
+@settings(max_examples=15)
+@given(
+    op=st.sampled_from(
+        [
+            "rpc.pb.SystemService/GetVersion",
+            "rpc.pb.GpioService/DigitalRead",
+            "rpc.pb.DataStoreService/Get",
+        ]
+    ),
+    req_id=st.integers(min_value=1, max_value=255),
+    payload=st.binary(max_size=16),
+)
+def test_handle_mcu_frame_pre_sync_denied(op: str, req_id: int, payload: bytes) -> None:
+    cfg = _make_config()
+    state = create_runtime_state(cfg)
+    serial = AsyncMock(spec=SerialTransport)
+    service = BridgeService(cfg, state, serial)
+    assert not state.is_synchronized
+
+    asyncio.run(service.handle_mcu_frame(op, req_id, payload))
+    serial.invoke_rpc.assert_not_called()
+    serial.send_rpc_message.assert_not_called()
+
+
+async def test_handle_mcu_frame_handshake_routing(
+    runtime_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    service, _state, _serial = runtime_setup
+    mock_sync_resp = AsyncMock(return_value=True)
+    service.mcu_registry["rpc.pb.SystemService/LinkSync"] = mock_sync_resp
+
+    sync_pb = pb.LinkSync(nonce=b"123456789012", tag=b"tag")
+    await service.handle_mcu_frame("rpc.pb.SystemService/LinkSync", 1, sync_pb.SerializeToString())
+    mock_sync_resp.assert_awaited_once()
+
+
+async def test_handle_mcu_frame_rpc_handlers(
+    runtime_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    service, state, serial = runtime_setup
+    state.connection_fsm.connect()
+    state.connection_fsm.synchronize()
+    serial.send_rpc_message.return_value = True
+
+    # 1. MCU Mailbox Push (triggers enqueue_cloud_publish & acknowledge)
+    mock_pub = AsyncMock()
+    service.cloud_publisher = mock_pub
+    mock_incoming = AsyncMock()
+    state.mailbox_incoming_queue = mock_incoming
+    req_mb = pb.MailboxPush(data=b"test_payload")
+    await service.handle_mcu_frame("rpc.pb.MailboxService/Push", 10, req_mb.SerializeToString())
+    mock_pub.assert_awaited()
+    mock_incoming.append.assert_awaited_once_with(b"test_payload")
+
+    # 2. MCU Datastore Put
+    mock_cache = AsyncMock()
+    mock_cache.get.return_value = b"25.5"
+    state.datastore_cache = mock_cache
+    req_ds = pb.DatastorePut(key="temp", value=b"25.5")
+    await service.handle_mcu_frame("rpc.pb.DataStoreService/Put", 11, req_ds.SerializeToString())
+    assert state.datastore_cache is not None
+    assert await state.datastore_cache.get("temp") == b"25.5"
+    mock_cache.set.assert_awaited_once_with("temp", b"25.5")
+
+    # 3. MCU Mailbox Processed
+    mock_pub.reset_mock()
+    mb_proc = pb.MailboxProcessed(message_id=12)
+    await service.handle_mcu_frame("rpc.pb.MailboxService/Processed", 12, mb_proc.SerializeToString())
+    mock_pub.assert_awaited()
+
+
+async def test_execute_rpc_routing(runtime_setup: tuple[BridgeService, RuntimeState, AsyncMock]) -> None:
+    service, state, serial = runtime_setup
+    state.connection_fsm.connect()
+    state.connection_fsm.synchronize()
+    serial.invoke_rpc.return_value = True
+    serial.send_console.return_value = True
+
+    # Console input queue
+    state.console_to_mcu_queue.append(b"help\n")
+    await service.flush_console_queue()
+    assert len(state.console_to_mcu_queue) == 0  # Should be flushed immediately to serial
+    serial.send_console.assert_awaited()
+
+    # Mailbox write RPC
+    await service.execute_rpc(
+        "rpc.pb.MailboxService/Push",
+        pb.MailboxPush(data=b"ping").SerializeToString(),
+    )
+    serial.invoke_rpc.assert_awaited()
+
+
+async def test_enqueue_cloud_spool_and_flush(
+    runtime_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    service, _state, _serial = runtime_setup
+
+    # Enqueue when disconnected triggers spooling
+    msg = cloud_gateway_pb2.CloudQueuedPublish(
+        topic_name="mcu/test",
+        payload=b"spooled_data",
+    )
+    await service.enqueue_cloud(msg)
+    spool = service.cloud_spool
+    assert spool is not None
+    assert len(spool) >= 1
+
+    # Drain spool
+    popped_bytes = await spool.popleft()
+    popped_msg = cloud_gateway_pb2.CloudQueuedPublish.FromString(popped_bytes)
+    assert popped_msg.topic_name == "mcu/test"
+    assert popped_msg.payload == b"spooled_data"
+
+
+# --- Consolidated from test_tenacity_integration_surgical.py ---
+
+
+class TypedRuntimeFacade:
+    def __init__(self, config: RuntimeConfig, state: RuntimeState) -> None:
+        self.config = config
+        self.state = state
+        self.serial = MagicMock()
+        self.process_run_async = AsyncMock(return_value=pb.ProcessRunAsyncResponse(pid=123))
+        self.process_kill = AsyncMock(return_value=cloud_gateway_pb2.GenericResponse(status="ok"))
+        self.reset_link = AsyncMock(return_value=True)
+        self.file_write = AsyncMock(return_value=True)
+        self.file_read = AsyncMock(return_value=b"")
+        self.file_remove = AsyncMock(return_value=True)
+        self.datastore_put = AsyncMock(return_value=True)
+        self.datastore_get = AsyncMock(return_value=b"")
+        self.mailbox_push = AsyncMock(return_value=True)
+        self.mailbox_read = AsyncMock(return_value=b"")
+        self.flush_console_queue = AsyncMock()
+        self.console_queues: list[Any] = []
+        self.ipc_requests: dict[bytes, asyncio.Queue[cloud_gateway_pb2.CloudQueuedPublish]] = {}
+        self.clock_sync = MagicMock()
+        self.gpio = MagicMock()
+        self.process_poll = AsyncMock(
+            return_value=pb.ProcessPollResponse(
+                status=0,
+                exit_code=0,
+                finished=True,
+                stdout_data=b"test",
+                stderr_data=b"",
+                stdout_truncated=False,
+                stderr_truncated=False,
+            )
+        )
+
+
+def _make_runtime() -> TypedRuntimeFacade:
+    cfg = RuntimeConfig()
+    st = create_runtime_state(cfg)
+    return TypedRuntimeFacade(cfg, st)
+
+
+def test_wait_for_path_ready_immediate(tmp_path: Path) -> None:
+    test_file = tmp_path / "ready.txt"
+    test_file.write_text("ok", encoding="utf-8")
+    assert wait_for_path_ready(test_file, timeout=1.0, interval=0.01) is True
+
+
+def test_wait_for_path_ready_delayed(tmp_path: Path) -> None:
+    test_file = tmp_path / "delayed.txt"
+
+    def _create_later() -> None:
+        import time
+
+        time.sleep(0.05)
+        test_file.write_text("ok", encoding="utf-8")
+
+    t = threading.Thread(target=_create_later)
+    t.start()
+    try:
+        assert wait_for_path_ready(test_file, timeout=2.0, interval=0.01) is True
+    finally:
+        t.join()
+
+
+def test_wait_for_path_ready_timeout(tmp_path: Path) -> None:
+    test_file = tmp_path / "never.txt"
+    assert wait_for_path_ready(test_file, timeout=0.1, interval=0.02) is False
+
+
+def test_wait_for_tcp_ready_success() -> None:
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+
+    def _accept() -> None:
+        try:
+            conn, _ = srv.accept()
+            conn.close()
+        except OSError as exc:
+            import sys
+
+            sys.stderr.write(f"[DEBUG] Mock server socket closed: {exc}\n")
+
+    t = threading.Thread(target=_accept)
+    t.start()
+    try:
+        assert wait_for_tcp_ready("127.0.0.1", port, timeout=2.0, interval=0.02) is True
+    finally:
+        srv.close()
+        t.join()
+
+
+def test_wait_for_tcp_ready_timeout() -> None:
+    assert wait_for_tcp_ready("127.0.0.1", 59999, timeout=0.15, interval=0.03) is False
+
+
+def test_ubus_service_start_retries_and_succeeds(mocker: MockerFixture) -> None:
+
+    mock_ubus: Any = MagicMock()
+    attempts = 0
+
+    def _mock_connect() -> bool:
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            raise OSError(f"ubusd busy, attempt={attempts}")
+        return True
+
+    mock_ubus.connect.side_effect = _mock_connect
+    mock_ubus.INT32 = 1
+    mock_ubus.STRING = 2
+
+    service = UbusService(_make_runtime(), ubus_module=mock_ubus)
+
+    res = service.start(max_attempts=4, retry_wait=tenacity.wait_none())
+    assert res is True
+    assert service.is_active is True
+    assert service.connection is True
+    mock_ubus.add.assert_called_once()
+    assert attempts == 3
+
+
+def test_ubus_service_start_retry_exhaustion() -> None:
+    mock_ubus: Any = MagicMock()
+    mock_ubus.connect.side_effect = OSError("Connection refused")
+
+    service = UbusService(_make_runtime(), ubus_module=mock_ubus)
+
+    res = service.start(max_attempts=3, retry_wait=tenacity.wait_none())
+    assert res is False
+    assert service.is_active is False
+    assert mock_ubus.connect.call_count == 3
+
+
+def test_fetch_url_with_retry_succeeds(mocker: MockerFixture) -> None:
+    attempts = 0
+
+    def _mock_get(url: str, headers: Any = None, timeout: float = 10.0) -> Any:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise httpx.ConnectError("Temporary DNS glitch")
+        resp = MagicMock(spec=httpx.Response)
+        resp.content = b"OK"
+        return resp
+
+    mocker.patch.object(httpx, "get", side_effect=_mock_get)
+    resp = fetch_url_with_retry("http://test.local/pkg", attempts=3)
+    assert resp.content == b"OK"
+    assert attempts == 2
+
+
+def test_fetch_url_with_retry_exhaustion(mocker: MockerFixture) -> None:
+    mocker.patch.object(
+        httpx,
+        "get",
+        side_effect=httpx.ConnectError("Fatal host unreachable"),
+    )
+    with pytest.raises(httpx.HTTPError):
+        fetch_url_with_retry("http://test.local/pkg", attempts=2)
+
+
+@settings(max_examples=10)
+@given(missing_name=st.from_regex(r"missing_[a-z0-9]{3,10}\.sock", fullmatch=True))
+def test_wait_for_path_ready_times_out_for_missing_path(missing_name: str) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        missing = Path(tmp) / missing_name
+        assert wait_for_path_ready(missing, timeout=0.05, interval=0.01) is False
+
+
+# --- Consolidated from test_branch_coverage_regressions.py ---
+
+
+def test_lmdb_cache_survives_persistent_open_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A persistent LMDB open failure must leave the public cache safely unavailable."""
+    open_mock = Mock(side_effect=OSError("storage unavailable"))
+    monkeypatch.setattr(storage_mod.lmdb, "open", open_mock)
+
+    cache = LmdbCache(str(tmp_path / "unavailable.db"))
+
+    assert open_mock.call_count == 2
+    assert cache.env is None
+    assert cache.db is None
+
+
+@given(
+    unknown=st.integers(min_value=0, max_value=1000),
+    decode=st.integers(min_value=0, max_value=1000),
+    attempts=st.integers(min_value=0, max_value=1000),
+    successes=st.integers(min_value=0, max_value=1000),
+    beats=st.integers(min_value=0, max_value=1000),
+)
+def test_runtime_state_restores_explicit_metric_counters(
+    unknown: int, decode: int, attempts: int, successes: int, beats: int
+) -> None:
+    """Explicit persisted counters must be copied into the live metrics object."""
+    state = RuntimeState(
+        unknown_command_count=unknown,
+        serial_decode_errors=decode,
+        handshake_attempts=attempts,
+        handshake_successes=successes,
+        watchdog_beats=beats,
+    )
+
+    assert state.unknown_command_count == unknown
+    assert state.serial_decode_errors == decode
+    assert state.handshake_attempts == attempts
+    assert state.handshake_successes == successes
+    assert state.watchdog_beats == beats
+
+
+def test_runtime_state_initializes_degraded_cloud_link() -> None:
+    """A persisted degraded-spool flag must restore the cloud FSM state."""
+    state = RuntimeState(
+        cloud_link_state="connected_tls",
+        cloud_spool_degraded=True,
+    )
+
+    assert state.cloud_fsm.spooling_degraded.is_active
+
+
+async def test_runtime_state_reconfigure_closes_and_reopens_lmdb_handles(tmp_path: Path) -> None:
+    """Reconfiguration must close old LMDB handles before opening the same paths again."""
+    config = RuntimeConfig()
+    config.file_system_root = str(tmp_path)
+    config.allow_non_tmp_paths = True
+    state = create_runtime_state(config)
+
+    try:
+        assert state.mailbox_queue.env is not None
+        assert state.datastore_cache is not None
+        assert state.datastore_cache.env is not None
+
+        await state.mailbox_queue.append(b"persisted-before-reconfigure")
+        state.configure()
+
+        assert state.mailbox_queue.env is not None
+        assert state.datastore_cache is not None
+        assert state.datastore_cache.env is not None
+        assert len(state.mailbox_queue) == 1
+        await state.mailbox_queue.append(b"after-reconfigure")
+        assert len(state.mailbox_queue) == 2
+
+        old_queue = state.mailbox_queue
+        old_cache = state.datastore_cache
+        state.cleanup()
+
+        assert old_queue.env is None
+        assert old_cache is not None
+        assert old_cache.env is None
     finally:
         state.cleanup()

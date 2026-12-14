@@ -497,21 +497,6 @@ apt = "socat"
 groups = ["emulation"]
 
 [[system_dependency]]
-name = "gcc-arm-none-eabi"
-apt = "gcc-arm-none-eabi"
-groups = ["arm-toolchain"]
-
-[[system_dependency]]
-name = "libnewlib-arm-none-eabi"
-apt = "libnewlib-arm-none-eabi"
-groups = ["arm-toolchain"]
-
-[[system_dependency]]
-name = "libstdc++-arm-none-eabi-newlib"
-apt = "libstdc++-arm-none-eabi-newlib"
-groups = ["arm-toolchain"]
-
-[[system_dependency]]
 name = "libgcrypt20"
 apt = "libgcrypt20"
 groups = ["qemu-runtime", "fleet-mesh"]
@@ -530,16 +515,6 @@ groups = ["qemu-runtime", "fleet-mesh"]
 name = "libslirp0"
 apt = "libslirp0"
 groups = ["qemu-runtime", "fleet-mesh"]
-
-[[system_dependency]]
-name = "gcc-avr"
-apt = "gcc-avr"
-groups = ["fleet-mesh"]
-
-[[system_dependency]]
-name = "avr-libc"
-apt = "avr-libc"
-groups = ["fleet-mesh"]
 
 [[system_dependency]]
 name = "build-essential"

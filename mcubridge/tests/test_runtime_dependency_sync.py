@@ -781,8 +781,6 @@ def test_ci_apt_groups_are_derived_from_runtime_manifest() -> None:
         "cppcheck",
     ]
     assert print_manifest_group.get_group_values(manifest, "apt", "fleet-mesh") == [
-        "avr-libc",
-        "gcc-avr",
         "libgcrypt20",
         "libpixman-1-0",
         "libsdl2-2.0-0",

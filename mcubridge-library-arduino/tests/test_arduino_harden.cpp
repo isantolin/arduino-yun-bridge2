@@ -208,6 +208,7 @@ TEST(ArduinoHarden, BridgeNonceReuseAttack) {
 }
 
 TEST(ArduinoHarden, HalScratchProbeFaultAndInvalidSafetyState) {
+  EXPECT_TRUE(bridge::hal::internal::run_sram_scratch_probe(false, false));
   EXPECT_FALSE(bridge::hal::internal::run_sram_scratch_probe(true, false));
   EXPECT_FALSE(bridge::hal::internal::run_sram_scratch_probe(false, true));
   EXPECT_FALSE(bridge::hal::applySafetyPin(

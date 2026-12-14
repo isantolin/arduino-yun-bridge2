@@ -492,6 +492,48 @@ TEST(ArduinoCryptoHarden, AeadEncryptChunkedRejectsAndAborts) {
   EXPECT_EQ(3U, static_cast<uint32_t>(collector.calls));
 }
 
+TEST(ArduinoCryptoHarden, AeadEncryptChunkedMaxPlaintext) {
+  std::array<uint8_t, rpc::RPC_AEAD_KEY_SIZE> key{};
+  std::array<uint8_t, rpc::RPC_AEAD_NONCE_SIZE> nonce{};
+  key.fill(0x11U);
+  nonce.fill(0x22U);
+
+  std::array<uint8_t, rpc::security::kAeadChunkedMaxPlaintext> max_plaintext{};
+  for (size_t i = 0; i < max_plaintext.size(); ++i) {
+    max_plaintext[i] = static_cast<uint8_t>(i);
+  }
+
+  ChunkCollector collector;
+  auto sink_fn = [&collector](pw::span<const uint8_t> chunk) {
+    return collector.append(chunk);
+  };
+  EXPECT_TRUE(rpc::security::aead_encrypt_chunked(
+      key, nonce, pw::span<const uint8_t>(), max_plaintext,
+      rpc::security::AeadOutputSink(sink_fn)));
+  EXPECT_EQ(
+      static_cast<uint32_t>(max_plaintext.size() + rpc::RPC_AEAD_TAG_SIZE),
+      static_cast<uint32_t>(collector.size));
+}
+
+TEST(ArduinoCryptoHarden, WolfcryptSha256BackendEdgeCases) {
+  pw::crypto::sha256::backend::NativeSha256Context ctx{};
+  EXPECT_TRUE(pw::crypto::sha256::backend::DoInit(ctx).ok());
+  EXPECT_TRUE(
+      pw::crypto::sha256::backend::DoUpdate(ctx, pw::ConstByteSpan()).ok());
+
+  std::array<std::byte, 4> short_digest{};
+  EXPECT_TRUE(
+      pw::crypto::sha256::backend::DoFinal(ctx, short_digest).IsInvalidArgument());
+
+  EXPECT_TRUE(pw::crypto::sha256::backend::DoInit(ctx).ok());
+  const std::byte dummy_byte{0};
+  const pw::ConstByteSpan oversized_span(
+      &dummy_byte,
+      static_cast<size_t>(std::numeric_limits<uint32_t>::max()) + 1ULL);
+  EXPECT_TRUE(pw::crypto::sha256::backend::DoUpdate(ctx, oversized_span)
+                  .IsInvalidArgument());
+}
+
 #if BRIDGE_ENABLE_POST_TESTS
 TEST(ArduinoCryptoHarden, CryptographicSelfTestsRun) {
   EXPECT_TRUE(rpc::security::run_cryptographic_self_tests());

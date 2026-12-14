@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import threading
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from dirty_equals import Contains, IsInstance, IsPartialDict
 from hypothesis import given
 from hypothesis import strategies as st
-from dirty_equals import Contains, IsInstance, IsPartialDict
 from mcubridge.config.settings import RuntimeConfig
 from mcubridge.protocol import cloud_gateway_pb2, mcu_wire_pb2 as pb
 from mcubridge.services.ubus import UbusService
@@ -53,22 +54,34 @@ class MockRuntimeFacade:
         )
 
 
-@pytest.fixture
-def mock_runtime() -> MockRuntimeFacade:
+def _create_mock_runtime() -> tuple[MockRuntimeFacade, RuntimeState]:
     config = RuntimeConfig()
     state = create_runtime_state(config)
     state.connection_fsm.connect()
     state.connection_fsm.synchronize()
     state.mcu_version = (2, 8, 8)
     state.mcu_capabilities = pb.Capabilities(watchdog=True, spi=True, sd=True)
-    return MockRuntimeFacade(config, state)
+    return MockRuntimeFacade(config, state), state
 
 
-def test_ubus_service_init_and_properties(mock_runtime: MockRuntimeFacade) -> None:
-    service = UbusService(mock_runtime)
-    assert not service.is_active
-    assert service.connection is None
-    assert service.runtime == mock_runtime
+@pytest.fixture
+def mock_runtime() -> MockRuntimeFacade:
+    rt, _ = _create_mock_runtime()
+    return rt
+
+
+@given(version=st.tuples(st.integers(0, 15), st.integers(0, 30), st.integers(0, 99)))
+def test_ubus_service_init_and_properties(version: tuple[int, int, int]) -> None:
+    mock_rt, state = _create_mock_runtime()
+    try:
+        mock_rt.state.mcu_version = version
+        service = UbusService(mock_rt)
+        assert not service.is_active
+        assert service.connection is None
+        assert service.runtime == mock_rt
+        assert service.runtime.state.mcu_version == version
+    finally:
+        state.cleanup()
 
 
 def test_ubus_service_start_without_ubus_module(mock_runtime: MockRuntimeFacade, mocker: MockerFixture) -> None:
@@ -151,49 +164,101 @@ def test_ubus_service_start_preloads_ubox_when_available(
     service.stop()
 
 
-def test_ubus_service_start_with_connection_error(mock_runtime: MockRuntimeFacade, mocker: MockerFixture) -> None:
+@given(err_msg=st.text(min_size=1, max_size=32))
+def test_ubus_service_start_with_connection_error(err_msg: str) -> None:
     import mcubridge.services.ubus as ubus_mod
 
-    mock_ubus: Any = MagicMock()
-    mock_ubus.connect.side_effect = OSError("Connection refused")
+    mock_rt, state = _create_mock_runtime()
+    try:
+        mock_ubus: Any = MagicMock()
+        mock_ubus.connect.side_effect = OSError(err_msg)
 
-    mocker.patch.object(ubus_mod, "ubus", mock_ubus)
-    service = UbusService(mock_runtime)
-    res = service.start()
+        with patch.object(ubus_mod, "ubus", mock_ubus):
+            service = UbusService(mock_rt)
+            res = service.start()
 
-    assert res is False
-    assert not service.is_active
+        assert res is False
+        assert not service.is_active
+    finally:
+        state.cleanup()
 
 
-def test_ubus_handle_status(mock_runtime: MockRuntimeFacade) -> None:
-    service = UbusService(mock_runtime)
-    status_resp = service.ubus_handle_status(MagicMock(), {})
+@given(
+    version=st.tuples(st.integers(0, 15), st.integers(0, 30), st.integers(0, 99)),
+    watchdog=st.booleans(),
+    spi=st.booleans(),
+    sd=st.booleans(),
+    i2c=st.booleans(),
+)
+def test_ubus_handle_status(
+    version: tuple[int, int, int],
+    watchdog: bool,
+    spi: bool,
+    sd: bool,
+    i2c: bool,
+) -> None:
+    mock_rt, state = _create_mock_runtime()
+    try:
+        mock_rt.state.mcu_version = version
+        mock_rt.state.mcu_capabilities = pb.Capabilities(watchdog=watchdog, spi=spi, sd=sd, i2c=i2c)
+        service = UbusService(mock_rt)
+        status_resp = service.ubus_handle_status(MagicMock(), {})
 
-    assert status_resp == IsPartialDict(
-        connected=True,
-        synchronized=True,
-        version="2.8.8",
-        capabilities=IsPartialDict(watchdog=True, spi=True, sd=True, i2c=False),
-        metrics=IsInstance(dict),
-        bridge=IsInstance(dict),
-        system=IsInstance(dict),
-        process_stats=IsInstance(list),
+        assert status_resp == IsPartialDict(
+            connected=True,
+            synchronized=True,
+            version=f"{version[0]}.{version[1]}.{version[2]}",
+            capabilities=IsPartialDict(watchdog=watchdog, spi=spi, sd=sd, i2c=i2c),
+            metrics=IsInstance(dict),
+            bridge=IsInstance(dict),
+            system=IsInstance(dict),
+            process_stats=IsInstance(list),
+        )
+    finally:
+        state.cleanup()
+
+
+@given(
+    caps=st.dictionaries(
+        st.sampled_from(
+            (
+                "watchdog",
+                "debug_frames",
+                "debug_io",
+                "eeprom",
+                "dac",
+                "hw_serial1",
+                "fpu",
+                "logic_3v3",
+                "big_buffer",
+                "i2c",
+                "spi",
+                "sd",
+                "clock_sync",
+            )
+        ),
+        st.booleans(),
+        min_size=1,
+        max_size=5,
     )
+)
+def test_ubus_handle_status_with_dict_caps_and_no_version(caps: dict[str, bool]) -> None:
+    mock_rt, state = _create_mock_runtime()
+    try:
+        mock_rt.state.mcu_version = None
+        mock_rt.state.mcu_capabilities = caps
+        service = UbusService(mock_rt)
+        status_resp = service.ubus_handle_status(MagicMock(), {})
 
+        assert status_resp["version"] == "unknown"
+        for k, v in caps.items():
+            assert status_resp["capabilities"][k] is v
 
-def test_ubus_handle_status_with_dict_caps_and_no_version(mock_runtime: MockRuntimeFacade) -> None:
-    mock_runtime.state.mcu_version = None
-    mock_runtime.state.mcu_capabilities = {"i2c": True, "fpu": True}
-    service = UbusService(mock_runtime)
-    status_resp = service.ubus_handle_status(MagicMock(), {})
-
-    assert status_resp["version"] == "unknown"
-    assert status_resp["capabilities"]["i2c"] is True
-    assert status_resp["capabilities"]["fpu"] is True
-
-    mock_runtime.state.mcu_capabilities = None
-    status_resp_none = service.ubus_handle_status(MagicMock(), {})
-    assert status_resp_none["capabilities"] == {}
+        mock_rt.state.mcu_capabilities = None
+        status_resp_none = service.ubus_handle_status(MagicMock(), {})
+        assert status_resp_none["capabilities"] == {}
+    finally:
+        state.cleanup()
 
 
 def test_ubus_register_methods_noop_when_conn_none(mock_runtime: MockRuntimeFacade) -> None:
@@ -213,150 +278,256 @@ def test_ubus_schedule_async_without_running_loop(mock_runtime: MockRuntimeFacad
     assert ran[0] is True
 
 
-async def test_ubus_run_pumps_native_loop_on_worker_thread(mock_runtime: MockRuntimeFacade) -> None:
+@given(iterations=st.integers(1, 3))
+def test_ubus_run_pumps_native_loop_on_worker_thread(iterations: int) -> None:
+    async def _run() -> None:
+        mock_rt, state = _create_mock_runtime()
+        try:
+            mock_ubus: Any = MagicMock()
+            mock_ubus.connect.return_value = True
+            service = UbusService(mock_rt, ubus_module=mock_ubus)
+            assert service.start()
 
-    mock_ubus: Any = MagicMock()
-    mock_ubus.connect.return_value = True
-    service = UbusService(mock_runtime, ubus_module=mock_ubus)
-    assert service.start()
+            main_thread_id = threading.get_ident()
+            worker_thread_ids: list[int] = []
 
-    main_thread_id = threading.get_ident()
-    worker_thread_ids: list[int] = []
+            def finish_poll(timeout_ms: int) -> None:
+                assert timeout_ms == 250
+                worker_thread_ids.append(threading.get_ident())
+                if len(worker_thread_ids) >= iterations:
+                    service.is_active = False
 
-    def finish_poll(timeout_ms: int) -> None:
-        assert timeout_ms == 250
-        worker_thread_ids.append(threading.get_ident())
-        service.is_active = False
+            mock_ubus.loop.side_effect = finish_poll
+            await service.run()
 
-    mock_ubus.loop.side_effect = finish_poll
-    await service.run()
+            assert len(worker_thread_ids) == iterations
+            assert all(tid != main_thread_id for tid in worker_thread_ids)
+            service.stop()
+        finally:
+            state.cleanup()
 
-    assert worker_thread_ids
-    assert worker_thread_ids[0] != main_thread_id
-    service.stop()
-
-
-async def test_run_sync_bridges_worker_thread_to_running_loop(mock_runtime: MockRuntimeFacade) -> None:
-    service = UbusService(mock_runtime, loop=asyncio.get_running_loop())
-    result = await asyncio.to_thread(service.run_sync, asyncio.sleep(0, result="completed"))
-    assert result == "completed"
+    asyncio.run(_run())
 
 
-def test_ubus_stop_with_close_oserror(mock_runtime: MockRuntimeFacade, mocker: MockerFixture) -> None:
+@given(result_val=st.text(min_size=1, max_size=24))
+def test_run_sync_bridges_worker_thread_to_running_loop(result_val: str) -> None:
+    async def _run() -> None:
+        mock_rt, state = _create_mock_runtime()
+        try:
+            service = UbusService(mock_rt, loop=asyncio.get_running_loop())
+            result = await asyncio.to_thread(service.run_sync, asyncio.sleep(0, result=result_val))
+            assert result == result_val
+        finally:
+            state.cleanup()
+
+    asyncio.run(_run())
+
+
+@given(err_msg=st.text(min_size=1, max_size=32))
+def test_ubus_stop_with_close_oserror(err_msg: str) -> None:
     import mcubridge.services.ubus as ubus_mod
 
-    mock_ubus: Any = MagicMock()
-    mock_ubus.connect.return_value = True
-    mock_ubus.disconnect.side_effect = OSError("Socket already closed")
+    mock_rt, state = _create_mock_runtime()
+    try:
+        mock_ubus: Any = MagicMock()
+        mock_ubus.connect.return_value = True
+        mock_ubus.disconnect.side_effect = OSError(err_msg)
 
-    mocker.patch.object(ubus_mod, "ubus", mock_ubus)
-    service = UbusService(mock_runtime)
-    service.start()
-    assert service.is_active
+        with patch.object(ubus_mod, "ubus", mock_ubus):
+            service = UbusService(mock_rt)
+            service.start()
+            assert service.is_active
 
-    service.stop()
-    assert not service.is_active
-    assert service.connection is None
-
-
-def test_ubus_handle_pin_write_serial_none(mock_runtime: MockRuntimeFacade) -> None:
-    mock_runtime.serial = None
-    service = UbusService(mock_runtime)
-    res = service.ubus_handle_digital_write(None, {"pin": 13, "value": 1})
-    assert res == {"status": "error", "message": "Serial service unavailable"}
+            service.stop()
+            assert not service.is_active
+            assert service.connection is None
+    finally:
+        state.cleanup()
 
 
-def test_ubus_handle_process_run_sync(mock_runtime: MockRuntimeFacade) -> None:
-    service = UbusService(mock_runtime)
-    res = service.ubus_handle_process_run(MagicMock(), {"command": "ls -l /tmp"})
-    assert res == {"status": "ok", "pid": 123}
-    assert mock_runtime.process_run_async.called
+@given(pin=st.integers(0, 255), value=st.integers(0, 1023))
+def test_ubus_handle_pin_write_serial_none(pin: int, value: int) -> None:
+    mock_rt, state = _create_mock_runtime()
+    try:
+        mock_rt.serial = None
+        service = UbusService(mock_rt)
+        res = service.ubus_handle_digital_write(None, {"pin": pin, "value": value})
+        assert res == {"status": "error", "message": "Serial service unavailable"}
+        res_analog = service.ubus_handle_analog_write(None, {"pin": pin, "value": value})
+        assert res_analog == {"status": "error", "message": "Serial service unavailable"}
+    finally:
+        state.cleanup()
 
 
-def test_ubus_handle_process_kill_sync(mock_runtime: MockRuntimeFacade) -> None:
-    service = UbusService(mock_runtime)
-    res = service.ubus_handle_process_kill(MagicMock(), {"pid": 123})
-    assert res == {"status": "ok", "pid": 123}
-    assert mock_runtime.process_kill.called
+@given(
+    command=st.text(min_size=1, max_size=64).filter(lambda s: "\x00" not in s),
+    pid=st.integers(1, 65535),
+)
+def test_ubus_handle_process_run_sync(command: str, pid: int) -> None:
+    mock_rt, state = _create_mock_runtime()
+    try:
+        mock_rt.process_run_async = AsyncMock(return_value=pb.ProcessRunAsyncResponse(pid=pid))
+        service = UbusService(mock_rt)
+        res = service.ubus_handle_process_run(MagicMock(), {"command": command})
+        assert res == {"status": "ok", "pid": pid}
+        mock_rt.process_run_async.assert_awaited_once_with(pb.ProcessRunAsync(command=command))
+    finally:
+        state.cleanup()
 
 
-def test_ubus_handle_process_kill_failure(mock_runtime: MockRuntimeFacade) -> None:
-    mock_runtime.process_kill = AsyncMock(return_value=cloud_gateway_pb2.GenericResponse(status="error"))
-    service = UbusService(mock_runtime)
-    res = service.ubus_handle_process_kill(MagicMock(), {"pid": 999})
-    assert res == {"status": "error", "pid": 999}
+@given(pid=st.integers(1, 65535))
+def test_ubus_handle_process_kill_sync(pid: int) -> None:
+    mock_rt, state = _create_mock_runtime()
+    try:
+        service = UbusService(mock_rt)
+        res = service.ubus_handle_process_kill(MagicMock(), {"pid": pid})
+        assert res == {"status": "ok", "pid": pid}
+        mock_rt.process_kill.assert_awaited_once_with(pb.ProcessKill(pid=pid))
+    finally:
+        state.cleanup()
 
 
-def test_ubus_handle_process_poll_sync(mock_runtime: MockRuntimeFacade) -> None:
-    service = UbusService(mock_runtime)
-    res = service.ubus_handle_process_poll(MagicMock(), {"pid": 123})
-    assert res["status"] == "ok"
-    assert res["exit_code"] == 0
-    assert res["finished"] is True
-    assert res["stdout"] == "hello stdout"
-    assert res["stderr"] == ""
+@given(pid=st.integers(1, 65535))
+def test_ubus_handle_process_kill_failure(pid: int) -> None:
+    mock_rt, state = _create_mock_runtime()
+    try:
+        mock_rt.process_kill = AsyncMock(return_value=cloud_gateway_pb2.GenericResponse(status="error"))
+        service = UbusService(mock_rt)
+        res = service.ubus_handle_process_kill(MagicMock(), {"pid": pid})
+        assert res == {"status": "error", "pid": pid}
+    finally:
+        state.cleanup()
 
 
-def test_ubus_handle_process_poll_binary_hex_fallback(mock_runtime: MockRuntimeFacade) -> None:
-    mock_runtime.process_poll = AsyncMock(
-        return_value=pb.ProcessPollResponse(
-            status=1,
-            exit_code=1,
-            finished=True,
-            stdout_data=b"\xff\xfe\xfd",
-            stderr_data=b"\x80\x81",
-            stdout_truncated=False,
-            stderr_truncated=False,
+@given(
+    pid=st.integers(1, 65535),
+    exit_code=st.integers(0, 255),
+    finished=st.booleans(),
+    stdout_text=st.text(max_size=64),
+    stderr_text=st.text(max_size=64),
+)
+def test_ubus_handle_process_poll_sync(
+    pid: int,
+    exit_code: int,
+    finished: bool,
+    stdout_text: str,
+    stderr_text: str,
+) -> None:
+    mock_rt, state = _create_mock_runtime()
+    try:
+        mock_rt.process_poll = AsyncMock(
+            return_value=pb.ProcessPollResponse(
+                status=0,
+                exit_code=exit_code,
+                finished=finished,
+                stdout_data=stdout_text.encode("utf-8"),
+                stderr_data=stderr_text.encode("utf-8"),
+                stdout_truncated=False,
+                stderr_truncated=False,
+            )
         )
-    )
-    service = UbusService(mock_runtime)
-    res = service.ubus_handle_process_poll(MagicMock(), {"pid": 456})
-    assert res["status"] == "error"
-    assert res["stdout"] == "<hex:fffefd>"
-    assert res["stderr"] == "<hex:8081>"
+        service = UbusService(mock_rt)
+        res = service.ubus_handle_process_poll(MagicMock(), {"pid": pid})
+        assert res["status"] == "ok"
+        assert res["exit_code"] == exit_code
+        assert res["finished"] is finished
+        assert res["stdout"] == stdout_text
+        assert res["stderr"] == stderr_text
+    finally:
+        state.cleanup()
 
 
-def test_ubus_notify_lifecycle(mock_runtime: MockRuntimeFacade, mocker: MockerFixture) -> None:
+@given(
+    pid=st.integers(1, 65535),
+    stdout_tail=st.binary(max_size=32),
+    stderr_tail=st.binary(max_size=32),
+)
+def test_ubus_handle_process_poll_binary_hex_fallback(
+    pid: int,
+    stdout_tail: bytes,
+    stderr_tail: bytes,
+) -> None:
+    stdout_data = b"\xff" + stdout_tail
+    stderr_data = b"\x80" + stderr_tail
+    mock_rt, state = _create_mock_runtime()
+    try:
+        mock_rt.process_poll = AsyncMock(
+            return_value=pb.ProcessPollResponse(
+                status=1,
+                exit_code=1,
+                finished=True,
+                stdout_data=stdout_data,
+                stderr_data=stderr_data,
+                stdout_truncated=False,
+                stderr_truncated=False,
+            )
+        )
+        service = UbusService(mock_rt)
+        res = service.ubus_handle_process_poll(MagicMock(), {"pid": pid})
+        assert res["status"] == "error"
+        assert res["stdout"] == f"<hex:{stdout_data.hex()}>"
+        assert res["stderr"] == f"<hex:{stderr_data.hex()}>"
+    finally:
+        state.cleanup()
+
+
+@given(
+    topic=st.text(alphabet="abcdefghijklmnopqrstuvwxyz_", min_size=1, max_size=16),
+    flag=st.booleans(),
+)
+def test_ubus_notify_lifecycle(topic: str, flag: bool) -> None:
     import mcubridge.services.ubus as ubus_mod
 
-    mock_ubus: Any = MagicMock()
-    mock_ubus.connect.return_value = True
+    mock_rt, state = _create_mock_runtime()
+    try:
+        mock_ubus: Any = MagicMock()
+        mock_ubus.connect.return_value = True
 
-    mocker.patch.object(ubus_mod, "ubus", mock_ubus)
-    service = UbusService(mock_runtime)
+        with patch.object(ubus_mod, "ubus", mock_ubus):
+            service = UbusService(mock_rt)
 
-    # Inactive service returns False
-    assert service.notify("sync", {"synchronized": True}) is False
+            # Inactive service returns False
+            assert service.notify(topic, {"synchronized": flag}) is False
 
-    # Active service sends event
-    service.start()
-    assert service.notify("sync", {"synchronized": True}) is True
-    assert mock_ubus.send.called
-    assert mock_ubus.send.call_args[0][0] == "mcubridge.sync"
+            # Active service sends event
+            service.start()
+            assert service.notify(topic, {"synchronized": flag}) is True
+            assert mock_ubus.send.called
+            assert mock_ubus.send.call_args[0][0] == f"mcubridge.{topic}"
 
-    # Error handling
-    mock_ubus.send.side_effect = OSError("Send error")
-    assert service.notify("sync", {"synchronized": True}) is False
-    service.stop()
+            # Error handling
+            mock_ubus.send.side_effect = OSError("Send error")
+            assert service.notify(topic, {"synchronized": flag}) is False
+            service.stop()
+    finally:
+        state.cleanup()
 
 
-def test_ubus_notify_with_boolean_connection(mock_runtime: MockRuntimeFacade, mocker: MockerFixture) -> None:
+@given(
+    topic=st.text(alphabet="abcdefghijklmnopqrstuvwxyz_", min_size=1, max_size=16),
+    flag=st.booleans(),
+)
+def test_ubus_notify_with_boolean_connection(topic: str, flag: bool) -> None:
     import mcubridge.services.ubus as ubus_mod
 
-    mock_ubus: Any = MagicMock()
-    mock_ubus.connect.return_value = True
+    mock_rt, state = _create_mock_runtime()
+    try:
+        mock_ubus: Any = MagicMock()
+        mock_ubus.connect.return_value = True
 
-    mocker.patch.object(ubus_mod, "ubus", mock_ubus)
-    service = UbusService(mock_runtime)
+        with patch.object(ubus_mod, "ubus", mock_ubus):
+            service = UbusService(mock_rt)
 
-    service.start()
-    assert service.notify("sync", {"synchronized": True}) is True
-    assert mock_ubus.send.called
-    assert mock_ubus.send.call_args[0][0] == "mcubridge.sync"
-    assert mock_ubus.send.call_args[0][1] == {"synchronized": True}
+            service.start()
+            assert service.notify(topic, {"synchronized": flag}) is True
+            assert mock_ubus.send.called
+            assert mock_ubus.send.call_args[0][0] == f"mcubridge.{topic}"
+            assert mock_ubus.send.call_args[0][1] == {"synchronized": flag}
 
-    service.stop()
-    assert mock_ubus.disconnect.called
+            service.stop()
+            assert mock_ubus.disconnect.called
+    finally:
+        state.cleanup()
 
 
 @given(
@@ -406,22 +577,35 @@ def test_ubus_handle_mailbox_read_property(raw: bytes | None) -> None:
         state.cleanup()
 
 
-def test_ubus_handle_datastore_get_cache_none(mock_runtime: MockRuntimeFacade) -> None:
-    mock_runtime.state.datastore_cache = None
-    service = UbusService(mock_runtime)
-    res = service.ubus_handle_datastore_get(MagicMock(), {"key": "any"})
-    assert res == {"status": "error", "message": "Datastore cache unavailable"}
+@given(key=st.text(min_size=1, max_size=32).filter(lambda k: "\x00" not in k))
+def test_ubus_handle_datastore_get_cache_none(key: str) -> None:
+    mock_rt, state = _create_mock_runtime()
+    try:
+        mock_rt.state.datastore_cache = None
+        service = UbusService(mock_rt)
+        res = service.ubus_handle_datastore_get(MagicMock(), {"key": key})
+        assert res == {"status": "error", "message": "Datastore cache unavailable"}
+    finally:
+        state.cleanup()
 
 
-async def test_ubus_run_sync_with_running_loop(mock_runtime: MockRuntimeFacade) -> None:
-    service = UbusService(mock_runtime)
+@given(result_val=st.text(min_size=1, max_size=24))
+def test_ubus_run_sync_with_running_loop(result_val: str) -> None:
+    async def _run() -> None:
+        mock_rt, state = _create_mock_runtime()
+        try:
+            service = UbusService(mock_rt)
 
-    async def sample_async() -> str:
-        await asyncio.sleep(0.001)
-        return "async_ok"
+            async def sample_async() -> str:
+                await asyncio.sleep(0.001)
+                return result_val
 
-    res = await asyncio.to_thread(service.run_sync, sample_async())
-    assert res == "async_ok"
+            res = await asyncio.to_thread(service.run_sync, sample_async())
+            assert res == result_val
+        finally:
+            state.cleanup()
+
+    asyncio.run(_run())
 
 
 @given(payload=st.binary(max_size=64))
@@ -463,31 +647,32 @@ def test_ubus_handle_file_write_property(payload: bytes) -> None:
         state.cleanup()
 
 
-def test_ubus_handle_link_reset(mock_runtime: MockRuntimeFacade) -> None:
-    service = UbusService(mock_runtime)
-    res = service.ubus_handle_link_reset(MagicMock(), {})
-    assert res == {"status": "ok"}
-    mock_runtime.reset_link.assert_awaited_once()
+@given(ok=st.booleans())
+def test_ubus_handle_link_reset(ok: bool) -> None:
+    mock_rt, state = _create_mock_runtime()
+    try:
+        mock_rt.reset_link = AsyncMock(return_value=ok)
+        service = UbusService(mock_rt)
+        res = service.ubus_handle_link_reset(MagicMock(), {})
+        assert res == {"status": "ok" if ok else "error"}
+        mock_rt.reset_link.assert_awaited_once()
+    finally:
+        state.cleanup()
 
-    # Link reset failure path
-    mock_runtime.reset_link = AsyncMock(return_value=False)
-    res_err = service.ubus_handle_link_reset(MagicMock(), {})
-    assert res_err == {"status": "error"}
 
-
-def test_ubus_handle_ping(mock_runtime: MockRuntimeFacade) -> None:
-    service = UbusService(mock_runtime)
-    res = service.ubus_handle_ping(MagicMock(), {})
-    assert res["status"] == "ok"
-    assert res["connected"] is True
-    assert res["synchronized"] is True
-
-    # Ping when not synchronized
-    mock_runtime.state.connection_fsm.disconnect()
-    res_unsync = service.ubus_handle_ping(MagicMock(), {})
-    assert res_unsync["status"] == "not_synchronized"
-    assert res_unsync["connected"] is False
-    assert res_unsync["synchronized"] is False
+@given(synchronized=st.booleans())
+def test_ubus_handle_ping(synchronized: bool) -> None:
+    mock_rt, state = _create_mock_runtime()
+    try:
+        if not synchronized:
+            mock_rt.state.connection_fsm.disconnect()
+        service = UbusService(mock_rt)
+        res = service.ubus_handle_ping(MagicMock(), {})
+        assert res["status"] == ("ok" if synchronized else "not_synchronized")
+        assert res["connected"] is synchronized
+        assert res["synchronized"] is synchronized
+    finally:
+        state.cleanup()
 
 
 async def test_ubus_service_run_loop(mock_runtime: MockRuntimeFacade, mocker: MockerFixture) -> None:
@@ -512,38 +697,50 @@ async def test_ubus_service_run_loop(mock_runtime: MockRuntimeFacade, mocker: Mo
     assert mock_ubus.loop.call_count > 0
 
 
-def test_ubus_service_rpc_callback_execution(mock_runtime: MockRuntimeFacade, mocker: MockerFixture) -> None:
+@given(synchronized=st.booleans(), err_msg=st.text(min_size=1, max_size=32))
+def test_ubus_service_rpc_callback_execution(synchronized: bool, err_msg: str) -> None:
     import mcubridge.services.ubus as ubus_mod
 
-    mock_ubus: Any = MagicMock()
-    mock_ubus.connect.return_value = True
-    mocker.patch.object(ubus_mod, "ubus", mock_ubus)
+    mock_rt, state = _create_mock_runtime()
+    try:
+        if not synchronized:
+            mock_rt.state.connection_fsm.disconnect()
+        mock_ubus: Any = MagicMock()
+        mock_ubus.connect.return_value = True
+        with patch.object(ubus_mod, "ubus", mock_ubus):
+            service = UbusService(mock_rt)
+            assert service.start() is True
 
-    service = UbusService(mock_runtime)
-    assert service.start() is True
+            methods = mock_ubus.add.call_args[0][1]
+            assert "ping" in methods
+            cb = methods["ping"]["method"]
 
-    methods = mock_ubus.add.call_args[0][1]
-    assert "ping" in methods
-    cb = methods["ping"]["method"]
+            # 1. Successful callback with reply
+            mock_req = MagicMock()
+            cb(mock_req, {})
+            mock_req.reply.assert_called_once_with(
+                {
+                    "status": "ok" if synchronized else "not_synchronized",
+                    "connected": synchronized,
+                    "synchronized": synchronized,
+                }
+            )
 
-    # 1. Successful callback with reply
-    mock_req = MagicMock()
-    cb(mock_req, {})
-    mock_req.reply.assert_called_once_with({"status": "ok", "connected": True, "synchronized": True})
+            # 2. Callback when req is None or does not have reply
+            cb(None, {})
+            service.stop()
 
-    # 2. Callback when req is None or does not have reply
-    cb(None, {})
-    service.stop()
-
-    # 3. Callback when handler raises an exception
-    failing_service = UbusService(mock_runtime)
-    mocker.patch.object(failing_service, "ubus_handle_ping", side_effect=ValueError("Test handler exception"))
-    assert failing_service.start() is True
-    fail_methods = mock_ubus.add.call_args[0][1]
-    fail_cb = fail_methods["ping"]["method"]
-    with pytest.raises(ValueError, match="Test handler exception"):
-        fail_cb(mock_req, {})
-    failing_service.stop()
+            # 3. Callback when handler raises an exception
+            failing_service = UbusService(mock_rt)
+            with patch.object(failing_service, "ubus_handle_ping", side_effect=ValueError(err_msg)):
+                assert failing_service.start() is True
+                fail_methods = mock_ubus.add.call_args[0][1]
+                fail_cb = fail_methods["ping"]["method"]
+                with pytest.raises(ValueError, match=re.escape(err_msg)):
+                    fail_cb(mock_req, {})
+                failing_service.stop()
+    finally:
+        state.cleanup()
 
 
 def test_ubus_service_connect_returns_none(mock_runtime: MockRuntimeFacade, mocker: MockerFixture) -> None:
@@ -558,43 +755,48 @@ def test_ubus_service_connect_returns_none(mock_runtime: MockRuntimeFacade, mock
     assert not service.is_active
 
 
-def test_ubus_service_notify_branches(mock_runtime: MockRuntimeFacade) -> None:
-    mock_backend: Any = MagicMock()
-    service = UbusService(mock_runtime, ubus_module=mock_backend)
-    # When inactive
-    assert service.notify("test", {"a": 1}) is False
+@given(topic=st.text(alphabet="abcdefghijklmnopqrstuvwxyz_", min_size=1, max_size=16))
+def test_ubus_service_notify_branches(topic: str) -> None:
+    mock_rt, state = _create_mock_runtime()
+    try:
+        mock_backend: Any = MagicMock()
+        service = UbusService(mock_rt, ubus_module=mock_backend)
+        # When inactive
+        assert service.notify(topic, {"a": 1}) is False
 
-    service.connection = True
-    service.is_active = True
+        service.connection = True
+        service.is_active = True
 
-    # Successful notification
-    mock_backend.send.return_value = True
-    assert service.notify("sync", {"status": "ok"}) is True
-    mock_backend.send.assert_called_once_with("mcubridge.sync", {"status": "ok"})
+        # Successful notification
+        mock_backend.send.return_value = True
+        assert service.notify(topic, {"status": "ok"}) is True
+        mock_backend.send.assert_called_once_with(f"mcubridge.{topic}", {"status": "ok"})
 
-    # Error during send
-    mock_backend.send.side_effect = OSError("ubusd buffer full")
-    assert service.notify("sync", {"status": "ok"}) is False
+        # Error during send
+        mock_backend.send.side_effect = OSError("ubusd buffer full")
+        assert service.notify(topic, {"status": "ok"}) is False
 
-    # The module-level send result is the notification result.
-    mock_backend.send.side_effect = None
-    mock_backend.send.return_value = False
-    assert service.notify("sync", {"status": "ok"}) is False
+        # The module-level send result is the notification result.
+        mock_backend.send.side_effect = None
+        mock_backend.send.return_value = False
+        assert service.notify(topic, {"status": "ok"}) is False
 
-    service_no_send = UbusService(mock_runtime, ubus_module=MagicMock(spec=[]))
-    service_no_send.connection = True
-    service_no_send.is_active = True
-    assert service_no_send.notify("sync", {"status": "ok"}) is False
+        service_no_send = UbusService(mock_rt, ubus_module=MagicMock(spec=[]))
+        service_no_send.connection = True
+        service_no_send.is_active = True
+        assert service_no_send.notify(topic, {"status": "ok"}) is False
 
-    inactive_service = UbusService(mock_runtime, ubus_module=mock_backend)
-    inactive_service.connection = True
-    assert inactive_service.notify("sync", {"status": "ok"}) is False
+        inactive_service = UbusService(mock_rt, ubus_module=mock_backend)
+        inactive_service.connection = True
+        assert inactive_service.notify(topic, {"status": "ok"}) is False
 
-    no_backend_service = UbusService(mock_runtime, ubus_module=None)
-    no_backend_service.ubus_backend = None
-    no_backend_service.connection = True
-    no_backend_service.is_active = True
-    assert no_backend_service.notify("sync", {"status": "ok"}) is False
+        no_backend_service = UbusService(mock_rt, ubus_module=None)
+        no_backend_service.ubus_backend = None
+        no_backend_service.connection = True
+        no_backend_service.is_active = True
+        assert no_backend_service.notify(topic, {"status": "ok"}) is False
+    finally:
+        state.cleanup()
 
 
 def test_ubus_service_register_methods_requires_module_api(mock_runtime: MockRuntimeFacade) -> None:
@@ -622,68 +824,91 @@ def test_ubus_service_stop_disconnects_module_api(mock_runtime: MockRuntimeFacad
     event_loop.close()
 
 
-def test_ubus_service_start_rejects_non_boolean_connect(mock_runtime: MockRuntimeFacade) -> None:
-    mock_backend: Any = MagicMock()
-    mock_backend.connect.return_value = 1
-    service = UbusService(mock_runtime, ubus_module=mock_backend)
+@given(connect_val=st.one_of(st.integers(), st.text(max_size=8), st.none()))
+def test_ubus_service_start_rejects_non_boolean_connect(connect_val: int | str | None) -> None:
+    mock_rt, state = _create_mock_runtime()
+    try:
+        mock_backend: Any = MagicMock()
+        mock_backend.connect.return_value = connect_val
+        service = UbusService(mock_rt, ubus_module=mock_backend)
 
-    assert service.start(max_attempts=1) is False
-    assert service.connection is None
-    assert not service.is_active
-
-
-def test_ubus_service_start_disconnects_after_registration_failure(mock_runtime: MockRuntimeFacade) -> None:
-    mock_backend: Any = MagicMock()
-    mock_backend.connect.return_value = True
-    mock_backend.add.side_effect = OSError("registration failed")
-    service = UbusService(mock_runtime, ubus_module=mock_backend)
-
-    assert service.start(max_attempts=1) is False
-    mock_backend.disconnect.assert_called_once_with()
-    assert service.connection is None
-    assert not service.is_active
+        assert service.start(max_attempts=1) is False
+        assert service.connection is None
+        assert not service.is_active
+    finally:
+        state.cleanup()
 
 
-def test_ubus_handle_clock_status_and_sync(mock_runtime: MockRuntimeFacade) -> None:
+@given(err_msg=st.text(min_size=1, max_size=32))
+def test_ubus_service_start_disconnects_after_registration_failure(err_msg: str) -> None:
+    mock_rt, state = _create_mock_runtime()
+    try:
+        mock_backend: Any = MagicMock()
+        mock_backend.connect.return_value = True
+        mock_backend.add.side_effect = OSError(err_msg)
+        service = UbusService(mock_rt, ubus_module=mock_backend)
 
-    service = UbusService(mock_runtime)
-
-    # 1. With clock service available
-    mock_clock = MagicMock()
-    mock_clock.get_status.return_value = {"status": "ok", "offset_us": 120}
-    mock_clock.sync_now = AsyncMock(return_value={"status": "ok", "synced": True})
-    mock_runtime.clock_sync = mock_clock
-
-    res_status = service.ubus_handle_clock_status(MagicMock(), {})
-    assert res_status == {"status": "ok", "offset_us": 120}
-
-    res_sync = service.ubus_handle_clock_sync(MagicMock(), {})
-    assert res_sync == {"status": "ok", "synced": True}
-
-    # 2. Without clock service
-    mock_runtime.clock_sync = None
-    err_status = service.ubus_handle_clock_status(MagicMock(), {})
-    assert err_status["status"] == "error"
-    err_sync = service.ubus_handle_clock_sync(MagicMock(), {})
-    assert err_sync["status"] == "error"
+        assert service.start(max_attempts=1) is False
+        mock_backend.disconnect.assert_called_once_with()
+        assert service.connection is None
+        assert not service.is_active
+    finally:
+        state.cleanup()
 
 
-def test_ubus_handle_pin_subscribe(mock_runtime: MockRuntimeFacade) -> None:
-    service = UbusService(mock_runtime)
+@given(offset_us=st.integers(-1_000_000, 1_000_000), synced=st.booleans())
+def test_ubus_handle_clock_status_and_sync(offset_us: int, synced: bool) -> None:
+    mock_rt, state = _create_mock_runtime()
+    try:
+        service = UbusService(mock_rt)
 
-    # 1. With GPIO service available
-    mock_gpio = MagicMock()
-    mock_gpio.subscribe_pin = AsyncMock(return_value={"status": "ok", "pin": 13})
-    mock_runtime.gpio = mock_gpio
+        # 1. With clock service available
+        mock_clock = MagicMock()
+        mock_clock.get_status.return_value = {"status": "ok", "offset_us": offset_us}
+        mock_clock.sync_now = AsyncMock(return_value={"status": "ok", "synced": synced})
+        mock_rt.clock_sync = mock_clock
 
-    res = service.ubus_handle_pin_subscribe(MagicMock(), {"pin": 13, "mode": "INPUT", "interval_ms": 100})
-    assert res == {"status": "ok", "pin": 13}
-    mock_gpio.subscribe_pin.assert_awaited_once_with(13, "INPUT", 100, 1, True)
+        res_status = service.ubus_handle_clock_status(MagicMock(), {})
+        assert res_status == {"status": "ok", "offset_us": offset_us}
 
-    # 2. Without GPIO service
-    mock_runtime.gpio = None
-    err = service.ubus_handle_pin_subscribe(MagicMock(), {"pin": 13})
-    assert err["status"] == "error"
+        res_sync = service.ubus_handle_clock_sync(MagicMock(), {})
+        assert res_sync == {"status": "ok", "synced": synced}
+
+        # 2. Without clock service
+        mock_rt.clock_sync = None
+        err_status = service.ubus_handle_clock_status(MagicMock(), {})
+        assert err_status["status"] == "error"
+        err_sync = service.ubus_handle_clock_sync(MagicMock(), {})
+        assert err_sync["status"] == "error"
+    finally:
+        state.cleanup()
+
+
+@given(
+    pin=st.integers(0, 63),
+    mode=st.sampled_from(["INPUT", "INPUT_PULLUP", "OUTPUT"]),
+    interval_ms=st.integers(10, 5000),
+)
+def test_ubus_handle_pin_subscribe(pin: int, mode: str, interval_ms: int) -> None:
+    mock_rt, state = _create_mock_runtime()
+    try:
+        service = UbusService(mock_rt)
+
+        # 1. With GPIO service available
+        mock_gpio = MagicMock()
+        mock_gpio.subscribe_pin = AsyncMock(return_value={"status": "ok", "pin": pin})
+        mock_rt.gpio = mock_gpio
+
+        res = service.ubus_handle_pin_subscribe(MagicMock(), {"pin": pin, "mode": mode, "interval_ms": interval_ms})
+        assert res == {"status": "ok", "pin": pin}
+        mock_gpio.subscribe_pin.assert_awaited_once_with(pin, mode, interval_ms, 1, True)
+
+        # 2. Without GPIO service
+        mock_rt.gpio = None
+        err = service.ubus_handle_pin_subscribe(MagicMock(), {"pin": pin})
+        assert err["status"] == "error"
+    finally:
+        state.cleanup()
 
 
 async def test_ubus_schedule_async_in_running_loop(mock_runtime: MockRuntimeFacade) -> None:
@@ -718,49 +943,68 @@ def test_ubus_schedule_async_with_target_loop(mock_runtime: MockRuntimeFacade, m
         coro.close()
 
 
-def test_ubus_run_coro_sync_threadsafe(mock_runtime: MockRuntimeFacade, mocker: MockerFixture) -> None:
-    service = UbusService(mock_runtime)
-    mock_loop = MagicMock()
-    mock_loop.is_running.return_value = True
-    service.loop = mock_loop
-
-    mock_fut = MagicMock()
-    mock_fut.result.return_value = {"status": "ok"}
-    mock_run_ts = mocker.patch.object(asyncio, "run_coroutine_threadsafe", return_value=mock_fut)
-
-    async def _sample() -> dict[str, str]:
-        return {"status": "ok"}
-
-    coro = _sample()
+@given(status_val=st.text(min_size=1, max_size=16))
+def test_ubus_run_coro_sync_threadsafe(status_val: str) -> None:
+    mock_rt, state = _create_mock_runtime()
     try:
-        res = service.run_sync(coro)
-        assert res == {"status": "ok"}
-        mock_run_ts.assert_called_once_with(coro, mock_loop)
+        service = UbusService(mock_rt)
+        mock_loop = MagicMock()
+        mock_loop.is_running.return_value = True
+        service.loop = mock_loop
+
+        mock_fut = MagicMock()
+        mock_fut.result.return_value = {"status": status_val}
+
+        async def _sample() -> dict[str, str]:
+            return {"status": status_val}
+
+        coro = _sample()
+        try:
+            with patch.object(asyncio, "run_coroutine_threadsafe", return_value=mock_fut) as mock_run_ts:
+                res = service.run_sync(coro)
+                assert res == {"status": status_val}
+                mock_run_ts.assert_called_once_with(coro, mock_loop)
+        finally:
+            coro.close()
     finally:
-        coro.close()
+        state.cleanup()
 
 
-async def test_ubus_run_coro_sync_rejects_nested_loop_without_target(
-    mock_runtime: MockRuntimeFacade,
-) -> None:
-    service = UbusService(mock_runtime)
-    service.loop = None
+@given(status_val=st.text(min_size=1, max_size=16))
+def test_ubus_run_coro_sync_rejects_nested_loop_without_target(status_val: str) -> None:
+    async def _run() -> None:
+        mock_rt, state = _create_mock_runtime()
+        try:
+            service = UbusService(mock_rt)
+            service.loop = None
 
-    async def _sample() -> dict[str, str]:
-        return {"status": "nested"}
+            async def _sample() -> dict[str, str]:
+                return {"status": status_val}
 
-    with pytest.raises(RuntimeError, match="cannot start a nested event loop"):
-        service.run_sync(_sample())
+            with pytest.raises(RuntimeError, match="cannot start a nested event loop"):
+                service.run_sync(_sample())
+        finally:
+            state.cleanup()
+
+    asyncio.run(_run())
 
 
-async def test_ubus_run_coro_sync_same_loop(mock_runtime: MockRuntimeFacade) -> None:
-    service = UbusService(mock_runtime, loop=asyncio.get_running_loop())
+@given(status_val=st.text(min_size=1, max_size=16))
+def test_ubus_run_coro_sync_same_loop(status_val: str) -> None:
+    async def _run() -> None:
+        mock_rt, state = _create_mock_runtime()
+        try:
+            service = UbusService(mock_rt, loop=asyncio.get_running_loop())
 
-    async def _sample() -> dict[str, str]:
-        return {"status": "same_loop"}
+            async def _sample() -> dict[str, str]:
+                return {"status": status_val}
 
-    with pytest.raises(RuntimeError, match="cannot block the asyncio loop"):
-        service.run_sync(_sample())
+            with pytest.raises(RuntimeError, match="cannot block the asyncio loop"):
+                service.run_sync(_sample())
+        finally:
+            state.cleanup()
+
+    asyncio.run(_run())
 
 
 def test_ubus_register_methods_no_add(mock_runtime: MockRuntimeFacade) -> None:
@@ -851,62 +1095,69 @@ def test_ubus_detect_fd_proc_missing(mock_runtime: MockRuntimeFacade, mocker: Mo
     assert service.detect_ubus_fd() is None
 
 
-def test_ubus_detect_fd_success_and_failures(mock_runtime: MockRuntimeFacade, mocker: MockerFixture) -> None:
-    service = UbusService(mock_runtime)
-    mocker.patch.object(Path, "exists", return_value=True)
+@given(fd_num=st.integers(3, 1024))
+def test_ubus_detect_fd_success_and_failures(fd_num: int) -> None:
+    mock_rt, state = _create_mock_runtime()
+    try:
+        service = UbusService(mock_rt)
 
-    entry_non_int = MagicMock()
-    entry_non_int.name = "non_int"
+        entry_non_int = MagicMock()
+        entry_non_int.name = "non_int"
 
-    entry_pipe = MagicMock()
-    entry_pipe.name = "10"
-    entry_pipe.readlink.return_value = "pipe:[123]"
+        entry_pipe = MagicMock()
+        entry_pipe.name = str(fd_num + 1)
+        entry_pipe.readlink.return_value = "pipe:[123]"
 
-    entry_oserr = MagicMock()
-    entry_oserr.name = "11"
-    entry_oserr.readlink.side_effect = OSError("Access denied")
+        entry_oserr = MagicMock()
+        entry_oserr.name = str(fd_num + 2)
+        entry_oserr.readlink.side_effect = OSError("Access denied")
 
-    entry_socket = MagicMock()
-    entry_socket.name = "12"
-    entry_socket.readlink.return_value = "socket:[456]"
+        entry_socket = MagicMock()
+        entry_socket.name = str(fd_num)
+        entry_socket.readlink.return_value = "socket:[456]"
 
-    mocker.patch.object(
-        Path,
-        "iterdir",
-        return_value=[entry_non_int, entry_pipe, entry_oserr, entry_socket],
-    )
+        mock_socket_instance = MagicMock()
+        mock_socket_instance.getpeername.return_value = "/var/run/ubus/ubus.sock"
 
-    mock_socket_instance = MagicMock()
-    mock_socket_instance.getpeername.return_value = "/var/run/ubus/ubus.sock"
-    mocker.patch("socket.socket", return_value=mock_socket_instance)
+        with (
+            patch.object(Path, "exists", return_value=True),
+            patch.object(Path, "iterdir", return_value=[entry_non_int, entry_pipe, entry_oserr, entry_socket]),
+            patch("socket.socket", return_value=mock_socket_instance),
+        ):
+            assert service.detect_ubus_fd() == fd_num
+            mock_socket_instance.detach.assert_called_once()
+    finally:
+        state.cleanup()
 
-    assert service.detect_ubus_fd() == 12
-    mock_socket_instance.detach.assert_called_once()
 
+@given(fd_num=st.integers(3, 1024))
+def test_ubus_pump_events_with_detected_socket_fd(fd_num: int) -> None:
+    mock_rt, state = _create_mock_runtime()
+    try:
+        mock_ubus = MagicMock()
+        service = UbusService(mock_rt, ubus_module=mock_ubus)
+        service.is_active = True
 
-def test_ubus_pump_events_with_detected_socket_fd(mock_runtime: MockRuntimeFacade, mocker: MockerFixture) -> None:
-    mock_ubus = MagicMock()
-    service = UbusService(mock_runtime, ubus_module=mock_ubus)
-    service.is_active = True
+        calls = 0
 
-    mocker.patch.object(service, "detect_ubus_fd", return_value=42)
+        def mock_select(
+            _rlist: list[int], _w: list[int], _x: list[int], _to: float
+        ) -> tuple[list[int], list[int], list[int]]:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return ([fd_num], [], [])
+            service.is_active = False
+            return ([], [], [])
 
-    calls = 0
-
-    def mock_select(
-        _rlist: list[int], _w: list[int], _x: list[int], _to: float
-    ) -> tuple[list[int], list[int], list[int]]:
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            return ([42], [], [])
-        service.is_active = False
-        return ([], [], [])
-
-    mocker.patch("select.select", side_effect=mock_select)
-
-    service.pump_events(mock_ubus.loop)
-    mock_ubus.loop.assert_called_once_with(0)
+        with (
+            patch.object(service, "detect_ubus_fd", return_value=fd_num),
+            patch("select.select", side_effect=mock_select),
+        ):
+            service.pump_events(mock_ubus.loop)
+            mock_ubus.loop.assert_called_once_with(0)
+    finally:
+        state.cleanup()
 
 
 def test_ubus_pump_events_fallback_when_fd_not_found(mock_runtime: MockRuntimeFacade, mocker: MockerFixture) -> None:
@@ -936,57 +1187,74 @@ def test_ubus_connect_preload_uloop_init_handles_error(mock_runtime: MockRuntime
     assert service.start(max_attempts=1) is True
 
 
-def test_ubus_detect_fd_socket_peer_oserror_and_iterdir_oserror(
-    mock_runtime: MockRuntimeFacade, mocker: MockerFixture
-) -> None:
-    service = UbusService(mock_runtime)
-    mocker.patch.object(Path, "exists", return_value=True)
+@given(fd_num=st.integers(3, 1024))
+def test_ubus_detect_fd_socket_peer_oserror_and_iterdir_oserror(fd_num: int) -> None:
+    mock_rt, state = _create_mock_runtime()
+    try:
+        service = UbusService(mock_rt)
 
-    entry_sock = MagicMock()
-    entry_sock.name = "15"
-    entry_sock.readlink.return_value = "socket:[999]"
+        entry_sock = MagicMock()
+        entry_sock.name = str(fd_num)
+        entry_sock.readlink.return_value = "socket:[999]"
 
-    mocker.patch.object(Path, "iterdir", return_value=[entry_sock])
+        mock_s = MagicMock()
+        mock_s.getpeername.side_effect = OSError("Socket not connected")
 
-    mock_s = MagicMock()
-    mock_s.getpeername.side_effect = OSError("Socket not connected")
-    mocker.patch("socket.socket", return_value=mock_s)
+        with (
+            patch.object(Path, "exists", return_value=True),
+            patch.object(Path, "iterdir", return_value=[entry_sock]),
+            patch("socket.socket", return_value=mock_s),
+        ):
+            assert service.detect_ubus_fd() is None
+            mock_s.detach.assert_called_once()
 
-    assert service.detect_ubus_fd() is None
-    mock_s.detach.assert_called_once()
+        with (
+            patch.object(Path, "exists", return_value=True),
+            patch.object(Path, "iterdir", side_effect=OSError("Access denied to proc fd")),
+        ):
+            assert service.detect_ubus_fd() is None
+    finally:
+        state.cleanup()
 
-    mocker.patch.object(Path, "iterdir", side_effect=OSError("Access denied to proc fd"))
-    assert service.detect_ubus_fd() is None
 
+@given(fd_num=st.integers(3, 1024))
+def test_ubus_pump_events_select_error_and_loop_error(fd_num: int) -> None:
+    mock_rt, state = _create_mock_runtime()
+    try:
+        mock_ubus = MagicMock()
+        service = UbusService(mock_rt, ubus_module=mock_ubus)
+        service.is_active = True
 
-def test_ubus_pump_events_select_error_and_loop_error(mock_runtime: MockRuntimeFacade, mocker: MockerFixture) -> None:
-    mock_ubus = MagicMock()
-    service = UbusService(mock_runtime, ubus_module=mock_ubus)
-    service.is_active = True
+        with (
+            patch.object(service, "detect_ubus_fd", return_value=fd_num),
+            patch("select.select", side_effect=ValueError("Bad file descriptor")),
+        ):
+            service.pump_events(mock_ubus.loop)
+            mock_ubus.loop.assert_not_called()
 
-    mocker.patch.object(service, "detect_ubus_fd", return_value=50)
-    mocker.patch("select.select", side_effect=ValueError("Bad file descriptor"))
+        # Test loop_ubus(0) error handling
+        service.is_active = True
+        calls = 0
 
-    service.pump_events(mock_ubus.loop)
-    mock_ubus.loop.assert_not_called()
+        def mock_select(
+            _r: list[int], _w: list[int], _x: list[int], _to: float
+        ) -> tuple[list[int], list[int], list[int]]:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return ([fd_num], [], [])
+            service.is_active = False
+            return ([], [], [])
 
-    # Test loop_ubus(0) error handling
-    service.is_active = True
-    calls = 0
-
-    def mock_select(_r: list[int], _w: list[int], _x: list[int], _to: float) -> tuple[list[int], list[int], list[int]]:
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            return ([50], [], [])
-        service.is_active = False
-        return ([], [], [])
-
-    mocker.patch("select.select", side_effect=mock_select)
-    mock_ubus.loop.side_effect = RuntimeError("Dispatch error")
-
-    service.pump_events(mock_ubus.loop)
-    mock_ubus.loop.assert_called_once_with(0)
+        mock_ubus.loop.side_effect = RuntimeError("Dispatch error")
+        with (
+            patch.object(service, "detect_ubus_fd", return_value=fd_num),
+            patch("select.select", side_effect=mock_select),
+        ):
+            service.pump_events(mock_ubus.loop)
+            mock_ubus.loop.assert_called_once_with(0)
+    finally:
+        state.cleanup()
 
 
 def test_ubus_pump_events_fallback_loop_error(mock_runtime: MockRuntimeFacade, mocker: MockerFixture) -> None:

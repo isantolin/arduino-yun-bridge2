@@ -17,8 +17,8 @@ import typer
 from pw_emu.frontend import Emulator
 from pw_emu_avr.diagnostics import symbolize_diagnostics
 
-from tools.arduino_core_metadata import read_metadata_json, resolve_core_metadata
 from mcubridge.config.logging import configure_logging
+from tools.arduino_core_metadata import read_metadata_json, resolve_core_metadata
 from tools.boards import SIMAVR_BOARDS as MATRIX_BOARDS
 from tools.emulation.emulation_runner import PW_EMU_CONFIG_PATH, EmulationState, default_client_test_paths
 from tools.emulation.pw_emu_runner import (
@@ -26,6 +26,7 @@ from tools.emulation.pw_emu_runner import (
     run_hardware_matrix,
     run_pw_emu_session,
     stop_pw_emu_emulator,
+    write_resolved_pw_emu_config,
 )
 from tools.emulation.stack_metrics import stack_watermark_metrics, write_stack_watermark_report
 
@@ -57,20 +58,12 @@ stop_simavr_emulator = functools.partial(stop_pw_emu_emulator, label="simavr")
 def build_simavr_runner() -> Path | None:
     """Build the port's pinned host-side SimAVR runner with Bazel."""
     target = "@avr_pigweed_port//tools/pw_emu_avr:simavr_pty_runner"
-    configured = os.environ.get("PW_EMU_AVR_RUNNER")
-    if configured:
-        candidate = Path(configured).expanduser().resolve()
-        if candidate.is_file():
-            return candidate
-
+    if (configured := os.environ.get("PW_EMU_AVR_RUNNER")) and (
+        cand := Path(configured).expanduser().resolve()
+    ).is_file():
+        return cand
     try:
-        build = subprocess.run(
-            ["bazel", "build", target],
-            cwd=repo_root,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        build = subprocess.run(["bazel", "build", target], cwd=repo_root, capture_output=True, text=True, check=False)
         if build.returncode != 0:
             logger.error(
                 "Bazel failed to build pinned simavr_pty_runner",
@@ -79,13 +72,8 @@ def build_simavr_runner() -> Path | None:
                 stderr=build.stderr[-8000:],
             )
             return None
-
         query = subprocess.run(
-            ["bazel", "cquery", "--output=files", target],
-            cwd=repo_root,
-            capture_output=True,
-            text=True,
-            check=False,
+            ["bazel", "cquery", "--output=files", target], cwd=repo_root, capture_output=True, text=True, check=False
         )
         if query.returncode != 0:
             logger.error(
@@ -94,18 +82,14 @@ def build_simavr_runner() -> Path | None:
                 stderr=query.stderr[-4000:],
             )
             return None
-
         output = next((line.strip() for line in query.stdout.splitlines() if line.strip()), "")
         if not output:
             logger.error("Bazel returned no output file for simavr_pty_runner")
             return None
-        runner_bin = Path(output)
-        if not runner_bin.is_absolute():
-            runner_bin = (repo_root / runner_bin).resolve()
+        runner_bin = Path(output) if Path(output).is_absolute() else (repo_root / output).resolve()
         if not runner_bin.is_file():
             logger.error("Bazel-built simavr_pty_runner is missing", binary=str(runner_bin))
             return None
-
         os.environ["PW_EMU_AVR_RUNNER"] = str(runner_bin)
         logger.info("Built pinned pw_emu_avr simavr_pty_runner with Bazel", binary=str(runner_bin))
         return runner_bin
@@ -116,29 +100,13 @@ def build_simavr_runner() -> Path | None:
 
 def resolve_simavr_config(wdir: Path, *, gdb_port: int | None = None) -> Path:
     """Return canonical ``pw_emu`` config, optionally enabling the simavr GDB channel."""
-    cfg_path = PW_EMU_CONFIG_PATH
     if gdb_port is None:
-        return cfg_path
+        return PW_EMU_CONFIG_PATH
 
-    raw_obj: object = json.loads(cfg_path.read_text(encoding="utf-8"))
-    if not isinstance(raw_obj, dict):
-        return cfg_path
+    def _enable_gdb(pw_emu_cfg: dict[str, Any]) -> None:
+        pw_emu_cfg.setdefault("simavr", {}).setdefault("channels", {})["gdb"] = {"enabled": True, "port": gdb_port}
 
-    raw = cast(dict[str, Any], raw_obj)
-    pw_emu_cfg = raw.setdefault("pw", {}).setdefault("pw_emu", {})
-    if isinstance(target_files := pw_emu_cfg.get("target_files"), list):
-        pw_emu_cfg["target_files"] = [
-            str(entry) if Path(str(entry)).is_absolute() else str((cfg_path.parent / str(entry)).resolve())
-            for entry in cast(list[object], target_files)
-        ]
-    simavr_cfg = pw_emu_cfg.setdefault("simavr", {})
-    channels_cfg = simavr_cfg.setdefault("channels", {})
-    channels_cfg["gdb"] = {"enabled": True, "port": gdb_port}
-
-    wdir.mkdir(parents=True, exist_ok=True)
-    resolved_cfg = wdir / "pw_emu_simavr_config.json"
-    resolved_cfg.write_text(json.dumps(raw, indent=2) + "\n", encoding="utf-8")
-    return resolved_cfg
+    return write_resolved_pw_emu_config(PW_EMU_CONFIG_PATH, wdir, "pw_emu_simavr_config.json", _enable_gdb)
 
 
 def start_simavr_emulator(
@@ -152,8 +120,7 @@ def start_simavr_emulator(
     gdb_port: int | None = None,
 ) -> tuple[Emulator, str]:
     """Start an AVR target via Pigweed ``pw_emu.frontend.Emulator`` and return ``(emu, pty_path)``."""
-    config_path = resolve_simavr_config(wdir, gdb_port=gdb_port)
-    emu = Emulator(wdir, config_path=config_path)
+    emu = Emulator(wdir, config_path=resolve_simavr_config(wdir, gdb_port=gdb_port))
     uart_channel = f"uart{uart_id or '0'}"
     logger.info(
         "Starting simavr via pw_emu",
@@ -188,7 +155,6 @@ def report_simavr_diagnostics(firmware_path: Path, wdir: Path) -> dict[str, Any]
     crashed = bool(sym.get("crashed", False))
     min_sp, ramend, heap_start = sym.get("min_sp"), sym.get("ramend"), sym.get("heap_start")
     crash_pc, crash_sp = sym.get("crash_pc"), sym.get("crash_sp")
-
     (logger.error if crashed else logger.info)(
         "simavr firmware exit diagnostics",
         crashed=crashed,
@@ -199,7 +165,6 @@ def report_simavr_diagnostics(firmware_path: Path, wdir: Path) -> dict[str, Any]
         heap_start=hex(heap_start) if isinstance(heap_start, int) else None,
         stack_overflowed_into_bss=sym.get("stack_overflowed_into_bss"),
     )
-
     if crashed and (simavr_log := wdir / "simavr.log").is_file():
         try:
             if tail := simavr_log.read_text(encoding="utf-8").splitlines()[-20:]:
@@ -209,20 +174,15 @@ def report_simavr_diagnostics(firmware_path: Path, wdir: Path) -> dict[str, Any]
 
     if not isinstance(min_sp, int) or not isinstance(ramend, int):
         return sym
-
     metrics = stack_watermark_metrics(min_sp, ramend, heap_start if isinstance(heap_start, int) else None)
-    peak_pc, peak_function, call_chain = (
-        sym.get("peak_pc"),
-        sym.get("peak_function"),
-        sym.get("call_chain_candidates", []),
-    )
+    peak_pc, peak_fn, call_chain = sym.get("peak_pc"), sym.get("peak_function"), sym.get("call_chain_candidates", [])
     logger.info(
         "simavr stack peak context",
         stack_used_bytes=metrics["stack_used_bytes"],
         stack_budget_bytes=metrics["stack_budget_bytes"],
         stack_margin_bytes=metrics["stack_margin_bytes"],
         pc=hex(peak_pc) if isinstance(peak_pc, int) else None,
-        function=peak_function,
+        function=peak_fn,
         call_chain_candidates=call_chain,
     )
     if (stack_used := metrics["stack_used_bytes"]) is not None:
@@ -237,7 +197,7 @@ def report_simavr_diagnostics(firmware_path: Path, wdir: Path) -> dict[str, Any]
                 "ramend": ramend,
                 "heap_start": heap_start,
                 "peak_pc": peak_pc,
-                "peak_function": peak_function,
+                "peak_function": peak_fn,
                 "call_chain_candidates": call_chain,
             },
         )
@@ -284,21 +244,12 @@ def run_simavr_emulation(
     )
 
 
-def run_matrix(
-    sketch_path: Path,
-    timeout_seconds: float = 90.0,
-    test_scripts: list[Path] | None = None,
-) -> int:
+def run_matrix(sketch_path: Path, timeout_seconds: float = 90.0, test_scripts: list[Path] | None = None) -> int:
     """Execute multi-board simavr emulation matrix natively in Python (Rule 37)."""
     sketch_str = str(sketch_path)
 
     def _run_board(
-        board_fqbn: str,
-        out_dir: Path,
-        firmware_elf: Path,
-        _summary_dir: Path,
-        test_paths: list[Path],
-        board_timeout: float,
+        board_fqbn: str, out_dir: Path, elf: Path, _summary_dir: Path, test_paths: list[Path], board_timeout: float
     ) -> bool:
         metadata = read_metadata_json(out_dir / "arduino_core_metadata.json")
         if metadata.fqbn != board_fqbn:
@@ -309,7 +260,7 @@ def run_matrix(
             else None
         )
         return run_simavr_emulation(
-            firmware_path=firmware_elf,
+            firmware_path=elf,
             mcu=metadata.mcu,
             frequency=metadata.frequency_hz,
             led_builtin_pin=metadata.led_builtin,
@@ -334,29 +285,23 @@ app = typer.Typer(help="Cycle-accurate AVR hardware emulation using Pigweed pw_e
 
 
 def _resolve_board_target(
-    board: str,
-    firmware: Path | None,
-    frequency: int | None,
-    led_builtin_pin: int | None,
-    uart: str | None,
+    board: str, firmware: Path | None, frequency: int | None, led_builtin_pin: int | None, uart: str | None
 ) -> tuple[Path, str, int, int, str]:
     if frequency is not None and frequency <= 0:
         raise typer.BadParameter("frequency must be greater than zero")
-
     metadata = resolve_core_metadata(board) if ":" in board else None
     if metadata is None:
         if frequency is None or led_builtin_pin is None:
             raise typer.BadParameter("Raw MCU targets require both --frequency and --led-builtin-pin")
-        effective_frequency, effective_led_pin, mcu = frequency, led_builtin_pin, board.lower()
+        eff_freq, eff_led, mcu = frequency, led_builtin_pin, board.lower()
     else:
-        effective_frequency = frequency if frequency is not None else metadata.frequency_hz
-        effective_led_pin = led_builtin_pin if led_builtin_pin is not None else metadata.led_builtin
+        eff_freq = frequency if frequency is not None else metadata.frequency_hz
+        eff_led = led_builtin_pin if led_builtin_pin is not None else metadata.led_builtin
         mcu = metadata.mcu
-
-    effective_firmware = firmware or Path(f"build/simavr/{board.replace(':', '-')}/firmware.elf")
-    fw_str = str(effective_firmware).lower()
-    effective_uart = uart or ("1" if mcu == "atmega2560" and ("bluetooth" in fw_str or "wifi" in fw_str) else "0")
-    return effective_firmware, mcu, effective_frequency, effective_led_pin, effective_uart
+    eff_fw = firmware or Path(f"build/simavr/{board.replace(':', '-')}/firmware.elf")
+    fw_str = str(eff_fw).lower()
+    eff_uart = uart or ("1" if mcu == "atmega2560" and ("bluetooth" in fw_str or "wifi" in fw_str) else "0")
+    return eff_fw, mcu, eff_freq, eff_led, eff_uart
 
 
 @app.command()
@@ -385,10 +330,9 @@ def main(
             raise typer.BadParameter("Sketch matrix runs always use metadata from each target Arduino core")
         if not sketch.exists():
             raise typer.BadParameter(f"Sketch does not exist: {sketch}")
-        fail_count = run_matrix(
+        if fail_count := run_matrix(
             sketch, timeout_seconds=timeout, test_scripts=[Path(s) for s in scripts] if scripts else None
-        )
-        if fail_count != 0:
+        ):
             sys.exit(fail_count)
         return
 

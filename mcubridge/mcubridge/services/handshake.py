@@ -415,8 +415,6 @@ class SerialHandshakeManager:
                 await self.handle_handshake_failure("session_key_derivation_failed")
                 return False
 
-        payload = nonce
-
         # FSM Transition to SYNCHRONIZED
         self.transition(HandshakeEvent.SYNC_CONFIRMED)
         if self.fsm_state != HandshakeState.SYNCHRONIZED:
@@ -427,7 +425,7 @@ class SerialHandshakeManager:
         self._state.link_cipher = session_cipher
         self.clear_handshake_expectations()
         await self._handle_handshake_success()
-        self._logger.info("MCU link synchronised", nonce=payload.hex())
+        self._logger.info("MCU link synchronised", nonce=nonce.hex())
         asyncio.create_task(self.fetch_capabilities_with_delay())
         return True
 

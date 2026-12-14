@@ -300,7 +300,9 @@ def audit_config_suppressions() -> list[str]:
                 docs: list[object] = (
                     [json.loads(content)]
                     if cfg.suffix == ".json"
-                    else [tomllib.loads(content)] if cfg.suffix == ".toml" else list(yaml.safe_load_all(content))
+                    else [tomllib.loads(content)]
+                    if cfg.suffix == ".toml"
+                    else list(yaml.safe_load_all(content))
                 )
                 for doc in docs:
                     findings.extend(f"Config Suppression: {rel} - '{v}'" for v in _find_dict_suppressions(doc))

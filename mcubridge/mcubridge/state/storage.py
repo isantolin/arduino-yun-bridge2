@@ -62,8 +62,7 @@ def _open_lmdb_env(
                     map_async=True,
                     subdir=False,
                 )
-                db = env.open_db(db_name, integerkey=integerkey)
-                return env, db
+                return env, env.open_db(db_name, integerkey=integerkey)
     except tenacity.RetryError as exc:
         logger.error("Failed to reinitialize LMDB environment", path=env_path, error=str(exc))
     return None, None
@@ -96,21 +95,45 @@ def vacuum_lmdb_env(path: str, default_file: str, env: lmdb.Environment | None, 
                 logger.warning("Failed to reopen LMDB environment after vacuum", error=str(reopen_err))
 
 
-class LmdbDeque:
+class _LmdbBase:
+    """Shared LMDB lifecycle, locking, and close primitives for SIL-2 storage containers."""
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+        self.is_mem = path.startswith(":memory:")
+        self.env: lmdb.Environment | None = None
+        self.db: Any = None
+        self._mutation_lock = Lock()
+
+    def _on_closed(self) -> None:
+        return None
+
+    async def close(self) -> None:
+        if self.env is not None:
+            await anyio.to_thread.run_sync(self.close_sync)
+
+    def close_sync(self) -> None:
+        """Close the LMDB environment synchronously for non-async lifecycle hooks."""
+        with self._mutation_lock:
+            if self.env is not None:
+                self.env.close()
+                self.env = None
+                self._on_closed()
+
+
+class LmdbDeque(_LmdbBase):
     """SIL-2 persistent FIFO queue implementation backed by LMDB C transactions."""
 
     def __init__(self, path: str, maxlen: int | None = None) -> None:
-        self.path = path
+        super().__init__(path)
         self.maxlen = maxlen
-        self.is_mem = path.startswith(":memory:")
         self._mem: collections.deque[bytes] = collections.deque(maxlen=maxlen)
-        self.env: lmdb.Environment | None = None
-        self.db: Any = None
         self._length = 0
-        self._mutation_lock = Lock()
-
         if not self.is_mem:
             self._open_env()
+
+    def _on_closed(self) -> None:
+        self._length = 0
 
     def _open_env(self) -> None:
         self.env, self.db = _open_lmdb_env(self.path, b"deque", "deque.db", integerkey=True)
@@ -166,10 +189,7 @@ class LmdbDeque:
                 raise IndexError("popleft from empty deque")
             with self.env.begin(write=True, db=self.db, buffers=True) as txn:
                 cur = txn.cursor(self.db)
-                if not cur.first():
-                    raise IndexError("popleft from empty deque")
-                val = cur.pop(cur.key())
-                if val is None:
+                if not cur.first() or (val := cur.pop(cur.key())) is None:
                     raise IndexError("popleft from empty deque")
                 result = bytes(val)
                 new_length = txn.stat(self.db)["entries"]
@@ -216,30 +236,13 @@ class LmdbDeque:
             if self.env is not None:
                 vacuum_lmdb_env(self.path, "deque.db", self.env, self._open_env)
 
-    async def close(self) -> None:
-        if self.env is not None:
-            await anyio.to_thread.run_sync(self.close_sync)
 
-    def close_sync(self) -> None:
-        """Close the LMDB environment synchronously for non-async lifecycle hooks."""
-        with self._mutation_lock:
-            if self.env is not None:
-                self.env.close()
-                self.env = None
-                self._length = 0
-
-
-class LmdbCache:
+class LmdbCache(_LmdbBase):
     """SIL-2 persistent key-value cache implementation backed by LMDB."""
 
     def __init__(self, path: str) -> None:
-        self.path = path
-        self.is_mem = path.startswith(":memory:")
+        super().__init__(path)
         self._mem: dict[str, bytes] = {}
-        self.env: lmdb.Environment | None = None
-        self.db: Any = None
-        self._mutation_lock = Lock()
-
         if not self.is_mem:
             self._open_env()
 
@@ -303,14 +306,3 @@ class LmdbCache:
             except (lmdb.Error, OSError) as exc:
                 logger.error("LmdbCache __contains__ failed", path=self.path, key=key, error=exc)
                 return False
-
-    async def close(self) -> None:
-        if self.env is not None:
-            await anyio.to_thread.run_sync(self.close_sync)
-
-    def close_sync(self) -> None:
-        """Close the LMDB environment synchronously for non-async lifecycle hooks."""
-        with self._mutation_lock:
-            if self.env is not None:
-                self.env.close()
-                self.env = None

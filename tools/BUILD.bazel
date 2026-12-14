@@ -170,7 +170,7 @@ _SINGLE_DEP_BINS = [
     ("benchmark_performance_bin", "profiling/benchmark_performance.py", ":tools_profiling_py"),
     # Emulation & Console
     ("pw_bridge_console_bin", "console/pw_bridge_console.py", ":tools_emulation_core_py"),
-    ("emulation_runner_bin", "emulation/emulation_runner.py", ":tools_emulation_core_py"),
+    ("emulation_runner_bin", "emulation/emulation_runner.py", ":tools_emulation_runners_py"),
     ("protocol_fuzzer_bin", "emulation/protocol_fuzzer.py", ":tools_emulation_runners_py"),
     ("renode_runner_bin", "emulation/renode_runner.py", ":tools_emulation_runners_py"),
     ("qemu_runner_bin", "emulation/qemu_runner.py", ":tools_emulation_runners_py"),
@@ -213,7 +213,9 @@ py_binary(
         ":tools_profiling_py",
         "//mcubridge:mcubridge_py",
         "//mcubridge-client-examples:mcubridge_client_py",
+        "//tools/protocol:generate_lib",
         "@bridge_pypi//dirty_equals",
+        "@bridge_pypi//jinja2",
         "@bridge_pypi//hypothesis",
         "@bridge_pypi//pexpect",
         "@bridge_pypi//pytest_asyncio",

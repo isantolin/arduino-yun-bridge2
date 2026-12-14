@@ -8,447 +8,255 @@ PORT_MODULE="${PORT_ROOT}/MODULE.bazel"
 PORT_PATCHES="${PORT_ROOT}/patches"
 BRIDGE_BUILD="${ROOT_DIR}/mcubridge-library-arduino/BUILD.bazel"
 
-# The submodule supplies the port-owned patch files while Bzlmod resolves
-# the port's public targets. They must identify the exact same immutable tree.
+fail() { echo "ERROR: $*" >&2; exit 1; }
+require_grep() { grep -Fq "$1" "$2" || fail "$3"; }
+forbid_grep() { local msg="$1"; shift; if grep "$@"; then fail "$msg"; fi; }
+forbid_paths() { local msg="$1"; shift; for p in "$@"; do [[ ! -e "$p" ]] || fail "${msg}: ${p}"; done; }
+
+# Submodule gitlink and Bzlmod pin must identify the exact same immutable tree.
 PORT_CHECKOUT_SHA="$(git -C "${PORT_ROOT}" rev-parse HEAD)"
 PORT_BZLMOD_SHA="$(sed -n '/module_name = "avr_pigweed_port"/,/^)/ s/.*commit = "\([0-9a-f]\{40\}\)".*/\1/p' "${MODULE}")"
-if [[ -z "${PORT_BZLMOD_SHA}" || "${PORT_CHECKOUT_SHA}" != "${PORT_BZLMOD_SHA}" ]]; then
-  echo "ERROR: AVR port gitlink (${PORT_CHECKOUT_SHA}) and Bzlmod pin (${PORT_BZLMOD_SHA:-missing}) differ." >&2
-  exit 1
-fi
+[[ -n "${PORT_BZLMOD_SHA}" && "${PORT_CHECKOUT_SHA}" == "${PORT_BZLMOD_SHA}" ]] || \
+  fail "AVR port gitlink (${PORT_CHECKOUT_SHA}) and Bzlmod pin (${PORT_BZLMOD_SHA:-missing}) differ."
 
-[[ -f "${PORT_MODULE}" &&
-   -f "${PORT_PATCHES}/0001-avr-16bit-freestanding-fixes.patch" &&
-   -f "${PORT_PATCHES}/0002-pw-transfer-cooperative-mode.patch" ]] || {
-  echo "ERROR: AVR port is missing one or more canonical Pigweed patches." >&2
-  exit 1
-}
-for removed_patch in \
-  "0000-avr-libstdcpp-headers.patch" \
-  "0002-avr-bzlmod-repository-mapping.patch" \
-  "0003b-avr-pw-transfer-bazel-targets.patch" \
-  "0003c-cooperative-transfer-registration.patch" \
-  "0004-avr-pw-string-vsnprintf.patch"; do
-  [[ ! -e "${PORT_PATCHES}/${removed_patch}" ]] || {
-    echo "ERROR: superseded Pigweed patch remains in AVR port: ${removed_patch}" >&2
-    exit 1
-  }
-done
-grep -Fq 'bazel_dep(name = "pigweed", version = "0.0.1")' "${MODULE}"
-grep -Fq 'remote = "https://pigweed.googlesource.com/pigweed/pigweed.git"' "${MODULE}"
-grep -Fq 'commit = "247492d08e49dc912bc60e855b57c542a84257df"' "${MODULE}"
-grep -Fq '"//third_party/avr_pigweed_port/patches:0001-avr-16bit-freestanding-fixes.patch"' "${MODULE}"
-grep -Fq '"//third_party/avr_pigweed_port/patches:0002-pw-transfer-cooperative-mode.patch"' "${MODULE}"
-grep -Fq '"@avr_pigweed_port//tools/bazel/avr_toolchain:avr_toolchain_linux_x86"' "${MODULE}" || {
-  echo "ERROR: Bridge does not register the port AVR toolchain wrapping avr_libstdcpp headers." >&2
-  exit 1
-}
+[[ -f "${PORT_MODULE}" && \
+   -f "${PORT_PATCHES}/0001-avr-16bit-freestanding-fixes.patch" && \
+   -f "${PORT_PATCHES}/0002-pw-transfer-cooperative-mode.patch" ]] || \
+  fail "AVR port is missing one or more canonical Pigweed patches."
 
-# Bzlmod root overrides are intentionally declared by each standalone root:
-# dependency-module overrides are ignored when the port is consumed by Bridge.
-# Keep the port-owned patch manifest identical; Bridge owns no Pigweed patches.
+forbid_paths "superseded Pigweed patch remains in AVR port" \
+  "${PORT_PATCHES}/0000-avr-libstdcpp-headers.patch" \
+  "${PORT_PATCHES}/0002-avr-bzlmod-repository-mapping.patch" \
+  "${PORT_PATCHES}/0003b-avr-pw-transfer-bazel-targets.patch" \
+  "${PORT_PATCHES}/0003c-cooperative-transfer-registration.patch" \
+  "${PORT_PATCHES}/0004-avr-pw-string-vsnprintf.patch"
+
+require_grep 'bazel_dep(name = "pigweed", version = "0.0.1")' "${MODULE}" "Pigweed bazel_dep missing."
+require_grep 'remote = "https://pigweed.googlesource.com/pigweed/pigweed.git"' "${MODULE}" "Pigweed remote mismatch."
+require_grep 'commit = "247492d08e49dc912bc60e855b57c542a84257df"' "${MODULE}" "Pigweed commit mismatch."
+require_grep '"//third_party/avr_pigweed_port/patches:0001-avr-16bit-freestanding-fixes.patch"' "${MODULE}" "Missing patch 0001."
+require_grep '"//third_party/avr_pigweed_port/patches:0002-pw-transfer-cooperative-mode.patch"' "${MODULE}" "Missing patch 0002."
+require_grep '"@avr_pigweed_port//tools/bazel/avr_toolchain:avr_toolchain_linux_x86"' "${MODULE}" \
+  "Bridge does not register the port AVR toolchain wrapping avr_libstdcpp headers."
+
 extract_pigweed_patches() {
-  local module_file="$1"
   awk '
     /git_override[(]/ { in_override = 1; is_pigweed = 0 }
     /module_name = "pigweed"/ && in_override { is_pigweed = 1 }
     /patches = [[]/ { if (is_pigweed) in_patches = 1; next }
     in_patches && /],/ { exit }
-    in_patches && /[.]patch"/ {
-      patch = $0
-      sub(/^.*[/]/, "", patch)
-      sub(/".*$/, "", patch)
-      print patch
-    }
+    in_patches && /[.]patch"/ { p = $0; sub(/^.*[/]/, "", p); sub(/".*$/, "", p); print p }
     /^)/ && in_override { in_override = 0; is_pigweed = 0 }
-  ' "${module_file}"
+  ' "$1"
 }
-diff -u \
-  <(extract_pigweed_patches "${PORT_MODULE}") \
-  <(extract_pigweed_patches "${MODULE}") || {
-  echo "ERROR: Bridge and AVR port apply different Pigweed patch manifests or ordering." >&2
-  exit 1
-}
-# The Nanopb generator/runtime and Arduino library are one pinned upstream
-# source owned by the AVR port and consumed through Bzlmod only.
+diff -u <(extract_pigweed_patches "${PORT_MODULE}") <(extract_pigweed_patches "${MODULE}") || \
+  fail "Bridge and AVR port apply different Pigweed patch manifests or ordering."
+
+# Nanopb generator/runtime and Arduino library: one pinned upstream source via Bzlmod.
 PORT_NANOPB_REVISION="$(cat "${PORT_ROOT}/tools/ci/nanopb_revision.txt")"
 for module_file in "${MODULE}" "${PORT_MODULE}"; do
-  grep -Fq 'bazel_dep(name = "nanopb", version = "0.4.9.3")' "${module_file}" || {
-    echo "ERROR: Nanopb Bzlmod dependency is missing from ${module_file}." >&2
-    exit 1
-  }
-  grep -Fq "commit = \"${PORT_NANOPB_REVISION}\"" "${module_file}" || {
-    echo "ERROR: Nanopb source pin differs from the AVR port revision in ${module_file}." >&2
-    exit 1
-  }
+  require_grep 'bazel_dep(name = "nanopb", version = "0.4.9.3")' "${module_file}" \
+    "Nanopb Bzlmod dependency is missing from ${module_file}."
+  require_grep "commit = \"${PORT_NANOPB_REVISION}\"" "${module_file}" \
+    "Nanopb source pin differs from the AVR port revision in ${module_file}."
 done
-grep -Fq '"@nanopb//:nanopb"' "${BRIDGE_BUILD}" || {
-  echo "ERROR: Bridge does not consume the canonical Nanopb runtime target." >&2
-  exit 1
-}
-grep -Fq 'version=0.4.9.3' "${PORT_ROOT}/arduino/Nanopb/library.properties" || {
-  echo "ERROR: exported Arduino Nanopb library is not aligned to 0.4.9.3." >&2
-  exit 1
-}
-if grep -R -n -E 'nanopb==[0-9]' "${ROOT_DIR}/requirements/runtime.toml" "${ROOT_DIR}/.github/workflows/build-apk.yml" "${ROOT_DIR}/.github/workflows/publish-packages.yml"; then
-  echo "ERROR: redundant pip Nanopb generator dependency remains; Bzlmod owns the canonical generator/runtime." >&2
-  exit 1
-fi
-grep -Fq 'PB_CONVERT_DOUBLE_FLOAT 1' "${PORT_ROOT}/tools/export_arduino_library.py" || {
-  echo "ERROR: AVR Nanopb double conversion is not owned by the port exporter." >&2
-  exit 1
-}
-if grep -R -n -E 'nanopb_c|nanopb_core|NANOPB_CORE_FILES|NANOPB_VERSION|install_nanopb_core' \
-  "${MODULE}" "${BRIDGE_BUILD}" \
-  "${ROOT_DIR}/requirements/runtime.toml" "${ROOT_DIR}/tools/audit/sync_runtime_deps.py"; then
-  echo "ERROR: a second Bridge-local Nanopb runtime remains." >&2
-  exit 1
-fi
+require_grep '"@nanopb//:nanopb"' "${BRIDGE_BUILD}" "Bridge does not consume the canonical Nanopb runtime target."
+require_grep 'version=0.4.9.3' "${PORT_ROOT}/arduino/Nanopb/library.properties" \
+  "exported Arduino Nanopb library is not aligned to 0.4.9.3."
+forbid_grep "redundant pip Nanopb generator dependency remains; Bzlmod owns the canonical generator/runtime." \
+  -R -n -E 'nanopb==[0-9]' "${ROOT_DIR}/requirements/runtime.toml" \
+  "${ROOT_DIR}/.github/workflows/build-apk.yml" "${ROOT_DIR}/.github/workflows/publish-packages.yml"
+require_grep 'PB_CONVERT_DOUBLE_FLOAT 1' "${PORT_ROOT}/tools/export_arduino_library.py" \
+  "AVR Nanopb double conversion is not owned by the port exporter."
+forbid_grep "a second Bridge-local Nanopb runtime remains." \
+  -R -n -E 'nanopb_c|nanopb_core|NANOPB_CORE_FILES|NANOPB_VERSION|install_nanopb_core' \
+  "${MODULE}" "${BRIDGE_BUILD}" "${ROOT_DIR}/requirements/runtime.toml" "${ROOT_DIR}/tools/audit/sync_runtime_deps.py"
 
-# All modules in the shared graph must request the same rules_cc release.
-PORT_STDLIB_MODULE="${PORT_ROOT}/tools/bazel/avr_libstdcpp_module/MODULE.bazel"
-for module_file in "${MODULE}" "${PORT_MODULE}" "${PORT_STDLIB_MODULE}"; do
-  grep -Fq 'bazel_dep(name = "rules_cc", version = "0.2.30")' "${module_file}" || {
-    echo "ERROR: rules_cc version is not aligned at 0.2.30 in ${module_file}." >&2
-    exit 1
-  }
-done
-
-# Bridge and AVR port must consume one port-owned AVR libstdc++ module and
-# compile the firmware with the same C++20 dialect. This is consolidation,
-# not a ban on standard-library APIs.
+# Shared rules_cc and avr_libstdcpp alignment.
 PORT_STDLIB_ROOT="${PORT_ROOT}/tools/bazel/avr_libstdcpp_module"
-for module_file in "${MODULE}" "${PORT_MODULE}"; do
-  grep -Fq 'bazel_dep(name = "avr_libstdcpp", version = "0.1.0")' "${module_file}" || {
-    echo "ERROR: AVR libstdc++ module version is not aligned in ${module_file}." >&2
-    exit 1
-  }
+PORT_STDLIB_MODULE="${PORT_STDLIB_ROOT}/MODULE.bazel"
+for module_file in "${MODULE}" "${PORT_MODULE}" "${PORT_STDLIB_MODULE}"; do
+  require_grep 'bazel_dep(name = "rules_cc", version = "0.2.30")' "${module_file}" \
+    "rules_cc version is not aligned at 0.2.30 in ${module_file}."
 done
-grep -Fq 'module_name = "avr_libstdcpp"' "${MODULE}" || {
-  echo "ERROR: Bridge does not override AVR libstdc++ with the port-owned module." >&2
-  exit 1
-}
-grep -Fq 'path = "third_party/avr_pigweed_port/tools/bazel/avr_libstdcpp_module"' "${MODULE}" || {
-  echo "ERROR: Bridge resolves a second or non-canonical AVR libstdc++ module." >&2
-  exit 1
-}
-grep -Fq 'remote = "https://github.com/modm-io/avr-libstdcpp.git"' "${PORT_STDLIB_ROOT}/MODULE.bazel" || {
-  echo "ERROR: port-owned AVR libstdc++ source is not the canonical upstream repository." >&2
-  exit 1
-}
-grep -Fq 'commit = "90ddfd4a402702d4487f1db9c441e7e1009ee7a1"' "${PORT_STDLIB_ROOT}/MODULE.bazel" || {
-  echo "ERROR: AVR libstdc++ upstream source pin changed; review and align both roots." >&2
-  exit 1
-}
-[[ "$(grep -Fc '"@avr_libstdcpp//:avr_libstdcpp"' "${BRIDGE_BUILD}")" -eq 1 ]] || {
-  echo "ERROR: Bridge must declare the canonical AVR libstdc++ exactly once, on bridge_lib." >&2
-  exit 1
-}
-grep -Fq '"@avr_libstdcpp//:avr_libstdcpp"' "${PORT_ROOT}/BUILD.bazel" || {
-  echo "ERROR: AVR port firmware does not link the canonical AVR libstdc++ target." >&2
-  exit 1
-}
-grep -Fq 'build:avr --cxxopt=-std=gnu++20' "${ROOT_DIR}/.bazelrc" || {
-  echo "ERROR: Bridge AVR configuration is not aligned to the C++20 firmware dialect." >&2
-  exit 1
-}
-grep -Fq 'build:avr_target --cxxopt=-std=gnu++20' "${PORT_ROOT}/.bazelrc" || {
-  echo "ERROR: AVR port target configuration is not aligned to the C++20 firmware dialect." >&2
-  exit 1
-}
+for module_file in "${MODULE}" "${PORT_MODULE}"; do
+  require_grep 'bazel_dep(name = "avr_libstdcpp", version = "0.1.0")' "${module_file}" \
+    "AVR libstdc++ module version is not aligned in ${module_file}."
+done
+require_grep 'module_name = "avr_libstdcpp"' "${MODULE}" \
+  "Bridge does not override AVR libstdc++ with the port-owned module."
+require_grep 'path = "third_party/avr_pigweed_port/tools/bazel/avr_libstdcpp_module"' "${MODULE}" \
+  "Bridge resolves a second or non-canonical AVR libstdc++ module."
+require_grep 'remote = "https://github.com/modm-io/avr-libstdcpp.git"' "${PORT_STDLIB_MODULE}" \
+  "port-owned AVR libstdc++ source is not the canonical upstream repository."
+require_grep 'commit = "90ddfd4a402702d4487f1db9c441e7e1009ee7a1"' "${PORT_STDLIB_MODULE}" \
+  "AVR libstdc++ upstream source pin changed; review and align both roots."
+[[ "$(grep -Fc '"@avr_libstdcpp//:avr_libstdcpp"' "${BRIDGE_BUILD}")" -eq 1 ]] || \
+  fail "Bridge must declare the canonical AVR libstdc++ exactly once, on bridge_lib."
+require_grep '"@avr_libstdcpp//:avr_libstdcpp"' "${PORT_ROOT}/BUILD.bazel" \
+  "AVR port firmware does not link the canonical AVR libstdc++ target."
+require_grep 'build:avr --cxxopt=-std=gnu++20' "${ROOT_DIR}/.bazelrc" \
+  "Bridge AVR configuration is not aligned to the C++20 firmware dialect."
+require_grep 'build:avr_target --cxxopt=-std=gnu++20' "${PORT_ROOT}/.bazelrc" \
+  "AVR port target configuration is not aligned to the C++20 firmware dialect."
 
-# The cooperative timer depends on the selected SystemClock facade, not a
-# concrete AVR clock implementation. This allows the same timer backend to
-# pair with the deterministic host clock in Bridge tests.
+# Shared pw_chrono_mcu SystemClock & cooperative timer checks.
 PORT_CHRONO_BUILD="${PORT_ROOT}/pw_chrono_mcu/BUILD.bazel"
-PORT_CLOCK_CONFIG="${PORT_ROOT}/pw_chrono_mcu/public_overrides/pw_chrono_backend/system_clock_config.h"
-[[ -f "${PORT_CLOCK_CONFIG}" ]] || {
-  echo "ERROR: shared MCU SystemClock configuration is missing from the AVR port." >&2
-  exit 1
-}
-[[ ! -e "${PORT_ROOT}/pw_chrono_avr" &&
-   ! -e "${ROOT_DIR}/tools/pw_chrono_arduino" ]] || {
-  echo "ERROR: duplicate AVR/Bridge SystemClock configuration remains outside pw_chrono_mcu." >&2
-  exit 1
-}
-grep -Fq 'Counter32Extender' "${PORT_ROOT}/pw_chrono_mcu/src/system_clock_avr.cpp" || {
-  echo "ERROR: shared SystemClock backend must reuse pw_chrono_mcu::Counter32Extender." >&2
-  exit 1
-}
-[[ ! -e "${PORT_ROOT}/pw_chrono_mcu/src/system_clock_arduino.cpp" ]] || {
-  echo "ERROR: duplicate Arduino SystemClock translation unit remains in the AVR port." >&2
-  exit 1
-}
-grep -Fq '@avr_pigweed_port//pw_chrono_mcu:pw_chrono_mcu_system_clock_arduino' "${ROOT_DIR}/BUILD.bazel" || {
-  echo "ERROR: Bridge does not consume the port-owned Arduino SystemClock backend." >&2
-  exit 1
-}
+[[ -f "${PORT_ROOT}/pw_chrono_mcu/public_overrides/pw_chrono_backend/system_clock_config.h" ]] || \
+  fail "shared MCU SystemClock configuration is missing from the AVR port."
+forbid_paths "duplicate AVR/Bridge SystemClock configuration remains outside pw_chrono_mcu" \
+  "${PORT_ROOT}/pw_chrono_avr" "${ROOT_DIR}/tools/pw_chrono_arduino"
+require_grep 'Counter32Extender' "${PORT_ROOT}/pw_chrono_mcu/src/system_clock_avr.cpp" \
+  "shared SystemClock backend must reuse pw_chrono_mcu::Counter32Extender."
+forbid_paths "duplicate Arduino SystemClock translation unit remains in the AVR port" \
+  "${PORT_ROOT}/pw_chrono_mcu/src/system_clock_arduino.cpp"
+require_grep '@avr_pigweed_port//pw_chrono_mcu:pw_chrono_mcu_system_clock_arduino' "${ROOT_DIR}/BUILD.bazel" \
+  "Bridge does not consume the port-owned Arduino SystemClock backend."
 if grep -A8 -F 'name = "pw_chrono_cooperative_system_timer"' "${PORT_CHRONO_BUILD}" | grep -Fq ':pw_chrono_avr_system_clock'; then
-  echo "ERROR: cooperative timer is coupled to a concrete AVR clock backend." >&2
-  exit 1
+  fail "cooperative timer is coupled to a concrete AVR clock backend."
 fi
 
-for legacy_script in \
+forbid_paths "duplicate non-Bazel Arduino build script remains" \
   "${ROOT_DIR}/tools/ci/arduino_toolchains.sh" \
   "${ROOT_DIR}/tools/ci/compile_firmware.sh" \
-  "${ROOT_DIR}/tools/ci/ci_arduino.sh"; do
-  [[ ! -e "${legacy_script}" ]] || {
-    echo "ERROR: duplicate non-Bazel Arduino build script remains: ${legacy_script}" >&2
-    exit 1
-  }
-done
-if grep -R -n -F 'pw_peripheral_backends/' "${ROOT_DIR}/mcubridge-library-arduino/src"; then
-  echo "ERROR: legacy pw_peripheral_backends staging include hack remains in Bridge sources." >&2
-  exit 1
-fi
+  "${ROOT_DIR}/tools/ci/ci_arduino.sh"
+forbid_grep "legacy pw_peripheral_backends staging include hack remains in Bridge sources." \
+  -R -n -F 'pw_peripheral_backends/' "${ROOT_DIR}/mcubridge-library-arduino/src"
 for required_target in 'name = "avr_examples"' 'name = "esp32s3_examples"'; do
-  grep -Fq "${required_target}" "${BRIDGE_BUILD}" || {
-    echo "ERROR: Bridge Bazel build does not expose canonical example target (${required_target})." >&2
-    exit 1
-  }
+  require_grep "${required_target}" "${BRIDGE_BUILD}" \
+    "Bridge Bazel build does not expose canonical example target (${required_target})."
 done
+require_grep '@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer' "${BRIDGE_BUILD}" \
+  "Bridge does not consume the port's canonical cooperative timer target."
+require_grep 'build:arduino_host --platforms=//:arduino_host_platform' "${ROOT_DIR}/.bazelrc" \
+  "Arduino host config does not select its canonical Bazel platform."
+forbid_grep "Arduino host backend flags are duplicated outside the platform definition." \
+  -E '^build:arduino_host --@pigweed//pw_(log|chrono):' "${ROOT_DIR}/.bazelrc"
+forbid_grep "obsolete AVR system timer target or header remains in Bridge." \
+  -R -n -E 'pw_chrono_avr_system_timer|pw_chrono_avr/system_timer[.]h' \
+  "${ROOT_DIR}/.bazelrc" "${ROOT_DIR}/BUILD.bazel" "${BRIDGE_BUILD}" "${ROOT_DIR}/mcubridge-library-arduino/src"
 
-grep -Fq '@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer' "${BRIDGE_BUILD}" || {
-  echo "ERROR: Bridge does not consume the port's canonical cooperative timer target." >&2
-  exit 1
-}
-grep -Fq 'build:arduino_host --platforms=//:arduino_host_platform' "${ROOT_DIR}/.bazelrc" || {
-  echo "ERROR: Arduino host config does not select its canonical Bazel platform." >&2
-  exit 1
-}
-if grep -E '^build:arduino_host --@pigweed//pw_(log|chrono):' "${ROOT_DIR}/.bazelrc"; then
-  echo "ERROR: Arduino host backend flags are duplicated outside the platform definition." >&2
-  exit 1
-fi
-if grep -R -n -E 'pw_chrono_avr_system_timer|pw_chrono_avr/system_timer[.]h' \
-  "${ROOT_DIR}/.bazelrc" "${ROOT_DIR}/BUILD.bazel" "${BRIDGE_BUILD}" \
-  "${ROOT_DIR}/mcubridge-library-arduino/src"; then
-  echo "ERROR: obsolete AVR system timer target or header remains in Bridge." >&2
-  exit 1
-fi
+# ESP32-S3 toolchain isolation & bridge_lib hygiene.
+forbid_grep "Xtensa toolchain must not be globally registered for AVR-only consumers." \
+  -Fq 'register_toolchains("//:esp32s3_cc_toolchain_registration")' "${PORT_MODULE}"
+[[ -f "${PORT_ROOT}/tools/bazel/esp32s3_toolchain/BUILD.bazel" ]] || \
+  fail "ESP32-S3 toolchain is not isolated in its own Bazel package."
+require_grep 'build:esp32s3_target --extra_toolchains=//tools/bazel/esp32s3_toolchain:esp32s3_cc_toolchain_registration' \
+  "${PORT_ROOT}/.bazelrc" "ESP32-S3 toolchain is not selected only by its target config."
 
-if grep -Fq 'register_toolchains("//:esp32s3_cc_toolchain_registration")' "${PORT_MODULE}"; then
-  echo "ERROR: Xtensa toolchain must not be globally registered for AVR-only consumers." >&2
-  exit 1
-fi
-[[ -f "${PORT_ROOT}/tools/bazel/esp32s3_toolchain/BUILD.bazel" ]] || {
-  echo "ERROR: ESP32-S3 toolchain is not isolated in its own Bazel package." >&2
-  exit 1
-}
-grep -Fq 'build:esp32s3_target --extra_toolchains=//tools/bazel/esp32s3_toolchain:esp32s3_cc_toolchain_registration' "${PORT_ROOT}/.bazelrc" || {
-  echo "ERROR: ESP32-S3 toolchain is not selected only by its target config." >&2
-  exit 1
-}
-# Keep host-only test headers and their helpers out of the production library.
 BRIDGE_LIB_BLOCK="$(sed -n '/name = "bridge_lib"/,/^)/p' "${BRIDGE_BUILD}")"
 if grep -Fq '"tests/*.h"' <<<"${BRIDGE_LIB_BLOCK}"; then
-  echo "ERROR: production bridge_lib still exports host test headers." >&2
-  exit 1
+  fail "production bridge_lib still exports host test headers."
 fi
-grep -Fq 'name = "bridge_test_support"' "${BRIDGE_BUILD}" || {
-  echo "ERROR: host test headers are not isolated in bridge_test_support." >&2
-  exit 1
-}
+require_grep 'name = "bridge_test_support"' "${BRIDGE_BUILD}" \
+  "host test headers are not isolated in bridge_test_support."
 if grep -E 'pw_(checksum|polyfill|preprocessor|protobuf|varint)|pw_assert:check|pw_sync:' <<<"${BRIDGE_LIB_BLOCK}"; then
-  echo "ERROR: test-only or transitively supplied Pigweed dependencies remain direct bridge_lib deps." >&2
-  exit 1
+  fail "test-only or transitively supplied Pigweed dependencies remain direct bridge_lib deps."
 fi
 
-# ETL is no longer a firmware, example, test, or host-emulation dependency.
-if grep -R -n -E 'etl::|#include[[:space:]]*[<"]etl/|Embedded_Template_Library|ETL_NO_STL|ETL_FORCE_STD_INITIALIZER_LIST' \
-    "${ROOT_DIR}/mcubridge-library-arduino/src" \
-    "${ROOT_DIR}/mcubridge-library-arduino/examples" \
-    "${ROOT_DIR}/mcubridge-library-arduino/tests" \
-    "${ROOT_DIR}/mcubridge-gateway-cpp/src" \
-    "${ROOT_DIR}/mcubridge-gateway-cpp/tests" \
-    "${ROOT_DIR}/tools/arduino_stub"; then
-  echo "ERROR: ETL usage remains after the Pigweed migration." >&2
-  exit 1
-fi
-# The standalone AVR port is also a production dependency. Scan its C/C++
-# sources, Bazel packages, and module metadata so ETL cannot re-enter through
-# a port-owned adapter or target dependency.
-if grep -R -n -E 'etl::|#include[[:space:]]*[<"]etl/|Embedded_Template_Library|ETL_NO_STL|ETL_FORCE_STD_INITIALIZER_LIST' \
-    --exclude-dir=.git \
-    --include='*.h' --include='*.hpp' --include='*.c' --include='*.cc' \
-    --include='*.cpp' --include='*.cxx' --include='BUILD.bazel' \
-    --include='MODULE.bazel' "${PORT_ROOT}"; then
-  echo "ERROR: ETL usage remains in the AVR Pigweed port." >&2
-  exit 1
-fi
-if grep -n -E 'ETL|etl|Embedded_Template_Library|@etl' \
-    "${ROOT_DIR}/MODULE.bazel" \
-    "${ROOT_DIR}/mcubridge-library-arduino/BUILD.bazel" \
-    "${ROOT_DIR}/mcubridge-library-arduino/library.properties" \
-    "${ROOT_DIR}/tools/ci/run_clang_tidy.py" \
-    "${ROOT_DIR}/tools/protocol/templates/rpc_protocol.h.j2" \
-    "${ROOT_DIR}/tools/arduino_stub/BUILD.bazel" \
-    "${ROOT_DIR}/requirements/runtime.toml" \
-    "${ROOT_DIR}/tools/audit/sync_runtime_deps.py" \
-    "${ROOT_DIR}/.github/workflows/ci.yml" \
-    "${ROOT_DIR}/.vscode/c_cpp_properties.json"; then
-  echo "ERROR: ETL remains in production dependency or build metadata." >&2
-  exit 1
-fi
+# ETL must not exist anywhere in production sources, port, or metadata.
+ETL_CODE_RE='etl::|#include[[:space:]]*[<"]etl/|Embedded_Template_Library|ETL_NO_STL|ETL_FORCE_STD_INITIALIZER_LIST'
+forbid_grep "ETL usage remains after the Pigweed migration." -R -n -E "${ETL_CODE_RE}" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src" \
+  "${ROOT_DIR}/mcubridge-library-arduino/examples" \
+  "${ROOT_DIR}/mcubridge-library-arduino/tests" \
+  "${ROOT_DIR}/mcubridge-gateway-cpp/src" \
+  "${ROOT_DIR}/mcubridge-gateway-cpp/tests" \
+  "${ROOT_DIR}/tools/arduino_stub"
+forbid_grep "ETL usage remains in the AVR Pigweed port." -R -n -E "${ETL_CODE_RE}" \
+  --exclude-dir=.git --include='*.h' --include='*.hpp' --include='*.c' --include='*.cc' \
+  --include='*.cpp' --include='*.cxx' --include='BUILD.bazel' --include='MODULE.bazel' \
+  "${PORT_ROOT}"
+forbid_grep "ETL remains in production dependency or build metadata." -n -E 'ETL|etl|Embedded_Template_Library|@etl' \
+  "${ROOT_DIR}/MODULE.bazel" "${BRIDGE_BUILD}" "${ROOT_DIR}/mcubridge-library-arduino/library.properties" \
+  "${ROOT_DIR}/tools/ci/run_clang_tidy.py" "${ROOT_DIR}/tools/protocol/templates/rpc_protocol.h.j2" \
+  "${ROOT_DIR}/tools/arduino_stub/BUILD.bazel" "${ROOT_DIR}/requirements/runtime.toml" \
+  "${ROOT_DIR}/tools/audit/sync_runtime_deps.py" "${ROOT_DIR}/.github/workflows/ci.yml" \
+  "${ROOT_DIR}/.vscode/c_cpp_properties.json"
 
-# Arduino GPIO/ADC/SPI/Stream adapters are owned by the AVR port. Bridge
-# consumes those targets directly; do not keep duplicate local implementations.
-grep -Fq 'avr_port::ArduinoStream _arduino_stream;' "${ROOT_DIR}/mcubridge-library-arduino/src/Bridge.h" || {
-  echo "ERROR: Bridge does not consume the port-owned Arduino Stream adapter." >&2
-  exit 1
-}
+# Port-owned Arduino adapters & HAL consolidation.
 PORT_STREAM_HEADER="${PORT_ROOT}/pw_stream_avr/public/pw_stream_avr/arduino_stream.h"
-grep -Fq 'class ArduinoStream final : public pw::stream::NonSeekableReaderWriter' "${PORT_STREAM_HEADER}" || {
-  echo "ERROR: AVR port Arduino Stream adapter is missing." >&2
-  exit 1
-}
-if grep -E 'ARDUINO_ARCH|ARDUINO_AVR|__AVR__' "${PORT_STREAM_HEADER}"; then
-  echo "ERROR: port-owned Arduino Stream adapter must remain Arduino API based, not MCU-specific." >&2
-  exit 1
-fi
+require_grep 'avr_port::ArduinoStream _arduino_stream;' "${ROOT_DIR}/mcubridge-library-arduino/src/Bridge.h" \
+  "Bridge does not consume the port-owned Arduino Stream adapter."
+require_grep 'class ArduinoStream final : public pw::stream::NonSeekableReaderWriter' "${PORT_STREAM_HEADER}" \
+  "AVR port Arduino Stream adapter is missing."
+forbid_grep "port-owned Arduino Stream adapter must remain Arduino API based, not MCU-specific." \
+  -E 'ARDUINO_ARCH|ARDUINO_AVR|__AVR__' "${PORT_STREAM_HEADER}"
 for port_target in \
   '"@avr_pigweed_port//pw_digital_io_avr:pw_digital_io_avr"' \
   '"@avr_pigweed_port//pw_analog_avr:pw_analog_avr"' \
   '"@avr_pigweed_port//pw_spi_avr:pw_spi_avr"' \
-  '"@avr_pigweed_port//pw_stream_avr:pw_stream_avr"'; do
-  grep -Fq "${port_target}" "${BRIDGE_BUILD}" || {
-    echo "ERROR: Bridge does not consume AVR port Arduino API target ${port_target}." >&2
-    exit 1
-  }
+  '"@avr_pigweed_port//pw_stream_avr:pw_stream_avr"' \
+  '"@avr_pigweed_port//pw_transfer_avr"'; do
+  require_grep "${port_target}" "${BRIDGE_BUILD}" \
+    "Bridge does not consume AVR port Arduino API target ${port_target}."
 done
-for duplicate in \
+forbid_paths "duplicate Bridge-local Arduino Pigweed adapter remains" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/hal/arduino_stream.h" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/hal/pigweed_arduino_io.h" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/hal/pigweed_arduino_io.cpp" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/hal/pigweed_arduino_spi.h" \
-  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/pigweed_arduino_spi.cpp"; do
-  [[ ! -e "${duplicate}" ]] || {
-    echo "ERROR: duplicate Bridge-local Arduino Pigweed adapter remains: ${duplicate}" >&2
-    exit 1
-  }
-done
-grep -Fq '"@avr_pigweed_port//pw_transfer_avr"' "${BRIDGE_BUILD}" || {
-  echo "ERROR: Bridge does not consume canonical port-wrapped pw_transfer target." >&2
-  exit 1
-}
-if grep -R -n -E 'BRIDGE_ATOMIC_BLOCK|memory_fence' "${ROOT_DIR}/mcubridge-library-arduino/src"; then
-  echo "ERROR: unused Bridge-local atomic or memory-fence wrapper remains." >&2
-  exit 1
-fi
-if grep -Eq 'pigweed_extension\.bzl|use_extension\([^)]*pigweed|pigweed_patches|tools/bazel/pigweed_patches' "${MODULE}" "${PORT_MODULE}"; then
-  echo "ERROR: obsolete generated Pigweed repository or Bridge patch mirror remains." >&2
-  exit 1
-fi
-if [[ -d "${ROOT_DIR}/tools/bazel/pigweed_patches" ]]; then
-  echo "ERROR: redundant Bridge Pigweed patch directory remains." >&2
-  exit 1
-fi
-if grep -R -n -E '@avr_pigweed_port_transfer|pw_transfer\.bzl|prepare_bridge_pigweed|third_party/pigweed' "${MODULE}" "${BRIDGE_BUILD}" "${ROOT_DIR}/.github/workflows/ci.yml"; then
-  echo "ERROR: legacy Pigweed checkout or generated transfer repository remains." >&2
-  exit 1
-fi
-# Bridge-facing APIs and services are architecture-neutral. Platform selection
-# belongs to Bazel; MCU-specific implementations live in backend source files.
-for shared_file in \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/pigweed_arduino_spi.cpp"
+forbid_grep "unused Bridge-local atomic or memory-fence wrapper remains." \
+  -R -n -E 'BRIDGE_ATOMIC_BLOCK|memory_fence' "${ROOT_DIR}/mcubridge-library-arduino/src"
+forbid_grep "obsolete generated Pigweed repository or Bridge patch mirror remains." \
+  -Eq 'pigweed_extension\.bzl|use_extension\([^)]*pigweed|pigweed_patches|tools/bazel/pigweed_patches' \
+  "${MODULE}" "${PORT_MODULE}"
+forbid_paths "redundant Bridge Pigweed patch directory remains" "${ROOT_DIR}/tools/bazel/pigweed_patches"
+forbid_grep "legacy Pigweed checkout or generated transfer repository remains." \
+  -R -n -E '@avr_pigweed_port_transfer|pw_transfer\.bzl|prepare_bridge_pigweed|third_party/pigweed' \
+  "${MODULE}" "${BRIDGE_BUILD}" "${ROOT_DIR}/.github/workflows/ci.yml"
+forbid_grep "architecture-specific implementation leaked into shared Bridge code." \
+  -E 'ARDUINO_ARCH|ARDUINO_AVR|__AVR__|PigweedAVR' \
   "${ROOT_DIR}/mcubridge-library-arduino/src/Bridge.h" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/Bridge.cpp" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/hal/hal.h" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/hal/hal.cpp" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/services/SPIService.h" \
-  "${ROOT_DIR}/mcubridge-library-arduino/src/services/SPIService.cpp"; do
-  if grep -E 'ARDUINO_ARCH|ARDUINO_AVR|__AVR__|PigweedAVR' "${shared_file}"; then
-    echo "ERROR: architecture-specific implementation leaked into shared Bridge code: ${shared_file}" >&2
-    exit 1
-  fi
-done
-# One platform translation unit contains the architecture-owned HAL
-# services. Bazel selects its implementation with exactly one platform define.
-[[ ! -e "${ROOT_DIR}/mcubridge-library-arduino/src/hal/ArchTraits.h" ]] || {
-  echo "ERROR: macro-driven ArchTraits header remains in the common HAL." >&2
-  exit 1
-}
-grep -Fq '"src/hal/platform.cpp"' "${BRIDGE_BUILD}" || {
-  echo "ERROR: Bazel does not compile the consolidated HAL platform source." >&2
-  exit 1
-}
-for platform_define in \
-  'BRIDGE_PLATFORM_HOST=1' \
-  'BRIDGE_PLATFORM_AVR=1' \
-  'BRIDGE_PLATFORM_ESP32=1'; do
-  grep -Fq "${platform_define}" "${BRIDGE_BUILD}" || {
-    echo "ERROR: Bazel does not select HAL platform define ${platform_define}." >&2
-    exit 1
-  }
-done
-for obsolete_source in \
-  "src/hal/backends/platform_host.cpp" \
-  "src/hal/backends/platform_avr.cpp" \
-  "src/hal/backends/platform_esp32.cpp"; do
-  [[ ! -e "${ROOT_DIR}/mcubridge-library-arduino/${obsolete_source}" ]] || {
-    echo "ERROR: duplicate HAL platform translation unit remains: ${obsolete_source}." >&2
-    exit 1
-  }
-done
-# SAMD21 uses its independent Cortex-M0+ toolchain and official Arduino
-# core. A compile-only HAL provider is allowed; the full Bridge firmware target
-# remains incompatible until all peripheral services and hardware tests pass.
-grep -Fq '":samd21_target": ["@platforms//:incompatible"]' "${BRIDGE_BUILD}" || {
-  echo "ERROR: SAMD21 production firmware must remain disabled pending full validation." >&2
-  exit 1
-}
-grep -Fq 'name = "samd21_hal_backend_compile"' "${BRIDGE_BUILD}" || {
-  echo "ERROR: consolidated SAMD21 HAL compile probe is missing." >&2
-  exit 1
-}
-grep -Fq '"src/hal/platform.cpp"' "${BRIDGE_BUILD}" || {
-  echo "ERROR: SAMD21 must use the consolidated HAL platform source." >&2
-  exit 1
-}
-grep -Fq '"@pigweed//pw_toolchain/arm_clang:arm_clang_cc_toolchain_cortex-m0plus"' "${MODULE}" || {
-  echo "ERROR: upstream Cortex-M0+ toolchain is not registered." >&2
-  exit 1
-}
-grep -Fq 'name = "samd21_pigweed_portable_probe"' "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {
-  echo "ERROR: SAMD21 portable Pigweed API probe is missing." >&2
-  exit 1
-}
-grep -Fq 'name = "samd21_boot_probe"' "${ROOT_DIR}/tools/bazel/BUILD.bazel" || {
-  echo "ERROR: SAMD21 official startup/linker probe is missing." >&2
-  exit 1
-}
-grep -Fq 'bazel build --config=samd21' "${ROOT_DIR}/.github/workflows/ci.yml" || {
-  echo "ERROR: CI does not build the SAMD21 validation targets." >&2
-  exit 1
-}
-if grep -Fq '"ARDUINO_ARCH_SAMD=1"' "${ROOT_DIR}/tools/arduino_stub/BUILD.bazel"; then
-  echo "ERROR: host emulation must not impersonate the SAMD architecture." >&2
-  exit 1
-fi
-if grep -n -E '@arduino:samd([/:]|$)|samd_toolchain_props|build_pigweed_archive_samd|PW_SAMD' \
-  "${ROOT_DIR}/.github/workflows/ci.yml" "${ROOT_DIR}/mcubridge-library-arduino/firmware.bzl" "${BRIDGE_BUILD}"; then
-  echo "ERROR: legacy SAMD firmware/toolchain path remains enabled." >&2
-  exit 1
-fi
+  "${ROOT_DIR}/mcubridge-library-arduino/src/services/SPIService.cpp"
 
-# Inspect complete multiline Bazel commands. The SAMD21 probes are expected;
-# only production Bridge firmware/library targets are forbidden until the
-# CMSIS peripheral implementation and hardware validation are complete.
+forbid_paths "macro-driven ArchTraits header remains in the common HAL" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/ArchTraits.h"
+require_grep '"src/hal/platform.cpp"' "${BRIDGE_BUILD}" \
+  "Bazel does not compile the consolidated HAL platform source."
+for platform_define in 'BRIDGE_PLATFORM_HOST=1' 'BRIDGE_PLATFORM_AVR=1' 'BRIDGE_PLATFORM_ESP32=1'; do
+  require_grep "${platform_define}" "${BRIDGE_BUILD}" \
+    "Bazel does not select HAL platform define ${platform_define}."
+done
+forbid_paths "duplicate HAL platform translation unit remains" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/backends/platform_host.cpp" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/backends/platform_avr.cpp" \
+  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/backends/platform_esp32.cpp"
+
+# SAMD21 compile-only HAL provider & probe invariants.
+require_grep '":samd21_target": ["@platforms//:incompatible"]' "${BRIDGE_BUILD}" \
+  "SAMD21 production firmware must remain disabled pending full validation."
+require_grep 'name = "samd21_hal_backend_compile"' "${BRIDGE_BUILD}" \
+  "consolidated SAMD21 HAL compile probe is missing."
+require_grep '"@pigweed//pw_toolchain/arm_clang:arm_clang_cc_toolchain_cortex-m0plus"' "${MODULE}" \
+  "upstream Cortex-M0+ toolchain is not registered."
+require_grep 'name = "samd21_pigweed_portable_probe"' "${ROOT_DIR}/tools/bazel/BUILD.bazel" \
+  "SAMD21 portable Pigweed API probe is missing."
+require_grep 'name = "samd21_boot_probe"' "${ROOT_DIR}/tools/bazel/BUILD.bazel" \
+  "SAMD21 official startup/linker probe is missing."
+require_grep 'bazel build --config=samd21' "${ROOT_DIR}/.github/workflows/ci.yml" \
+  "CI does not build the SAMD21 validation targets."
+forbid_grep "host emulation must not impersonate the SAMD architecture." \
+  -Fq '"ARDUINO_ARCH_SAMD=1"' "${ROOT_DIR}/tools/arduino_stub/BUILD.bazel"
+forbid_grep "legacy SAMD firmware/toolchain path remains enabled." \
+  -n -E '@arduino:samd([/:]|$)|samd_toolchain_props|build_pigweed_archive_samd|PW_SAMD' \
+  "${ROOT_DIR}/.github/workflows/ci.yml" "${ROOT_DIR}/mcubridge-library-arduino/firmware.bzl" "${BRIDGE_BUILD}"
+
 awk '
-  /bazel (build|cquery).*--config=samd21/ {
-    in_samd_command = 1
-    command = ""
-  }
-  in_samd_command {
-    command = command " " $0
-    if (command ~ /(^|[[:space:]])\/\/mcubridge-library-arduino:bridge_lib([[:space:]]|$)/ ||
-        command ~ /(^|[[:space:]])\/\/mcubridge-library-arduino:bridge_firmware[^[:space:]]*/) {
-      print "ERROR: SAMD21 production Bridge target is enabled: " command > "/dev/stderr"
+  /bazel (build|cquery).*--config=samd21/ { in_samd = 1; cmd = "" }
+  in_samd {
+    cmd = cmd " " $0
+    if (cmd ~ /(^|[[:space:]])\/\/mcubridge-library-arduino:bridge_lib([[:space:]]|$)/ ||
+        cmd ~ /(^|[[:space:]])\/\/mcubridge-library-arduino:bridge_firmware[^[:space:]]*/) {
+      print "ERROR: SAMD21 production Bridge target is enabled: " cmd > "/dev/stderr"
       exit 1
     }
-    if ($0 !~ /\\[[:space:]]*$/) {
-      in_samd_command = 0
-      command = ""
-    }
+    if ($0 !~ /\\[[:space:]]*$/) { in_samd = 0; cmd = "" }
   }
 ' "${ROOT_DIR}/.github/workflows/ci.yml" || exit 1
 echo "PASS: Bridge resolves one pinned Pigweed source; SAMD21 uses the consolidated compile-only HAL provider."

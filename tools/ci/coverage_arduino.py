@@ -131,6 +131,8 @@ def main(argv: list[str] | None = None) -> int:
         default=float(os.environ.get("ARDUINO_COVERAGE_MIN_FUNCTION", "95")),
     )
     args = parser.parse_args(argv)
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
+        os.chdir(ROOT_DIR)
 
     if shutil.which("bazel") is None:
         print("[host-cpp] ERROR: Bazel/Bazelisk is required for Pigweed pw_unit_test.", file=sys.stderr)

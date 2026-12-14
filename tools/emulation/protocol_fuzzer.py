@@ -222,6 +222,8 @@ def main(
     ] = False,
 ) -> None:
     """Run Hypothesis-driven stateful protocol fuzzing against a target serial endpoint."""
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
+        os.chdir(REPO_ROOT)
     if count <= 0:
         raise ValueError("count must be greater than 0")
 

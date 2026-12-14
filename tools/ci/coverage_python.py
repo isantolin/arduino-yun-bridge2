@@ -56,6 +56,7 @@ def main(
     ]
     cur_pythonpath = os.environ.get("PYTHONPATH", "")
     os.environ["PYTHONPATH"] = ":".join(pythonpath_dirs + ([cur_pythonpath] if cur_pythonpath else []))
+    sys.path[:] = pythonpath_dirs + [p for p in sys.path if p not in pythonpath_dirs and ".runfiles/_main" not in p]
 
     targets = list(pytest_args) if pytest_args else list(DEFAULT_TARGETS)
 

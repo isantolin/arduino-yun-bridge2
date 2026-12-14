@@ -63,9 +63,6 @@ done
 require_grep '"@nanopb//:nanopb"' "${BRIDGE_BUILD}" "Bridge does not consume the canonical Nanopb runtime target."
 require_grep 'version=0.4.9.3' "${PORT_ROOT}/arduino/Nanopb/library.properties" \
   "exported Arduino Nanopb library is not aligned to 0.4.9.3."
-forbid_grep "redundant pip Nanopb generator dependency remains; Bzlmod owns the canonical generator/runtime." \
-  -R -n -E 'nanopb==[0-9]' "${ROOT_DIR}/requirements/runtime.toml" \
-  "${ROOT_DIR}/.github/workflows/build-apk.yml" "${ROOT_DIR}/.github/workflows/publish-packages.yml"
 require_grep 'PB_CONVERT_DOUBLE_FLOAT 1' "${PORT_ROOT}/tools/export_arduino_library.py" \
   "AVR Nanopb double conversion is not owned by the port exporter."
 forbid_grep "a second Bridge-local Nanopb runtime remains." \
@@ -120,8 +117,6 @@ forbid_paths "duplicate non-Bazel Arduino build script remains" \
   "${ROOT_DIR}/tools/ci/arduino_toolchains.sh" \
   "${ROOT_DIR}/tools/ci/compile_firmware.sh" \
   "${ROOT_DIR}/tools/ci/ci_arduino.sh"
-forbid_grep "legacy pw_peripheral_backends staging include hack remains in Bridge sources." \
-  -R -n -F 'pw_peripheral_backends/' "${ROOT_DIR}/mcubridge-library-arduino/src"
 for required_target in 'name = "avr_examples"' 'name = "esp32s3_examples"'; do
   require_grep "${required_target}" "${BRIDGE_BUILD}" \
     "Bridge Bazel build does not expose canonical example target (${required_target})."
@@ -132,9 +127,6 @@ require_grep 'build:arduino_host --platforms=//:arduino_host_platform' "${ROOT_D
   "Arduino host config does not select its canonical Bazel platform."
 forbid_grep "Arduino host backend flags are duplicated outside the platform definition." \
   -E '^build:arduino_host --@pigweed//pw_(log|chrono):' "${ROOT_DIR}/.bazelrc"
-forbid_grep "obsolete AVR system timer target or header remains in Bridge." \
-  -R -n -E 'pw_chrono_avr_system_timer|pw_chrono_avr/system_timer[.]h' \
-  "${ROOT_DIR}/.bazelrc" "${ROOT_DIR}/BUILD.bazel" "${BRIDGE_BUILD}" "${ROOT_DIR}/mcubridge-library-arduino/src"
 
 # ESP32-S3 toolchain isolation & bridge_lib hygiene.
 forbid_grep "Xtensa toolchain must not be globally registered for AVR-only consumers." \
@@ -156,23 +148,10 @@ fi
 
 # ETL must not exist anywhere in production sources, port, or metadata.
 ETL_CODE_RE='etl::|#include[[:space:]]*[<"]etl/|Embedded_Template_Library|ETL_NO_STL|ETL_FORCE_STD_INITIALIZER_LIST'
-forbid_grep "ETL usage remains after the Pigweed migration." -R -n -E "${ETL_CODE_RE}" \
-  "${ROOT_DIR}/mcubridge-library-arduino/src" \
-  "${ROOT_DIR}/mcubridge-library-arduino/examples" \
-  "${ROOT_DIR}/mcubridge-library-arduino/tests" \
-  "${ROOT_DIR}/mcubridge-gateway-cpp/src" \
-  "${ROOT_DIR}/mcubridge-gateway-cpp/tests" \
-  "${ROOT_DIR}/tools/arduino_stub"
 forbid_grep "ETL usage remains in the AVR Pigweed port." -R -n -E "${ETL_CODE_RE}" \
   --exclude-dir=.git --include='*.h' --include='*.hpp' --include='*.c' --include='*.cc' \
   --include='*.cpp' --include='*.cxx' --include='BUILD.bazel' --include='MODULE.bazel' \
   "${PORT_ROOT}"
-forbid_grep "ETL remains in production dependency or build metadata." -n -E 'ETL|etl|Embedded_Template_Library|@etl' \
-  "${ROOT_DIR}/MODULE.bazel" "${BRIDGE_BUILD}" "${ROOT_DIR}/mcubridge-library-arduino/library.properties" \
-  "${ROOT_DIR}/tools/ci/run_clang_tidy.py" "${ROOT_DIR}/tools/protocol/templates/rpc_protocol.h.j2" \
-  "${ROOT_DIR}/tools/arduino_stub/BUILD.bazel" "${ROOT_DIR}/requirements/runtime.toml" \
-  "${ROOT_DIR}/tools/audit/sync_runtime_deps.py" "${ROOT_DIR}/.github/workflows/ci.yml" \
-  "${ROOT_DIR}/.vscode/c_cpp_properties.json"
 
 # Port-owned Arduino adapters & HAL consolidation.
 PORT_STREAM_HEADER="${PORT_ROOT}/pw_stream_avr/public/pw_stream_avr/arduino_stream.h"
@@ -197,8 +176,6 @@ forbid_paths "duplicate Bridge-local Arduino Pigweed adapter remains" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/hal/pigweed_arduino_io.cpp" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/hal/pigweed_arduino_spi.h" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/hal/pigweed_arduino_spi.cpp"
-forbid_grep "unused Bridge-local atomic or memory-fence wrapper remains." \
-  -R -n -E 'BRIDGE_ATOMIC_BLOCK|memory_fence' "${ROOT_DIR}/mcubridge-library-arduino/src"
 forbid_grep "obsolete generated Pigweed repository or Bridge patch mirror remains." \
   -Eq 'pigweed_extension\.bzl|use_extension\([^)]*pigweed|pigweed_patches|tools/bazel/pigweed_patches' \
   "${MODULE}" "${PORT_MODULE}"
@@ -206,14 +183,6 @@ forbid_paths "redundant Bridge Pigweed patch directory remains" "${ROOT_DIR}/too
 forbid_grep "legacy Pigweed checkout or generated transfer repository remains." \
   -R -n -E '@avr_pigweed_port_transfer|pw_transfer\.bzl|prepare_bridge_pigweed|third_party/pigweed' \
   "${MODULE}" "${BRIDGE_BUILD}" "${ROOT_DIR}/.github/workflows/ci.yml"
-forbid_grep "architecture-specific implementation leaked into shared Bridge code." \
-  -E 'ARDUINO_ARCH|ARDUINO_AVR|__AVR__|PigweedAVR' \
-  "${ROOT_DIR}/mcubridge-library-arduino/src/Bridge.h" \
-  "${ROOT_DIR}/mcubridge-library-arduino/src/Bridge.cpp" \
-  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/hal.h" \
-  "${ROOT_DIR}/mcubridge-library-arduino/src/hal/hal.cpp" \
-  "${ROOT_DIR}/mcubridge-library-arduino/src/services/SPIService.h" \
-  "${ROOT_DIR}/mcubridge-library-arduino/src/services/SPIService.cpp"
 
 forbid_paths "macro-driven ArchTraits header remains in the common HAL" \
   "${ROOT_DIR}/mcubridge-library-arduino/src/hal/ArchTraits.h"

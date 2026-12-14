@@ -32,15 +32,12 @@ rules:
   - id: sil2-ban-encoding-suppressions
     languages: [python]
     severity: ERROR
-    message: "SIL-2 Rule 4 Violation: String encoding suppressions (errors='ignore'/'replace') are strictly prohibited. Strict UTF-8 is mandatory."
+    message: "SIL-2 Rule 4 Violation: Silent error masking (errors='ignore'/'replace'/'backslashreplace') is strictly prohibited. Strict UTF-8 is mandatory."
     patterns:
       - pattern-either:
-          - pattern: $X.decode(..., errors="ignore", ...)
-          - pattern: $X.decode(..., errors="replace", ...)
-          - pattern: $X.decode(..., errors="backslashreplace", ...)
-          - pattern: $X.encode(..., errors="ignore", ...)
-          - pattern: $X.encode(..., errors="replace", ...)
-          - pattern: $X.encode(..., errors="backslashreplace", ...)
+          - pattern: $FUNC(..., errors="ignore", ...)
+          - pattern: $FUNC(..., errors="replace", ...)
+          - pattern: $FUNC(..., errors="backslashreplace", ...)
 
   - id: sil2-ban-except-pass
     languages: [python]
@@ -51,6 +48,15 @@ rules:
         ...
       except ...:
         pass
+
+  - id: sil2-ban-match-case-pass
+    languages: [python]
+    severity: ERROR
+    message: "SIL-2 Rule 4 Violation: Match case with 'pass' is strictly prohibited."
+    pattern: |
+      match $SUBJECT:
+        case $PATTERN:
+          pass
 
   - id: sil2-ban-broad-except-control-flow
     languages: [python]
@@ -96,6 +102,34 @@ rules:
       - pattern-either:
           - pattern: TYPE_CHECKING
           - pattern: typing.TYPE_CHECKING
+          - pattern: from typing import TYPE_CHECKING
+
+  - id: sil2-ban-config-suppressions
+    languages: [generic]
+    severity: ERROR
+    message: "SIL-2 Rule 4 Violation: Suppression directive enabled in configuration file."
+    pattern-regex: '(?im)^[ \t{}\[,]*"?(ignore_errors|suppress|disable_warnings|continue_on_error|skip_validation)"?\s*[:=]\s*"?(true|1|yes)"?(?:[ \t]*[,}\]]?[ \t]*(?:#.*)?)$'
+    paths:
+      include:
+        - "**/*.yml"
+        - "**/*.yaml"
+        - "**/*.toml"
+        - "**/*.json"
+      exclude:
+        - "/.semgrep.yml"
+        - "/.semgrepignore"
+        - ".toolchains/**"
+        - ".tox/**"
+        - "third_party/**"
+
+  - id: sil2-ban-pyproject-per-file-ignores
+    languages: [generic]
+    severity: ERROR
+    message: "SIL-2 Rule 4 Violation: 'per-file-ignores' is strictly prohibited in pyproject.toml."
+    pattern-regex: '\bper-file-ignores\b'
+    paths:
+      include:
+        - "/pyproject.toml"
 
   # ==============================================================================
   # RULE 11 & 17: TEST INTEGRITY & ANTI-TAUTOLOGY GATES (PYTHON)
@@ -113,6 +147,93 @@ rules:
     paths:
       include:
         - "**/tests/**"
+
+  - id: sil2-ban-python-test-without-assert
+    languages: [python]
+    severity: ERROR
+    message: "SIL-2 Rule 17/18 Violation: Python test function has ZERO assertions."
+    patterns:
+      - pattern-either:
+          - pattern: |
+              def $FUNC(...):
+                ...
+          - pattern: |
+              async def $FUNC(...):
+                ...
+      - metavariable-regex:
+          metavariable: $FUNC
+          regex: '^test_'
+      - pattern-not: |
+          @pytest.fixture
+          def $FUNC(...):
+            ...
+      - pattern-not: |
+          @pytest.fixture(...)
+          def $FUNC(...):
+            ...
+      - pattern-not: |
+          @fixture
+          def $FUNC(...):
+            ...
+      - pattern-not: |
+          @fixture(...)
+          def $FUNC(...):
+            ...
+      - pattern-not-regex: '\b(assert\b|raises\s*\(|assert_(?:called|called_once|called_with|called_once_with|any_call|has_calls|not_called|awaited|awaited_once|awaited_with|awaited_once_with|not_awaited)\s*\(|run_state_machine_as_test|default_runner|_RUN_STATE_MACHINE)'
+    paths:
+      include:
+        - "/mcubridge/tests/test_*.py"
+        - "/mcubridge/tests/**/test_*.py"
+        - "/mcubridge-client-examples/tests/test_*.py"
+        - "/mcubridge-client-examples/tests/**/test_*.py"
+
+  - id: sil2-ban-repeated-boolean-identity-assert
+    languages: [python]
+    severity: ERROR
+    message: "Unnecessary Comparison Invariant: Repeated boolean identity assertion ('is True'/'is False') on the same expression. Use 'assert <expr>' / 'assert not <expr>' to avoid Pyrefly narrowing errors."
+    patterns:
+      - pattern-either:
+          - pattern: |
+              assert $X is True
+              ...
+              assert $X is True
+          - pattern: |
+              assert $X is True
+              ...
+              assert $X is False
+          - pattern: |
+              assert $X is False
+              ...
+              assert $X is True
+          - pattern: |
+              assert $X is False
+              ...
+              assert $X is False
+          - pattern: |
+              assert $X is not True
+              ...
+              assert $X is not True
+          - pattern: |
+              assert $X is not False
+              ...
+              assert $X is not False
+          - pattern: |
+              assert $X is True
+              ...
+              assert $X is not True
+          - pattern: |
+              assert $X is False
+              ...
+              assert $X is not False
+      - metavariable-regex:
+          metavariable: $X
+          regex: '^[A-Za-z_][A-Za-z0-9_.]*$'
+    paths:
+      include:
+        - "/mcubridge/tests/test_*.py"
+        - "/mcubridge/tests/**/test_*.py"
+        - "/mcubridge-client-examples/tests/test_*.py"
+        - "/mcubridge-client-examples/tests/**/test_*.py"
 
   # ==============================================================================
   # RULE 11 & DIRECTIVA DE TESTING: PROHIBICIÓN DE MONKEYPATCHING INTERNO (PYTHON)
@@ -159,6 +280,105 @@ rules:
     paths:
       include:
         - "**/tests/**"
+
+  # ==============================================================================
+  # PROTOCOL, FIRMWARE & DEPENDENCY HYGIENE (SSOT / PIGWEED MIGRATION)
+  # ==============================================================================
+  - id: sil2-ban-orphaned-data-formats-options
+    languages: [generic]
+    severity: ERROR
+    message: "SIL-2 Violation: Orphaned DataFormats/data_formats definition in protocol .options file."
+    pattern-regex: '\b(DataFormats|data_formats)\b'
+    paths:
+      include:
+        - "/tools/protocol/*.options"
+
+  - id: sil2-ban-zero-hw-config-constants
+    languages: [generic]
+    severity: ERROR
+    message: "SIL-2 Violation: Zero-valued hardware constant in rpc_hw_config.h."
+    pattern-regex: '=\s*0U?L?;'
+    paths:
+      include:
+        - "/mcubridge-library-arduino/src/protocol/rpc_hw_config.h"
+
+  - id: sil2-ban-legacy-install-defaults
+    languages: [generic]
+    severity: ERROR
+    message: "SIL-2 Violation: Hardcoded legacy timeout default in 3_install.sh; consume MCUBRIDGE_DEFAULT_* from defaults.sh."
+    pattern-regex: '(^DEFAULT_SERIAL_RESPONSE_TIMEOUT=|\b0\.75\b)'
+    paths:
+      include:
+        - "/3_install.sh"
+
+  - id: sil2-ban-legacy-gateway-port
+    languages: [generic]
+    severity: ERROR
+    message: "SIL-2 Violation: Legacy gateway port 8843 referenced in gateway_main.cc; use canonical port 8443."
+    pattern-regex: '\b8843\b'
+    paths:
+      include:
+        - "/mcubridge-gateway-cpp/src/gateway_main.cc"
+
+  - id: sil2-ban-etl-usage
+    languages: [generic]
+    severity: ERROR
+    message: "SIL-2 Violation: Embedded Template Library (ETL) usage or metadata remains after the Pigweed migration."
+    pattern-regex: '(etl::|#include\s*[<"]etl/|Embedded_Template_Library|ETL_NO_STL|ETL_FORCE_STD_INITIALIZER_LIST|\bETL_VERSION\b|@etl\b)'
+    paths:
+      include:
+        - "/mcubridge-library-arduino/src/**"
+        - "/mcubridge-library-arduino/examples/**"
+        - "/mcubridge-library-arduino/tests/**"
+        - "/mcubridge-library-arduino/BUILD.bazel"
+        - "/mcubridge-library-arduino/library.properties"
+        - "/mcubridge-gateway-cpp/src/**"
+        - "/mcubridge-gateway-cpp/tests/**"
+        - "/tools/arduino_stub/**"
+        - "/MODULE.bazel"
+        - "/tools/ci/run_clang_tidy.py"
+        - "/tools/protocol/templates/rpc_protocol.h.j2"
+        - "/requirements/runtime.toml"
+        - "/tools/audit/sync_runtime_deps.py"
+        - "/.github/workflows/ci.yml"
+        - "/.vscode/c_cpp_properties.json"
+
+  - id: sil2-ban-arch-leak-in-shared-bridge
+    languages: [generic]
+    severity: ERROR
+    message: "SIL-2 Violation: Architecture-specific macro or identifier leaked into shared Bridge code."
+    pattern-regex: '\b(ARDUINO_ARCH\w*|ARDUINO_AVR\w*|__AVR__|PigweedAVR)\b'
+    paths:
+      include:
+        - "/mcubridge-library-arduino/src/Bridge.h"
+        - "/mcubridge-library-arduino/src/Bridge.cpp"
+        - "/mcubridge-library-arduino/src/hal/hal.h"
+        - "/mcubridge-library-arduino/src/hal/hal.cpp"
+        - "/mcubridge-library-arduino/src/services/SPIService.h"
+        - "/mcubridge-library-arduino/src/services/SPIService.cpp"
+
+  - id: sil2-ban-legacy-bridge-macros-and-includes
+    languages: [generic]
+    severity: ERROR
+    message: "SIL-2 Violation: Obsolete Bridge-local wrapper, staging include, or retired AVR system timer remains."
+    pattern-regex: '(pw_peripheral_backends/|\bBRIDGE_ATOMIC_BLOCK\b|\bmemory_fence\b|\bpw_chrono_avr_system_timer\b|pw_chrono_avr/system_timer\.h)'
+    paths:
+      include:
+        - "/.bazelrc"
+        - "/BUILD.bazel"
+        - "/mcubridge-library-arduino/BUILD.bazel"
+        - "/mcubridge-library-arduino/src/**"
+
+  - id: sil2-ban-duplicate-pip-nanopb
+    languages: [generic]
+    severity: ERROR
+    message: "SIL-2 Violation: Redundant pip Nanopb generator dependency remains; Bzlmod owns the canonical generator/runtime."
+    pattern-regex: 'nanopb==[0-9]'
+    paths:
+      include:
+        - "/requirements/runtime.toml"
+        - "/.github/workflows/build-apk.yml"
+        - "/.github/workflows/publish-packages.yml"
 
   # ==============================================================================
   # RULE 3 & 27: ZERO-HEAP ARDUINO FIRMWARE (C++)

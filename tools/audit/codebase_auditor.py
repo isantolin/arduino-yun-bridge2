@@ -1,12 +1,11 @@
 """Codebase Auditor for SIL-2 / MIL-SPEC Integrity.
 
 Enforces Rule 3, Rule 4, Rule 8, and Rule 27 compliance across the codebase
-using Semgrep declarative analysis, strict config suppression audits, and Protobuf schema integrity.
+using Semgrep declarative analysis and Protobuf schema integrity.
 """
 
 from __future__ import annotations
 
-import ast
 import io
 import json
 import os
@@ -15,14 +14,12 @@ import shutil
 import subprocess
 import sys
 import tokenize
-import tomllib
 from collections import deque
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import cast
 
 import typer
-import yaml
 from google.protobuf.descriptor import Descriptor, EnumDescriptor, FieldDescriptor, FileDescriptor
 
 ROOT = (
@@ -32,10 +29,6 @@ ROOT = (
 )
 if str(ROOT / "mcubridge") not in sys.path:
     sys.path.insert(0, str(ROOT / "mcubridge"))
-IGNORED_CONFIG_DIRS = {".tox", ".git", "openwrt-sdk", "typings", ".tmp_tests", ".toolchains"}
-FORBIDDEN_SUPPRESSIONS = frozenset(
-    {"ignore_errors", "suppress", "disable_warnings", "continue_on_error", "skip_validation"}
-)
 SEMGREP_MAX_SKIPPED_LINES = 3
 
 _IGNORED_SOURCE_DIRS = {
@@ -93,22 +86,6 @@ _ALL_PROTO_REL_ROOTS: tuple[tuple[str, ...], ...] = (
 )
 
 
-def _find_dict_suppressions(data: object, prefix: str = "") -> list[str]:
-    violations: list[str] = []
-    if isinstance(data, dict):
-        for k, v in cast(dict[object, object], data).items():
-            current = f"{prefix}.{k}" if prefix else str(k)
-            if str(k).lower() in FORBIDDEN_SUPPRESSIONS and (
-                v is True or (isinstance(v, (str, int)) and str(v).lower() in ("true", "1", "yes"))
-            ):
-                violations.append(f"{current} = {v!r}")
-            violations.extend(_find_dict_suppressions(v, current))
-    elif isinstance(data, list):
-        for idx, item in enumerate(cast(list[object], data)):
-            violations.extend(_find_dict_suppressions(item, f"{prefix}[{idx}]"))
-    return violations
-
-
 def run_command(
     command: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str] | OSError:
@@ -125,85 +102,6 @@ def _buf_check(buf_bin: str, label: str, cwd: Path, *arguments: str) -> str | No
     if result.returncode == 0:
         return None
     return f"{label}:\n{result.stdout.strip() or result.stderr.strip() or 'command failed without output'}"
-
-
-def _inspect_ast_node(node: ast.AST, rel_path: Path) -> list[str]:
-    if isinstance(node, (ast.Try, ast.TryStar)):
-        violations = [
-            f"Rule 4 AST Violation: {rel_path}:{stmt.lineno} - Catching exceptions with 'pass' is strictly prohibited."
-            for handler in node.handlers
-            for stmt in handler.body
-            if isinstance(stmt, ast.Pass)
-        ]
-        for handler in node.handlers:
-            is_broad = handler.type is None or (
-                isinstance(handler.type, ast.Name) and handler.type.id in ("Exception", "BaseException")
-            )
-            if not is_broad:
-                continue
-            name = handler.type.id if isinstance(handler.type, ast.Name) else "bare except"
-            violations.extend(
-                f"Rule 4 AST Violation: {rel_path}:{stmt.lineno} - "
-                f"Catching broad '{name}' with '{stmt.__class__.__name__.lower()}' is strictly prohibited. "
-                "Catch specific exceptions or log explicitly."
-                for stmt in handler.body
-                if isinstance(stmt, (ast.Break, ast.Continue))
-            )
-        return violations
-    if isinstance(node, ast.match_case):
-        return [
-            f"Rule 4 AST Violation: {rel_path}:{stmt.lineno} - Match case with 'pass' is strictly prohibited."
-            for stmt in node.body
-            if isinstance(stmt, ast.Pass)
-        ]
-    if (isinstance(node, ast.Name) and node.id == "TYPE_CHECKING") or (
-        isinstance(node, ast.Attribute) and node.attr == "TYPE_CHECKING"
-    ):
-        return [f"Rule 4 AST Violation: {rel_path}:{node.lineno} - TYPE_CHECKING dual-standard is strictly prohibited."]
-    if isinstance(node, (ast.Import, ast.ImportFrom)):
-        return [
-            f"Rule 4 AST Violation: {rel_path}:{node.lineno} - TYPE_CHECKING dual-standard is strictly prohibited."
-            for alias in node.names
-            if alias.name == "TYPE_CHECKING" or alias.asname == "TYPE_CHECKING"
-        ]
-    if isinstance(node, ast.Call):
-        return [
-            f"Rule 4 AST Violation: {rel_path}:{node.lineno} - "
-            f"errors={kw.value.value!r} silent error masking is strictly prohibited."
-            for kw in node.keywords
-            if kw.arg == "errors"
-            and isinstance(kw.value, ast.Constant)
-            and kw.value.value in ("ignore", "replace", "backslashreplace")
-        ]
-    return []
-
-
-def audit_ast_integrity() -> list[str]:
-    """Audit Python AST for Rule 4 violations: except-pass, case-pass, and TYPE_CHECKING."""
-    print("Auditing Python AST integrity (Rule 4)...")
-    findings: list[str] = []
-    for path in ROOT.rglob("*.py"):
-        try:
-            rel_path = path.relative_to(ROOT)
-        except ValueError:
-            rel_path = path
-        if _IGNORED_SOURCE_DIRS.intersection(rel_path.parts[:-1]):
-            continue
-        try:
-            raw_bytes = path.read_bytes()
-            tree = ast.parse(raw_bytes, filename=str(path))
-            findings.extend(
-                f"Rule 4 Violation: {rel_path}:{tok.start[0]} - "
-                f"{'# ' + 'noqa: E402'} comment suppression is strictly prohibited."
-                for tok in tokenize.tokenize(io.BytesIO(raw_bytes).readline)
-                if tok.type == tokenize.COMMENT and re.search(r"noqa\b.*?\bE402\b", tok.string, re.IGNORECASE)
-            )
-        except (SyntaxError, UnicodeDecodeError, OSError, tokenize.TokenError) as exc:
-            findings.append(f"AST Parse Error: {rel_path} - {exc}")
-            continue
-        for node in ast.walk(tree):
-            findings.extend(_inspect_ast_node(node, rel_path))
-    return findings
 
 
 def _semgrep_error_type(error: dict[str, object]) -> str:
@@ -285,30 +183,6 @@ def audit_semgrep() -> list[str]:
         msg = str(cast(dict[str, object], extra_obj).get("message") or "") if isinstance(extra_obj, dict) else ""
         findings.append(f"Semgrep Violation [{r.get('check_id') or 'rule'}]: {r.get('path') or ''}:{line} - {msg}")
     return findings + _semgrep_coverage_findings(data.get("errors"))
-
-
-def audit_config_suppressions() -> list[str]:
-    """Audit config files (.yml, .yaml, .toml, .json) for suppression directives [Rule 4]."""
-    findings: list[str] = []
-    for ext in ("*.yml", "*.yaml", "*.toml", "*.json"):
-        for cfg in ROOT.rglob(ext):
-            rel = cfg.relative_to(ROOT)
-            if IGNORED_CONFIG_DIRS.intersection(rel.parts[:-1]) or cfg.name in (".semgrep.yml", ".semgrepignore"):
-                continue
-            try:
-                content = cfg.read_text(encoding="utf-8")
-                docs: list[object] = (
-                    [json.loads(content)]
-                    if cfg.suffix == ".json"
-                    else [tomllib.loads(content)]
-                    if cfg.suffix == ".toml"
-                    else list(yaml.safe_load_all(content))
-                )
-                for doc in docs:
-                    findings.extend(f"Config Suppression: {rel} - '{v}'" for v in _find_dict_suppressions(doc))
-            except (OSError, ValueError, yaml.YAMLError) as exc:
-                findings.append(f"Config Parse Error: {rel} - {exc}")
-    return findings
 
 
 def audit_proto_integrity(proto_path: Path | None = None) -> list[str]:
@@ -549,14 +423,8 @@ app = typer.Typer(help="Audit codebase for SIL-2/MIL-SPEC violations and shims."
 
 @app.command()
 def main() -> None:
-    """Execute Semgrep, config, and protobuf compliance audits."""
-    all_findings = (
-        audit_ast_integrity()
-        + audit_semgrep()
-        + audit_config_suppressions()
-        + audit_proto_integrity()
-        + audit_proto_usage()
-    )
+    """Execute Semgrep and protobuf compliance audits."""
+    all_findings = audit_semgrep() + audit_proto_integrity() + audit_proto_usage()
     print("\n--- RESULTS ---")
     if not all_findings:
         print("No violations or shims found! The codebase is 100% clean and compliant.")

@@ -83,3 +83,6 @@ build:linux_musl_arm64 --platforms=//platforms:linux_arm64_musl
 # Bazel-native incremental linters (ruff, buf, clang-tidy) via aspect_rules_lint.
 build:lint --aspects=//tools/lint:linters.bzl%ruff,//tools/lint:linters.bzl%buf,//tools/lint:linters.bzl%clang_tidy
 build:lint --output_groups=+rules_lint_human
+
+# Opt-in hermetic LLVM/Clang 23.1.5 host toolchain.
+build:llvm --extra_toolchains=@llvm_toolchain//:all

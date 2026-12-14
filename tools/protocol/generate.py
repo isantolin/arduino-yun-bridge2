@@ -154,7 +154,9 @@ def _format_py_const_val(py_name: str, py_type: str, val: Any) -> Any:
 def _extract_pb_obj_consts(
     pb_obj: Any, pb_module: Any, *, collect_client: bool = False
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-    cpp_out, py_out, client_out = [], [], []
+    cpp_out: list[dict[str, Any]] = []
+    py_out: list[dict[str, Any]] = []
+    client_out: list[dict[str, Any]] = []
     for f in pb_obj.DESCRIPTOR.fields:
         fo, val = f.GetOptions(), getattr(pb_obj, f.name)
         if cpp_n := fo.Extensions[pb_module.cpp_name]:
@@ -292,7 +294,7 @@ def _extract_operations_context(pb_module: Any, all_descs: list[Any], opts: Any)
         if m_desc.GetOptions().HasExtension(pb_module.msg_cloud_topic)
     }
     excluded = ("GatewayControl", "EdgeControl", "DeviceTelemetry")
-    mcu_methods = [
+    mcu_methods: list[dict[str, Any]] = [
         {
             "name": f"{svc.full_name}/{md.name}",
             "service_name": svc.full_name,

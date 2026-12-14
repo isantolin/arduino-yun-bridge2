@@ -442,7 +442,7 @@ def fetch_latest_version(
         if parsed:
             return str(max(parsed))
         raw_info = data.get("info", {})
-        info_version = raw_info.get("version") if isinstance(raw_info, dict) else None
+        info_version = cast(dict[str, object], raw_info).get("version") if isinstance(raw_info, dict) else None
         if (
             isinstance(info_version, str)
             and info_version
@@ -560,8 +560,9 @@ def read_module_graph_versions(graph_path: Path) -> list[tuple[str, str]]:
         if key:
             visited.add(key)
 
-        name = nd.get("name") if isinstance(nd.get("name"), str) else ""
-        version = nd.get("version") if isinstance(nd.get("version"), str) else ""
+        raw_name, raw_version = nd.get("name"), nd.get("version")
+        name = raw_name if isinstance(raw_name, str) else ""
+        version = raw_version if isinstance(raw_version, str) else ""
         if key and key != "<root>" and (not name or not version):
             parsed_name, sep, parsed_ver = key.partition("@")
             name = name or parsed_name
@@ -575,7 +576,7 @@ def read_module_graph_versions(graph_path: Path) -> list[tuple[str, str]]:
         for dep in cast(list[object], deps):
             visit(dep)
 
-    visit(raw_graph)
+    visit(cast(dict[str, object], raw_graph))
     if not visited:
         raise ManifestError(f"Bazel module graph {graph_path} contains no module nodes")
     return sorted(resolved)

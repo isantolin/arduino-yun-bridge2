@@ -409,9 +409,9 @@ async def verify_file_upload(node: NodeRuntime) -> bool:
     return False
 
 
-def compile_fleet_firmwares() -> tuple[
-    tuple[Path, ArduinoCoreMetadata], tuple[Path, ArduinoCoreMetadata], tuple[Path, ArduinoCoreMetadata]
-]:
+def compile_fleet_firmwares() -> (
+    tuple[tuple[Path, ArduinoCoreMetadata], tuple[Path, ArduinoCoreMetadata], tuple[Path, ArduinoCoreMetadata]]
+):
     """Compile universal firmwares and extract metadata for all 3 targets."""
     sketch_path = repo_root / "mcubridge-library-arduino" / "examples" / "MeshFullServices" / "MeshFullServices.ino"
 

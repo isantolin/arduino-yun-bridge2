@@ -122,8 +122,9 @@ async def test_lmdb_cache_uncovered_branches() -> None:
     await cache.set("k", b"val")
     assert await cache.get("k", b"def") == b"def"
 
-    cache.env = MagicMock()
-    cache.env.begin.side_effect = lmdb.Error("forced")
+    mock_env = MagicMock()
+    mock_env.begin.side_effect = lmdb.Error("forced")
+    cache.env = mock_env
     assert len(cache) == 0
     assert ("k" in cache) is False
     assert await cache.get("k", b"def") == b"def"

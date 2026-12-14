@@ -12,29 +12,14 @@ from typing import Annotated, cast
 
 import typer
 
-ROOT = (
-    Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
-    if os.environ.get("BUILD_WORKSPACE_DIRECTORY")
-    else Path(__file__).resolve().parents[2]
-)
+from tools import workspace_root
 
-app = typer.Typer(
-    help="Validate CI JSON artifacts and emit GitHub Step Summary tables.",
-    add_completion=False,
-)
-
-
-def _summary_target(summary_file: Path | None) -> Path | None:
-    """Resolve the Markdown summary destination path."""
-    if summary_file is not None:
-        return summary_file
-    env_summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    return Path(env_summary) if env_summary else None
+ROOT = workspace_root(__file__)
+app = typer.Typer(help="Validate CI JSON artifacts and emit GitHub Step Summary tables.", add_completion=False)
 
 
 def _append_summary(text: str, summary_file: Path | None) -> None:
-    """Append Markdown text to GITHUB_STEP_SUMMARY or stdout."""
-    target = _summary_target(summary_file)
+    target = summary_file or (Path(p) if (p := os.environ.get("GITHUB_STEP_SUMMARY")) else None)
     if target is None:
         sys.stdout.write(text)
         return
@@ -42,18 +27,15 @@ def _append_summary(text: str, summary_file: Path | None) -> None:
         handle.write(text)
 
 
-def _resolve_workspace_path(path: Path) -> Path:
-    """Resolve relative paths against the Bazel workspace root."""
+def _resolve(path: Path) -> Path:
     return path if path.is_absolute() else ROOT / path
 
 
 @app.command("validate-json")
-def validate_json(
-    paths: Annotated[list[Path], typer.Argument(help="JSON files to parse and validate.")],
-) -> None:
+def validate_json(paths: Annotated[list[Path], typer.Argument(help="JSON files to parse and validate.")]) -> None:
     """Validate that every given file exists, is non-empty, and parses as JSON."""
     for raw_path in paths:
-        path = _resolve_workspace_path(raw_path)
+        path = _resolve(raw_path)
         if not path.is_file() or path.stat().st_size == 0:
             print(f"::error::Missing or empty JSON file: {raw_path}", file=sys.stderr)
             raise typer.Exit(code=1)
@@ -74,42 +56,26 @@ def coverage_summary(
 ) -> None:
     """Emit combined Python (coverage.py) and C++ (gcovr) coverage summary."""
     chunks: list[str] = ["## 📊 Test & Coverage Summary\n"]
-
-    py_cov_path = _resolve_workspace_path(python_data)
-    if py_cov_path.is_file():
+    if (py_cov := _resolve(python_data)).is_file():
         chunks.append("### 🐍 Python Coverage (coverage.py native)\n")
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "coverage",
-                "report",
-                f"--data-file={py_cov_path}",
-                "--format=markdown",
-                "--fail-under=0",
-            ],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if result.stdout:
-            chunks.append(result.stdout)
-            if not result.stdout.endswith("\n"):
-                chunks.append("\n")
+        cmd = [
+            sys.executable,
+            "-m",
+            "coverage",
+            "report",
+            f"--data-file={py_cov}",
+            "--format=markdown",
+            "--fail-under=0",
+        ]
+        if stdout := subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=False).stdout:
+            chunks.append(stdout if stdout.endswith("\n") else f"{stdout}\n")
 
-    ard_path = _resolve_workspace_path(arduino_summary)
-    if ard_path.is_file():
-        chunks.append("\n### ⚡ Arduino MCU C++ Coverage (gcovr)\n```\n")
-        chunks.append(ard_path.read_text(encoding="utf-8"))
-        chunks.append("\n```\n")
-
-    gw_path = _resolve_workspace_path(gateway_summary)
-    if gw_path.is_file():
-        chunks.append("\n### 🌐 Gateway C++ Coverage (gcovr)\n```\n")
-        chunks.append(gw_path.read_text(encoding="utf-8"))
-        chunks.append("\n```\n")
-
+    for title, rel in (
+        ("⚡ Arduino MCU C++ Coverage (gcovr)", arduino_summary),
+        ("🌐 Gateway C++ Coverage (gcovr)", gateway_summary),
+    ):
+        if (path := _resolve(rel)).is_file():
+            chunks.append(f"\n### {title}\n```\n{path.read_text(encoding='utf-8')}\n```\n")
     _append_summary("".join(chunks), summary_file)
 
 
@@ -122,64 +88,42 @@ def firmware_summary(
     summary_file: Annotated[Path | None, typer.Option("--summary-file")] = None,
 ) -> None:
     """Emit firmware Flash/SRAM resource measurements and MCU stack watermarks."""
-    arduino_dir = _resolve_workspace_path(arduino_logs)
+    arduino_dir = _resolve(arduino_logs)
     reports = sorted(arduino_dir.rglob("resource_report.json")) if arduino_dir.is_dir() else []
-
     lines: list[str] = ["## Firmware resource measurements\n\n"]
     if not reports:
         lines.append("No resource reports were produced by the Arduino build job.\n")
-    else:
+        _append_summary("".join(lines), summary_file)
+        return
+
+    lines.append(
+        "| Target / build | Flash used | Flash limit | Static RAM used | "
+        "Static RAM remaining | ELF Flash | ELF static RAM |\n|---|---:|---:|---:|---:|---:|---:|\n"
+    )
+    for path in reports:
+        r = cast(dict[str, object], json.loads(path.read_text(encoding="utf-8")))
+        ef = f"{v} B" if (v := r.get("elf_flash_used_bytes")) is not None else "—"
+        er = f"{v} B" if (v := r.get("elf_static_ram_used_bytes")) is not None else "—"
         lines.append(
-            "| Target / build | Flash used | Flash limit | Static RAM used | "
-            "Static RAM remaining | ELF Flash | ELF static RAM |\n"
+            f"| {r['target']} / {path.parent.name} | {r['flash_used_bytes']} B | {r['flash_limit_bytes']} B "
+            f"| {r['static_ram_used_bytes']} B | {r['static_ram_remaining_bytes']} B | {ef} | {er} |\n"
         )
-        lines.append("|---|---:|---:|---:|---:|---:|---:|\n")
-        for path in reports:
-            raw: object = json.loads(path.read_text(encoding="utf-8"))
-            report = cast(dict[str, object], raw)
-            elf_flash = report.get("elf_flash_used_bytes")
-            elf_ram = report.get("elf_static_ram_used_bytes")
-            elf_flash_str = f"{elf_flash} B" if elf_flash is not None else "—"
-            elf_ram_str = f"{elf_ram} B" if elf_ram is not None else "—"
-            lines.append(
-                f"| {report['target']} / {path.parent.name} "
-                f"| {report['flash_used_bytes']} B "
-                f"| {report['flash_limit_bytes']} B "
-                f"| {report['static_ram_used_bytes']} B "
-                f"| {report['static_ram_remaining_bytes']} B "
-                f"| {elf_flash_str} "
-                f"| {elf_ram_str} |\n"
-            )
 
-        stack_dirs = (
-            _resolve_workspace_path(simavr_logs),
-            _resolve_workspace_path(renode_logs),
-            _resolve_workspace_path(qemu_logs),
-        )
-        stack_reports = sorted(
-            [p for d in stack_dirs if d.is_dir() for p in d.glob("*_stack_watermark.json")],
-            key=lambda p: p.name,
-        )
-        lines.append("\n### Runtime MCU stack watermark\n\n")
-        if stack_reports:
-            lines.append("| Target | Stack used | Stack budget | Remaining margin |\n")
-            lines.append("|---|---:|---:|---:|\n")
-            for path in stack_reports:
-                raw_stack: object = json.loads(path.read_text(encoding="utf-8"))
-                stack_report = cast(dict[str, object], raw_stack)
-                budget = stack_report.get("stack_budget_bytes")
-                margin = stack_report.get("stack_margin_bytes")
-                budget_str = f"{budget} B" if budget is not None else "unknown"
-                margin_str = f"{margin} B" if margin is not None else "unknown"
-                lines.append(
-                    f"| {stack_report['target']} "
-                    f"| {stack_report['stack_used_bytes']} B "
-                    f"| {budget_str} "
-                    f"| {margin_str} |\n"
-                )
-        else:
-            lines.append("No MCU stack watermark report was produced for this run.\n")
-
+    stack_dirs = (_resolve(d) for d in (simavr_logs, renode_logs, qemu_logs))
+    stack_reports = sorted(
+        [p for d in stack_dirs if d.is_dir() for p in d.glob("*_stack_watermark.json")],
+        key=lambda p: p.name,
+    )
+    lines.append("\n### Runtime MCU stack watermark\n\n")
+    if stack_reports:
+        lines.append("| Target | Stack used | Stack budget | Remaining margin |\n|---|---:|---:|---:|\n")
+        for path in stack_reports:
+            sr = cast(dict[str, object], json.loads(path.read_text(encoding="utf-8")))
+            budget = f"{v} B" if (v := sr.get("stack_budget_bytes")) is not None else "unknown"
+            margin = f"{v} B" if (v := sr.get("stack_margin_bytes")) is not None else "unknown"
+            lines.append(f"| {sr['target']} | {sr['stack_used_bytes']} B | {budget} | {margin} |\n")
+    else:
+        lines.append("No MCU stack watermark report was produced for this run.\n")
     _append_summary("".join(lines), summary_file)
 
 
@@ -191,13 +135,12 @@ def import_profile(
 ) -> None:
     """Measure Python module import time using the hermetic Bazel interpreter."""
     env = os.environ.copy()
-    pythonpath_entries = [str(ROOT), str(ROOT / "mcubridge"), str(ROOT / "mcubridge-client-examples")]
-    existing = env.get("PYTHONPATH")
-    if existing:
-        pythonpath_entries.append(existing)
-    env["PYTHONPATH"] = os.pathsep.join(pythonpath_entries)
+    py_entries = [str(ROOT), str(ROOT / "mcubridge"), str(ROOT / "mcubridge-client-examples")]
+    if existing := env.get("PYTHONPATH"):
+        py_entries.append(existing)
+    env["PYTHONPATH"] = os.pathsep.join(py_entries)
 
-    result = subprocess.run(
+    res = subprocess.run(
         [sys.executable, "-X", "importtime", "-c", f"import {module}"],
         cwd=ROOT,
         env=env,
@@ -206,12 +149,11 @@ def import_profile(
         text=True,
         check=False,
     )
-    if result.returncode != 0:
-        sys.stderr.write(result.stdout)
-        raise typer.Exit(code=result.returncode)
-
-    captured = result.stdout.splitlines()
-    tail = "\n".join(captured[-tail_lines:]) if tail_lines > 0 else "\n".join(captured)
+    if res.returncode != 0:
+        sys.stderr.write(res.stdout)
+        raise typer.Exit(code=res.returncode)
+    captured = res.stdout.splitlines()
+    tail = "\n".join(captured[-tail_lines:] if tail_lines > 0 else captured)
     _append_summary(f"### ⏱️ Python Import Time Profile\n```\n{tail}\n```\n", summary_file)
 
 

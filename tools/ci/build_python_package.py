@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -11,41 +10,28 @@ from typing import Annotated
 
 import typer
 
-ROOT = (
-    Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
-    if os.environ.get("BUILD_WORKSPACE_DIRECTORY")
-    else Path(__file__).resolve().parents[2]
-)
+from tools import workspace_root
 
-app = typer.Typer(
-    help="Build mcubridge sdist and wheel distributions via the hermetic Bazel Python toolchain.",
-    add_completion=False,
-)
+ROOT = workspace_root(__file__)
+app = typer.Typer(help="Build mcubridge sdist and wheel distributions via Bazel Python.", add_completion=False)
 
 
 @app.command()
 def main(
     outdir: Annotated[
-        Path,
-        typer.Option("--outdir", "-o", help="Output directory for built distributions."),
+        Path, typer.Option("--outdir", "-o", help="Output directory for built distributions.")
     ] = Path("dist"),
     no_isolation: Annotated[
         bool,
-        typer.Option(
-            "--no-isolation/--isolation",
-            help="Reuse Bazel-supplied build dependencies without creating an isolated virtualenv.",
-        ),
+        typer.Option("--no-isolation/--isolation", help="Reuse Bazel-supplied build dependencies."),
     ] = True,
 ) -> None:
     """Invoke python -m build to emit sdist and wheel artifacts."""
-    resolved_outdir = outdir if outdir.is_absolute() else ROOT / outdir
-    resolved_outdir.mkdir(parents=True, exist_ok=True)
-    cmd = [sys.executable, "-m", "build", "--outdir", str(resolved_outdir)]
-    if no_isolation:
-        cmd.append("--no-isolation")
-    result = subprocess.run(cmd, cwd=ROOT, check=False)
-    if result.returncode != 0:
-        raise typer.Exit(code=result.returncode)
+    target = outdir if outdir.is_absolute() else ROOT / outdir
+    target.mkdir(parents=True, exist_ok=True)
+    cmd = [sys.executable, "-m", "build", "--outdir", str(target), *(["--no-isolation"] if no_isolation else [])]
+    if (rc := subprocess.run(cmd, cwd=ROOT, check=False).returncode) != 0:
+        raise typer.Exit(code=rc)
 
 
 if __name__ == "__main__":

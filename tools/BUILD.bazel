@@ -1,5 +1,5 @@
-load("@rules_python//python:defs.bzl", "py_binary")
 load("@pigweed//pw_build:python.bzl", "pw_py_library")
+load("@rules_python//python:defs.bzl", "py_binary")
 load("//tools/testing:pytest.bzl", "bridge_pytest_test")
 
 package(default_visibility = ["//visibility:public"])
@@ -23,9 +23,7 @@ pw_py_library(
 
 pw_py_library(
     name = "tools_ci_py",
-    srcs = glob(
-        ["ci/*.py"],
-    ),
+    srcs = glob(["ci/*.py"]),
     deps = [
         ":tools_core_py",
         "@bridge_pypi//coverage",
@@ -75,9 +73,7 @@ pw_py_library(
         "emulation/__init__.py",
         "emulation/emulation_pki.py",
     ],
-    deps = [
-        "@bridge_pypi//cryptography",
-    ],
+    deps = ["@bridge_pypi//cryptography"],
 )
 
 pw_py_library(
@@ -147,15 +143,53 @@ bridge_pytest_test(
     ],
 )
 
-py_binary(
-    name = "arduino_core_metadata_bin",
-    srcs = ["arduino_core_metadata.py"],
-    main = "arduino_core_metadata.py",
-    deps = [
-        "@bridge_pypi//parse",
-        "@bridge_pypi//typer",
-    ],
-)
+_SINGLE_DEP_BINS = [
+    # Core
+    ("arduino_core_metadata_bin", "arduino_core_metadata.py", ":tools_core_py"),
+    ("export_chatgpt_skills_bin", "export_chatgpt_skills.py", ":tools_core_py"),
+    # Audit
+    ("sync_runtime_deps_bin", "audit/sync_runtime_deps.py", ":tools_audit_py"),
+    ("validate_luci_bin", "audit/validate_luci.py", ":tools_audit_py"),
+    ("check_gemini_parity_bin", "audit/check_gemini_parity.py", ":tools_audit_py"),
+    ("codebase_auditor_bin", "audit/codebase_auditor.py", ":tools_audit_py"),
+    ("audit_test_integrity_bin", "audit/audit_test_integrity.py", ":tools_audit_py"),
+    ("render_requirements_bin", "audit/render_requirements.py", ":tools_audit_py"),
+    ("sync_toolchains_bin", "audit/sync_toolchains.py", ":tools_audit_py"),
+    ("print_manifest_group_bin", "audit/print_manifest_group.py", ":tools_audit_py"),
+    ("audit_bridge_status_bin", "audit/audit_bridge_status.py", ":tools_audit_py"),
+    # CI
+    ("run_clang_tidy_bin", "ci/run_clang_tidy.py", ":tools_ci_py"),
+    ("export_bazel_firmware_reports_bin", "ci/export_bazel_firmware_reports.py", ":tools_ci_py"),
+    ("check_token_database_bin", "ci/check_token_database.py", ":tools_ci_py"),
+    ("coverage_arduino_bin", "ci/coverage_arduino.py", ":tools_ci_py"),
+    ("consolidate_emulation_summary_bin", "ci/consolidate_emulation_summary.py", ":tools_ci_py"),
+    ("firmware_resource_report_bin", "ci/firmware_resource_report.py", ":tools_ci_py"),
+    ("sync_feed_overlay_bin", "ci/sync_feed_overlay.py", ":tools_ci_py"),
+    # Profiling
+    ("arduino_symbol_profiler_bin", "profiling/arduino_symbol_profiler.py", ":tools_profiling_py"),
+    ("benchmark_performance_bin", "profiling/benchmark_performance.py", ":tools_profiling_py"),
+    # Emulation & Console
+    ("pw_bridge_console_bin", "console/pw_bridge_console.py", ":tools_emulation_core_py"),
+    ("emulation_runner_bin", "emulation/emulation_runner.py", ":tools_emulation_core_py"),
+    ("protocol_fuzzer_bin", "emulation/protocol_fuzzer.py", ":tools_emulation_runners_py"),
+    ("renode_runner_bin", "emulation/renode_runner.py", ":tools_emulation_runners_py"),
+    ("qemu_runner_bin", "emulation/qemu_runner.py", ":tools_emulation_runners_py"),
+    ("openwrt_smoke_test_bin", "emulation/openwrt_smoke_test.py", ":tools_emulation_runners_py"),
+    ("hardware_harness_bin", "emulation/hardware_harness.py", ":tools_emulation_runners_py"),
+    ("sync_to_vm_bin", "emulation/sync_to_vm.py", ":tools_emulation_runners_py"),
+    ("test_fleet_mesh_hardware_e2e_bin", "emulation/test_fleet_mesh_hardware_e2e.py", ":tools_emulation_runners_py"),
+    ("simavr_runner_bin", "emulation/simavr_runner.py", ":tools_emulation_runners_py"),
+]
+
+[
+    py_binary(
+        name = name,
+        srcs = [src],
+        main = src,
+        deps = [dep],
+    )
+    for name, src, dep in _SINGLE_DEP_BINS
+]
 
 py_binary(
     name = "ensure_mcp_servers_bin",
@@ -165,99 +199,6 @@ py_binary(
         ":tools_audit_py",
         ":tools_core_py",
     ],
-)
-
-py_binary(
-    name = "export_chatgpt_skills_bin",
-    srcs = ["export_chatgpt_skills.py"],
-    main = "export_chatgpt_skills.py",
-    deps = [":tools_core_py"],
-)
-
-# --- Audit CLI Binaries ---
-py_binary(
-    name = "sync_runtime_deps_bin",
-    srcs = ["audit/sync_runtime_deps.py"],
-    main = "audit/sync_runtime_deps.py",
-    deps = [":tools_audit_py"],
-)
-
-py_binary(
-    name = "validate_luci_bin",
-    srcs = ["audit/validate_luci.py"],
-    main = "audit/validate_luci.py",
-    deps = [":tools_audit_py"],
-)
-
-py_binary(
-    name = "check_gemini_parity_bin",
-    srcs = ["audit/check_gemini_parity.py"],
-    main = "audit/check_gemini_parity.py",
-    deps = [":tools_audit_py"],
-)
-
-py_binary(
-    name = "codebase_auditor_bin",
-    srcs = ["audit/codebase_auditor.py"],
-    main = "audit/codebase_auditor.py",
-    deps = [":tools_audit_py"],
-)
-
-py_binary(
-    name = "audit_test_integrity_bin",
-    srcs = ["audit/audit_test_integrity.py"],
-    main = "audit/audit_test_integrity.py",
-    deps = [":tools_audit_py"],
-)
-
-py_binary(
-    name = "render_requirements_bin",
-    srcs = ["audit/render_requirements.py"],
-    main = "audit/render_requirements.py",
-    deps = [":tools_audit_py"],
-)
-
-py_binary(
-    name = "sync_toolchains_bin",
-    srcs = ["audit/sync_toolchains.py"],
-    main = "audit/sync_toolchains.py",
-    deps = [":tools_audit_py"],
-)
-
-py_binary(
-    name = "print_manifest_group_bin",
-    srcs = ["audit/print_manifest_group.py"],
-    main = "audit/print_manifest_group.py",
-    deps = [":tools_audit_py"],
-)
-
-py_binary(
-    name = "audit_bridge_status_bin",
-    srcs = ["audit/audit_bridge_status.py"],
-    main = "audit/audit_bridge_status.py",
-    deps = [":tools_audit_py"],
-)
-
-# --- CI CLI Binaries ---
-py_binary(
-    name = "run_clang_tidy_bin",
-    srcs = ["ci/run_clang_tidy.py"],
-    main = "ci/run_clang_tidy.py",
-    deps = [":tools_ci_py"],
-)
-
-py_binary(
-    name = "export_bazel_firmware_reports_bin",
-    srcs = ["ci/export_bazel_firmware_reports.py"],
-    main = "ci/export_bazel_firmware_reports.py",
-    deps = [":tools_ci_py"],
-)
-
-py_binary(
-    name = "check_token_database_bin",
-    srcs = ["ci/check_token_database.py"],
-    main = "ci/check_token_database.py",
-    deps = [":tools_ci_py"],
 )
 
 py_binary(
@@ -281,34 +222,6 @@ py_binary(
         "@bridge_pypi//pytest_timeout",
         "@bridge_pypi//pytest_xdist",
     ],
-)
-
-py_binary(
-    name = "coverage_arduino_bin",
-    srcs = ["ci/coverage_arduino.py"],
-    main = "ci/coverage_arduino.py",
-    deps = [":tools_ci_py"],
-)
-
-py_binary(
-    name = "consolidate_emulation_summary_bin",
-    srcs = ["ci/consolidate_emulation_summary.py"],
-    main = "ci/consolidate_emulation_summary.py",
-    deps = [":tools_ci_py"],
-)
-
-py_binary(
-    name = "firmware_resource_report_bin",
-    srcs = ["ci/firmware_resource_report.py"],
-    main = "ci/firmware_resource_report.py",
-    deps = [":tools_ci_py"],
-)
-
-py_binary(
-    name = "sync_feed_overlay_bin",
-    srcs = ["ci/sync_feed_overlay.py"],
-    main = "ci/sync_feed_overlay.py",
-    deps = [":tools_ci_py"],
 )
 
 py_binary(
@@ -345,85 +258,6 @@ py_binary(
     ],
 )
 
-# --- Profiling CLI Binaries ---
-py_binary(
-    name = "arduino_symbol_profiler_bin",
-    srcs = ["profiling/arduino_symbol_profiler.py"],
-    main = "profiling/arduino_symbol_profiler.py",
-    deps = [":tools_profiling_py"],
-)
-
-py_binary(
-    name = "benchmark_performance_bin",
-    srcs = ["profiling/benchmark_performance.py"],
-    main = "profiling/benchmark_performance.py",
-    deps = [":tools_profiling_py"],
-)
-
-# --- Emulation & Console CLI Binaries ---
-py_binary(
-    name = "pw_bridge_console_bin",
-    srcs = ["console/pw_bridge_console.py"],
-    main = "console/pw_bridge_console.py",
-    deps = [":tools_emulation_core_py"],
-)
-
-py_binary(
-    name = "emulation_runner_bin",
-    srcs = ["emulation/emulation_runner.py"],
-    main = "emulation/emulation_runner.py",
-    deps = [":tools_emulation_core_py"],
-)
-
-py_binary(
-    name = "protocol_fuzzer_bin",
-    srcs = ["emulation/protocol_fuzzer.py"],
-    main = "emulation/protocol_fuzzer.py",
-    deps = [":tools_emulation_runners_py"],
-)
-
-py_binary(
-    name = "renode_runner_bin",
-    srcs = ["emulation/renode_runner.py"],
-    main = "emulation/renode_runner.py",
-    deps = [":tools_emulation_runners_py"],
-)
-
-py_binary(
-    name = "qemu_runner_bin",
-    srcs = ["emulation/qemu_runner.py"],
-    main = "emulation/qemu_runner.py",
-    deps = [":tools_emulation_runners_py"],
-)
-
-py_binary(
-    name = "openwrt_smoke_test_bin",
-    srcs = ["emulation/openwrt_smoke_test.py"],
-    main = "emulation/openwrt_smoke_test.py",
-    deps = [":tools_emulation_runners_py"],
-)
-
-py_binary(
-    name = "hardware_harness_bin",
-    srcs = ["emulation/hardware_harness.py"],
-    main = "emulation/hardware_harness.py",
-    deps = [":tools_emulation_runners_py"],
-)
-
-py_binary(
-    name = "sync_to_vm_bin",
-    srcs = ["emulation/sync_to_vm.py"],
-    main = "emulation/sync_to_vm.py",
-    deps = [":tools_emulation_runners_py"],
-)
-
-py_binary(
-    name = "test_fleet_mesh_hardware_e2e_bin",
-    srcs = ["emulation/test_fleet_mesh_hardware_e2e.py"],
-    main = "emulation/test_fleet_mesh_hardware_e2e.py",
-    deps = [":tools_emulation_runners_py"],
-)
-
 py_binary(
     name = "test_mega_physical_e2e_bin",
     srcs = ["hardware/test_mega_physical_e2e.py"],
@@ -435,11 +269,4 @@ py_binary(
         "@bridge_pypi//structlog",
         "@bridge_pypi//typer",
     ],
-)
-
-py_binary(
-    name = "simavr_runner_bin",
-    srcs = ["emulation/simavr_runner.py"],
-    main = "emulation/simavr_runner.py",
-    deps = [":tools_emulation_runners_py"],
 )

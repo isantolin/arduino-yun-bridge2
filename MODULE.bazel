@@ -20,7 +20,7 @@ single_version_override(
 # rules_oci, rules_pkg, and their archive/toolchain dependencies.
 single_version_override(
     module_name = "bazel_features",
-    version = "1.57.0",
+    version = "1.58.0",
 )
 single_version_override(
     module_name = "bazel_lib",

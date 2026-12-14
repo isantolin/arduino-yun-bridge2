@@ -78,7 +78,7 @@ __all__ = [
     "BridgeService",
 ]
 
-from ..transport.serial import SerialTransport, cancel_rpc_call
+from ..transport.serial import SerialTransport, run_pw_transfer_in_worker, cancel_rpc_call
 
 logger = structlog.get_logger("mcubridge.service")
 
@@ -739,27 +739,13 @@ class BridgeService:
 
     async def _run_cloud_transfer_in_worker[T](self, operation: Callable[[PwTransferManager], T]) -> T:
         """Serialize cloud transfers and retain the role lock until the worker really exits."""
-        async with self._cloud_transfer_lock:
-            manager = self.get_cloud_transfer_manager()
-            worker = asyncio.create_task(asyncio.to_thread(operation, manager))
-            try:
-                return await asyncio.shield(worker)
-            except asyncio.CancelledError:
-                # asyncio cannot stop a running thread. Drain it while retaining
-                # the lock so another operation cannot overlap the same Manager.
-                drain = asyncio.gather(worker, return_exceptions=True)
-                while not drain.done():
-                    try:
-                        await asyncio.shield(drain)
-                    except asyncio.CancelledError:
-                        continue
-                outcomes = drain.result()
-                if outcomes and isinstance(outcomes[0], BaseException):
-                    logger.debug(
-                        "pw_transfer cloud worker failed after caller cancellation",
-                        error=str(outcomes[0]),
-                    )
-                raise
+        return await run_pw_transfer_in_worker(
+            self._cloud_transfer_lock,
+            self.get_cloud_transfer_manager,
+            operation,
+            log=logger,
+            label="pw_transfer cloud worker",
+        )
 
     async def cloud_transfer_read(self, resource_id: int) -> bytes:
         return await self._run_cloud_transfer_in_worker(lambda manager: manager.read(resource_id))

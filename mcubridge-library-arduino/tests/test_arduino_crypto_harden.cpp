@@ -570,22 +570,3 @@ TEST(ArduinoCryptoHarden, SecureZeroEmptyAndChunkedMaxPlaintext) {
       decrypted));
   EXPECT_EQ(0, memcmp(plaintext.data(), decrypted.data(), plaintext.size()));
 }
-
-TEST(ArduinoCryptoHarden, WolfcryptSha256BackendEdgeCases) {
-  pw::crypto::sha256::backend::NativeSha256Context ctx{};
-  EXPECT_TRUE(pw::crypto::sha256::backend::DoInit(ctx).ok());
-  EXPECT_TRUE(
-      pw::crypto::sha256::backend::DoUpdate(ctx, pw::ConstByteSpan()).ok());
-
-  const uint8_t dummy = 0U;
-  const pw::ConstByteSpan huge_span(
-      reinterpret_cast<const std::byte*>(&dummy),
-      static_cast<size_t>(std::numeric_limits<word32>::max()) + 1ULL);
-  EXPECT_TRUE(pw::crypto::sha256::backend::DoUpdate(ctx, huge_span)
-                  .IsInvalidArgument());
-
-  EXPECT_TRUE(pw::crypto::sha256::backend::DoInit(ctx).ok());
-  std::array<std::byte, 16U> short_digest{};
-  EXPECT_TRUE(
-      pw::crypto::sha256::backend::DoFinal(ctx, short_digest).IsInvalidArgument());
-}

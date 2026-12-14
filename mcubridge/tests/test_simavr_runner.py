@@ -23,23 +23,9 @@ from tools.emulation import emulation_runner, pw_emu_runner, simavr_runner, test
 
 
 def _write_board_metadata(output_dir: Path, fqbn: str) -> None:
-    write_metadata_json(
-        ArduinoCoreMetadata(
-            fqbn=fqbn,
-            mcu="core-selected-mcu",
-            frequency_hz=8_000_000,
-            led_builtin=6,
-            digital_pins=14,
-            analog_inputs=6,
-            spi_ss=10,
-            spi_mosi=11,
-            spi_miso=12,
-            spi_sck=13,
-            i2c_sda=18,
-            i2c_scl=19,
-        ),
-        output_dir / "arduino_core_metadata.json",
-    )
+    from tests.conftest import write_board_metadata
+
+    write_board_metadata(output_dir, fqbn, mcu="core-selected-mcu", frequency_hz=8_000_000, led_builtin=6)
 
 
 def _mock_simavr_success(

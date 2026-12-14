@@ -28,14 +28,7 @@ from jinja2 import Environment, FileSystemLoader
 from packaging.version import Version
 from pw_rpc.descriptors import Service
 
-REQUIRED_DEPS = [
-    "jinja2",
-    "google.protobuf",
-    "black",
-    "typer",
-    "packaging",
-    "pw_rpc",
-]
+REQUIRED_DEPS = ["jinja2", "google.protobuf", "black", "typer", "packaging", "pw_rpc"]
 MISSING_DEPS: list[str] = [dep for dep in REQUIRED_DEPS if importlib.util.find_spec(dep.split(".")[0]) is None]
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 TEMPLATE_DIR = Path(__file__).parent / "templates"
@@ -43,8 +36,7 @@ VERSION_PATH = REPO_ROOT / "VERSION"
 
 if MISSING_DEPS:
     sys.stderr.write("ERROR: Missing Python dependencies required for protocol metadata generation.\n")
-    for dep in MISSING_DEPS:
-        sys.stderr.write(f"  - {dep} (Python)\n")
+    sys.stderr.writelines(f"  - {dep} (Python)\n" for dep in MISSING_DEPS)
     sys.exit(1)
 
 
@@ -73,74 +65,69 @@ def _format_cpp_digit(v: object) -> str:
     return f"{v:_}".replace("_", "'") if isinstance(v, int) and abs(v) >= 10_000 else str(v)
 
 
+_INT_CONV: tuple[str, Callable[[Any], Any]] = ("int", lambda v: int(v) if v is not None else 0)
+_FLOAT_CONV: tuple[str, Callable[[Any], Any]] = ("float", lambda v: float(v) if v is not None else 0.0)
 _FIELD_CONVERTERS: dict[int, tuple[str, Callable[[Any], Any]]] = {
     FieldDescriptor.TYPE_STRING: ("str", lambda v: str(v) if v is not None else ""),
     FieldDescriptor.TYPE_BYTES: ("bytes", lambda v: v.encode("utf-8") if isinstance(v, str) else (v or b"")),
     FieldDescriptor.TYPE_BOOL: ("bool", lambda v: str(v).lower() in ("true", "1", "yes") if v is not None else False),
-    FieldDescriptor.TYPE_FLOAT: ("float", lambda v: float(v) if v is not None else 0.0),
-    FieldDescriptor.TYPE_DOUBLE: ("float", lambda v: float(v) if v is not None else 0.0),
-    FieldDescriptor.TYPE_INT32: ("int", lambda v: int(v) if v is not None else 0),
-    FieldDescriptor.TYPE_INT64: ("int", lambda v: int(v) if v is not None else 0),
-    FieldDescriptor.TYPE_UINT32: ("int", lambda v: int(v) if v is not None else 0),
-    FieldDescriptor.TYPE_UINT64: ("int", lambda v: int(v) if v is not None else 0),
+    FieldDescriptor.TYPE_FLOAT: _FLOAT_CONV,
+    FieldDescriptor.TYPE_DOUBLE: _FLOAT_CONV,
+    FieldDescriptor.TYPE_INT32: _INT_CONV,
+    FieldDescriptor.TYPE_INT64: _INT_CONV,
+    FieldDescriptor.TYPE_UINT32: _INT_CONV,
+    FieldDescriptor.TYPE_UINT64: _INT_CONV,
 }
-
-
-def _resolve_field_default(
-    field_desc: Any, opts: Any, pb_module: Any, default_sources: dict[str, Any]
-) -> tuple[Any, str | None]:
-    has_literal = opts.HasExtension(pb_module.config_default)
-    has_ref = opts.HasExtension(pb_module.config_default_ref)
-    if has_literal and has_ref:
-        raise ValueError(f"RuntimeConfig field '{field_desc.name}' has both default value and default reference")
-    if not has_ref:
-        return (opts.Extensions[pb_module.config_default] if has_literal else None), None
-    reference = opts.Extensions[pb_module.config_default_ref]
-    source_name, separator, field_name = reference.partition(".")
-    source = default_sources.get(source_name)
-    if not separator or not field_name or source is None or field_name not in source.DESCRIPTOR.fields_by_name:
-        raise ValueError(f"Invalid RuntimeConfig default reference '{reference}'")
-    return getattr(source, field_name), reference
 
 
 def _opt_ext(opts: Any, ext: Any, default: Any = None) -> Any:
     return opts.Extensions[ext] if opts.HasExtension(ext) else default
 
 
+def _resolve_field_default(
+    field_desc: Any, opts: Any, pb_module: Any, default_sources: dict[str, Any]
+) -> tuple[Any, str | None]:
+    has_literal, has_ref = opts.HasExtension(pb_module.config_default), opts.HasExtension(pb_module.config_default_ref)
+    if has_literal and has_ref:
+        raise ValueError(f"RuntimeConfig field '{field_desc.name}' has both default value and default reference")
+    if not has_ref:
+        return (opts.Extensions[pb_module.config_default] if has_literal else None), None
+    reference = opts.Extensions[pb_module.config_default_ref]
+    source_name, sep, field_name = reference.partition(".")
+    source = default_sources.get(source_name)
+    if not sep or not field_name or source is None or field_name not in source.DESCRIPTOR.fields_by_name:
+        raise ValueError(f"Invalid RuntimeConfig default reference '{reference}'")
+    return getattr(source, field_name), reference
+
+
 def _load_runtime_config_fields(file_desc: Any, pb_module: Any) -> list[ConfigFieldDef]:
     all_descs = [file_desc, *file_desc.dependencies]
-    runtime_config_desc = next(
+    rt_desc = next(
         (d.message_types_by_name["RuntimeConfig"] for d in all_descs if "RuntimeConfig" in d.message_types_by_name),
         None,
     )
-    if not runtime_config_desc:
+    if not rt_desc:
         return []
-
-    default_sources: dict[str, Any] = {}
-    for dep in all_descs:
-        opts = dep.GetOptions()
-        if opts.HasExtension(pb_module.constants):
-            default_sources["constants"] = opts.Extensions[pb_module.constants]
-        if opts.HasExtension(pb_module.cloud_defaults):
-            default_sources["cloud_defaults"] = opts.Extensions[pb_module.cloud_defaults]
-
+    default_sources = {
+        key: dep.GetOptions().Extensions[ext]
+        for dep in all_descs
+        for key, ext in (("constants", pb_module.constants), ("cloud_defaults", pb_module.cloud_defaults))
+        if dep.GetOptions().HasExtension(ext)
+    }
     fields: list[ConfigFieldDef] = []
-    for field_desc in runtime_config_desc.fields:
-        opts = field_desc.GetOptions()
-        cfg_default, config_default_ref = _resolve_field_default(field_desc, opts, pb_module, default_sources)
-        if (
-            getattr(field_desc, "is_repeated", False)
-            or getattr(field_desc, "label", None) == FieldDescriptor.LABEL_REPEATED
-        ):
+    for fd in rt_desc.fields:
+        opts = fd.GetOptions()
+        cfg_default, default_ref = _resolve_field_default(fd, opts, pb_module, default_sources)
+        if getattr(fd, "is_repeated", False) or getattr(fd, "label", None) == FieldDescriptor.LABEL_REPEATED:
             py_type, typed_val = "list", []
-        elif field_desc.type in _FIELD_CONVERTERS:
-            py_type, converter = _FIELD_CONVERTERS[field_desc.type]
-            typed_val = converter(cfg_default)
+        elif fd.type in _FIELD_CONVERTERS:
+            py_type, conv = _FIELD_CONVERTERS[fd.type]
+            typed_val = conv(cfg_default)
         else:
             py_type, typed_val = "message", None
         fields.append(
             ConfigFieldDef(
-                name=field_desc.name,
+                name=fd.name,
                 field_type=py_type,
                 default_value=typed_val,
                 raw_default=str(cfg_default) if cfg_default is not None else "",
@@ -149,7 +136,7 @@ def _load_runtime_config_fields(file_desc: Any, pb_module: Any) -> list[ConfigFi
                 min_val=_opt_ext(opts, pb_module.config_min),
                 max_val=_opt_ext(opts, pb_module.config_max),
                 uci_option=_opt_ext(opts, pb_module.uci_option),
-                config_default_ref=config_default_ref,
+                config_default_ref=default_ref,
                 client_constant=_opt_ext(opts, pb_module.client_constant, False),
             )
         )
@@ -167,17 +154,13 @@ def _format_py_const_val(py_name: str, py_type: str, val: Any) -> Any:
 def _extract_pb_obj_consts(
     pb_obj: Any, pb_module: Any, *, collect_client: bool = False
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-    cpp_out: list[dict[str, Any]] = []
-    py_out: list[dict[str, Any]] = []
-    client_out: list[dict[str, Any]] = []
+    cpp_out, py_out, client_out = [], [], []
     for f in pb_obj.DESCRIPTOR.fields:
-        fo = f.GetOptions()
-        val = getattr(pb_obj, f.name)
-        cpp_n, cpp_t = fo.Extensions[pb_module.cpp_name], fo.Extensions[pb_module.cpp_type]
-        if cpp_n:
-            cpp_out.append({"name": cpp_n, "type": cpp_t, "value": val})
-        py_n, py_t = fo.Extensions[pb_module.py_name], fo.Extensions[pb_module.py_type]
-        if py_n:
+        fo, val = f.GetOptions(), getattr(pb_obj, f.name)
+        if cpp_n := fo.Extensions[pb_module.cpp_name]:
+            cpp_out.append({"name": cpp_n, "type": fo.Extensions[pb_module.cpp_type], "value": val})
+        if py_n := fo.Extensions[pb_module.py_name]:
+            py_t = fo.Extensions[pb_module.py_type]
             c_def = {"name": py_n, "type": py_t, "value": _format_py_const_val(py_n, py_t, val)}
             py_out.append(c_def)
             if collect_client and fo.Extensions[pb_module.client_constant]:
@@ -188,15 +171,12 @@ def _extract_pb_obj_consts(
 def _extract_constants_and_handshake(
     pb_module: Any, opts: Any, v_major: int, v_minor: int, v_patch: int
 ) -> dict[str, Any]:
-    c_opt = opts.Extensions[pb_module.constants]
-    hw_opt = opts.Extensions[pb_module.hardware]
-    hs_opt = opts.Extensions[pb_module.handshake]
-
-    cpp_consts, py_consts, client_consts = _extract_pb_obj_consts(c_opt, pb_module, collect_client=True)
-    hw_cpp, hw_py, _ = _extract_pb_obj_consts(hw_opt, pb_module)
+    cpp_consts, py_consts, client_consts = _extract_pb_obj_consts(
+        opts.Extensions[pb_module.constants], pb_module, collect_client=True
+    )
+    hw_cpp, hw_py, _ = _extract_pb_obj_consts(opts.Extensions[pb_module.hardware], pb_module)
     cpp_consts.extend(hw_cpp)
     py_consts.extend(hw_py)
-
     for n, v in (
         ("FIRMWARE_VERSION_MAJOR", v_major),
         ("FIRMWARE_VERSION_MINOR", v_minor),
@@ -206,20 +186,14 @@ def _extract_constants_and_handshake(
         py_consts.append({"name": n, "type": "int", "value": v})
         client_consts.append({"name": n, "type": "int", "value": v})
 
+    hs_opt = opts.Extensions[pb_module.handshake]
     hs_cpp, hs_py, _ = _extract_pb_obj_consts(hs_opt, pb_module)
     handshake_dict: dict[str, Any] = {}
-    for key in (
-        "hkdf_salt",
-        "hkdf_info_auth",
-        "hkdf_info_session",
-        "hkdf_info_response",
-        "hkdf_info_mcu_nonce",
-    ):
+    for key in ("hkdf_salt", "hkdf_info_auth", "hkdf_info_session", "hkdf_info_response", "hkdf_info_mcu_nonce"):
         raw_str: str = getattr(hs_opt, key)
         handshake_dict[key] = raw_str
         handshake_dict[f"{key}_bytes"] = ", ".join(f"0x{ord(c):02X}" for c in raw_str)
         handshake_dict[f"{key}_len"] = len(raw_str)
-
     return {
         "constants": cpp_consts,
         "python_constants": py_consts,
@@ -233,73 +207,54 @@ def _extract_constants_and_handshake(
     }
 
 
-def _extract_payloads_and_actions(pb_module: Any, all_descs: list[Any], opts: Any) -> dict[str, Any]:
-    ubus_methods = [
-        {
-            "name": m.name,
-            "description": m.description,
-            "args": [{"name": a.name, "type": a.type} for a in m.args],
-        }
-        for m in opts.Extensions[pb_module.ubus_methods]
-    ]
-    daemon_tasks = [
-        {
-            "name": t.name,
-            "handler": t.handler,
-            "critical": t.critical,
-            "fatal_exception": t.fatal_exception,
-            "condition_property": t.condition_property,
-            "description": t.description,
-        }
-        for t in opts.Extensions[pb_module.daemon_tasks]
-    ]
+def _extract_payloads_and_actions(pb_module: Any, _all_descs: list[Any], opts: Any) -> dict[str, Any]:
     return {
-        "ubus_methods": ubus_methods,
-        "daemon_tasks": daemon_tasks,
+        "ubus_methods": [
+            {"name": m.name, "description": m.description, "args": [{"name": a.name, "type": a.type} for a in m.args]}
+            for m in opts.Extensions[pb_module.ubus_methods]
+        ],
+        "daemon_tasks": [
+            {
+                "name": t.name,
+                "handler": t.handler,
+                "critical": t.critical,
+                "fatal_exception": t.fatal_exception,
+                "condition_property": t.condition_property,
+                "description": t.description,
+            }
+            for t in opts.Extensions[pb_module.daemon_tasks]
+        ],
     }
 
 
 def _resolve_pb_module_name(name: str, pb_module: Any) -> str | None:
-    wire_mod = getattr(pb_module, "_wire_mod", None)
-    cloud_mod = getattr(pb_module, "_cloud_mod", None)
-    cfg_mod = getattr(pb_module, "_cfg_mod", None)
-    if wire_mod is not None and hasattr(wire_mod, name):
-        return f"mcu_wire_pb2.{name}"
-    if cloud_mod is not None and hasattr(cloud_mod, name):
-        return f"cloud_gateway_pb2.{name}"
-    if cfg_mod is not None and hasattr(cfg_mod, name):
-        return f"config_schema_pb2.{name}"
-    if hasattr(pb_module, name):
-        return f"mcu_wire_pb2.{name}"
-    return None
+    for attr, prefix in (
+        ("_wire_mod", "mcu_wire_pb2"),
+        ("_cloud_mod", "cloud_gateway_pb2"),
+        ("_cfg_mod", "config_schema_pb2"),
+    ):
+        if (mod := getattr(pb_module, attr, None)) is not None and hasattr(mod, name):
+            return f"{prefix}.{name}"
+    return f"mcu_wire_pb2.{name}" if hasattr(pb_module, name) else None
 
 
 def _build_mcu_operation(mcu_method: dict[str, Any]) -> dict[str, Any]:
-    op: dict[str, Any] = {
-        "name": mcu_method["name"],
-        "service_name": mcu_method["service_name"],
-        "method_name": mcu_method["method_name"],
-    }
-    for str_key in ("cloud_topic", "auth_field"):
-        if mcu_method.get(str_key):
-            op[str_key] = mcu_method[str_key]
+    op: dict[str, Any] = {k: mcu_method[k] for k in ("name", "service_name", "method_name")}
+    for key in ("cloud_topic", "auth_field"):
+        if mcu_method.get(key):
+            op[key] = mcu_method[key]
     if mcu_method.get("pre_sync_allowed"):
         op["pre_sync_allowed"] = True
     return op
 
 
 def _build_topic_or_payload_op(
-    name: str,
-    pb_module: Any,
-    *,
-    cloud_topic: str | None,
-    blob_field: str | None,
+    name: str, pb_module: Any, *, cloud_topic: str | None, blob_field: str | None
 ) -> dict[str, Any]:
     op: dict[str, Any] = {"name": name}
     if cloud_topic:
         op["cloud_topic"] = cloud_topic
-    mod_name = _resolve_pb_module_name(name, pb_module)
-    if mod_name is not None:
+    if (mod_name := _resolve_pb_module_name(name, pb_module)) is not None:
         op["pb_class"] = mod_name
     if blob_field:
         op["metrics_blob_field"] = blob_field
@@ -307,31 +262,20 @@ def _build_topic_or_payload_op(
 
 
 def _build_operations_catalog(
-    mcu_methods: list[dict[str, Any]],
-    msg_topics: dict[str, str],
-    telem_map: dict[str, str],
-    pb_module: Any,
+    mcu_methods: list[dict[str, Any]], msg_topics: dict[str, str], telem_map: dict[str, str], pb_module: Any
 ) -> list[dict[str, Any]]:
-    operations: list[dict[str, Any]] = [_build_mcu_operation(mcu_m) for mcu_m in mcu_methods]
-    seen_names = {op["name"] for op in operations}
-
+    operations = [_build_mcu_operation(m) for m in mcu_methods]
+    seen = {op["name"] for op in operations}
     for msg_name, topic in msg_topics.items():
-        if msg_name in seen_names:
-            continue
-        blob_field = next((bf for tm, bf in telem_map.items() if tm in topic), None)
-        operations.append(_build_topic_or_payload_op(msg_name, pb_module, cloud_topic=topic, blob_field=blob_field))
-        seen_names.add(msg_name)
-
+        if msg_name not in seen:
+            blob_field = next((bf for tm, bf in telem_map.items() if tm in topic), None)
+            operations.append(_build_topic_or_payload_op(msg_name, pb_module, cloud_topic=topic, blob_field=blob_field))
+            seen.add(msg_name)
     return operations
 
 
-def _extract_operations_context(
-    pb_module: Any,
-    all_descs: list[Any],
-    opts: Any,
-) -> dict[str, Any]:
+def _extract_operations_context(pb_module: Any, all_descs: list[Any], opts: Any) -> dict[str, Any]:
     payload_ctx = _extract_payloads_and_actions(pb_module, all_descs, opts)
-
     telem_map: dict[str, str] = {}
     default_telem: str | None = None
     for f in pb_module.TelemetryReport.DESCRIPTOR.fields:
@@ -347,31 +291,27 @@ def _extract_operations_context(
         for m_name, m_desc in d.message_types_by_name.items()
         if m_desc.GetOptions().HasExtension(pb_module.msg_cloud_topic)
     }
-
-    excluded_services = ("GatewayControl", "EdgeControl", "DeviceTelemetry")
-    mcu_services = [s for d in all_descs for s in d.services_by_name.values() if s.name not in excluded_services]
-    mcu_methods: list[dict[str, Any]] = []
-    for s_desc in mcu_services:
-        svc = Service.from_descriptor(s_desc)
-        for method_desc in s_desc.methods:
-            method_options = method_desc.GetOptions()
-            mcu_methods.append(
-                {
-                    "name": f"{svc.full_name}/{method_desc.name}",
-                    "service_name": svc.full_name,
-                    "method_name": method_desc.name,
-                    "input_type": method_desc.input_type.full_name,
-                    "output_type": method_desc.output_type.full_name,
-                    "auth_field": _opt_ext(method_options, pb_module.auth_field, ""),
-                    "cloud_topic": _opt_ext(method_options, pb_module.cloud_topic, ""),
-                    "pre_sync_allowed": bool(_opt_ext(method_options, pb_module.pre_sync_allowed, False)),
-                    "description": _opt_ext(method_options, pb_module.method_description, ""),
-                }
-            )
-
-    operations = _build_operations_catalog(mcu_methods, msg_topics, telem_map, pb_module)
+    excluded = ("GatewayControl", "EdgeControl", "DeviceTelemetry")
+    mcu_methods = [
+        {
+            "name": f"{svc.full_name}/{md.name}",
+            "service_name": svc.full_name,
+            "method_name": md.name,
+            "input_type": md.input_type.full_name,
+            "output_type": md.output_type.full_name,
+            "auth_field": _opt_ext(md.GetOptions(), pb_module.auth_field, ""),
+            "cloud_topic": _opt_ext(md.GetOptions(), pb_module.cloud_topic, ""),
+            "pre_sync_allowed": bool(_opt_ext(md.GetOptions(), pb_module.pre_sync_allowed, False)),
+            "description": _opt_ext(md.GetOptions(), pb_module.method_description, ""),
+        }
+        for d in all_descs
+        for s_desc in d.services_by_name.values()
+        if s_desc.name not in excluded
+        for svc in (Service.from_descriptor(s_desc),)
+        for md in s_desc.methods
+    ]
     return {
-        "operations": operations,
+        "operations": _build_operations_catalog(mcu_methods, msg_topics, telem_map, pb_module),
         "message_topics": msg_topics,
         "telemetry_topic_field_map": telem_map,
         "telemetry_default_field": default_telem,
@@ -403,11 +343,9 @@ def _extract_runtime_config_context(pb_module: Any, opts: Any, py_consts: list[d
         for f in cfg_fields
         if f.client_constant and f.default_value is not None
     ]
-
     status_reasons = _message_to_dict(opts.Extensions[pb_module.status_reasons])
     for f in pb_module.StatusReasons.DESCRIPTOR.fields:
         status_reasons.setdefault(f.name, f.name)
-
     return {
         "runtime_config_constants": rt_consts,
         "client_runtime_config_constants": cl_rt_consts,
@@ -425,21 +363,18 @@ def build_protocol_context(spec_or_pb: Any, version: str) -> dict[str, Any]:
     parsed = Version(version)
     target: object = spec_or_pb
     pb_module: Any = cast(dict[str, Any], target).get("pb_module", target) if isinstance(target, dict) else target
-
     all_descs: list[Any] = [pb_module.DESCRIPTOR, *pb_module.DESCRIPTOR.dependencies]
     opts: Any = next(d.GetOptions() for d in all_descs if d.GetOptions().HasExtension(pb_module.constants))
     consts_ctx = _extract_constants_and_handshake(pb_module, opts, parsed.major, parsed.minor, parsed.micro)
-    ops_ctx = _extract_operations_context(pb_module, all_descs, opts)
-    cfg_ctx = _extract_runtime_config_context(pb_module, opts, consts_ctx["python_constants"])
-
-    return consts_ctx | ops_ctx | cfg_ctx
+    return (
+        consts_ctx
+        | _extract_operations_context(pb_module, all_descs, opts)
+        | _extract_runtime_config_context(pb_module, opts, consts_ctx["python_constants"])
+    )
 
 
 def load_spec_from_proto(
-    proto_path: Path,
-    pb_module: Any = None,
-    *,
-    python_module_dir: Path | None = None,
+    proto_path: Path, pb_module: Any = None, *, python_module_dir: Path | None = None
 ) -> dict[str, Any]:
     if pb_module is None:
         proto_dir = str(python_module_dir or proto_path.parent)
@@ -452,8 +387,7 @@ def load_spec_from_proto(
             "gateway",
             "gateway.gateway_control_pb2",
         ):
-            if mod_name in sys.modules:
-                del sys.modules[mod_name]
+            sys.modules.pop(mod_name, None)
         cfg_mod = importlib.import_module("config_schema_pb2")
         wire_mod = importlib.import_module("mcu_wire_pb2")
         cloud_mod = importlib.import_module("cloud_gateway_pb2")
@@ -461,10 +395,7 @@ def load_spec_from_proto(
 
         class _UnifiedProto:
             def __init__(self) -> None:
-                self._wire_mod = wire_mod
-                self._cloud_mod = cloud_mod
-                self._cfg_mod = cfg_mod
-                self._gw_mod = gw_mod
+                self._wire_mod, self._cloud_mod, self._cfg_mod, self._gw_mod = wire_mod, cloud_mod, cfg_mod, gw_mod
                 for m in (cfg_mod, wire_mod, cloud_mod, gw_mod):
                     for k in dir(m):
                         if not k.startswith("__"):
@@ -507,46 +438,18 @@ class JinjaGenerator:
             out_path.chmod(0o755)
 
 
+def _relativize_pb2_imports(text: str, modules: str, dots: str) -> str:
+    text = re.sub(rf"^import ({modules})\b", rf"from {dots} import \1", text, flags=re.MULTILINE)
+    return re.sub(rf"^from ({modules})\b", rf"from {dots}\1", text, flags=re.MULTILINE)
+
+
 def _sanitize_pb2(text: str) -> str:
-    text = re.sub(
-        r"^import (config_schema_pb2|mcu_wire_pb2|cloud_gateway_pb2|gateway_control_pb2)\b",
-        r"from . import \1",
-        text,
-        flags=re.MULTILINE,
-    )
-    return re.sub(
-        r"^from (config_schema_pb2|mcu_wire_pb2|cloud_gateway_pb2|gateway_control_pb2)\b",
-        r"from .\1",
-        text,
-        flags=re.MULTILINE,
-    )
+    return _relativize_pb2_imports(text, "config_schema_pb2|mcu_wire_pb2|cloud_gateway_pb2|gateway_control_pb2", ".")
 
 
 def _sanitize_gateway_pb2(text: str) -> str:
-    text = re.sub(
-        r"^import (config_schema_pb2|mcu_wire_pb2|cloud_gateway_pb2)\b",
-        r"from .. import \1",
-        text,
-        flags=re.MULTILINE,
-    )
-    text = re.sub(
-        r"^from (config_schema_pb2|mcu_wire_pb2|cloud_gateway_pb2)\b",
-        r"from ..\1",
-        text,
-        flags=re.MULTILINE,
-    )
-    text = re.sub(
-        r"^import (gateway_control_pb2)\b",
-        r"from . import \1",
-        text,
-        flags=re.MULTILINE,
-    )
-    return re.sub(
-        r"^from (gateway_control_pb2)\b",
-        r"from .\1",
-        text,
-        flags=re.MULTILINE,
-    )
+    text = _relativize_pb2_imports(text, "config_schema_pb2|mcu_wire_pb2|cloud_gateway_pb2", "..")
+    return _relativize_pb2_imports(text, "gateway_control_pb2", ".")
 
 
 def _dispatch_generated_file(
@@ -570,23 +473,14 @@ def _dispatch_generated_file(
         src.unlink(missing_ok=True)
 
 
-def _dispatch_py_bindings(
-    src_dir: Path,
-    target_dir: Path,
-    *,
-    remove_src: bool = True,
-) -> None:
+def _dispatch_py_bindings(src_dir: Path, target_dir: Path, *, remove_src: bool = True) -> None:
     """Place the generated Python bindings in the canonical mcubridge.protocol package."""
     target_dir.mkdir(parents=True, exist_ok=True)
     for stem in ("config_schema", "mcu_wire", "cloud_gateway"):
         for suffix in (".py", ".pyi"):
             _dispatch_generated_file(
-                src_dir / f"{stem}_pb2{suffix}",
-                [target_dir],
-                _sanitize_pb2,
-                remove_src=remove_src,
+                src_dir / f"{stem}_pb2{suffix}", [target_dir], _sanitize_pb2, remove_src=remove_src
             )
-
     gateway_dir = target_dir / "gateway"
     gateway_dir.mkdir(parents=True, exist_ok=True)
     for suffix in (".py", ".pyi"):
@@ -600,29 +494,24 @@ def _dispatch_py_bindings(
 
 
 def _build_template_contexts(context: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    py_context = context | {
-        "constants": context["python_constants"],
-        "handshake_constants": context["python_handshake_constants"],
-    }
     return {
         "common": context,
-        "python": py_context,
+        "python": context
+        | {"constants": context["python_constants"], "handshake_constants": context["python_handshake_constants"]},
         "client": context | {"constants": context["client_constants"]},
     }
 
 
 def render_bundle(bundle_dir: Path, pb2_dir: Path, proto_file: Path, version: str) -> None:
     """Render templates and sanitized Python bindings into a Bazel output bundle."""
-    proto_spec = load_spec_from_proto(proto_file, python_module_dir=pb2_dir)
-    context = build_protocol_context(proto_spec, version)
-    template_contexts = _build_template_contexts(context)
-    gen = JinjaGenerator()
-
-    daemon_dir = bundle_dir / "daemon" / "mcubridge" / "protocol"
-    client_dir = bundle_dir / "client" / "mcubridge_client"
+    context = build_protocol_context(load_spec_from_proto(proto_file, python_module_dir=pb2_dir), version)
+    template_contexts, gen = _build_template_contexts(context), JinjaGenerator()
+    daemon_dir, client_dir = (
+        bundle_dir / "daemon" / "mcubridge" / "protocol",
+        bundle_dir / "client" / "mcubridge_client",
+    )
     _dispatch_py_bindings(pb2_dir, daemon_dir, remove_src=False)
-
-    bundle_specs: list[tuple[str, str, Path, bool, bool]] = [
+    for tpl, ctx_key, dst, exe, is_py in (
         ("rpc_protocol.h.j2", "common", bundle_dir / "cpp" / "rpc_protocol.h", False, False),
         ("rpc_hw_config.h.j2", "common", bundle_dir / "cpp" / "rpc_hw_config.h", False, False),
         ("protocol.py.j2", "python", daemon_dir / "protocol.py", False, True),
@@ -630,15 +519,9 @@ def render_bundle(bundle_dir: Path, pb2_dir: Path, proto_file: Path, version: st
         ("mcubridge_uci.j2", "common", bundle_dir / "uci" / "mcubridge", False, False),
         ("config_schema_json.j2", "common", bundle_dir / "uci" / "config_schema.json", False, False),
         ("defaults_sh.j2", "common", bundle_dir / "scripts" / "defaults.sh", True, False),
-    ]
-    for template_name, context_name, target_path, executable, is_py in bundle_specs:
+    ):
         gen.render_template(
-            template_name,
-            template_contexts[context_name],
-            target_path,
-            create_parent=True,
-            executable=executable,
-            format_python=is_py,
+            tpl, template_contexts[ctx_key], dst, create_parent=True, executable=exe, format_python=is_py
         )
 
 
@@ -652,11 +535,10 @@ def main(
     pb2_dir: Annotated[Path, typer.Option("--pb2-dir", help="Directory with pre-built raw *_pb2 files")],
     version_file: Annotated[Path | None, typer.Option("--version-file", help="Path to VERSION file")] = None,
 ) -> None:
-    resolved_version_file = version_file or VERSION_PATH
-    version = resolved_version_file.read_text(encoding="utf-8").strip() if resolved_version_file.exists() else "0.0.0"
+    resolved_ver = version_file or VERSION_PATH
+    version = resolved_ver.read_text(encoding="utf-8").strip() if resolved_ver.exists() else "0.0.0"
     if version == "0.0.0":
-        sys.stderr.write(f"Warning: VERSION file not found at {resolved_version_file}, using fallback.\n")
-
+        sys.stderr.write(f"Warning: VERSION file not found at {resolved_ver}, using fallback.\n")
     render_bundle(bundle_dir, pb2_dir, spec_file, version)
 
 

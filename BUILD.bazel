@@ -7,6 +7,7 @@ load("//mcubridge-library-arduino:firmware.bzl", "bridge_esp32_flash_images")
 
 exports_files(
     [
+        ".clang-tidy",
         "VERSION",
         "pyproject.toml",
         "requirements/runtime.toml",

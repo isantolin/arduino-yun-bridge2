@@ -79,3 +79,7 @@ build:esp32s3_target --@pigweed//pw_chrono:system_timer_backend=@avr_pigweed_por
 # Static musl Linux platforms for portable mcubridge-gateway-cpp OCI images.
 build:linux_musl --platforms=//platforms:linux_x86_64_musl
 build:linux_musl_arm64 --platforms=//platforms:linux_arm64_musl
+
+# Bazel-native incremental linters (ruff, buf, clang-tidy) via aspect_rules_lint.
+build:lint --aspects=//tools/lint:linters.bzl%ruff,//tools/lint:linters.bzl%buf,//tools/lint:linters.bzl%clang_tidy
+build:lint --output_groups=+rules_lint_human

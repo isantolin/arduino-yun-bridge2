@@ -458,7 +458,7 @@ TEST(ArduinoHarden, BridgeUnknownChannelAndFsmCompleteCoverage) {
   auto& ba = TestAccessor::create(Bridge);
   ba.setSynchronized();
 
-  // Unknown RPC channel triggers !status.ok() -> emitStatus(NotFound).
+  // Unknown RPC channel triggers !status.ok() -> emitStatus(Unavailable).
   s_captured_harden_status = pw::OkStatus();
   Bridge.onStatus(BridgeClass::StatusHandler(&capture_harden_status));
   std::array<uint8_t, 256> bad_chan_frame{};
@@ -470,7 +470,7 @@ TEST(ArduinoHarden, BridgeUnknownChannelAndFsmCompleteCoverage) {
   ASSERT_GT(bad_chan_len, 0U);
   ba.feedHdlcBytes(
       pw::span<const uint8_t>(bad_chan_frame.data(), bad_chan_len));
-  EXPECT_EQ(static_cast<int>(pw::Status::NotFound().code()),
+  EXPECT_EQ(static_cast<int>(pw::Status::Unavailable().code()),
             static_cast<int>(s_captured_harden_status.code()));
   Bridge.onStatus(BridgeClass::StatusHandler());
 

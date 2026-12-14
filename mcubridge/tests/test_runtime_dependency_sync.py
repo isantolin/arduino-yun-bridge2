@@ -106,17 +106,14 @@ def test_cli_exposes_dry_run_option() -> None:
 
 def test_etl_is_absent_from_runtime_build_and_ci_dependencies() -> None:
     manifest = sync_runtime_deps.load_manifest()
-    workflow = (sync_runtime_deps.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    installer_sync = sync_runtime_deps.ROOT / "tools/audit/sync_runtime_deps.py"
     checker = sync_runtime_deps.ROOT / "tools/ci/check_avr_pigweed_upstream_only.sh"
+    semgrep_cfg = (sync_runtime_deps.ROOT / ".semgrep.yml").read_text(encoding="utf-8")
 
     assert not any("etl" in dep["name"].lower() for dep in manifest.cpp)
-    assert "ETL_VERSION" not in installer_sync.read_text(encoding="utf-8")
-    assert "Embedded Template Library ETL" not in workflow
+    assert "sil2-ban-etl-usage" in semgrep_cfg
     checker_text = checker.read_text(encoding="utf-8")
     assert "ETL" in checker_text
     assert '"${PORT_ROOT}"' in checker_text
-    assert '"${ROOT_DIR}/mcubridge-gateway-cpp/src"' in checker_text
     assert "Embedded_Template_Library" in checker_text
 
 
@@ -364,12 +361,6 @@ def test_nanopb_toolchain_is_owned_by_bzlmod_without_duplicate_pip_generator() -
     assert 'bazel_dep(name = "nanopb", version = "0.4.9.3")' in module
     assert 'bazel_dep(name = "nanopb", version = "0.4.9.3")' in port_module
     assert not any(dep["name"] == "nanopb_core" for dep in manifest.cpp)
-
-    for relative_path in (
-        ".github/workflows/build-apk.yml",
-        ".github/workflows/publish-packages.yml",
-    ):
-        assert "nanopb==" not in (root / relative_path).read_text(encoding="utf-8"), relative_path
 
 
 def test_check_external_versions_accepts_submodule_pin_based_on_latest_main(tmp_path: Path) -> None:

@@ -73,7 +73,8 @@ def test_build_python_package_invokes_build_module(tmp_path: Path, monkeypatch: 
     captured: list[list[str]] = []
 
     def _fake_run(cmd: list[str], *, cwd: Path, check: bool) -> SimpleNamespace:
-        assert cwd == tmp_path and check is False
+        assert cwd == tmp_path
+        assert check is False
         captured.append(cmd)
         return SimpleNamespace(returncode=0)
 

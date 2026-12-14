@@ -18,9 +18,9 @@ app = typer.Typer(help="Build mcubridge sdist and wheel distributions via Bazel 
 
 @app.command()
 def main(
-    outdir: Annotated[
-        Path, typer.Option("--outdir", "-o", help="Output directory for built distributions.")
-    ] = Path("dist"),
+    outdir: Annotated[Path, typer.Option("--outdir", "-o", help="Output directory for built distributions.")] = Path(
+        "dist"
+    ),
     no_isolation: Annotated[
         bool,
         typer.Option("--no-isolation/--isolation", help="Reuse Bazel-supplied build dependencies."),

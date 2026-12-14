@@ -304,6 +304,8 @@ def main(
     ] = None,
 ) -> None:
     """Run full benchmark suite and report memory metrics."""
+    if workspace := os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
+        os.chdir(workspace)
     tracemalloc.start()
 
     print("🚀 Running MCU Bridge 2 Performance Benchmarks...")

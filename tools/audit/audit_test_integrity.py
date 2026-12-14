@@ -13,6 +13,7 @@ import ast
 from collections import Counter
 from collections.abc import Iterator, Sequence
 import io
+import os
 from pathlib import Path
 import re
 import sys
@@ -21,7 +22,11 @@ from typing import Annotated
 
 import typer
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = (
+    Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    else Path(__file__).resolve().parents[2]
+)
 
 _DOTTED_IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
 _DYNAMIC_DISPATCH_PREFIXES = (

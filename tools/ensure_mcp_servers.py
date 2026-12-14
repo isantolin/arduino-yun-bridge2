@@ -22,7 +22,11 @@ app = typer.Typer(
     add_completion=False,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = (
+    Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    else Path(__file__).resolve().parents[1]
+)
 HOME = Path.home()
 GATEWAY_PID_FILE = Path("/tmp/mcubridge_gateway_local.pid")
 GATEWAY_LOG_FILE = Path("/tmp/mcubridge_gateway_local.log")

@@ -157,6 +157,23 @@ py_binary(
     ],
 )
 
+py_binary(
+    name = "ensure_mcp_servers_bin",
+    srcs = ["ensure_mcp_servers.py"],
+    main = "ensure_mcp_servers.py",
+    deps = [
+        ":tools_audit_py",
+        ":tools_core_py",
+    ],
+)
+
+py_binary(
+    name = "export_chatgpt_skills_bin",
+    srcs = ["export_chatgpt_skills.py"],
+    main = "export_chatgpt_skills.py",
+    deps = [":tools_core_py"],
+)
+
 # --- Audit CLI Binaries ---
 py_binary(
     name = "sync_runtime_deps_bin",
@@ -211,6 +228,13 @@ py_binary(
     name = "print_manifest_group_bin",
     srcs = ["audit/print_manifest_group.py"],
     main = "audit/print_manifest_group.py",
+    deps = [":tools_audit_py"],
+)
+
+py_binary(
+    name = "audit_bridge_status_bin",
+    srcs = ["audit/audit_bridge_status.py"],
+    main = "audit/audit_bridge_status.py",
     deps = [":tools_audit_py"],
 )
 
@@ -285,6 +309,40 @@ py_binary(
     srcs = ["ci/sync_feed_overlay.py"],
     main = "ci/sync_feed_overlay.py",
     deps = [":tools_ci_py"],
+)
+
+py_binary(
+    name = "run_checks_bin",
+    srcs = ["ci/run_checks.py"],
+    main = "ci/run_checks.py",
+    deps = [
+        ":tools_ci_py",
+        "@bridge_pypi//black",
+        "@bridge_pypi//vulture",
+    ],
+)
+
+py_binary(
+    name = "ci_summary_bin",
+    srcs = ["ci/ci_summary.py"],
+    main = "ci/ci_summary.py",
+    deps = [
+        ":tools_ci_py",
+        "//mcubridge:mcubridge_py",
+        "@bridge_pypi//coverage",
+    ],
+)
+
+py_binary(
+    name = "build_python_package_bin",
+    srcs = ["ci/build_python_package.py"],
+    main = "ci/build_python_package.py",
+    deps = [
+        ":tools_ci_py",
+        "@bridge_pypi//build",
+        "@bridge_pypi//setuptools",
+        "@bridge_pypi//wheel",
+    ],
 )
 
 # --- Profiling CLI Binaries ---

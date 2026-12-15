@@ -59,25 +59,6 @@
   "makefile.dryrunSwitches": [],
   "python.analysis.autoImportCompletions": true,
   "python.analysis.languageServerMode": "full",
-  "python.analysis.exclude": [
-    "**/_pyrefly_virtual__/**",
-    "**/__pyrefly_virtual__/**",
-    "**/inmemory/**",
-    "/__pyrefly_virtual__/**",
-    "**/*_pb2.py",
-    "**/*_pb2.pyi",
-    "**/*_grpc.py",
-    "**/third_party/**",
-    ".tox",
-    ".venv"
-  ],
-  "python.analysis.ignore": [
-    "**/_pyrefly_virtual__/**",
-    "**/__pyrefly_virtual__/**",
-    "**/inmemory/**",
-    "/__pyrefly_virtual__/**",
-    "**/third_party/**"
-  ],
   "pyrefly.analysis.exclude": [
     "**/_pyrefly_virtual__/**",
     "**/__pyrefly_virtual__/**",

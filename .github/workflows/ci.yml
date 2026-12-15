@@ -176,6 +176,14 @@ jobs:
       - name: Run hermetic buf lint via Bazel
         if: matrix.env == 'lint'
         run: bazel test //tools/protocol:protocol_buf_lint_test
+      - name: Run Bazel-native lint aspects (ruff & buf)
+        if: matrix.env == 'lint'
+        run: |
+          bazel build --config=lint \
+            //tools/protocol/... \
+            //mcubridge:mcubridge_py \
+            //mcubridge-client-examples:mcubridge_client_py \
+            //tools:tools_core_py //tools:tools_ci_py //tools:tools_audit_py
       - name: Run LuCI validation
         if: matrix.env == 'luci'
         run: bazel run //tools:validate_luci_bin
@@ -1023,8 +1031,7 @@ jobs:
       - name: Build Gateway binary, dist tar, and musl OCI image with Bazel
         run: |
           bazel build -c opt --config=linux_musl \
-            //mcubridge-gateway-cpp:mcubridge-gateway-image
-          bazel build \
+            //mcubridge-gateway-cpp:mcubridge-gateway-image \
             //mcubridge-gateway-cpp:mcubridge-gateway-cpp \
             //mcubridge-gateway-cpp:gateway_dist_tar
           mkdir -p build/mcubridge-gateway

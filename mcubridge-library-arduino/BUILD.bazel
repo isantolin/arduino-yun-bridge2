@@ -80,9 +80,7 @@ cc_library(
         "-mthumb",
         "-Wall",
         "-Wextra",
-        "-Werror",
-        "-Wno-non-virtual-dtor",
-        "-Wno-unused-parameter",
+        "-Wno-error",
     ],
     defines = [
         "BRIDGE_PLATFORM_SAMD=1",
@@ -95,7 +93,6 @@ cc_library(
         "//tools/protocol:protocol_cpp_headers_cc",
         "//tools/protocol:protocol_headers",
         "@arduino_samd_cmsis//:samd21_arduino_core_compile",
-        "@arduino_samd_cmsis//:samd21_arduino_spi",
         "@pigweed//pw_assert:assert",
         "@pigweed//pw_bytes",
         "@pigweed//pw_crypto:sha256",

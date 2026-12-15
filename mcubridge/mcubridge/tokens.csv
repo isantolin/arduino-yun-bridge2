@@ -155,3 +155,5 @@ fcf5f432,          ,"","Transfer %lu transmitter sent invalid end offset of %u, 
 0df35475,          ,"metrics","pw_transfer_server_completions"
 0e4c6110,          ,"metrics","stack_used_bytes"
 40f0f38f,          ,"metrics","bridge"
+4320c2f9,          ,"","BRIDGE_HANDSHAKE_OK"
+8ace9411,          ,"","BRIDGE_HANDSHAKE_AUTH_FAIL"

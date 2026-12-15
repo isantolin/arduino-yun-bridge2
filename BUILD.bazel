@@ -75,16 +75,6 @@ pw_compile_commands_generator(
     ],
 )
 
-pw_compile_commands_generator(
-    name = "compile_commands",
-    display_name = "All Platforms",
-    deps = [
-        ":avr_compile_commands",
-        ":esp32s3_compile_commands",
-        ":gateway_compile_commands",
-    ],
-)
-
 # Build the production and example Bridge ELFs into Nano ESP32 ROM and flash
 # images. Reuse the board assets and esptool exported by the canonical port;
 # the images contain the Bridge applications, not the port's probe firmware.

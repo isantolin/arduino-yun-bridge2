@@ -93,6 +93,7 @@ pw_py_library(
         ":tools_ci_py",
         ":tools_core_py",
         "//mcubridge:mcubridge_py",
+        "//mcubridge-client-examples:mcubridge_client_py",
         "@bridge_pypi//cryptography",
         "@bridge_pypi//pigweed",
         "@bridge_pypi//protobuf",

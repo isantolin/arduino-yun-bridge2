@@ -135,7 +135,7 @@
   "pigweed.disableInactiveFileCodeIntelligence": false,
   "pigweed.disableInactiveFileNotice": true,
   "pigweed.hideInactiveFileIndicators": true,
-  "pigweed.refreshCompileCommandsTarget": "//:compile_commands",
+  "pigweed.refreshCompileCommandsTarget": "//:gateway_compile_commands",
   "pigweed.enforceExtensionRecommendations": false,
   "pigweed.compDbSearchPaths": [
     {

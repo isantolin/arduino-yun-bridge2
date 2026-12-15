@@ -131,8 +131,10 @@ cc_binary(
         "@pigweed//pw_string:builder",
         "@pigweed//pw_thread:thread",
         "@pigweed//pw_thread_stl:thread",
-        "@pigweed//pw_tokenizer:linker_script",
-    ],
+    ] + select({
+        "//platforms:musl_libc": ["@pigweed//pw_tokenizer:linker_script"],
+        "//conditions:default": [],
+    }),
 )
 
 pkg_tar(

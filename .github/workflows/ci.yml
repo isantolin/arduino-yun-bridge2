@@ -551,6 +551,15 @@ jobs:
         run: |
           bazel run //tools:coverage_python_bin
           bazel run //tools:coverage_arduino_bin
+      - name: Dump Failed Coverage Test Logs
+        if: failure()
+        run: |
+          find -L bazel-testlogs -name "test.log" | sort | while read -r log; do
+            if grep -qE "(\[  FAILED  \]|=====+ (FAILURES|ERRORS) =====+|^ERROR |^FAILED |SIGSEGV|SIGABRT)" "$log"; then
+              echo "=== $log ==="
+              tail -n 120 "$log"
+            fi
+          done
       - name: Upload Python Coverage
         if: always()
         uses: actions/upload-artifact@v7

@@ -38,7 +38,6 @@ on:
       - 'tools/ci/install_ci_apt_group.sh'
       - '.github/workflows/build-apk.yml'
       - '.github/actions/setup-buf/action.yml'
-      - '.github/actions/setup-protoc/action.yml'
       - '.github/actions/setup-python-env/action.yml'
       - '.github/actions/setup-runtime-dependencies/action.yml'
   workflow_dispatch:

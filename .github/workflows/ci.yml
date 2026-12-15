@@ -175,6 +175,9 @@ jobs:
       - name: Check for Hardcoded Secrets
         if: matrix.env == 'lint'
         run: bazel run //tools:run_checks_bin -- secrets
+      - name: Run hermetic buf lint via Bazel
+        if: matrix.env == 'lint'
+        run: bazel test //tools/protocol:protocol_buf_lint_test
       - name: Run LuCI validation
         if: matrix.env == 'luci'
         run: bazel run //tools:validate_luci_bin
@@ -795,8 +798,6 @@ jobs:
         with:
           verify-lockfile: "true"
       - uses: ./.github/actions/restore-ci-artifacts
-      - name: Install ARM host toolchain
-        run: bash tools/ci/install_ci_apt_group.sh arm-toolchain
       - name: Provision hermetic Renode via Bazel
         run: |
           set -euo pipefail

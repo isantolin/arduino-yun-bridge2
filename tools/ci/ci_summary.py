@@ -210,7 +210,7 @@ def import_profile(
     for raw_line in captured:
         if not raw_line.startswith("import time:"):
             continue
-        parts = raw_line[len("import time:") :].split("|", 2)
+        parts = raw_line.removeprefix("import time:").split("|", 2)
         if len(parts) != 3:
             continue
         self_us, cum_us, pkg = parts[0].strip(), parts[1].strip(), parts[2].strip()

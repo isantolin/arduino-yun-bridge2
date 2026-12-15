@@ -509,7 +509,7 @@ jobs:
           if-no-files-found: ignore
 
   # ═══════════════════════════════════════════════════════════════════════════
-  # STAGE 2: Tests (after fast checks pass) - ~10min total
+  # STAGE 2: Independent Tests, Firmware Builds & Emulation - ~10min total
   # ═══════════════════════════════════════════════════════════════════════════
 
 
@@ -1159,14 +1159,19 @@ jobs:
     needs:
       [
         checks,
-        unified-tests,
-        samd21-toolchain,
-        gateway-cpp,
+        bazel-avr-firmware,
+        bazel-esp32s3-toolchain,
         arduino-examples,
+        samd21-toolchain,
+        unified-tests,
+        arduino-emulation-build,
         arduino-emulation,
         protocol-fuzzing,
         simavr-emulation,
+        renode-emulation,
         qemu-esp32-emulation,
+        fleet-mesh-emulation,
+        gateway-cpp,
       ]
     # Publish the summary even when an independent validation or build job fails.
     if: ${{ !cancelled() }}

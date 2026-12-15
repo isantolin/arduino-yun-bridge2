@@ -142,6 +142,13 @@ message FileUpload {
   uint32 size = 2;
 }
 
+// ADR-0007 (E6): the daemon reads `path` under file_system_root and writes it
+// to the MCU pw_transfer resource FILE_DOWNLOAD_RESOURCE_ID, then completes
+// this call with a status.
+message FileDownload {
+  string path = 1;
+}
+
 message ProcessRunAsync {
   string command = 1;
 }
@@ -399,6 +406,9 @@ service FileSystemService {
   }
   rpc Upload(rpc.pb.FileUpload) returns (rpc.pb.Empty) {
     option (auth_field) = "file_write";
+  }
+  rpc Download(rpc.pb.FileDownload) returns (rpc.pb.Empty) {
+    option (auth_field) = "file_read";
   }
 }
 

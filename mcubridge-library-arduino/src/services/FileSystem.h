@@ -32,6 +32,19 @@ class FileSystemClass {
   static void unregisterUploadHandler(
       const pw::transfer::TransferService& service);
   static void _resetUpload();
+
+  // ADR-0007 (E6): fetch `path` from the MPU file_system_root into `dest` via
+  // pw_transfer. `dest` stays armed on FILE_DOWNLOAD_RESOURCE_ID until
+  // downloadPending() returns false.
+  static bool download(std::string_view path, pw::span<uint8_t> dest);
+  static bool downloadPending();
+  static pw::Status lastDownloadStatus();
+  static size_t lastDownloadSize();
+  static bool registerDownloadHandler(pw::transfer::TransferService& service,
+                                      pw::transfer::TransferThread& thread);
+  static void unregisterDownloadHandler(
+      const pw::transfer::TransferService& service);
+  static void _resetDownload();
 };
 
 using FileSystemType = FileSystemClass;

@@ -129,7 +129,7 @@ class BridgeService:
     cloud_publisher: Callable[[CloudQueuedPublish], Awaitable[None]] | None
     lifecycle_fsm: DaemonLifecycleMachine
 
-    _MCU_ONLY_LOCAL_HANDLERS: ClassVar[frozenset[str]] = frozenset({"rpc.pb.FileSystemService/Upload"})
+    _MCU_ONLY_LOCAL_HANDLERS: ClassVar[frozenset[str]] = frozenset({"rpc.pb.FileSystemService/Upload", "rpc.pb.FileSystemService/Download"})
 
     LOCAL_RPC_HANDLERS: ClassVar[dict[str, str]] = {
         "rpc.pb.SystemService/LinkSync": "handshake.handle_link_sync_resp",
@@ -137,6 +137,7 @@ class BridgeService:
         "rpc.pb.SystemService/Xon": "mcu_xon",
         "rpc.pb.FileSystemService/Remove": "file_remove",
         "rpc.pb.FileSystemService/Upload": "file_upload",
+        "rpc.pb.FileSystemService/Download": "file_download",
         "rpc.pb.FileTransferService/PushToLinux": "file_transfer_push_to_linux",
         "rpc.pb.FileTransferService/FetchFromLinux": "file_transfer_fetch_from_linux",
         "rpc.pb.MailboxService/Push": "mailbox_push",
@@ -650,6 +651,39 @@ class BridgeService:
                         status = Status.RESOURCE_EXHAUSTED
                     else:
                         logger.info("MCU upload stored", path=p.path, size=len(data))
+            await self.send_mcu_status(status, seq_id, p)
+
+    async def file_download(self, seq_id: int, p: mcu_wire_pb2.FileDownload) -> None:
+        """ADR-0007 (E6): serve an MCU download announced by FileSystemService/Download."""
+        safe_path = self._get_safe_path(p.path)
+        if not safe_path:
+            await self.send_mcu_status(Status.PERMISSION_DENIED, seq_id, p)
+            return
+        tg = self._tg
+        if tg is not None:
+            tg.create_task(self._complete_file_download(seq_id, p))
+        else:
+            task = asyncio.create_task(self._complete_file_download(seq_id, p))
+            self._background_tasks.add(task)
+            task.add_done_callback(self._background_tasks.discard)
+
+    async def _complete_file_download(self, seq_id: int, p: mcu_wire_pb2.FileDownload) -> None:
+        async with self._upload_lock:
+            status = Status.OK
+            if self.serial is None:
+                status = Status.UNAVAILABLE
+            else:
+                data = await self._safe_file_read(p.path)
+                if data is None:
+                    status = Status.NOT_FOUND
+                else:
+                    try:
+                        await self.serial.transfer_write(protocol.FILE_DOWNLOAD_RESOURCE_ID, data)
+                    except (PwTransferError, ConnectionError, OSError, RuntimeError, ValueError) as exc:
+                        logger.error("MCU download write failed", path=p.path, error=str(exc))
+                        status = Status.UNAVAILABLE
+                    else:
+                        logger.info("MCU download sent", path=p.path, size=len(data))
             await self.send_mcu_status(status, seq_id, p)
 
     async def file_remove(

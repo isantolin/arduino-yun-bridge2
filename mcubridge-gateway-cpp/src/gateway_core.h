@@ -24,6 +24,7 @@
 #include "pw_assert/check.h"
 #include "pw_bytes/span.h"
 #include "pw_chrono/system_clock.h"
+#include "pw_containers/vector.h"
 #include "pw_log/log.h"
 #include "pw_result/result.h"
 #include "pw_status/status.h"
@@ -199,6 +200,8 @@ inline pw::Result<PeerIdentity> PeerIdentityFromCertificate(WOLFSSL* ssl) {
 // allowed only when a rule names the client and matches the device and the
 // operation. "*" matches any device or operation as a whole field; there is
 // no partial wildcard. Rules are loaded once at startup and never mutated.
+constexpr size_t kMaxAclRules = 256U;
+
 class GatewayAcl {
  public:
   struct Rule {
@@ -257,6 +260,12 @@ class GatewayAcl {
             path.c_str(), line_number);
         return pw::Status::InvalidArgument();
       }
+      if (acl.rules_.full()) {
+        error.clear();
+        error.Format("ACL rule limit (%zu) exceeded at %s:%zu", kMaxAclRules,
+                     path.c_str(), line_number);
+        return pw::Status::ResourceExhausted();
+      }
       acl.rules_.push_back(std::move(rule));
     }
     PW_LOG_INFO("event=acl_loaded rules=%zu", acl.rules_.size());
@@ -275,7 +284,7 @@ class GatewayAcl {
   size_t size() const { return rules_.size(); }
 
  private:
-  std::vector<Rule> rules_;
+  pw::Vector<Rule, kMaxAclRules> rules_;
 };
 
 constexpr size_t kMaxTelemetryDevices = 128U;

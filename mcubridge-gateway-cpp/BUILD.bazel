@@ -30,6 +30,7 @@ cc_library(
         "@pigweed//pw_assert:check",
         "@pigweed//pw_bytes",
         "@pigweed//pw_chrono:system_clock",
+        "@pigweed//pw_containers:vector",
         "@pigweed//pw_log",
         "@pigweed//pw_result",
         "@pigweed//pw_status",

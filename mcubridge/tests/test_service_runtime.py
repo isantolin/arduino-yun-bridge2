@@ -1790,6 +1790,42 @@ def test_file_upload_reads_mcu_resource_and_stores_file(
     asyncio.run(_run())
 
 
+async def _run_download(svc: BridgeService, request: mcu_wire_pb2.FileDownload) -> None:
+    """Run file_download and wait for its background completion."""
+    before = asyncio.all_tasks()
+    await svc.file_download(8, request)
+    spawned = asyncio.all_tasks() - before
+    if spawned:
+        await asyncio.gather(*spawned)
+
+
+def test_file_download_writes_to_mcu_resource(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """The daemon reads from file_system_root and writes to the MCU pw_transfer resource."""
+
+    async def _run() -> None:
+        with _isolated_bridge_service(tmp_path_factory, "download_ok") as (svc, root, mock_serial):
+            (root / "cfg").mkdir(parents=True, exist_ok=True)
+            (root / "cfg" / "board.bin").write_bytes(b"hello")
+            status = AsyncMock(return_value=True)
+            with (
+                patch.object(mock_serial, "transfer_write", AsyncMock()) as mock_write,
+                patch.object(svc, "send_mcu_status", status),
+            ):
+                await _run_download(svc, mcu_wire_pb2.FileDownload(path="cfg/board.bin"))
+                mock_write.assert_awaited_once_with(protocol.FILE_DOWNLOAD_RESOURCE_ID, b"hello")
+                assert _status_args(status)[:2] == (Status.OK, 8)
+
+                status.reset_mock()
+                await _run_download(svc, mcu_wire_pb2.FileDownload(path="missing.bin"))
+                assert _status_args(status)[:2] == (Status.NOT_FOUND, 8)
+
+                status.reset_mock()
+                await _run_download(svc, mcu_wire_pb2.FileDownload(path="../../etc/passwd"))
+                assert _status_args(status)[:2] == (Status.PERMISSION_DENIED, 8)
+
+    asyncio.run(_run())
+
+
 @given(
     case=st.one_of(
         st.just(("../../etc/passwd", 4, Status.PERMISSION_DENIED)),

@@ -558,4 +558,142 @@ TEST(HostFilesystem, FilesystemUploadTransferCompletionAndAbort) {
   }
 }
 
+void send_transfer_write_open(TestAccessor& ba, uint32_t call_id = 50U) {
+  EXPECT_TRUE(send_hdlc_rpc(ba, pw::tokenizer::Hash("pw.transfer.Transfer"),
+                            pw::tokenizer::Hash("Write"), {},
+                            pw::rpc::internal::pwpb::PacketType::REQUEST,
+                            call_id) > 0);
+}
+
+void send_transfer_write_chunk(TestAccessor& ba, uint32_t resource_id,
+                               pw::transfer::internal::Chunk::Type type,
+                               pw::ConstByteSpan payload = {},
+                               uint32_t call_id = 50U) {
+  pw::transfer::internal::Chunk chunk(pw::transfer::ProtocolVersion::kLegacy,
+                                      type);
+  chunk.set_session_id(resource_id);
+  if (type == pw::transfer::internal::Chunk::Type::kData) {
+    chunk.set_offset(0U).set_remaining_bytes(0U).set_payload(payload);
+  }
+  std::array<pw::ByteSpan::element_type, 128> encoded_buf{};
+  auto encoded =
+      chunk.Encode(pw::ByteSpan(encoded_buf.data(), encoded_buf.size()));
+  if (!encoded.ok()) {
+    ADD_FAILURE() << "Failed to encode pw_transfer write test chunk";
+    return;
+  }
+  EXPECT_TRUE(send_hdlc_rpc(
+                  ba, pw::tokenizer::Hash("pw.transfer.Transfer"),
+                  pw::tokenizer::Hash("Write"),
+                  pw::span<const uint8_t>(
+                      reinterpret_cast<const uint8_t*>(encoded.value().data()),
+                      encoded.value().size()),
+                  pw::rpc::internal::pwpb::PacketType::CLIENT_STREAM,
+                  call_id) > 0);
+}
+
+TEST(HostFilesystem, FilesystemDownloadValidationAndTransferWrite) {
+  BiStream stream;
+  reset_bridge_core(Bridge, stream);
+  auto& ba = TestAccessor::create(Bridge);
+  ba.setSynchronized();
+
+  std::array<uint8_t, 16> dest{};
+  EXPECT_FALSE(FileSystem.downloadPending());
+  EXPECT_FALSE(
+      FileSystem.download("", pw::span<uint8_t>(dest.data(), dest.size())));
+  EXPECT_FALSE(FileSystem.download("valid.bin", pw::span<uint8_t>()));
+
+  std::array<char, sizeof(rpc_pb_FileDownload{}.path)> long_path{};
+  long_path.fill('b');
+  EXPECT_FALSE(FileSystem.download(
+      std::string_view(long_path.data(), long_path.size()),
+      pw::span<uint8_t>(dest.data(), dest.size())));
+
+  ba.setTxEnabled(false);
+  EXPECT_FALSE(FileSystem.download(
+      "offline.bin", pw::span<uint8_t>(dest.data(), dest.size())));
+  EXPECT_FALSE(FileSystem.downloadPending());
+  ba.setTxEnabled(true);
+
+  send_transfer_write_open(ba, 50U);
+  stream.tx_buf.clear();
+  send_transfer_write_chunk(ba, rpc::RPC_FILE_DOWNLOAD_RESOURCE_ID,
+                            pw::transfer::internal::Chunk::Type::kStart, {},
+                            50U);
+  Bridge.process();
+  pw::rpc::internal::Packet err_pkt;
+  std::array<uint8_t, 512> err_payload{};
+  EXPECT_TRUE(
+      find_tx_packet(stream, pw::rpc::internal::pwpb::PacketType::SERVER_STREAM,
+                     pw::tokenizer::Hash("pw.transfer.Transfer"),
+                     pw::tokenizer::Hash("Write"), err_pkt, err_payload));
+  auto parsed_err = pw::transfer::internal::Chunk::Parse(err_pkt.payload());
+  ASSERT_TRUE(parsed_err.ok());
+  ASSERT_TRUE(parsed_err.value().status().has_value());
+  EXPECT_FALSE(parsed_err.value().status().value().ok());
+
+  stream.tx_buf.clear();
+  EXPECT_TRUE(FileSystem.download(
+      "cfg/board.bin", pw::span<uint8_t>(dest.data(), dest.size())));
+  EXPECT_TRUE(FileSystem.downloadPending());
+  EXPECT_FALSE(FileSystem.download(
+      "cfg/second.bin", pw::span<uint8_t>(dest.data(), dest.size())));
+
+  pw::rpc::internal::Packet dl_req;
+  std::array<uint8_t, 512> dl_req_payload{};
+  EXPECT_TRUE(find_tx_packet(
+      stream, pw::rpc::internal::pwpb::PacketType::REQUEST,
+      pw::tokenizer::Hash("rpc.pb.FileSystemService"),
+      pw::tokenizer::Hash("Download"), dl_req, dl_req_payload));
+
+  send_transfer_write_open(ba, 51U);
+  stream.tx_buf.clear();
+  send_transfer_write_chunk(ba, rpc::RPC_FILE_DOWNLOAD_RESOURCE_ID,
+                            pw::transfer::internal::Chunk::Type::kStart, {},
+                            51U);
+  Bridge.process();
+
+  const std::array<uint8_t, 5> rx_bytes = {'h', 'e', 'l', 'l', 'o'};
+  stream.tx_buf.clear();
+  send_transfer_write_chunk(
+      ba, rpc::RPC_FILE_DOWNLOAD_RESOURCE_ID,
+      pw::transfer::internal::Chunk::Type::kData,
+      pw::as_bytes(pw::span<const uint8_t>(rx_bytes.data(), rx_bytes.size())),
+      51U);
+  Bridge.process();
+
+  ba.invokeRpcResponse(
+      pw::rpc::internal::Packet::Response(dl_req, pw::OkStatus()));
+  EXPECT_FALSE(FileSystem.downloadPending());
+  EXPECT_TRUE(FileSystem.lastDownloadStatus().ok());
+  EXPECT_EQ(rx_bytes.size(), FileSystem.lastDownloadSize());
+  EXPECT_EQ(0, memcmp(rx_bytes.data(), dest.data(), rx_bytes.size()));
+
+  EXPECT_TRUE(FileSystem.download(
+      "cfg/abort.bin", pw::span<uint8_t>(dest.data(), dest.size())));
+  EXPECT_TRUE(FileSystem.downloadPending());
+  FileSystem._resetDownload();
+  EXPECT_FALSE(FileSystem.downloadPending());
+  EXPECT_EQ(static_cast<int>(pw::Status::Aborted().code()),
+            static_cast<int>(FileSystem.lastDownloadStatus().code()));
+  EXPECT_EQ(0U, FileSystem.lastDownloadSize());
+
+  stream.tx_buf.clear();
+  rpc_pb_FileDownload inbound = rpc_pb_FileDownload_init_default;
+  bridge::pb::copy_string(inbound.path, sizeof(inbound.path), "nope.bin");
+  EXPECT_TRUE(send_rpc_request(ba,
+                               pw::tokenizer::Hash("rpc.pb.FileSystemService"),
+                               pw::tokenizer::Hash("Download"),
+                               rpc_pb_FileDownload_fields, inbound, 79U) > 0);
+  pw::rpc::internal::Packet resp_pkt;
+  std::array<uint8_t, 512> resp_payload{};
+  EXPECT_TRUE(
+      find_tx_packet(stream, pw::rpc::internal::pwpb::PacketType::RESPONSE,
+                     pw::tokenizer::Hash("rpc.pb.FileSystemService"),
+                     pw::tokenizer::Hash("Download"), resp_pkt, resp_payload));
+  EXPECT_EQ(static_cast<int>(pw::Status::Unimplemented().code()),
+            static_cast<int>(resp_pkt.status().code()));
+}
+
 }  // namespace

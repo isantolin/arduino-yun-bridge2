@@ -321,7 +321,7 @@ rationale = "ECMAScript AST parser for LuCI JavaScript view validation without N
 
 [[dev_dependency]]
 name = "pyyaml"
-pip = "pyyaml==6.0.4"
+pip = "pyyaml==6.0.5"
 rationale = "Formal YAML parser for workflow frontmatter and configuration audit"
 
 [[dev_dependency]]

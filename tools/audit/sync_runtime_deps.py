@@ -67,6 +67,10 @@ BCR_COMPATIBILITY_PINS = {
         "9.9.0",
         "rules_java 10.0.0 drops compatibility_level=1 and breaks bazel mod deps with protobuf 36.2",
     ),
+    "abseil-cpp": (
+        "20260107.1",
+        "abseil-cpp 20260817.0 adds a non-dev gloop dependency pulling grpc/boringssl/tcmalloc/googleapis",
+    ),
 }
 
 _OBSOLETE_PYPI_MK_VARS = (
@@ -507,8 +511,9 @@ def _is_version_newer(pinned: str, latest: str) -> bool:
 
 
 def _bcr_version(version: str) -> Version:
-    """Parse BCR versions, treating BCR build suffixes as PEP 440 local versions."""
-    return Version(version.replace(".bcr.", "+bcr."))
+    """Parse BCR versions, normalizing YYYY-MM-DD dates and BCR build suffixes."""
+    normalized = re.sub(r"^(\d{4})-(\d{2})-(\d{2})(?=$|[.+])", r"\1.\2.\3", version)
+    return Version(normalized.replace(".bcr.", "+bcr."))
 
 
 def fetch_bcr_latest_version(module_name: str) -> str | None:

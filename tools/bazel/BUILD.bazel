@@ -41,6 +41,12 @@ alias(
     visibility = ["//visibility:public"],
 )
 
+alias(
+    name = "samd21_arduino_spi",
+    actual = "@arduino_samd_cmsis//:samd21_arduino_spi",
+    visibility = ["//visibility:public"],
+)
+
 cc_library(
     name = "samd21_pigweed_portable_probe",
     srcs = [

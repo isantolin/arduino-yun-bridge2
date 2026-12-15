@@ -65,6 +65,44 @@ cc_library(
     target_compatible_with = ["//platforms:samd21_mcu"],
 )
 
+# Compile portable security and wolfCrypt/Pigweed SHA-256 modules for SAMD21.
+cc_library(
+    name = "samd21_portable_bridge_compile",
+    srcs = [
+        "src/security/security.cpp",
+    ],
+    hdrs = [
+        "src/config/bridge_config.h",
+        "src/security/security.h",
+    ],
+    copts = [
+        "-mcpu=cortex-m0plus",
+        "-mthumb",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-unused-parameter",
+    ],
+    defines = [
+        "BRIDGE_PLATFORM_SAMD=1",
+        "ARDUINO_ARCH_SAMD",
+        "__SAMD21G18A__",
+    ],
+    includes = ["src", "src/config", "src/protocol"],
+    target_compatible_with = ["//platforms:samd21_mcu"],
+    deps = [
+        "//tools/protocol:protocol_cpp_headers_cc",
+        "//tools/protocol:protocol_headers",
+        "@arduino_samd_cmsis//:samd21_arduino_core_compile",
+        "@arduino_samd_cmsis//:samd21_arduino_spi",
+        "@pigweed//pw_assert:assert",
+        "@pigweed//pw_bytes",
+        "@pigweed//pw_crypto:sha256",
+        "@pigweed//pw_span",
+        "@wolfssl",
+    ],
+)
+
 config_setting(
     name = "avr_target",
     constraint_values = ["@avr//avr/platform:atmega2560"],

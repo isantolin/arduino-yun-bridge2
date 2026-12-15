@@ -7,7 +7,9 @@
 
 #include <SPI.h>
 #include <pw_span/span.h>
+#if !defined(BRIDGE_PLATFORM_SAMD)
 #include <pw_spi_avr/initiator.h>
+#endif
 
 #include "protocol/mcu_wire.pb.h"
 

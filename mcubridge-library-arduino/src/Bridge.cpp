@@ -2,11 +2,13 @@
 
 #include "Bridge.h"
 
-#include <pw_analog_avr/analog_input.h>
 #include <pw_assert/assert.h>
 #include <pw_bytes/endian.h>
+#if !defined(BRIDGE_PLATFORM_SAMD)
+#include <pw_analog_avr/analog_input.h>
 #include <pw_chrono_cooperative/system_timer.h>
 #include <pw_digital_io_avr/digital_io.h>
+#endif
 #include <pw_hdlc/encoder.h>
 #include <string.h>
 

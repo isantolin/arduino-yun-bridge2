@@ -66,6 +66,14 @@ coverage --instrumentation_filter="^//mcubridge-gateway-cpp[/:],^//mcubridge-lib
 build:samd21 --platforms=//platforms:samd21
 build:samd21 --cxxopt=-std=gnu++20
 build:samd21 --@pigweed//pw_rpc:config_override=//mcubridge-library-arduino:pw_rpc_config
+build:samd21 --@pigweed//pw_assert:backend=@pigweed//pw_assert_trap:assert_backend
+build:samd21 --@pigweed//pw_assert:assert_backend=@pigweed//pw_assert_trap:assert_backend
+build:samd21 --@pigweed//pw_assert:check_backend=@pigweed//pw_assert_trap:check_backend
+build:samd21 --@pigweed//pw_assert:backend_impl=@pigweed//pw_assert_trap:impl
+build:samd21 --@pigweed//pw_assert:check_backend_impl=@pigweed//pw_assert_trap:impl
+build:samd21 --@pigweed//pw_sync:interrupt_spin_lock_backend=@pigweed//pw_sync_baremetal:interrupt_spin_lock
+build:samd21 --@pigweed//pw_log:backend=@pigweed//pw_log_tokenized
+build:samd21 --@pigweed//pw_log:backend_impl=@pigweed//pw_build:empty_cc_library
 
 # Select the canonical ESP32-S3 target and toolchain exported by avr_pigweed_port.
 build:esp32s3_target --platforms=@avr_pigweed_port//:esp32s3

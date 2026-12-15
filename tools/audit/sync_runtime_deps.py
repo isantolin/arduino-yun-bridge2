@@ -903,23 +903,16 @@ def update_workflows(deps: Sequence[DepEntry], *, dry_run: bool = False) -> bool
     _, pb_ver = _parse_pip_spec(pb_dep.get("pip", "") if pb_dep else "")
     if not pb_ver:
         return False
-    parts = pb_ver.split(".")
-    protoc_ver = f"{parts[1]}.{parts[2]}" if len(parts) >= 3 and parts[0] in {"7", "6", "5", "4"} else pb_ver
     targets = sorted(workflows_dir.glob("*.yml")) + (
         sorted(actions_dir.glob("**/*.yml")) if actions_dir.exists() else []
     )
     any_updated = False
     for wf in targets:
-        updated = re.sub(
-            r"""PROTOC_VERSION=(?!["']?\$\{\{)[^\n]+""", f"PROTOC_VERSION={protoc_ver}", wf.read_text(encoding="utf-8")
-        )
-        updated = re.sub(r"protobuf==\d+\.\d+(\.\d+)?", f"protobuf=={pb_ver}", updated)
-        if "setup-protoc" in str(wf):
-            updated = re.sub(r"(default:\s*['\"])\d+\.\d+(['\"])", rf"\g<1>{protoc_ver}\g<2>", updated)
+        updated = re.sub(r"protobuf==\d+\.\d+(\.\d+)?", f"protobuf=={pb_ver}", wf.read_text(encoding="utf-8"))
         if _write_if_changed(wf, updated, dry_run=dry_run):
             any_updated = True
             if not dry_run:
-                sys.stderr.write(f"Updated {wf.name} (protoc={protoc_ver}, protobuf={pb_ver})\n")
+                sys.stderr.write(f"Updated {wf.name} (protobuf={pb_ver})\n")
     return any_updated
 
 

@@ -209,25 +209,19 @@ def test_main_dry_run_reports_up_to_date_when_no_changes() -> None:
     assert "[dry-run] All dependency manifests are up to date." in result.stdout
 
 
-def test_update_workflows_preserves_action_inputs_and_updates_literal_pins(
+def test_update_workflows_updates_protobuf_pins(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     workflows_dir = tmp_path / ".github" / "workflows"
-    actions_dir = tmp_path / ".github" / "actions" / "setup-protoc"
+    actions_dir = tmp_path / ".github" / "actions" / "setup-python-env"
     workflows_dir.mkdir(parents=True)
     actions_dir.mkdir(parents=True)
 
     action_file = actions_dir / "action.yml"
-    action_file.write_text(
-        'PROTOC_VERSION="${{ inputs.version }}"\n',
-        encoding="utf-8",
-    )
+    action_file.write_text('PROTOBUF_VERSION="${{ inputs.version }}"\n', encoding="utf-8")
     workflow_file = workflows_dir / "ci.yml"
-    workflow_file.write_text(
-        "PROTOC_VERSION=35.0\nprotobuf==7.35.0\n",
-        encoding="utf-8",
-    )
+    workflow_file.write_text("protobuf==7.35.0\n", encoding="utf-8")
     monkeypatch.setattr(sync_runtime_deps, "ROOT", tmp_path)
 
     deps: list[sync_runtime_deps.DepEntry] = [
@@ -242,8 +236,8 @@ def test_update_workflows_preserves_action_inputs_and_updates_literal_pins(
     ]
     assert sync_runtime_deps.update_workflows(deps)
 
-    assert action_file.read_text(encoding="utf-8") == 'PROTOC_VERSION="${{ inputs.version }}"\n'
-    assert workflow_file.read_text(encoding="utf-8") == "PROTOC_VERSION=36.2\nprotobuf==7.36.2\n"
+    assert action_file.read_text(encoding="utf-8") == 'PROTOBUF_VERSION="${{ inputs.version }}"\n'
+    assert workflow_file.read_text(encoding="utf-8") == "protobuf==7.36.2\n"
 
 
 def test_generated_requirement_groups_come_from_one_manifest() -> None:

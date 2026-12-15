@@ -1,3 +1,4 @@
 .tox
 build
 coverage
+third_party/avr_pigweed_port/tools/pw_emu_avr

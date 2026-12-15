@@ -1284,6 +1284,7 @@ void BridgeClass::_handleLinkSync(const rpc_pb_LinkSync& request,
             pw::span<const uint8_t>(_shared_secret),
             pw::span<const uint8_t>(request.nonce.bytes, request.nonce.size),
             pw::span<const uint8_t>(request.tag.bytes, request.tag.size))) {
+      PW_LOG_WARN("BRIDGE_HANDSHAKE_AUTH_FAIL");
       _clearLinkSession();
       _fsm.receive(bridge::fsm::Event::kHandshakeFailed);
       emitStatus(pw::Status::Unauthenticated());
@@ -1325,6 +1326,7 @@ void BridgeClass::_handleLinkSync(const rpc_pb_LinkSync& request,
   } else {
     _clearLinkSession();
   }
+  PW_LOG_INFO("BRIDGE_HANDSHAKE_OK");
   _fsm.receive(bridge::fsm::Event::kHandshakeStart);
   _fsm.receive(bridge::fsm::Event::kHandshakeComplete);
   _setFlag(FLAG_TX_ENABLED, true);

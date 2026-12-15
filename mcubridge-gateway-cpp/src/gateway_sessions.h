@@ -192,7 +192,7 @@ class GatewayTransportSession : public SessionControl {
     }
     transfer_active_ = true;
     transfer_session_id_ = session_id;
-    transfer_started_at_ = std::chrono::steady_clock::now();
+    transfer_started_at_ = pw::chrono::SystemClock::now();
     transfer_metrics_.pw_transfer_server_starts.Increment();
     transfer_metrics_.pw_transfer_server_active.Increment();
     (void)resource_id;
@@ -204,7 +204,7 @@ class GatewayTransportSession : public SessionControl {
       return;
     }
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - transfer_started_at_);
+        pw::chrono::SystemClock::now() - transfer_started_at_);
     if (elapsed.count() > 0) {
       const auto max_ms = static_cast<int64_t>(UINT32_MAX);
       const uint32_t duration_ms = static_cast<uint32_t>(
@@ -409,7 +409,7 @@ class GatewayTransportSession : public SessionControl {
   std::array<std::byte, kHdlcDecodeBytes> decoder_storage_{};
   pw::hdlc::Decoder decoder_;
   uint32_t transfer_session_id_ = 0U;
-  std::chrono::steady_clock::time_point transfer_started_at_{};
+  pw::chrono::SystemClock::time_point transfer_started_at_{};
   bool transfer_active_ = false;
   std::atomic<bool> default_handler_registered_{false};
   std::atomic<bool> file_handler_registered_{false};

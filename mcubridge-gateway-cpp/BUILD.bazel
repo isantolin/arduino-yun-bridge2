@@ -29,6 +29,7 @@ cc_library(
         "@wolfssl//:wolfssl_tls",
         "@pigweed//pw_assert:check",
         "@pigweed//pw_bytes",
+        "@pigweed//pw_chrono:system_clock",
         "@pigweed//pw_result",
         "@pigweed//pw_status",
         "@pigweed//pw_stream",

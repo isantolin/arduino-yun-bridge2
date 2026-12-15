@@ -22,7 +22,9 @@
 #include <utility>
 #include <vector>
 
+#include "pw_assert/check.h"
 #include "pw_bytes/span.h"
+#include "pw_chrono/system_clock.h"
 #include "pw_result/result.h"
 #include "pw_status/status.h"
 #include "pw_status/try.h"
@@ -271,7 +273,7 @@ struct TelemetrySnapshot {
 
 class TelemetrySnapshotStore {
  public:
-  using Clock = std::chrono::steady_clock;
+  using Clock = pw::chrono::SystemClock;
   using TimePoint = Clock::time_point;
 
   pw::Status Update(std::string_view device_id, TelemetrySnapshot snapshot,
@@ -393,6 +395,7 @@ class BufferTransferHandler final : public pw::transfer::Handler {
         storage_(storage) {}
 
   pw::Status PrepareRead() override {
+    PW_DCHECK(valid_bytes_ <= storage_.size());
     reader_.emplace(pw::ConstByteSpan(storage_.data(), valid_bytes_));
     set_reader(*reader_);
     return pw::OkStatus();

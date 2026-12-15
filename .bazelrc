@@ -91,3 +91,4 @@ build:lint --output_groups=+rules_lint_human
 
 # Opt-in hermetic LLVM/Clang 23.1.5 host toolchain.
 build:llvm --extra_toolchains=@llvm_toolchain//:all
+build:llvm --features=-layering_check

@@ -1008,12 +1008,12 @@ jobs:
           cp "$LCOV_REPORT" coverage/gateway/coverage.lcov
       - name: Build Gateway binary, dist tar, and multi-arch musl OCI images with Bazel
         run: |
+          bazel build -c opt --config=linux_musl_arm64 \
+            //mcubridge-gateway-cpp:mcubridge-gateway-image
           bazel build -c opt --config=linux_musl \
             //mcubridge-gateway-cpp:mcubridge-gateway-image \
             //mcubridge-gateway-cpp:mcubridge-gateway-cpp \
             //mcubridge-gateway-cpp:gateway_dist_tar
-          bazel build -c opt --config=linux_musl_arm64 \
-            //mcubridge-gateway-cpp:mcubridge-gateway-image
           mkdir -p build/mcubridge-gateway
           install -m 0755 \
             bazel-bin/mcubridge-gateway-cpp/mcubridge-gateway-cpp \

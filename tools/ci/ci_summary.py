@@ -52,7 +52,7 @@ def _format_lcov_summary(lcov_path: Path) -> str:
     records: list[tuple[str, int, int, int, int]] = []
     cur_file = ""
     lf = lh = brf = brh = 0
-    for raw in lcov_path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for raw in lcov_path.read_text(encoding="utf-8").splitlines():
         if raw.startswith("SF:"):
             cur_file = raw[3:]
             lf = lh = brf = brh = 0

@@ -47,14 +47,51 @@ def validate_json(paths: Annotated[list[Path], typer.Argument(help="JSON files t
     print(f"✅ Validated {len(paths)} JSON file(s)")
 
 
+def _format_lcov_summary(lcov_path: Path) -> str:
+    """Format a compact text table from a Bazel LCOV report."""
+    records: list[tuple[str, int, int, int, int]] = []
+    cur_file = ""
+    lf = lh = brf = brh = 0
+    for raw in lcov_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if raw.startswith("SF:"):
+            cur_file = raw[3:]
+            lf = lh = brf = brh = 0
+        elif raw.startswith("LF:"):
+            lf = int(raw[3:] or 0)
+        elif raw.startswith("LH:"):
+            lh = int(raw[3:] or 0)
+        elif raw.startswith("BRF:"):
+            brf = int(raw[4:] or 0)
+        elif raw.startswith("BRH:"):
+            brh = int(raw[4:] or 0)
+        elif raw == "end_of_record" and cur_file:
+            records.append((cur_file, lh, lf, brh, brf))
+    if not records:
+        return ""
+    tot_lh = sum(r[1] for r in records)
+    tot_lf = sum(r[2] for r in records)
+    tot_brh = sum(r[3] for r in records)
+    tot_brf = sum(r[4] for r in records)
+    lines = ["File                                          Lines         Branches"]
+    for sf, r_lh, r_lf, r_brh, r_brf in records:
+        lp = f"{(100.0 * r_lh / r_lf):.1f}%" if r_lf else "-"
+        bp = f"{(100.0 * r_brh / r_brf):.1f}%" if r_brf else "-"
+        lines.append(f"{sf:<45} {r_lh}/{r_lf} ({lp})  {r_brh}/{r_brf} ({bp})")
+    tlp = f"{(100.0 * tot_lh / tot_lf):.1f}%" if tot_lf else "-"
+    tbp = f"{(100.0 * tot_brh / tot_brf):.1f}%" if tot_brf else "-"
+    lines.append(f"{'TOTAL':<45} {tot_lh}/{tot_lf} ({tlp})  {tot_brh}/{tot_brf} ({tbp})")
+    return "\n".join(lines)
+
+
 @app.command("coverage-summary")
 def coverage_summary(
     python_data: Annotated[Path, typer.Option("--python-data")] = Path("coverage/python/.coverage"),
     arduino_summary: Annotated[Path, typer.Option("--arduino-summary")] = Path("coverage/arduino/summary.txt"),
     gateway_summary: Annotated[Path, typer.Option("--gateway-summary")] = Path("coverage/gateway/summary.txt"),
+    gateway_lcov: Annotated[Path, typer.Option("--gateway-lcov")] = Path("coverage/gateway/coverage.lcov"),
     summary_file: Annotated[Path | None, typer.Option("--summary-file")] = None,
 ) -> None:
-    """Emit combined Python (coverage.py) and C++ (gcovr) coverage summary."""
+    """Emit combined Python (coverage.py) and C++ coverage summary."""
     chunks: list[str] = ["## 📊 Test & Coverage Summary\n"]
     if (py_cov := _resolve(python_data)).is_file():
         chunks.append("### 🐍 Python Coverage (coverage.py native)\n")
@@ -70,12 +107,12 @@ def coverage_summary(
         if stdout := subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=False).stdout:
             chunks.append(stdout if stdout.endswith("\n") else f"{stdout}\n")
 
-    for title, rel in (
-        ("⚡ Arduino MCU C++ Coverage (gcovr)", arduino_summary),
-        ("🌐 Gateway C++ Coverage (gcovr)", gateway_summary),
-    ):
-        if (path := _resolve(rel)).is_file():
-            chunks.append(f"\n### {title}\n```\n{path.read_text(encoding='utf-8')}\n```\n")
+    if (ard_path := _resolve(arduino_summary)).is_file():
+        chunks.append(f"\n### ⚡ Arduino MCU C++ Coverage (gcovr)\n```\n{ard_path.read_text(encoding='utf-8')}\n```\n")
+    if (gw_lcov := _resolve(gateway_lcov)).is_file() and (lcov_txt := _format_lcov_summary(gw_lcov)):
+        chunks.append(f"\n### 🌐 Gateway C++ Coverage (Bazel LCOV)\n```\n{lcov_txt}\n```\n")
+    elif (gw_path := _resolve(gateway_summary)).is_file():
+        chunks.append(f"\n### 🌐 Gateway C++ Coverage (gcovr)\n```\n{gw_path.read_text(encoding='utf-8')}\n```\n")
     _append_summary("".join(chunks), summary_file)
 
 

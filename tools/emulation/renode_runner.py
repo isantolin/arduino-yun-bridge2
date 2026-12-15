@@ -25,6 +25,7 @@ from tools.emulation.pw_emu_runner import (
     run_hardware_matrix,
     run_pw_emu_session,
     stop_pw_emu_emulator,
+    write_emulation_board_summary,
     write_resolved_pw_emu_config,
 )
 
@@ -146,7 +147,7 @@ def run_renode_emulation(
     if find_renode_binary() is None:
         logger.warning("Renode executable not found in PATH")
         return False
-    return run_pw_emu_session(
+    ok = run_pw_emu_session(
         RENODE_PROFILE,
         firmware_path,
         lambda wdir: start_renode_emulator(wdir, firmware_path),
@@ -155,6 +156,17 @@ def run_renode_emulation(
         timeout_seconds=timeout_seconds,
         log_dir=log_dir,
     )
+    if log_dir is not None:
+        write_emulation_board_summary(
+            log_dir,
+            "renode_summary.json",
+            engine="Renode (SAMD21)",
+            board_fqbn="arduino:samd:mkrwifi1010",
+            board_name="MKRWIFI1010",
+            architecture="ARM Cortex-M0+ (SAMD21)",
+            ok=ok,
+        )
+    return ok
 
 
 def run_matrix(sketch_path: Path, timeout_seconds: float = 90.0, test_scripts: list[Path] | None = None) -> int:

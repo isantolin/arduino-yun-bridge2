@@ -109,6 +109,43 @@ def write_resolved_pw_emu_config(
     return out
 
 
+def write_emulation_board_summary(
+    out_dir: Path,
+    filename: str,
+    *,
+    engine: str,
+    board_fqbn: str,
+    board_name: str,
+    architecture: str,
+    ok: bool,
+) -> Path:
+    """Write a single-board emulation summary JSON consumed by consolidate_emulation_summary.py."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    status = "✅ PASS" if ok else "❌ FAIL"
+    out_path = out_dir / filename
+    out_path.write_text(
+        json.dumps(
+            {
+                "engine": engine,
+                "boards": [
+                    {
+                        "board_fqbn": board_fqbn,
+                        "board_name": board_name,
+                        "architecture": architecture,
+                        "compilation": "✅ Bazel",
+                        "emulation": status,
+                        "result": status,
+                    }
+                ],
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    return out_path
+
+
 class TlsMetricSession(GatewayConnection):
     """Serialized TLS 1.3 + HDLC + pw_rpc session dedicated to MetricService queries."""
 

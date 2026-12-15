@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import functools
 import hashlib
-import json
 import os
 import shlex
 import shutil
@@ -30,6 +29,7 @@ from tools.emulation.pw_emu_runner import (
     run_hardware_matrix,
     run_pw_emu_session,
     stop_pw_emu_emulator,
+    write_emulation_board_summary,
 )
 
 repo_root = (
@@ -217,26 +217,14 @@ def run_qemu_emulation(
         on_started=_drain_boot_log,
     )
     if log_dir is not None:
-        log_dir.mkdir(parents=True, exist_ok=True)
-        (log_dir / "qemu_summary.json").write_text(
-            json.dumps(
-                {
-                    "engine": "QEMU Espressif (Instruction-Accurate)",
-                    "boards": [
-                        {
-                            "board_fqbn": "esp32:esp32:esp32s3",
-                            "board_name": "ESP32-S3",
-                            "architecture": "Xtensa LX7 (ESP32-S3)",
-                            "compilation": "✅ Bazel",
-                            "emulation": "✅ PASS" if ok else "❌ FAIL",
-                            "result": "✅ PASS" if ok else "❌ FAIL",
-                        }
-                    ],
-                },
-                indent=2,
-            )
-            + "\n",
-            encoding="utf-8",
+        write_emulation_board_summary(
+            log_dir,
+            "qemu_summary.json",
+            engine="QEMU Espressif (Instruction-Accurate)",
+            board_fqbn="esp32:esp32:esp32s3",
+            board_name="ESP32-S3",
+            architecture="Xtensa LX7 (ESP32-S3)",
+            ok=ok,
         )
     return ok
 

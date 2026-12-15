@@ -26,6 +26,7 @@ from tools.emulation.pw_emu_runner import (
     run_hardware_matrix,
     run_pw_emu_session,
     stop_pw_emu_emulator,
+    write_emulation_board_summary,
     write_resolved_pw_emu_config,
 )
 from tools.emulation.stack_metrics import stack_watermark_metrics, write_stack_watermark_report
@@ -351,27 +352,14 @@ def main(
         verify_reset=verify_reset,
     )
     if metrics_dir_env := os.environ.get("SIMAVR_METRICS_DIR"):
-        sd = Path(metrics_dir_env)
-        sd.mkdir(parents=True, exist_ok=True)
-        (sd / "simavr_summary.json").write_text(
-            json.dumps(
-                {
-                    "engine": "simavr (Cycle-Accurate)",
-                    "boards": [
-                        {
-                            "board_fqbn": board,
-                            "board_name": mcu.upper(),
-                            "architecture": "AVR 8-bit",
-                            "compilation": "✅ Bazel",
-                            "emulation": "✅ PASS" if ok else "❌ FAIL",
-                            "result": "✅ PASS" if ok else "❌ FAIL",
-                        }
-                    ],
-                },
-                indent=2,
-            )
-            + "\n",
-            encoding="utf-8",
+        write_emulation_board_summary(
+            Path(metrics_dir_env),
+            "simavr_summary.json",
+            engine="simavr (Cycle-Accurate)",
+            board_fqbn=board,
+            board_name=mcu.upper(),
+            architecture="AVR 8-bit",
+            ok=ok,
         )
     if not ok:
         logger.error("simavr emulation suite failed!")

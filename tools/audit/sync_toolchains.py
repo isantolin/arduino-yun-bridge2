@@ -26,11 +26,6 @@ def update_toolchain_files(root: Path, manifest_path: Path, *, dry_run: bool = F
 
     targets: list[tuple[Path, str | None, dict[str, str]]] = [
         (root / ".bazelversion", get("bazel", "version") + "\n", {}),
-        (
-            root / ".github/actions/setup-buf/action.yml",
-            None,
-            {"    default: ": '    default: "' + get("buf", "version") + '"'},
-        ),
     ]
 
     workflow_dir = root / ".github" / "workflows"

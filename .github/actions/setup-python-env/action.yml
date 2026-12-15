@@ -21,10 +21,6 @@ inputs:
     description: 'Suffix to differentiate parallel matrix cache entries'
     required: false
     default: ''
-  install-buf:
-    description: 'Install Buf CLI for protocol generation or formatting jobs'
-    required: false
-    default: 'false'
 
 runs:
   using: 'composite'
@@ -55,7 +51,3 @@ runs:
           python tools/audit/render_requirements.py
         fi
         python -m pip install -r requirements/runtime.txt -r requirements/dev.txt
-
-    - name: Set up Buf CLI
-      if: inputs.install-buf == 'true'
-      uses: ./.github/actions/setup-buf

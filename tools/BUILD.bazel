@@ -151,14 +151,12 @@ _SINGLE_DEP_BINS = [
     ("sync_runtime_deps_bin", "audit/sync_runtime_deps.py", ":tools_audit_py"),
     ("validate_luci_bin", "audit/validate_luci.py", ":tools_audit_py"),
     ("check_gemini_parity_bin", "audit/check_gemini_parity.py", ":tools_audit_py"),
-    ("codebase_auditor_bin", "audit/codebase_auditor.py", ":tools_audit_py"),
     ("audit_test_integrity_bin", "audit/audit_test_integrity.py", ":tools_audit_py"),
     ("render_requirements_bin", "audit/render_requirements.py", ":tools_audit_py"),
     ("sync_toolchains_bin", "audit/sync_toolchains.py", ":tools_audit_py"),
     ("print_manifest_group_bin", "audit/print_manifest_group.py", ":tools_audit_py"),
     ("audit_bridge_status_bin", "audit/audit_bridge_status.py", ":tools_audit_py"),
     # CI
-    ("run_clang_tidy_bin", "ci/run_clang_tidy.py", ":tools_ci_py"),
     ("export_bazel_firmware_reports_bin", "ci/export_bazel_firmware_reports.py", ":tools_ci_py"),
     ("check_token_database_bin", "ci/check_token_database.py", ":tools_ci_py"),
     ("coverage_arduino_bin", "ci/coverage_arduino.py", ":tools_ci_py"),
@@ -227,8 +225,28 @@ py_binary(
 )
 
 py_binary(
+    name = "codebase_auditor_bin",
+    srcs = ["audit/codebase_auditor.py"],
+    data = ["@rules_buf_toolchains//:buf"],
+    env = {"BUF_BIN": "$(rootpath @rules_buf_toolchains//:buf)"},
+    main = "audit/codebase_auditor.py",
+    deps = [":tools_audit_py"],
+)
+
+py_binary(
+    name = "run_clang_tidy_bin",
+    srcs = ["ci/run_clang_tidy.py"],
+    data = ["//tools/lint:clang_tidy"],
+    env = {"CLANG_TIDY": "$(rootpath //tools/lint:clang_tidy)"},
+    main = "ci/run_clang_tidy.py",
+    deps = [":tools_ci_py"],
+)
+
+py_binary(
     name = "run_checks_bin",
     srcs = ["ci/run_checks.py"],
+    data = ["@rules_buf_toolchains//:buf"],
+    env = {"BUF_BIN": "$(rootpath @rules_buf_toolchains//:buf)"},
     main = "ci/run_checks.py",
     deps = [
         ":tools_ci_py",

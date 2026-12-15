@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import re
 import shutil
@@ -33,6 +34,12 @@ def _require_executable(name: str) -> str:
         return resolved
     print(f"::error::Required executable not found in PATH: {name}", file=sys.stderr)
     raise typer.Exit(code=1)
+
+
+def _resolve_buf() -> str:
+    if (configured := os.environ.get("BUF_BIN")) and (candidate := Path(configured)).is_file():
+        return str(candidate.resolve())
+    return _require_executable("buf")
 
 
 def _collect_cpp_format_targets(root: Path = ROOT) -> list[str]:
@@ -86,7 +93,7 @@ def lint(
     ] = True,
 ) -> None:
     """Run buf format, clang-format, black, ruff, flake8, and vulture checks."""
-    _run_checked([_require_executable("buf"), "format", "-d", "tools/protocol", "--exit-code"])
+    _run_checked([_resolve_buf(), "format", "-d", "tools/protocol", "--exit-code"])
     if cpp_files := _collect_cpp_format_targets():
         mode = ["-i"] if fix_cpp else ["--dry-run", "--Werror"]
         _run_checked([_require_executable("clang-format"), *mode, *cpp_files])

@@ -191,7 +191,12 @@ def audit_proto_integrity(proto_path: Path | None = None) -> list[str]:
     target = proto_path or (ROOT / "tools" / "protocol" / "cloud_gateway.proto")
     if not target.exists():
         return [f"Protobuf spec missing: {target}"]
-    buf_bin = shutil.which("buf")
+    configured_buf = os.environ.get("BUF_BIN")
+    buf_bin = (
+        str(Path(configured_buf).resolve())
+        if configured_buf and Path(configured_buf).is_file()
+        else shutil.which("buf")
+    )
     if not buf_bin:
         return ["Buf Executable Missing: 'buf' binary not found in PATH"]
 

@@ -36,10 +36,10 @@ def _require_executable(name: str) -> str:
     raise typer.Exit(code=1)
 
 
-def _resolve_buf() -> str:
-    if (configured := os.environ.get("BUF_BIN")) and (candidate := Path(configured)).is_file():
+def _resolve_tool(env_var: str, fallback: str) -> str:
+    if (configured := os.environ.get(env_var)) and (candidate := Path(configured)).is_file():
         return str(candidate.resolve())
-    return _require_executable("buf")
+    return _require_executable(fallback)
 
 
 def _collect_cpp_format_targets(root: Path = ROOT) -> list[str]:
@@ -93,14 +93,14 @@ def lint(
     ] = True,
 ) -> None:
     """Run buf format, clang-format, black, ruff, flake8, and vulture checks."""
-    _run_checked([_resolve_buf(), "format", "-d", "tools/protocol", "--exit-code"])
+    _run_checked([_resolve_tool("BUF_BIN", "buf"), "format", "-d", "tools/protocol", "--exit-code"])
     if cpp_files := _collect_cpp_format_targets():
         mode = ["-i"] if fix_cpp else ["--dry-run", "--Werror"]
-        _run_checked([_require_executable("clang-format"), *mode, *cpp_files])
+        _run_checked([_resolve_tool("CLANG_FORMAT_BIN", "clang-format"), *mode, *cpp_files])
     _run_checked([sys.executable, "-m", "black", "--check", "--diff", "."])
     _run_checked(
         [
-            _require_executable("ruff"),
+            _resolve_tool("RUFF_BIN", "ruff"),
             "check",
             "mcubridge",
             "mcubridge-client-examples",

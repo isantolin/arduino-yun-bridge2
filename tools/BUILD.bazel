@@ -245,8 +245,16 @@ py_binary(
 py_binary(
     name = "run_checks_bin",
     srcs = ["ci/run_checks.py"],
-    data = ["@rules_buf_toolchains//:buf"],
-    env = {"BUF_BIN": "$(rootpath @rules_buf_toolchains//:buf)"},
+    data = [
+        "//tools/lint:clang_format",
+        "@aspect_rules_lint//lint:ruff_bin",
+        "@rules_buf_toolchains//:buf",
+    ],
+    env = {
+        "BUF_BIN": "$(rootpath @rules_buf_toolchains//:buf)",
+        "CLANG_FORMAT_BIN": "$(rootpath //tools/lint:clang_format)",
+        "RUFF_BIN": "$(rootpath @aspect_rules_lint//lint:ruff_bin)",
+    },
     main = "ci/run_checks.py",
     deps = [
         ":tools_ci_py",

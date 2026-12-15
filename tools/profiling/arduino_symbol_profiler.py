@@ -312,7 +312,7 @@ def main(
             raw_rows = [
                 ln.strip() for ln in bloat_out.splitlines() if ln.strip().startswith("|") and ln.strip().endswith("|")
             ]
-            data_rows = []
+            data_rows: list[list[str]] = []
             for ln in raw_rows:
                 cells = [c.strip() for c in ln.strip("|").split("|")]
                 if cells and all(set(c) <= set("-=:") for c in cells):
@@ -320,7 +320,7 @@ def main(
                 data_rows.append(cells)
             if len(data_rows) >= 2:
                 ncols = max(1, len(data_rows[0]))
-                norm_rows = []
+                norm_rows: list[str] = []
                 for cells in data_rows:
                     padded = (cells + [""] * ncols)[:ncols]
                     norm_rows.append("| " + " | ".join(padded) + " |")

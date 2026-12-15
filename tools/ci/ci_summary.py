@@ -114,9 +114,7 @@ def coverage_summary(
     if (ard_path := _resolve(arduino_summary)).is_file():
         ard_txt = ard_path.read_text(encoding="utf-8")
         ard_rows: list[str] = []
-        pat = re.compile(
-            r"^(Line|Branch|Function)\s+coverage:\s+([0-9.]+%)\s+\(([^)]+)\),\s+required\s+(.+)$"
-        )
+        pat = re.compile(r"^(Line|Branch|Function)\s+coverage:\s+([0-9.]+%)\s+\(([^)]+)\),\s+required\s+(.+)$")
         for raw_line in ard_txt.splitlines():
             if m := pat.match(raw_line.strip()):
                 ard_rows.append(f"| {m.group(1)} | {m.group(2)} | {m.group(3)} | {m.group(4)} |")

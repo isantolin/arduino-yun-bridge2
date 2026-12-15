@@ -2080,6 +2080,7 @@ TEST_F(BridgeEdgePathsFixture, AbortedEncryptedHdlcWritePreservesNextFrame) {
                        rpc_pb_LinkSync_fields, sync);
   ASSERT_TRUE(ba.isSessionKeysReady());
   stream.tx_buf.clear();
+  ba.setTxAeadCounter(0U);
 
   // Fail once mid-ciphertext so FinishFrame() is skipped and the abort flag
   // write immediately afterwards still reaches the wire.

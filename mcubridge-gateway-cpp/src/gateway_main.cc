@@ -11,7 +11,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #define PW_LOG_MODULE_NAME "GW"
 
@@ -19,6 +18,7 @@
 #include "gateway_sessions.h"
 #include "gateway_transport.h"
 #include "pw_assert/check.h"
+#include "pw_containers/vector.h"
 #include "pw_log/log.h"
 #include "pw_log_basic/log_basic.h"
 #include "pw_result/result.h"
@@ -122,7 +122,7 @@ int main(int argc, char** argv) {
   ClientSessionRegistry client_registry;
   GatewayMetrics gateway_metrics;
   TelemetrySnapshotStore telemetry_snapshots;
-  std::vector<std::unique_ptr<SessionTask>> tasks;
+  pw::Vector<std::unique_ptr<SessionTask>, kMaxSessions> tasks;
   const int listener = startup->listener;
   PW_DCHECK(listener >= 0);
   PW_DCHECK(startup->tls_context.get() != nullptr);

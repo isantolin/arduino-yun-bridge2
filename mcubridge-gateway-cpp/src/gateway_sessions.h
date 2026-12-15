@@ -24,6 +24,7 @@
 #include "pw_assert/check.h"
 #include "pw_bytes/span.h"
 #include "pw_chrono/system_clock.h"
+#include "pw_containers/vector.h"
 #include "pw_hdlc/decoder.h"
 #include "pw_log/log.h"
 #include "pw_metric/metric_service_pwpb.h"
@@ -961,7 +962,8 @@ struct SessionTask {
 };
 
 
-inline void ReapTasks(std::vector<std::unique_ptr<SessionTask>>& tasks) {
+inline void ReapTasks(
+    pw::Vector<std::unique_ptr<SessionTask>, kMaxSessions>& tasks) {
   auto it = tasks.begin();
   while (it != tasks.end()) {
     if ((*it)->done.load()) {

@@ -184,6 +184,11 @@ jobs:
             //mcubridge:mcubridge_py \
             //mcubridge-client-examples:mcubridge_client_py \
             //tools:tools_core_py //tools:tools_ci_py //tools:tools_audit_py
+      - name: Run Bazel-native C++ lint aspect (clang-tidy via LLVM)
+        if: matrix.env == 'lint'
+        run: |
+          bazel build --config=llvm --config=lint //mcubridge-gateway-cpp:mcubridge-gateway-cpp
+          bazel build --config=arduino_host --config=llvm --config=lint //mcubridge-library-arduino:bridge_lib
       - name: Run LuCI validation
         if: matrix.env == 'luci'
         run: bazel run //tools:validate_luci_bin
@@ -549,9 +554,9 @@ jobs:
         run: |
           bazel build --config=arduino_host \
             @pigweed//pw_transfer:pw_transfer_avr
-      - name: Run Hermetic Bazel Python & Protocol Tests
+      - name: Run Hermetic Bazel Python & Protocol Tests with Native Coverage
         run: |
-          bazel test --test_output=errors \
+          bazel coverage --test_output=errors \
             //tools:tools_ci_tests \
             //mcubridge-client-examples:client_unit_tests \
             //mcubridge:mcubridge_protocol_codegen_tests \
@@ -1002,8 +1007,8 @@ jobs:
           cache-suffix: gateway
       - name: Install Gateway build dependencies
         run: bash tools/ci/install_ci_apt_group.sh gateway-build
-      - name: Run Gateway Pigweed native unit tests
-        run: bazel test --test_output=errors //mcubridge-gateway-cpp:gateway_core_test
+      - name: Run Gateway Pigweed native unit tests with Bazel coverage
+        run: bazel coverage --test_output=errors //mcubridge-gateway-cpp:gateway_core_test
       - name: Record Gateway Pigweed unit-test coverage
         run: |
           # Instrument the pw_cc_test target as well as its production-code
@@ -1028,12 +1033,14 @@ jobs:
             exit 1
           fi
           echo "Gateway Pigweed unit-test coverage data: $GCDA_FILE"
-      - name: Build Gateway binary, dist tar, and musl OCI image with Bazel
+      - name: Build Gateway binary, dist tar, and multi-arch musl OCI images with Bazel
         run: |
           bazel build -c opt --config=linux_musl \
             //mcubridge-gateway-cpp:mcubridge-gateway-image \
             //mcubridge-gateway-cpp:mcubridge-gateway-cpp \
             //mcubridge-gateway-cpp:gateway_dist_tar
+          bazel build -c opt --connfig=linux_musl_arm64 \
+            //mcubridge-gateway-cpp:mcubridge-gateway-image
           mkdir -p build/mcubridge-gateway
           install -m 0755 \
             bazel-bin/mcubridge-gateway-cpp/mcubridge-gateway-cpp \

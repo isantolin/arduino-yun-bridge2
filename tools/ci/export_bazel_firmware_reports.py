@@ -48,7 +48,7 @@ def measure_elf(elf_path: Path, stack_usage_dir: Path | None = None, *, target: 
     """Measure Flash and SRAM from the linked ELF, without Arduino CLI summaries."""
     with elf_path.open("rb") as stream:
         sections: dict[str, int] = {
-            str(s.name): int(s["sh_size"])
+            str(s.name): s["sh_size"]
             for s in ELFFile(stream).iter_sections()
             if s.name in {".text", ".data", ".bss", ".noinit"}
         }

@@ -51,22 +51,28 @@ class GatewayConnection:
         port: int,
         ssl_context: ssl.SSLContext | None = None,
         timeout: float = 10.0,
+        *,
+        sock: socket.socket | ssl.SSLSocket | None = None,
+        services: PwRpcServices = PW_SERVICES,
     ) -> None:
-        logger.info("Gateway connection: opening TCP socket", host=host, port=port, timeout_seconds=timeout)
-        raw_sock = socket.create_connection((host, port), timeout=timeout)
-        logger.info("Gateway connection: TCP established", host=host, port=port)
         self.sock: socket.socket | ssl.SSLSocket
-        if ssl_context is not None:
-            logger.info("Gateway connection: starting TLS handshake", tls_minimum=str(ssl_context.minimum_version))
-            try:
-                self.sock = ssl_context.wrap_socket(raw_sock, server_hostname="localhost")
-            except BaseException:
-                raw_sock.close()
-                raise
-            logger.info("Gateway connection: TLS handshake completed", tls_version=self.sock.version())
+        if sock is not None:
+            self.sock = sock
         else:
-            self.sock = raw_sock
-            logger.info("Gateway connection: TLS disabled")
+            logger.info("Gateway connection: opening TCP socket", host=host, port=port, timeout_seconds=timeout)
+            raw_sock = socket.create_connection((host, port), timeout=timeout)
+            logger.info("Gateway connection: TCP established", host=host, port=port)
+            if ssl_context is not None:
+                logger.info("Gateway connection: starting TLS handshake", tls_minimum=str(ssl_context.minimum_version))
+                try:
+                    self.sock = ssl_context.wrap_socket(raw_sock, server_hostname="localhost")
+                except BaseException:
+                    raw_sock.close()
+                    raise
+                logger.info("Gateway connection: TLS handshake completed", tls_version=self.sock.version())
+            else:
+                self.sock = raw_sock
+                logger.info("Gateway connection: TLS disabled")
 
         # Non-blocking I/O with select() outside the lock lets reader and writer
         # share a single ssl.SSLSocket safely without concurrent OpenSSL calls.
@@ -74,13 +80,14 @@ class GatewayConnection:
 
         self.running = True
         self._closed = False
+        self.errors: list[OSError] = []
         self._io_lock = threading.Lock()
         self._send_lock = threading.Lock()
         self.decoder = pw_hdlc.decode.FrameDecoder()
         self.rpc_client = PwRpcClient(
             PwCallbackClientImpl(),
             [PwRpcChannel(1, self.send_frame)],
-            PW_SERVICES,
+            services,
         )
         self.reader_thread = threading.Thread(target=self._reader_loop, daemon=True, name="mcubridge-gateway-reader")
         self.reader_thread.start()
@@ -132,6 +139,8 @@ class GatewayConnection:
                 except (ssl.SSLWantReadError, ssl.SSLWantWriteError, BlockingIOError):
                     continue
                 except (OSError, ValueError) as exc:
+                    if self.running and isinstance(exc, OSError):
+                        self.errors.append(exc)
                     logger.debug("Reader loop socket error", error=str(exc))
                     break
             if not chunk:

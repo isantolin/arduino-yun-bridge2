@@ -12,7 +12,6 @@ import ssl
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from collections.abc import Callable, Generator, Sequence
 from dataclasses import dataclass
@@ -23,13 +22,10 @@ import structlog
 import typer
 from pw_emu.core import Error as PwEmuError
 from pw_emu.frontend import Emulator
-from pw_hdlc.decode import FrameDecoder
-from pw_hdlc.encode import ui_frame
+from mcubridge_client.client import GatewayConnection
 from pw_metric_proto import metric_service_pb2
 from pw_rpc.callback_client.errors import RpcError as PwRpcError, RpcTimeout as PwRpcTimeout
-from pw_rpc.callback_client.impl import Impl as PwCallbackClientImpl
-from pw_rpc.client import Client as PwRpcClient
-from pw_rpc.descriptors import Channel as PwRpcChannel, Service as PwRpcService, Services as PwRpcServices
+from pw_rpc.descriptors import Service as PwRpcService, Services as PwRpcServices
 
 from tools.ci.bazel_firmware import build_firmware_with_bazel
 from tools.console.pw_bridge_console import build_detokenizer, collect_metrics_tree, open_gateway_tls_socket
@@ -113,57 +109,11 @@ def write_resolved_pw_emu_config(
     return out
 
 
-class TlsMetricSession:
+class TlsMetricSession(GatewayConnection):
     """Serialized TLS 1.3 + HDLC + pw_rpc session dedicated to MetricService queries."""
 
     def __init__(self, sock: ssl.SSLSocket) -> None:
-        self._sock = sock
-        self._sock.settimeout(0.05)
-        self._io_lock, self._decoder, self._stop, self._closed = (
-            threading.Lock(),
-            FrameDecoder(),
-            threading.Event(),
-            False,
-        )
-        self.errors: list[OSError] = []
-        self.rpc_client = PwRpcClient(
-            PwCallbackClientImpl(), [PwRpcChannel(1, self._send_rpc_packet)], _METRIC_SERVICES
-        )
-        self._reader_thread = start_daemon_thread(self._pump_incoming, "gateway-metrics-reader")
-
-    def _send_rpc_packet(self, payload: bytes) -> None:
-        frame = ui_frame(1, payload)
-        with self._io_lock:
-            if self._closed:
-                raise OSError("TLS gateway metrics socket is closed")
-            self._sock.sendall(frame)
-
-    def _pump_incoming(self) -> None:
-        while not self._stop.is_set():
-            with self._io_lock:
-                if self._closed:
-                    return
-                try:
-                    chunk = self._sock.recv(4096)
-                except (TimeoutError, ssl.SSLWantReadError, ssl.SSLWantWriteError):
-                    continue
-                except OSError as exc:
-                    if not self._stop.is_set():
-                        self.errors.append(exc)
-                    return
-            if not chunk:
-                return
-            for frame in self._decoder.process(chunk):
-                if frame.ok() and frame.address == 1:
-                    self.rpc_client.process_packet(frame.data)
-
-    def close(self) -> None:
-        self._stop.set()
-        self._reader_thread.join(timeout=2.0)
-        with self._io_lock:
-            if not self._closed:
-                self._closed = True
-                self._sock.close()
+        super().__init__(host="", port=0, sock=sock, services=_METRIC_SERVICES)
 
 
 def open_tls_client_socket(host: str, port: int, timeout_s: float) -> ssl.SSLSocket:

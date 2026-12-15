@@ -96,7 +96,6 @@ jobs:
           bazel mod graph --output=json > build/bzlmod-graph.json
       - name: Audit resolved Bzlmod graph
         run: bazel run //tools:sync_runtime_deps_bin -- --check --check-latest --strict-external --bzlmod-graph build/bzlmod-graph.json
-      - uses: ./.github/actions/setup-buf
       - name: Generate canonical Bazel protocol bindings
         run: bazel run //:sync_generated_protocol
       - name: Compile Nanopb protocol probe
@@ -160,14 +159,13 @@ jobs:
       - uses: ./.github/actions/setup-python-env
         if: matrix.env == 'typecheck' || matrix.env == 'lint' || matrix.env == 'codebase-auditor'
         with:
-          install-buf: ${{ (matrix.env == 'lint' || matrix.env == 'codebase-auditor') && 'true' || 'false' }}
           cache-suffix: ${{ matrix.env }}
       - uses: ./.github/actions/setup-bazel
         with:
           disk-cache: checks-${{ matrix.env }}
           verify-lockfile: "true"
       - name: Install Static Analysis Tools
-        if: matrix.env == 'cppcheck' || matrix.env == 'lint'
+        if: matrix.env == 'cppcheck'
         run: bash tools/ci/install_ci_apt_group.sh static-analysis
       - name: Verify canonical Pigweed patches and AVR STL mapping
         if: matrix.env == 'lint'
@@ -533,7 +531,6 @@ jobs:
           protocol: "false"
       - uses: ./.github/actions/setup-python-env
         with:
-          install-buf: "false"
           cache-suffix: coverage
       - name: Install Build Tools
         run: |
@@ -941,7 +938,6 @@ jobs:
       - uses: ./.github/actions/restore-ci-artifacts
         with:
           protocol: "false"
-      - uses: ./.github/actions/setup-buf
       - name: Install emulation system packages
         run: bash tools/ci/install_ci_apt_group.sh fleet-mesh
       - name: Provision hermetic Renode via Bazel
@@ -995,7 +991,6 @@ jobs:
           protocol: "false"
       - uses: ./.github/actions/setup-python-env
         with:
-          install-buf: "false"
           cache-suffix: gateway
       - name: Install Gateway build dependencies
         run: bash tools/ci/install_ci_apt_group.sh gateway-build

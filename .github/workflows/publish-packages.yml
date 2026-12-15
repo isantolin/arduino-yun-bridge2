@@ -35,9 +35,6 @@ jobs:
       - name: Install System Dependencies
         run: bash tools/ci/install_ci_apt_group.sh publish
 
-      - name: Set up pinned Buf CLI
-        uses: ./.github/actions/setup-buf
-
       - name: Generate Protocol Bindings
         run: bazel run //:sync_generated_protocol
 

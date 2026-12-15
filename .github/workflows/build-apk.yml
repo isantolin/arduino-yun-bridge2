@@ -37,7 +37,6 @@ on:
       - 'tools/ci/apt_update_with_fallback.sh'
       - 'tools/ci/install_ci_apt_group.sh'
       - '.github/workflows/build-apk.yml'
-      - '.github/actions/setup-buf/action.yml'
       - '.github/actions/setup-python-env/action.yml'
       - '.github/actions/setup-runtime-dependencies/action.yml'
   workflow_dispatch:
@@ -108,9 +107,6 @@ jobs:
 
       - name: Install Host Dependencies
         run: bash tools/ci/install_ci_apt_group.sh openwrt-build
-
-      - name: Set up pinned Buf CLI
-        uses: ./.github/actions/setup-buf
 
       - name: Pre-download Python feed dependencies to bypass PyPI mirror issues
         run: |

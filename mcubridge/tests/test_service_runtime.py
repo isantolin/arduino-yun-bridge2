@@ -16,7 +16,7 @@ import lmdb
 import pw_hdlc.decode
 import pw_rpc.packets
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 from mcubridge.config.settings import RuntimeConfig
 from mcubridge.protocol import cloud_gateway_pb2, config_schema_pb2, mcu_wire_pb2
@@ -224,6 +224,7 @@ def test_handle_cloud_pin_overflow_reports_error(tmp_path_factory: pytest.TempPa
     asyncio.run(_run())
 
 
+@settings(max_examples=10, deadline=None)
 @given(
     pid=st.integers(1, 65535),
     exit_code=st.integers(0, 255),

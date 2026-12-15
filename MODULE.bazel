@@ -118,6 +118,11 @@ single_version_override(
     version = "9.9.0",
 )
 
+single_version_override(
+    module_name = "pybind11_bazel",
+    version = "3.0.3",
+)
+
 # Temporary override while GitHub Release Assets returns HTTP 618 for
 # rules_jvm_external-7.2.tar.gz; fetch the identical tag archive from codeload.
 archive_override(

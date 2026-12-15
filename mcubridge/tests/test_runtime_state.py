@@ -327,6 +327,11 @@ def test_context_edge_branches_and_properties(runtime_state: RuntimeState, mocke
 
     assert isinstance(runtime_state.allowed_commands, tuple)
 
+    # Verify telemetry while the original storage handles are still valid.
+    mocker.patch("psutil.Process", side_effect=psutil.NoSuchProcess(pid=1234))
+    snap = runtime_state.build_status_snapshot()
+    assert snap.system is not None
+
     runtime_state.allow_non_tmp_paths = False
     runtime_state.file_system_root = "/non_tmp_custom_root"
     assert runtime_state.get_storage_subdir("datastore") is None
@@ -344,10 +349,6 @@ def test_context_edge_branches_and_properties(runtime_state: RuntimeState, mocke
     mocker.patch("mcubridge.state.context.LmdbCache", side_effect=mock_cache_factory)
     with pytest.raises(OSError, match="LMDB init failed"):
         runtime_state.configure()
-
-    mocker.patch("psutil.Process", side_effect=psutil.NoSuchProcess(pid=1234))
-    snap = runtime_state.build_status_snapshot()
-    assert snap.system is not None
 
 
 async def test_storage_clear_uncovered_branches() -> None:

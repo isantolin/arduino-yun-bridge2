@@ -1,6 +1,10 @@
 common --enable_bzlmod
 common --repo_env=DO_NOT_TRACK=1
 
+# Skip nested avr_pigweed_port submodule packages during root `bazel query //...`
+# (e.g. VS Code Bazel WorkspaceTree/TestExplorer) without hiding its patch dirs.
+query --deleted_packages=third_party/avr_pigweed_port,third_party/avr_pigweed_port/arduino,third_party/avr_pigweed_port/examples,third_party/avr_pigweed_port/platforms,third_party/avr_pigweed_port/pw_analog_avr,third_party/avr_pigweed_port/pw_assert_avr,third_party/avr_pigweed_port/pw_chrono_mcu,third_party/avr_pigweed_port/pw_crypto_avr,third_party/avr_pigweed_port/pw_digital_io_avr,third_party/avr_pigweed_port/pw_log_avr,third_party/avr_pigweed_port/pw_metric_avr,third_party/avr_pigweed_port/pw_platform_avr,third_party/avr_pigweed_port/pw_spi_avr,third_party/avr_pigweed_port/pw_stream_avr,third_party/avr_pigweed_port/pw_transfer_avr,third_party/avr_pigweed_port/src,third_party/avr_pigweed_port/tests,third_party/avr_pigweed_port/tools,third_party/avr_pigweed_port/tools/bazel,third_party/avr_pigweed_port/tools/bazel/avr_libstdcpp_module,third_party/avr_pigweed_port/tools/bazel/avr_toolchain,third_party/avr_pigweed_port/tools/bazel/esp32s3_toolchain
+
 build --incompatible_default_to_explicit_init_py
 build --@com_google_protobuf//bazel/toolchains:prefer_prebuilt_protoc
 build --cxxopt=-std=c++20

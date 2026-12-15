@@ -525,11 +525,20 @@ jobs:
             @pigweed//pw_transfer:pw_transfer_avr
       - name: Run Hermetic Bazel Python & Protocol Tests with Native Coverage
         run: |
-          bazel coverage --test_output=errors \
+          bazel coverage --keep_going --test_output=errors \
             //tools:tools_ci_tests \
             //mcubridge-client-examples:client_unit_tests \
             //mcubridge:mcubridge_protocol_codegen_tests \
             //mcubridge:mcubridge_unit_tests
+      - name: Dump Failed Bazel Test Logs
+        if: failure()
+        run: |
+          find -L bazel-testlogs -name "test.log" | sort | while read -r log; do
+            if grep -qE "(=====+ (FAILURES|ERRORS) =====+|^ERROR |^FAILED )" "$log"; then
+              echo "=== $log ==="
+              tail -n 120 "$log"
+            fi
+          done
       - name: Run All Tests with Coverage
         env:
           CONSOLIDATE_EMULATION_SUMMARY: "1"

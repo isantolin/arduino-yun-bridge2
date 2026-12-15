@@ -497,7 +497,8 @@ def test_proto_dispatch_handlers_ssot() -> None:
 
     # ADR-0007 defines cloud authorization and FileSystemService upload.
     # ADR-0008 retires FileSystemService/Write; ADR-0009 removes EepromService.
-    assert len(BridgeService.LOCAL_RPC_HANDLERS) == 18
+    assert len(BridgeService.LOCAL_RPC_HANDLERS) == 19
+    assert "rpc.pb.FileSystemService/Download" in BridgeService.LOCAL_RPC_HANDLERS
     assert "rpc.pb.FileSystemService/Write" not in BridgeService.LOCAL_RPC_HANDLERS
     assert "rpc.pb.EepromService/Read" not in BridgeService.LOCAL_RPC_HANDLERS
     assert "rpc.pb.EepromService/Write" not in BridgeService.LOCAL_RPC_HANDLERS

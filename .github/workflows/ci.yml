@@ -23,7 +23,7 @@ env:
 
 jobs:
   # ═══════════════════════════════════════════════════════════════════════════
-  # STAGE 1: Fast Checks & Unit Tests (Matrix)
+  # STAGE 1: Consolidated Checks
   # ═══════════════════════════════════════════════════════════════════════════
   prepare-runtime:
     name: Prepare runtime lockfile and canonical protocol artifacts
@@ -130,22 +130,10 @@ jobs:
           retention-days: 1
 
   checks:
-    name: Checks (${{ matrix.env }})
+    name: Checks
     runs-on: ubuntu-26.04
     needs: [prepare-runtime]
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        env:
-          [
-            luci,
-            cppcheck,
-            typecheck,
-            lint,
-            agent-parity,
-            codebase-auditor,
-          ]
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
@@ -153,22 +141,21 @@ jobs:
       - uses: ./.github/actions/restore-ci-artifacts
         with:
           requirements: "false"
-
-      - uses: ./.github/actions/restore-ci-artifacts
-        with:
-          protocol: "false"
       - uses: ./.github/actions/setup-python-env
         with:
-          install-buf: ${{ (matrix.env == 'lint' || matrix.env == 'codebase-auditor') && 'true' || 'false' }}
-          cache-suffix: ${{ matrix.env }}
+          install-buf: "true"
+          cache-suffix: checks
+      - name: Set up Bazel and verify the prepared Bzlmod lockfile
+        uses: ./.github/actions/setup-bazel
+        with:
+          verify-lockfile: "true"
+      - name: Generate canonical Arduino core metadata for static analysis
+        run: python tools/arduino_core_metadata.py --host-test --if-missing --write-header build/cppcheck/ArduinoCoreMetadata.h
       - name: Install Static Analysis Tools
-        if: matrix.env == 'cppcheck' || matrix.env == 'lint'
         run: bash tools/ci/install_ci_apt_group.sh static-analysis
       - name: Verify canonical Pigweed patches and AVR STL mapping
-        if: matrix.env == 'lint'
         run: bash tools/ci/check_avr_pigweed_upstream_only.sh
       - name: Check for Hardcoded Secrets
-        if: matrix.env == 'lint'
         run: |
           echo "Checking for hardcoded secrets..."
           set +e
@@ -194,14 +181,13 @@ jobs:
               exit 1
             fi
           fi
-          echo "✅ No hardcoded secrets"
+          echo "No hardcoded secrets"
       - name: Run LuCI validation
-        if: matrix.env == 'luci'
         run: python tools/audit/validate_luci.py
       - name: Run cppcheck
-        if: matrix.env == 'cppcheck'
         run: |
-          python tools/arduino_core_metadata.py --host-test --if-missing --write-header build/cppcheck/ArduinoCoreMetadata.h
+          set -euo pipefail
+          test -s build/cppcheck/ArduinoCoreMetadata.h
           cppcheck --enable=warning,style,performance,portability \
             -i mcubridge-library-arduino/src/protocol \
             --suppress=uninitMemberVarNoCtor:mcubridge-library-arduino/src/protocol/*.pb.h \
@@ -211,25 +197,22 @@ jobs:
             -I mcubridge-library-arduino/src -I build/cppcheck -I tools/arduino_stub/include \
             mcubridge-library-arduino/src
       - name: Run typecheck (pyright & pyrefly)
-        if: matrix.env == 'typecheck'
         run: |
           pyright
           pyrefly check
       - name: Run lint (buf, clang-format, clang-tidy, black, ruff, flake8, vulture)
-        if: matrix.env == 'lint'
         run: |
+          set -euo pipefail
           buf format -d tools/protocol --exit-code
-          find mcubridge-library-arduino/src mcubridge-library-arduino/tests mcubridge-library-arduino/examples \( -name "*.cpp" -o -name "*.h" -o -name "*.ino" \) -not -path "*/src/protocol/*" -print0 | xargs -0 clang-format -i
+          find mcubridge-library-arduino/src mcubridge-library-arduino/tests mcubridge-library-arduino/examples \( -name "*.cpp" -o -name "*.h" -o -name "*.ino" \) -not -path "*/src/protocol/*" -print0 | xargs -0 clang-format --dry-run --Werror
           python tools/ci/run_clang_tidy.py
           black --check --diff .
           ruff check mcubridge mcubridge-client-examples tools mcubridge/scripts
           flake8
           vulture
       - name: Run agent parity check
-        if: matrix.env == 'agent-parity'
         run: python tools/audit/check_gemini_parity.py
       - name: Run codebase auditor and test integrity audit
-        if: matrix.env == 'codebase-auditor'
         run: |
           python tools/audit/codebase_auditor.py
           python tools/audit/audit_test_integrity.py
@@ -567,8 +550,6 @@ jobs:
       - name: Install Build Tools
         run: |
           bash tools/ci/install_ci_apt_group.sh avr-port-build
-      - name: Enforce upstream Pigweed RPC and transfer
-        run: bash tools/ci/check_avr_pigweed_upstream_only.sh
       - name: Build AVR port cooperative transfer target with Bazel
         run: |
           bazel build --config=arduino_host \
@@ -590,7 +571,6 @@ jobs:
           ARDUINO_COVERAGE_MIN_BRANCH: "95"
           ARDUINO_COVERAGE_MIN_FUNCTION: "95"
         run: |
-          bazel run //:sync_generated_protocol
           python tools/ci/coverage_python.py
           python tools/ci/coverage_arduino.py
       - name: Upload Python Coverage

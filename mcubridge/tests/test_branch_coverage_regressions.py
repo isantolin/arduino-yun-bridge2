@@ -11,22 +11,21 @@ import pytest
 import mcubridge.state.storage as storage_mod
 from mcubridge.config.settings import RuntimeConfig
 from mcubridge.state.context import RuntimeState, create_runtime_state
-from mcubridge.state.storage import LmdbCache
+from mcubridge.state.storage import LmdbCache, LmdbStorageError
 
 
-def test_lmdb_cache_survives_persistent_open_failure(
+def test_lmdb_cache_rejects_persistent_open_failure_without_false_success(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A persistent LMDB open failure must leave the public cache safely unavailable."""
+    """A failed persistent open must abort construction rather than expose a RAM-like cache."""
     open_mock = Mock(side_effect=OSError("storage unavailable"))
     monkeypatch.setattr(storage_mod.lmdb, "open", open_mock)
 
-    cache = LmdbCache(str(tmp_path / "unavailable.db"))
+    with pytest.raises(LmdbStorageError, match="database and lock files were left untouched"):
+        LmdbCache(str(tmp_path / "unavailable.db"))
 
     assert open_mock.call_count == 2
-    assert cache.env is None
-    assert cache.db is None
 
 
 @given(

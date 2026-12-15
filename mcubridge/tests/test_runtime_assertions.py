@@ -309,3 +309,22 @@ async def test_cloud_shell_run_asserts_exec(
 def test_runtime_policy_rejects_unlisted_command_property(cmd: str) -> None:
     cfg = RuntimeConfig(allowed_commands=("echo",), allow_non_tmp_paths=True)
     assert cmd not in cfg.allowed_commands
+
+async def test_datastore_put_rejects_unavailable_or_failed_persistent_storage(
+    service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    service, state, _serial = service_setup
+    publisher = cast(AsyncMock, service.cloud_publisher)
+
+    state.datastore_cache = None
+    unavailable = await service.datastore_put(pb.DatastorePut(key="missing", value=b"value"))
+    assert unavailable.status == "error"
+    publisher.assert_not_awaited()
+
+    failing_cache = AsyncMock()
+    failing_cache.set.side_effect = OSError("disk unavailable")
+    state.datastore_cache = failing_cache
+    failed = await service.datastore_put(pb.DatastorePut(key="failed", value=b"value"))
+    assert failed.status == "error"
+    failing_cache.set.assert_awaited_once_with("failed", b"value")
+    publisher.assert_not_awaited()

@@ -28,7 +28,7 @@ from mcubridge.services.handshake import SerialHandshakeFatal
 from mcubridge.services.runtime import BridgeService
 from mcubridge.state.context import ProcessContext, RuntimeState, create_runtime_state
 
-from mcubridge.state.storage import LmdbDeque
+from mcubridge.state.storage import LmdbDeque, LmdbStorageUnavailableError, LmdbStorageUnavailableError
 from mcubridge.transport.serial import SerialTransport
 from pytest_mock import MockerFixture
 
@@ -1086,9 +1086,9 @@ def test_runtime_on_mcu_datastore_get_branches(tmp_path_factory: pytest.TempPath
 
             mock_serial.send_rpc_message.reset_mock()
             svc.state.datastore_cache = None
-            res_none = await handle_ds_get(2, req)
-            assert res_none.value == b""
-            assert mock_serial.send_rpc_message.call_args[0][1].value == b""
+            with pytest.raises(LmdbStorageUnavailableError):
+                await handle_ds_get(2, req)
+            mock_serial.send_rpc_message.assert_not_awaited()
 
     asyncio.run(_run())
 

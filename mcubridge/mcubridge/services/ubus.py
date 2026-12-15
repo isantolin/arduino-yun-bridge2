@@ -21,6 +21,7 @@ from google.protobuf.json_format import MessageToDict, ParseDict
 from ..protocol import config_schema_pb2, mcu_wire_pb2
 from ..protocol import protocol
 from ..protocol.protocol import build_ubus_methods
+from ..state.storage import LmdbStorageError
 
 logger = structlog.get_logger("mcubridge.service.ubus")
 
@@ -324,15 +325,16 @@ class UbusService:
         """UBUS RPC handler for 'mcubridge.mailbox_push'."""
         message = str(msg.get("message", ""))
         payload = message.encode("utf-8")
-        self.schedule_async(self.runtime.mailbox_push(payload))
+        self.run_sync(self.runtime.mailbox_push(payload))
         return {"status": "accepted", "message_length": len(payload)}
 
     def ubus_handle_datastore_set(self, _req: Any, msg: dict[str, Any]) -> dict[str, Any]:
         """UBUS RPC handler for 'mcubridge.datastore_set'."""
         key = str(msg.get("key", ""))
         value = str(msg.get("value", ""))
-        self.schedule_async(self.runtime.datastore_put(key, value.encode("utf-8")))
-        return {"status": "accepted", "key": key}
+        result = self.run_sync(self.runtime.datastore_put(key, value.encode("utf-8")))
+        status = getattr(result, "status", "error")
+        return {"status": status, "key": key}
 
     def ubus_handle_datastore_get(self, _req: Any, msg: dict[str, Any]) -> dict[str, Any]:
         """UBUS RPC handler for 'mcubridge.datastore_get'."""
@@ -342,7 +344,11 @@ class UbusService:
         cache = self.runtime.state.datastore_cache
         if cache is None:
             return {"status": "error", "message": "Datastore cache unavailable"}
-        val: bytes | None = self.run_sync(cache.get(key))
+        try:
+            val: bytes | None = self.run_sync(cache.get(key))
+        except (LmdbStorageError, OSError) as exc:
+            logger.error("Datastore read failed", key=key, error=str(exc))
+            return {"status": "error", "message": "Datastore read failed", "key": key}
         if val is None:
             return {"status": "not_found", "key": key}
         return {"status": "ok", "key": key, "value": format_ubus_bytes(val)}

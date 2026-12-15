@@ -25,6 +25,7 @@
 #include "pw_assert/check.h"
 #include "pw_bytes/span.h"
 #include "pw_chrono/system_clock.h"
+#include "pw_log/log.h"
 #include "pw_result/result.h"
 #include "pw_status/status.h"
 #include "pw_status/try.h"
@@ -238,6 +239,7 @@ class GatewayAcl {
       }
       acl.rules_.push_back(std::move(rule));
     }
+    PW_LOG_INFO("event=acl_loaded rules=%zu", acl.rules_.size());
     return acl;
   }
 

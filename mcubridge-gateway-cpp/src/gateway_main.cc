@@ -18,6 +18,7 @@
 #include "gateway_core.h"
 #include "gateway_sessions.h"
 #include "gateway_transport.h"
+#include "pw_assert/check.h"
 #include "pw_log/log.h"
 #include "pw_log_basic/log_basic.h"
 #include "pw_result/result.h"
@@ -123,6 +124,8 @@ int main(int argc, char** argv) {
   TelemetrySnapshotStore telemetry_snapshots;
   std::vector<std::unique_ptr<SessionTask>> tasks;
   const int listener = startup->listener;
+  PW_DCHECK(listener >= 0);
+  PW_DCHECK(startup->tls_context.get() != nullptr);
 
   PW_LOG_INFO(
       "event=gateway_listening bind=%s port=%s tls=1.3 identity=uri_san",

@@ -21,6 +21,7 @@
 #include "gateway/gateway_control.rpc.pwpb.h"
 #include "gateway_core.h"
 #include "gateway_transport.h"
+#include "pw_assert/check.h"
 #include "pw_bytes/span.h"
 #include "pw_chrono/system_clock.h"
 #include "pw_hdlc/decoder.h"
@@ -96,7 +97,9 @@ class DeviceTelemetryService final
  public:
   DeviceTelemetryService(const std::string& device_id, GatewayMetrics& metrics,
                          TelemetrySnapshotStore& snapshots)
-      : device_id_(device_id), metrics_(metrics), snapshots_(snapshots) {}
+      : device_id_(device_id), metrics_(metrics), snapshots_(snapshots) {
+    PW_DCHECK(!device_id_.empty());
+  }
 
   pw::Status ReportTelemetry(
       const mcubridge::gateway::pwpb::TelemetryReport::Message& request,

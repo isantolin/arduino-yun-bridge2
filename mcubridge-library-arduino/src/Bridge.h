@@ -204,16 +204,6 @@ class BridgeClass {
 
   [[nodiscard]] bool sendPinEvent(uint8_t pin, uint16_t value);
 
-  template <uint16_t ValidCount = 1, typename Debouncer>
-  [[nodiscard]] bool sendDebouncedPinEvent(uint8_t pin, bool raw_state,
-                                           Debouncer& debouncer) {
-    (void)ValidCount;
-    if (debouncer.add(raw_state)) {
-      return sendPinEvent(pin, debouncer.is_set() ? 1U : 0U);
-    }
-    return true;
-  }
-
   [[nodiscard]] bool sendConsoleStream(pw::span<const uint8_t> data);
   [[nodiscard]] bool sendLogStream(pw::span<const uint8_t> data);
 

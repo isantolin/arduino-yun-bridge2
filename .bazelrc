@@ -66,7 +66,6 @@ coverage --instrumentation_filter="^//mcubridge-gateway-cpp[/:],^//mcubridge-lib
 build:samd21 --platforms=//platforms:samd21
 build:samd21 --cxxopt=-std=gnu++20
 build:samd21 --@pigweed//pw_rpc:config_override=//mcubridge-library-arduino:pw_rpc_config
-build:samd21 --@pigweed//pw_assert:backend=@pigweed//pw_assert_trap:assert_backend
 build:samd21 --@pigweed//pw_assert:assert_backend=@pigweed//pw_assert_trap:assert_backend
 build:samd21 --@pigweed//pw_assert:check_backend=@pigweed//pw_assert_trap:check_backend
 build:samd21 --@pigweed//pw_assert:backend_impl=@pigweed//pw_assert_trap:impl

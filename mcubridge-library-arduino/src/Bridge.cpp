@@ -704,6 +704,7 @@ void BridgeClass::begin(uint32_t baudrate, const char* secret) {
   // Pigweed timer; a successful LinkSync cancels it.
   _handshake_timer.InvokeAfter(
       MillisecondsToSystemClockDuration(_response_timeout_ms));
+  PW_LOG_INFO("BRIDGE_BOOT_OK");
 }
 
 void BridgeClass::process() {

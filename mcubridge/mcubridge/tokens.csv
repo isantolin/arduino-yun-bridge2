@@ -100,6 +100,7 @@ cef91b2e,          ,"","Transfer %u received repeated offset %u; retry detected,
 d088872f,          ,"","Transfer %u sending transfer parameters: offset=%u, window_end_offset=%u, max_chunk_size=%u (skipped %d, %d/s)"
 d60e7ccf,          ,"","Received stream packet for %u:%08x/%08x before the callback for a previous packet completed! This packet will be dropped. This can be avoided by handling packets for a particular RPC on only one thread."
 d72b405f,          ,"","%s ""$#%08lx"": ""$#%08lx""%s"
+de79ae41,          ,"","BRIDGE_BOOT_OK"
 deb0f886,          ,"","Receive transfer %lu was configured to use protocol version %d but received a chunk with version %d"
 e0b1835f,          ,"","Chunk sent, type: %u, session id: %u, protocol version: %u,
 resource id: %u, desired session id: %d, offset: %u, size: %u,

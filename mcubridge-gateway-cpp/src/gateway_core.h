@@ -319,7 +319,10 @@ class TelemetrySnapshotStore {
           [](const auto& lhs, const auto& rhs) {
             return lhs.second.last_access < rhs.second.last_access;
           });
-      if (oldest != snapshots_.end()) snapshots_.erase(oldest);
+      if (oldest != snapshots_.end()) {
+        PW_LOG_WARN("event=telemetry_evicted devices=%zu", snapshots_.size());
+        snapshots_.erase(oldest);
+      }
       it = snapshots_.end();
     }
     if (it == snapshots_.end()) {

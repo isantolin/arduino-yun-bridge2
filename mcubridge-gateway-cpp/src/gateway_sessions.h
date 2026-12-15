@@ -63,6 +63,8 @@ class DeviceSessionRegistry {
   }
   void Unregister(const std::string& device_id, const GatewaySession* session)
       PW_LOCKS_EXCLUDED(mutex_) {
+    PW_DCHECK(!device_id.empty());
+    PW_DCHECK(session != nullptr);
     pw::ScopedLocker<pw::sync::Mutex> lock(mutex_);
     const auto it = sessions_.find(device_id);
     if (it != sessions_.end() && it->second.get() == session) {

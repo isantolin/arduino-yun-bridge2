@@ -302,7 +302,7 @@ oci.pull(
     image = "index.docker.io/library/debian",
     platforms = [
         "linux/amd64",
-        "linux/arm64",
+        "linux/arm64/v8",
     ],
     digest = "sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e",
 )
@@ -310,7 +310,7 @@ use_repo(
     oci,
     "debian_bookworm_slim",
     "debian_bookworm_slim_linux_amd64",
-    "debian_bookworm_slim_linux_arm64",
+    "debian_bookworm_slim_linux_arm64_v8",
 )
 
 # SAMD21 is ARM Cortex-M0+. Use Pigweed upstream's hermetic Clang toolchain,

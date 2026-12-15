@@ -53,7 +53,7 @@ build:avr --@pigweed//pw_chrono:system_clock_backend=@avr_pigweed_port//pw_chron
 build:avr --@pigweed//pw_chrono:system_timer_backend=@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer
 
 coverage --combined_report=lcov
-coverage --instrumentation_filter="^//mcubridge-gateway-cpp[/:],^//mcubridge-library-arduino[/:]"
+coverage --instrumentation_filter="^//mcubridge-gateway-cpp[/:],^//mcubridge-library-arduino[/:],^//mcubridge[/:],^//mcubridge-client-examples[/:],^//tools[/:]"
 
 # SAMD21 selects Pigweed's upstream ARM Cortex-M0+ toolchain only. The Bridge
 # firmware target is incompatible until upstream provides the required hardware

@@ -228,7 +228,7 @@ bridge_pytest_test(
     env = {
         "MCUBRIDGE_GATEWAY_BINARY": "$(rootpath :mcubridge-gateway-cpp)",
     },
-    tags = ["manual"],
+    local = True,
     deps = [
         "//mcubridge:mcubridge_py",
         "@bridge_pypi//hypothesis",

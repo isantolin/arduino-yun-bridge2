@@ -141,6 +141,7 @@ bazel_dep(name = "rules_cc", version = "0.2.30")
 bazel_dep(name = "cli11", version = "2.7.2")
 bazel_dep(name = "rules_oci", version = "2.3.5")
 bazel_dep(name = "rules_pkg", version = "1.4.0")
+bazel_dep(name = "hermetic_launcher", version = "0.0.18")
 
 # Hermetic Python runtime aligned with avr_pigweed_port (esptool_deps targets 3.14).
 python = use_extension("@rules_python//python/extensions:python.bzl", "python")

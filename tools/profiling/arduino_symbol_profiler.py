@@ -320,10 +320,7 @@ def main(
                 data_rows.append(cells)
             if len(data_rows) >= 2:
                 ncols = max(1, len(data_rows[0]))
-                norm_rows: list[str] = []
-                for cells in data_rows:
-                    padded = (cells + [""] * ncols)[:ncols]
-                    norm_rows.append("| " + " | ".join(padded) + " |")
+                norm_rows = ["| " + " | ".join((cells + [""] * ncols)[:ncols]) + " |" for cells in data_rows]
                 sep = "| " + " | ".join(["---"] * ncols) + " |"
                 bloat_reports.append(
                     f"#### Board: {board} (`{elf.name}`)\n\n" + "\n".join([norm_rows[0], sep, *norm_rows[1:]]) + "\n"

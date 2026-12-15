@@ -15,7 +15,6 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -224,11 +223,32 @@ class GatewayAcl {
       ++line_number;
       const auto comment = line.find('#');
       if (comment != std::string::npos) line.erase(comment);
-      std::istringstream fields(line);
-      Rule rule;
-      std::string extra;
-      if (!(fields >> rule.client)) continue;  // blank or comment-only line
-      if (!(fields >> rule.device >> rule.operation) || (fields >> extra) ||
+      auto next_token = [](std::string_view& sv) -> std::string_view {
+        const auto start = sv.find_first_not_of(" \t\r\n");
+        if (start == std::string_view::npos) {
+          sv = {};
+          return {};
+        }
+        sv.remove_prefix(start);
+        const auto end = sv.find_first_of(" \t\r\n");
+        if (end == std::string::npos) {
+          const auto tok = sv;
+          sv = {};
+          return tok;
+        }
+        const auto tok = sv.substr(0, end);
+        sv.remove_prefix(end);
+        return tok;
+      };
+      std::string_view rest(line);
+      const auto client_tok = next_token(rest);
+      if (client_tok.empty()) continue;  // blank or comment-only line
+      const auto device_tok = next_token(rest);
+      const auto op_tok = next_token(rest);
+      const auto extra_tok = next_token(rest);
+      Rule rule{std::string(client_tok), std::string(device_tok),
+                std::string(op_tok)};
+      if (device_tok.empty() || op_tok.empty() || !extra_tok.empty() ||
           rule.client == "*") {
         error.clear();
         error.Format(

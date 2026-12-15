@@ -1708,7 +1708,9 @@ async def test_send_cloud_telemetry_timeout_cancels_pending_pw_rpc_call(
     assert decoded[1].status == pw_status.Status.CANCELLED.value
     assert impl.rpcs is not None
     assert svc.cloud_rpc_client is not None
-    report_method = svc.cloud_rpc_client.channel(1).rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry.method
+    rpc_channel = svc.cloud_rpc_client.channel(1)
+    assert rpc_channel is not None
+    report_method = rpc_channel.rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry.method
     pending_rpc = PendingRpc(channel, report_method.service, report_method, decoded[0].call_id)
     assert impl.rpcs.get_pending(pending_rpc, completed=False) is None
 

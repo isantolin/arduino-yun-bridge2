@@ -63,6 +63,10 @@ BCR_COMPATIBILITY_PINS = {
         "2.21.1",
         "rules_oci copy_to_directory requires the matching config-file Starlark helper and toolchain binary",
     ),
+    "rules_java": (
+        "9.9.0",
+        "rules_java 10.0.0 drops compatibility_level=1 and breaks bazel mod deps with protobuf 36.2",
+    ),
 }
 
 _OBSOLETE_PYPI_MK_VARS = (

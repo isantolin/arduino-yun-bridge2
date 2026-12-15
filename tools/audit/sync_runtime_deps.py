@@ -780,9 +780,9 @@ def check_external_versions(
             "bazelbuild/bazelisk",
         ),
         (
-            "Buf CLI (setup-buf)",
-            root / ".github/actions/setup-buf/action.yml",
-            r'(?m)^    default: "([^"]+)"$',
+            "Buf CLI (MODULE.bazel)",
+            root / "MODULE.bazel",
+            r'buf\.toolchains\(\s*version\s*=\s*"v?([^"]+)"',
             "bufbuild/buf",
         ),
         (

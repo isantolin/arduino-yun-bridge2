@@ -745,15 +745,12 @@ def test_toolchain_versions_are_synchronized_from_runtime_manifest(
     manifest = tmp_path / "requirements" / "runtime.toml"
     manifest.parent.mkdir(parents=True)
     manifest.write_text(
-        '[toolchain.bazel]\nversion = "9.4.0"\n'
-        '[toolchain.bazelisk]\nversion = "1.32.0"\n'
-        '[toolchain.buf]\nversion = "1.76.0"\n',
+        '[toolchain.bazel]\nversion = "9.4.0"\n[toolchain.bazelisk]\nversion = "1.32.0"\n',
         encoding="utf-8",
     )
     files = {
         ".bazelversion": "9.3.3\n",
         ".github/workflows/ci.yml": "steps:\n          bazelisk-version: 1.31.0\n",
-        ".github/actions/setup-buf/action.yml": 'inputs:\n  version:\n    default: "1.75.0"\n',
     }
     for relative, content in files.items():
         path = tmp_path / relative
@@ -763,17 +760,13 @@ def test_toolchain_versions_are_synchronized_from_runtime_manifest(
     assert sync_toolchains.update_toolchain_files(tmp_path, manifest)
     assert (tmp_path / ".bazelversion").read_text(encoding="utf-8") == "9.4.0\n"
     assert "bazelisk-version: 1.32.0" in (tmp_path / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert 'default: "1.76.0"' in (tmp_path / ".github/actions/setup-buf/action.yml").read_text(encoding="utf-8")
 
 
 def test_ci_apt_groups_are_derived_from_runtime_manifest() -> None:
     import tomllib
 
     manifest = tomllib.loads(sync_runtime_deps.MANIFEST_PATH.read_text(encoding="utf-8"))
-    assert print_manifest_group.get_group_values(manifest, "apt", "static-analysis") == [
-        "clang-tidy",
-        "cppcheck",
-    ]
+    assert print_manifest_group.get_group_values(manifest, "apt", "static-analysis") == ["cppcheck"]
     assert print_manifest_group.get_group_values(manifest, "apt", "fleet-mesh") == [
         "libgcrypt20",
         "libpixman-1-0",

@@ -477,11 +477,6 @@ apt = "cppcheck"
 groups = ["static-analysis"]
 
 [[system_dependency]]
-name = "clang-tidy"
-apt = "clang-tidy"
-groups = ["static-analysis"]
-
-[[system_dependency]]
 name = "g++"
 apt = "g++"
 groups = ["avr-port-build"]
@@ -636,6 +631,3 @@ version = "9.3.3"
 
 [toolchain.bazelisk]
 version = "1.31.0"
-
-[toolchain.buf]
-version = "1.76.0"

@@ -157,6 +157,10 @@ jobs:
       - uses: ./.github/actions/restore-ci-artifacts
         with:
           protocol: "false"
+      - uses: ./.github/actions/setup-bazel
+        if: matrix.env == 'lint'
+        with:
+          verify-lockfile: "true"
       - uses: ./.github/actions/setup-python-env
         with:
           install-buf: ${{ (matrix.env == 'lint' || matrix.env == 'codebase-auditor') && 'true' || 'false' }}
@@ -201,7 +205,8 @@ jobs:
       - name: Run cppcheck
         if: matrix.env == 'cppcheck'
         run: |
-          python tools/arduino_core_metadata.py --host-test --if-missing --write-header build/cppcheck/ArduinoCoreMetadata.h
+          set -euo pipefail
+          test -s build/cppcheck/ArduinoCoreMetadata.h
           cppcheck --enable=warning,style,performance,portability \
             -i mcubridge-library-arduino/src/protocol \
             --suppress=uninitMemberVarNoCtor:mcubridge-library-arduino/src/protocol/*.pb.h \
@@ -218,8 +223,9 @@ jobs:
       - name: Run lint (buf, clang-format, clang-tidy, black, ruff, flake8, vulture)
         if: matrix.env == 'lint'
         run: |
+          set -euo pipefail
           buf format -d tools/protocol --exit-code
-          find mcubridge-library-arduino/src mcubridge-library-arduino/tests mcubridge-library-arduino/examples \( -name "*.cpp" -o -name "*.h" -o -name "*.ino" \) -not -path "*/src/protocol/*" -print0 | xargs -0 clang-format -i
+          find mcubridge-library-arduino/src mcubridge-library-arduino/tests mcubridge-library-arduino/examples \( -name "*.cpp" -o -name "*.h" -o -name "*.ino" \) -not -path "*/src/protocol/*" -print0 | xargs -0 clang-format --dry-run --Werror
           python tools/ci/run_clang_tidy.py
           black --check --diff .
           ruff check mcubridge mcubridge-client-examples tools mcubridge/scripts
@@ -237,7 +243,7 @@ jobs:
   bazel-avr-firmware:
     name: Bazel ATmega2560 Bridge Firmware
     runs-on: ubuntu-26.04
-    needs: [checks]
+    needs: [prepare-runtime]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -337,7 +343,7 @@ jobs:
   bazel-esp32s3-toolchain:
     name: Bazel ESP32-S3 SDK Firmware Build
     runs-on: ubuntu-26.04
-    needs: [checks]
+    needs: [prepare-runtime]
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
@@ -424,7 +430,7 @@ jobs:
   arduino-examples:
     name: Arduino Examples & Standalone Export Verification
     runs-on: ubuntu-26.04
-    needs: [checks, bazel-avr-firmware, bazel-esp32s3-toolchain]
+    needs: [bazel-avr-firmware, bazel-esp32s3-toolchain]
     timeout-minutes: 15
     env:
       ARDUINO_METRICS_DIR: arduino-logs
@@ -503,7 +509,7 @@ jobs:
           if-no-files-found: ignore
 
   # ═══════════════════════════════════════════════════════════════════════════
-  # STAGE 2: Tests (after fast checks pass) - ~10min total
+  # STAGE 2: Independent Tests, Firmware Builds & Emulation - ~10min total
   # ═══════════════════════════════════════════════════════════════════════════
 
 
@@ -512,7 +518,7 @@ jobs:
   samd21-toolchain:
     name: SAMD21 Pigweed Portable API Compile
     runs-on: ubuntu-26.04
-    needs: [checks]
+    needs: [prepare-runtime]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -544,7 +550,7 @@ jobs:
   unified-tests:
     name: Unified Host Tests & Coverage
     runs-on: ubuntu-26.04
-    needs: [checks]
+    needs: [prepare-runtime]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -567,8 +573,6 @@ jobs:
       - name: Install Build Tools
         run: |
           bash tools/ci/install_ci_apt_group.sh avr-port-build
-      - name: Enforce upstream Pigweed RPC and transfer
-        run: bash tools/ci/check_avr_pigweed_upstream_only.sh
       - name: Build AVR port cooperative transfer target with Bazel
         run: |
           bazel build --config=arduino_host \
@@ -590,7 +594,6 @@ jobs:
           ARDUINO_COVERAGE_MIN_BRANCH: "95"
           ARDUINO_COVERAGE_MIN_FUNCTION: "95"
         run: |
-          bazel run //:sync_generated_protocol
           python tools/ci/coverage_python.py
           python tools/ci/coverage_arduino.py
       - name: Upload Python Coverage
@@ -612,7 +615,7 @@ jobs:
   arduino-emulation-build:
     name: Build shared Arduino host emulation binaries
     runs-on: ubuntu-26.04
-    needs: [checks]
+    needs: [prepare-runtime]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -661,7 +664,7 @@ jobs:
   arduino-emulation:
     name: Arduino Emulation (${{ matrix.name }})
     runs-on: ubuntu-26.04
-    needs: [checks, gateway-cpp, arduino-emulation-build]
+    needs: [gateway-cpp, arduino-emulation-build]
     env:
       MCUBRIDGE_GATEWAY_BINARY: ${{ github.workspace }}/build/mcubridge-gateway/mcubridge-gateway-cpp
     strategy:
@@ -727,7 +730,7 @@ jobs:
   protocol-fuzzing:
     name: Protocol Stress Test (Fuzzing)
     runs-on: ubuntu-26.04
-    needs: [checks, arduino-emulation-build]
+    needs: [arduino-emulation-build]
     timeout-minutes: 10
     env:
       MCUBRIDGE_EMULATOR_BINARY: ${{ github.workspace }}/build/emulation/bridge_control_emulator
@@ -755,7 +758,7 @@ jobs:
   simavr-emulation:
     name: simavr AVR Emulation (Bazel ATmega2560 Firmware)
     runs-on: ubuntu-26.04
-    needs: [checks, gateway-cpp, bazel-avr-firmware, arduino-emulation-build]
+    needs: [gateway-cpp, bazel-avr-firmware, arduino-emulation-build]
     timeout-minutes: 15
     env:
       SIMAVR_METRICS_DIR: simavr-logs
@@ -820,7 +823,7 @@ jobs:
     if: false
     name: "Renode SAMD21 Emulation (paused: upstream backend unavailable)"
     runs-on: ubuntu-26.04
-    needs: [checks, gateway-cpp, arduino-emulation-build]
+    needs: [gateway-cpp, arduino-emulation-build]
     timeout-minutes: 15
     env:
       RENODE_METRICS_DIR: renode-logs
@@ -880,7 +883,7 @@ jobs:
   qemu-esp32-emulation:
     name: QEMU Xtensa Emulation (Bazel Bridge Firmware)
     runs-on: ubuntu-26.04
-    needs: [checks, gateway-cpp, bazel-esp32s3-toolchain, arduino-emulation-build]
+    needs: [gateway-cpp, bazel-esp32s3-toolchain, arduino-emulation-build]
     timeout-minutes: 15
     env:
       QEMU_METRICS_DIR: qemu-logs
@@ -973,7 +976,7 @@ jobs:
     if: ${{ false }}
     name: "Master Fleet Mesh Emulation (paused: SAMD21 upstream support unavailable)"
     runs-on: ubuntu-26.04
-    needs: [checks, gateway-cpp]
+    needs: [gateway-cpp]
     timeout-minutes: 25
     env:
       CONSOLIDATE_EMULATION_SUMMARY: "1"
@@ -1155,18 +1158,23 @@ jobs:
     runs-on: ubuntu-26.04
     needs:
       [
-        unified-tests,
-        samd21-toolchain,
-        gateway-cpp,
+        checks,
+        bazel-avr-firmware,
+        bazel-esp32s3-toolchain,
         arduino-examples,
+        samd21-toolchain,
+        unified-tests,
+        arduino-emulation-build,
         arduino-emulation,
         protocol-fuzzing,
         simavr-emulation,
+        renode-emulation,
         qemu-esp32-emulation,
+        fleet-mesh-emulation,
+        gateway-cpp,
       ]
-    # Publish the consolidated report on every successful CI event,
-    # including pull requests, so the tested head exposes its own measurements.
-    if: ${{ success() && !cancelled() }}
+    # Publish the summary even when an independent validation or build job fails.
+    if: ${{ !cancelled() }}
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@v7

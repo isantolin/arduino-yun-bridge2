@@ -35,7 +35,7 @@ from ..protocol.structures import (
 )
 from ..security.security import LinkCipher
 from .metrics import DaemonMetrics
-from .storage import LmdbCache, LmdbDeque
+from .storage import LmdbCache, LmdbDeque, LmdbStorageUnavailableError
 
 logger = structlog.get_logger("mcubridge.state")
 
@@ -532,34 +532,55 @@ class RuntimeState:
 
         _safe_close(self.mailbox_queue)
         _safe_close(self.mailbox_incoming_queue)
+        _safe_close(self.datastore_cache)
 
-        # [SIL-2] Resource Lifecycle: Close persistent queues before replacement.
-        if self.datastore_cache is not None:
-            _safe_close(self.datastore_cache)
-            self.datastore_cache = None
-
-        # Re-initialize transient queues
+        # An absent root explicitly selects volatile-only operation. A
+        # configured persistent root must never silently fall back to RAM.
+        self.datastore_cache = None
         self.cloud_publish_queue = _make_cloud_publish_queue(self.cloud_queue_limit)
         self.console_to_mcu_queue = collections.deque[bytes](maxlen=self.mailbox_queue_limit)
+        if not self.file_system_root:
+            self.mailbox_queue = LmdbDeque(path=":memory:", maxlen=self.mailbox_queue_limit)
+            self.mailbox_incoming_queue = LmdbDeque(path=":memory:", maxlen=self.mailbox_queue_limit)
+            return
 
-        def _create_spool(subdir: str) -> Any:
-            if directory := self.get_storage_subdir(subdir):
+        created: list[Any] = []
+
+        def _storage_directory(subdir: str) -> Path:
+            directory = self.get_storage_subdir(subdir)
+            if directory is None:
+                raise LmdbStorageUnavailableError(
+                    f"Configured persistent storage directory is unavailable: {self.file_system_root}/{subdir}"
+                )
+            return directory
+
+        try:
+            mailbox_out = LmdbDeque(
+                path=str(_storage_directory("mailbox_out") / "spool_lmdb"),
+                maxlen=self.mailbox_queue_limit,
+            )
+            created.append(mailbox_out)
+            mailbox_in = LmdbDeque(
+                path=str(_storage_directory("mailbox_in") / "spool_lmdb"),
+                maxlen=self.mailbox_queue_limit,
+            )
+            created.append(mailbox_in)
+            datastore = LmdbCache(str(_storage_directory("datastore") / "data_lmdb"))
+            created.append(datastore)
+        except Exception:
+            for resource in reversed(created):
                 try:
-                    return LmdbDeque(path=str(directory / "spool_lmdb"), maxlen=self.mailbox_queue_limit)
-                except (OSError, RuntimeError) as exc:
-                    logger.warning("Spool falling back to RAM", spool=subdir, error=str(exc))
-            return LmdbDeque(path=":memory:", maxlen=self.mailbox_queue_limit)
+                    self._close_storage_resource(resource)
+                except (lmdb.Error, OSError, RuntimeError, AttributeError) as close_error:
+                    logger.error(
+                        "Failed to close partially initialized persistent storage",
+                        error=str(close_error),
+                    )
+            raise
 
-        self.mailbox_queue = _create_spool("mailbox_out")
-        self.mailbox_incoming_queue = _create_spool("mailbox_in")
-
-        # [SIL-2] Initialize datastore with LMDB for ACID persistence
-        if ds_dir := self.get_storage_subdir("datastore"):
-            try:
-                self.datastore_cache = LmdbCache(str(ds_dir / "data_lmdb"))
-            except (OSError, RuntimeError):
-                logger.warning("Datastore falling back to RAM cache")
-                self.datastore_cache = None
+        self.mailbox_queue = mailbox_out
+        self.mailbox_incoming_queue = mailbox_in
+        self.datastore_cache = datastore
 
     def build_metrics_snapshot(self) -> mcu_wire_pb2.DaemonMetrics:
         """Build a concrete metrics snapshot for telemetry. [SIL-2]"""

@@ -283,11 +283,31 @@ async def test_pin_telemetry_and_spi(svc: tuple[BridgeService, RuntimeState, Asy
     assert captured[-1].topic_name == f"{state.cloud_topic_prefix}/res/rpc.pb.SpiService/Transfer"
     assert captured[-1].payload == b"\xaa\x55"
 
-    # Datastore put with cache None
+    # Datastore writes require persistent storage; MCU requests receive an explicit RPC failure.
     state.datastore_cache = None
-    on_ds_put = service.datastore_put
-    resp_ds_put = await on_ds_put(1, mcu_wire_pb2.DatastorePut(key="k", value=b"v"))
-    assert resp_ds_put.status == "ok"
+    put_spec = protocol.BY_NAME["rpc.pb.DataStoreService/Put"]
+    mock_serial.send_rpc_message.reset_mock()
+    await service.handle_mcu_frame(
+        "rpc.pb.DataStoreService/Put",
+        10,
+        mcu_wire_pb2.DatastorePut(key="k", value=b"v").SerializeToString(),
+    )
+    mock_serial.send_rpc_message.assert_awaited_once_with(
+        put_spec, call_id=10, status=Status.INTERNAL
+    )
+    assert len(captured) == 1
+
+    # A persistent-store failure on an MCU-initiated DataStore read gets an explicit RPC status.
+    get_spec = protocol.BY_NAME["rpc.pb.DataStoreService/Get"]
+    mock_serial.send_rpc_message.reset_mock()
+    await service.handle_mcu_frame(
+        "rpc.pb.DataStoreService/Get",
+        11,
+        mcu_wire_pb2.DatastoreGet(key="missing").SerializeToString(),
+    )
+    mock_serial.send_rpc_message.assert_awaited_once_with(
+        get_spec, call_id=11, status=Status.INTERNAL
+    )
 
     # Corrupt Protobuf payload
     state.state = "synchronized"

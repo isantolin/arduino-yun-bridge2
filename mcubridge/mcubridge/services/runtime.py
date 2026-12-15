@@ -67,7 +67,7 @@ from ..state.context import (
     terminate_pid_tree,
 )
 from ..state.status import STATUS_FILE, status_writer
-from ..state.storage import LmdbDeque
+from ..state.storage import LmdbDeque, LmdbStorageError, LmdbStorageUnavailableError
 from ..watchdog import WatchdogKeepalive
 from .clock_sync import ClockSyncService
 from .gpio import GpioService
@@ -264,6 +264,11 @@ class BridgeService:
                 if await self.spool_cloud_message_locked(message):
                     return
                 self.record_cloud_drop(message.topic_name)
+                logger.error(
+                    "Cloud message dropped because neither the Gateway nor persistent spool accepted it",
+                    topic=message.topic_name,
+                    spool_failure=self.state.cloud_spool_failure_reason,
+                )
         finally:
             try:
                 self.state.cloud_publish_queue.get_nowait()
@@ -289,23 +294,38 @@ class BridgeService:
     async def spool_cloud_message_locked(self, message: CloudQueuedPublish) -> bool:
         spool = self.cloud_spool
         if spool is None:
+            self.state.cloud_spool_degraded = True
+            self.state.cloud_spool_failure_reason = "Cloud spool is not configured"
+            logger.error(
+                "Cloud message cannot be persisted because no disk spool is configured",
+                topic=message.topic_name,
+            )
             return False
         try:
+            # Read the cached depth before the write. After append commits,
+            # deriving the new depth from its trim count cannot turn a
+            # successfully persisted message into a reported drop.
+            pending_before = len(spool)
             encoded = message.SerializeToString()
-            trimmed = (await spool.append(encoded)) or 0
+            trimmed = await spool.append(encoded)
             if trimmed > 0:
                 self.state.cloud_spool_dropped_limit += trimmed
                 self.state.cloud_spool_trim_events += 1
                 self.state.cloud_spool_last_trim_unix = time.time()
 
-            pending_count = len(spool)
+            pending_count = max(0, pending_before + 1 - trimmed)
             self.state.cloud_spool_degraded = False
             self.state.cloud_spool_failure_reason = None
             self.state.cloud_spool_pending_messages = pending_count
             return True
-        except (lmdb.Error, OSError) as exc:
+        except (LmdbStorageError, lmdb.Error, OSError) as exc:
             self.state.cloud_spool_degraded = True
             self.state.cloud_spool_failure_reason = str(exc)
+            logger.error(
+                "Cloud message persistence failed; message was not acknowledged as spooled",
+                topic=message.topic_name,
+                error=str(exc),
+            )
             return False
         except ProtobufSerializationError as exc:
             logger.error("Serialization failure for spool message", error=str(exc))
@@ -323,34 +343,41 @@ class BridgeService:
             except IndexError as exc:
                 logger.error("Spool was empty during popleft", error=str(exc))
                 return False
-            except (lmdb.Error, OSError) as exc:
+            except (LmdbStorageError, lmdb.Error, OSError) as exc:
                 self.state.cloud_spool_degraded = True
                 self.state.cloud_spool_failure_reason = str(exc)
+                logger.error("Cloud spool head could not be removed after publish", error=str(exc))
                 return False
 
-        while len(spool) > 0:
-            try:
-                encoded = await spool.peek()
-                queued = CloudQueuedPublish.FromString(encoded)
-            except IndexError as exc:
-                logger.error("Spool is empty during peek", error=str(exc))
-                break
-            except (ValueError, TypeError, ProtobufDecodeError) as exc:
-                logger.error("Dropping corrupt CLOUD spool entry", error=str(exc))
+        try:
+            while len(spool) > 0:
+                try:
+                    encoded = await spool.peek()
+                    queued = CloudQueuedPublish.FromString(encoded)
+                except IndexError as exc:
+                    logger.error("Spool is empty during peek", error=str(exc))
+                    break
+                except (ValueError, TypeError, ProtobufDecodeError) as exc:
+                    logger.error("Dropping corrupt CLOUD spool entry", error=str(exc))
+                    if not await _pop_spool():
+                        break
+                    self.state.cloud_spool_corrupt_dropped += 1
+                    continue
+                except (LmdbStorageError, lmdb.Error, OSError) as exc:
+                    self.state.cloud_spool_degraded = True
+                    self.state.cloud_spool_failure_reason = str(exc)
+                    logger.error("Cloud spool could not be read", error=str(exc))
+                    break
+
+                if not await self.publish_cloud_message(queued):
+                    break
+
                 if not await _pop_spool():
                     break
-                self.state.cloud_spool_corrupt_dropped += 1
-                continue
-            except (lmdb.Error, OSError) as exc:
-                self.state.cloud_spool_degraded = True
-                self.state.cloud_spool_failure_reason = str(exc)
-                break
-
-            if not await self.publish_cloud_message(queued):
-                break
-
-            if not await _pop_spool():
-                break
+        except (LmdbStorageError, lmdb.Error, OSError) as exc:
+            self.state.cloud_spool_degraded = True
+            self.state.cloud_spool_failure_reason = str(exc)
+            logger.error("Cloud spool could not be inspected", error=str(exc))
 
         try:
             pending_count = len(spool)
@@ -361,9 +388,10 @@ class BridgeService:
 
             if pending_count == 0:
                 await spool.vacuum()
-        except (lmdb.Error, OSError) as exc:
+        except (LmdbStorageError, lmdb.Error, OSError) as exc:
             self.state.cloud_spool_degraded = True
             self.state.cloud_spool_failure_reason = str(exc)
+            logger.error("Cloud spool maintenance failed", error=str(exc))
 
     async def publish_cloud_message(self, message: CloudQueuedPublish) -> bool:
         if not (self.cloud_rpc_client and self.cloud_writer):
@@ -482,9 +510,17 @@ class BridgeService:
                         await self.send_mcu_status(Status.INVALID_ARGUMENT, sequence_id, spec)
                         return
 
-                res = handler(sequence_id, p)
-                if inspect.isawaitable(res):
-                    await res
+                try:
+                    res = handler(sequence_id, p)
+                    if inspect.isawaitable(res):
+                        await res
+                except LmdbStorageError as exc:
+                    logger.error(
+                        "Persistent storage operation failed while handling MCU RPC",
+                        operation=spec.name if spec is not None else str(operation_key),
+                        error=str(exc),
+                    )
+                    await self.send_mcu_status(Status.INTERNAL, sequence_id, spec)
             else:
                 self.state.unknown_command_count += 1
                 self.state.unknown_command_last_id = (
@@ -535,8 +571,22 @@ class BridgeService:
             or len(v) > protocol.MAX_DATASTORE_VALUE_SIZE
         ):
             return cloud_gateway_pb2.GenericResponse(status="error")
-        if self.state.datastore_cache is not None:
-            await self.state.datastore_cache.set(k, v)
+
+        cache = self.state.datastore_cache
+        is_mcu_request = isinstance(req_or_key, int)
+        if cache is None:
+            logger.error("Datastore write rejected because persistent storage is unavailable", key=k)
+            if is_mcu_request:
+                raise LmdbStorageUnavailableError("Datastore persistent storage is unavailable")
+            return cloud_gateway_pb2.GenericResponse(status="error")
+        try:
+            await cache.set(k, v)
+        except (LmdbStorageError, lmdb.Error, OSError) as exc:
+            logger.error("Datastore write was not persisted", key=k, error=str(exc))
+            if is_mcu_request:
+                raise LmdbStorageError(f"Datastore write was not persisted for key {k}: {exc}") from exc
+            return cloud_gateway_pb2.GenericResponse(status="error")
+
         tp = protocol.topic_path(self.state.cloud_topic_prefix, "res", "rpc.pb.DataStoreService/Get")
         await self.enqueue_cloud_publish(tp, v)
         return cloud_gateway_pb2.GenericResponse(status="ok")
@@ -547,7 +597,12 @@ class BridgeService:
         target = p if p is not None else req_or_key
         key = target.key if isinstance(target, mcu_wire_pb2.DatastoreGet) else str(target)
         cache = self.state.datastore_cache
-        res = (await cache.get(key, b"")) if cache else b""
+        if cache is None:
+            raise LmdbStorageUnavailableError("Datastore persistent storage is unavailable")
+        try:
+            res = await cache.get(key, b"")
+        except (LmdbStorageError, lmdb.Error, OSError) as exc:
+            raise LmdbStorageError(f"Datastore read was not completed for key {key}: {exc}") from exc
         val = res if isinstance(res, bytes) else b""
         resp = mcu_wire_pb2.DatastoreGetResponse(value=val[: protocol.MAX_DATASTORE_VALUE_SIZE])
         await self._reply_mcu_rpc("rpc.pb.DataStoreService/Get", resp, req_or_key, send=p is not None)

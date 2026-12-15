@@ -16,6 +16,7 @@ from hypothesis import strategies as st
 from mcubridge.config.settings import RuntimeConfig
 from mcubridge.protocol import cloud_gateway_pb2, mcu_wire_pb2 as pb
 from mcubridge.services.ubus import UbusService
+from mcubridge.state.storage import LmdbStorageError
 from mcubridge.state.context import RuntimeState, create_runtime_state
 from pytest_mock import MockerFixture
 
@@ -1066,12 +1067,13 @@ def test_ubus_handle_datastore_and_mailbox_property(key: str, val: str, msg_text
     mock_rt = MockRuntimeFacade(cfg, state)
     svc = UbusService(mock_rt)
     try:
-        # Datastore set
+        # Datastore set returns success only after its persistent write finishes.
+        mock_rt.datastore_put.return_value = MagicMock(status="ok")
         resp_ds = svc.ubus_handle_datastore_set(None, {"key": key, "value": val})
-        assert resp_ds == {"status": "accepted", "key": key}
+        assert resp_ds == {"status": "ok", "key": key}
         mock_rt.datastore_put.assert_awaited_once_with(key, val.encode("utf-8"))
 
-        # Mailbox push
+        # Mailbox push is accepted only after forwarding or persistent queueing completes.
         resp_mb = svc.ubus_handle_mailbox_push(None, {"message": msg_text})
         assert resp_mb == {"status": "accepted", "message_length": len(msg_text.encode("utf-8"))}
         mock_rt.mailbox_push.assert_awaited_once_with(msg_text.encode("utf-8"))
@@ -1296,3 +1298,24 @@ async def test_ubus_service_run_cancelled_stops_service(mock_runtime: MockRuntim
         await task
 
     assert not service.is_active
+
+def test_ubus_mailbox_push_does_not_acknowledge_persistence_failure(
+    mock_runtime: MockRuntimeFacade,
+) -> None:
+    service = UbusService(mock_runtime)
+    mock_runtime.mailbox_push.side_effect = LmdbStorageError("disk full")
+
+    with pytest.raises(LmdbStorageError, match="disk full"):
+        service.ubus_handle_mailbox_push(None, {"message": "must-persist"})
+    mock_runtime.mailbox_push.assert_awaited_once_with(b"must-persist")
+
+def test_ubus_datastore_get_storage_failure_is_not_not_found(
+    mock_runtime: MockRuntimeFacade,
+) -> None:
+    service = UbusService(mock_runtime)
+    mock_runtime.state.datastore_cache = AsyncMock()
+    mock_runtime.state.datastore_cache.get.side_effect = LmdbStorageError("disk unavailable")
+
+    result = service.ubus_handle_datastore_get(None, {"key": "key"})
+
+    assert result == {"status": "error", "message": "Datastore read failed", "key": "key"}

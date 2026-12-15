@@ -260,7 +260,7 @@ def extract_symbols(elf_path: Path, limit: int = 20) -> list[str]:
         return []
 
     syms.sort(key=lambda s: s[0], reverse=True)
-    return [f"- `{size:5d} B` **[{st_type} / {sec}]** `{name}`" for size, name, st_type, sec in syms[:limit]]
+    return [f"| {size:,} B | `{st_type}` | `{sec}` | `{name}` |" for size, name, st_type, sec in syms[:limit]]
 
 
 def profile_elf(build_dir: Path, elf_path: Path) -> str:
@@ -308,7 +308,12 @@ def main(
         bloat_out = run_pw_bloat(elf, base_elf)
         if bloat_out:
             board = detect_board_label(build_dir, elf)
-            bloat_reports.append(f"#### Board: {board} (`{elf.name}`)\n\n```text\n{bloat_out}\n```\n")
+            md_rows = [l.strip() for l in bloat_out.splitlines() if l.strip().startswith("|") and l.strip().endswith("|")]
+            if len(md_rows) >= 2:
+                sep = "| " + " | ".join(["---"] * max(1, md_rows[0].count("|") - 1)) + " |"
+                bloat_reports.append(f"#### Board: {board} (`{elf.name}`)\n\n" + "\n".join([md_rows[0], sep, *md_rows[1:]]) + "\n")
+            else:
+                bloat_reports.append(f"#### Board: {board} (`{elf.name}`)\n\n```text\n{bloat_out}\n```\n")
 
     bloat_section = (
         ("### 🔬 Pigweed Size Report (pw_bloat)\n\n" + "\n".join(bloat_reports) + "\n") if bloat_reports else ""

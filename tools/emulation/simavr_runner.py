@@ -338,7 +338,7 @@ def main(
 
     fw, mcu, freq, led_pin, eff_uart = _resolve_board_target(board, firmware, frequency, led_builtin_pin, uart)
     test_paths = [Path(s) for s in scripts] if scripts else default_client_test_paths()
-    if not run_simavr_emulation(
+    ok = run_simavr_emulation(
         fw,
         mcu,
         freq,
@@ -349,7 +349,12 @@ def main(
         pause=pause,
         gdb_port=gdb_port,
         verify_reset=verify_reset,
-    ):
+    )
+    if metrics_dir_env := os.environ.get("SIMAVR_METRICS_DIR"):
+        sd = Path(metrics_dir_env)
+        sd.mkdir(parents=True, exist_ok=True)
+        (sd / "simavr_summary.json").write_text(json.dumps({"engine": "simavr (Cycle-Accurate)", "boards": [{"board_fqbn": board, "board_name": mcu.upper(), "architecture": "AVR 8-bit", "compilation": "✅ Bazel", "emulation": "✅ PASS" if ok else "❌ FAIL", "result": "✅ PASS" if ok else "❌ FAIL"}]}, indent=2) + "\n", encoding="utf-8")
+    if not ok:
         logger.error("simavr emulation suite failed!")
         sys.exit(1)
     logger.info("All simavr emulation tests completed successfully!")

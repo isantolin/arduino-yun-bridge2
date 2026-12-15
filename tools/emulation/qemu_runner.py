@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import functools
 import hashlib
+import json
 import os
 import shlex
 import shutil
@@ -205,7 +206,7 @@ def run_qemu_emulation(
             raw=b"" if boot_text else boot_output,
         )
 
-    return run_pw_emu_session(
+    ok = run_pw_emu_session(
         QEMU_PROFILE,
         flash_image,
         lambda wdir: start_qemu_emulator(wdir, flash_image),
@@ -215,6 +216,10 @@ def run_qemu_emulation(
         log_dir=log_dir,
         on_started=_drain_boot_log,
     )
+    if log_dir is not None:
+        log_dir.mkdir(parents=True, exist_ok=True)
+        (log_dir / "qemu_summary.json").write_text(json.dumps({"engine": "QEMU Espressif (Instruction-Accurate)", "boards": [{"board_fqbn": "esp32:esp32:esp32s3", "board_name": "ESP32-S3", "architecture": "Xtensa LX7 (ESP32-S3)", "compilation": "✅ Bazel", "emulation": "✅ PASS" if ok else "❌ FAIL", "result": "✅ PASS" if ok else "❌ FAIL"}]}, indent=2) + "\n", encoding="utf-8")
+    return ok
 
 
 def run_matrix(sketch_path: Path, timeout_seconds: float = 90.0, test_scripts: list[Path] | None = None) -> int:

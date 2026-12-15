@@ -72,14 +72,17 @@ def _format_lcov_summary(lcov_path: Path) -> str:
     tot_lf = sum(r[2] for r in records)
     tot_brh = sum(r[3] for r in records)
     tot_brf = sum(r[4] for r in records)
-    lines = ["File                                          Lines         Branches"]
+    lines = [
+        "| File | Lines | Branches |",
+        "| :--- | ---: | ---: |",
+    ]
     for sf, r_lh, r_lf, r_brh, r_brf in records:
         lp = f"{(100.0 * r_lh / r_lf):.1f}%" if r_lf else "-"
         bp = f"{(100.0 * r_brh / r_brf):.1f}%" if r_brf else "-"
-        lines.append(f"{sf:<45} {r_lh}/{r_lf} ({lp})  {r_brh}/{r_brf} ({bp})")
+        lines.append(f"| `{sf}` | {r_lh}/{r_lf} ({lp}) | {r_brh}/{r_brf} ({bp}) |")
     tlp = f"{(100.0 * tot_lh / tot_lf):.1f}%" if tot_lf else "-"
     tbp = f"{(100.0 * tot_brh / tot_brf):.1f}%" if tot_brf else "-"
-    lines.append(f"{'TOTAL':<45} {tot_lh}/{tot_lf} ({tlp})  {tot_brh}/{tot_brf} ({tbp})")
+    lines.append(f"| **TOTAL** | **{tot_lh}/{tot_lf} ({tlp})** | **{tot_brh}/{tot_brf} ({tbp})** |")
     return "\n".join(lines)
 
 
@@ -156,8 +159,8 @@ def firmware_summary(
         lines.append("| Target | Stack used | Stack budget | Remaining margin |\n|---|---:|---:|---:|\n")
         for path in stack_reports:
             sr = cast(dict[str, object], json.loads(path.read_text(encoding="utf-8")))
-            budget = f"{v} B" if (v := sr.get("stack_budget_bytes")) is not None else "unknown"
-            margin = f"{v} B" if (v := sr.get("stack_margin_bytes")) is not None else "unknown"
+            budget = f"{v} B" if (v := sr.get("stack_budget_bytes")) is not None else "—"
+            margin = f"{v} B" if (v := sr.get("stack_margin_bytes")) is not None else "—"
             lines.append(f"| {sr['target']} | {sr['stack_used_bytes']} B | {budget} | {margin} |\n")
     else:
         lines.append("No MCU stack watermark report was produced for this run.\n")

@@ -1039,7 +1039,7 @@ jobs:
             //mcubridge-gateway-cpp:mcubridge-gateway-image \
             //mcubridge-gateway-cpp:mcubridge-gateway-cpp \
             //mcubridge-gateway-cpp:gateway_dist_tar
-          bazel build -c opt --connfig=linux_musl_arm64 \
+          bazel build -c opt --config=linux_musl_arm64 \
             //mcubridge-gateway-cpp:mcubridge-gateway-image
           mkdir -p build/mcubridge-gateway
           install -m 0755 \

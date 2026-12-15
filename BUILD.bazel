@@ -79,7 +79,6 @@ pw_compile_commands_generator(
     name = "compile_commands",
     display_name = "All Platforms",
     deps = [
-        ":arduino_compile_commands",
         ":avr_compile_commands",
         ":esp32s3_compile_commands",
         ":gateway_compile_commands",

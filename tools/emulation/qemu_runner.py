@@ -218,7 +218,26 @@ def run_qemu_emulation(
     )
     if log_dir is not None:
         log_dir.mkdir(parents=True, exist_ok=True)
-        (log_dir / "qemu_summary.json").write_text(json.dumps({"engine": "QEMU Espressif (Instruction-Accurate)", "boards": [{"board_fqbn": "esp32:esp32:esp32s3", "board_name": "ESP32-S3", "architecture": "Xtensa LX7 (ESP32-S3)", "compilation": "✅ Bazel", "emulation": "✅ PASS" if ok else "❌ FAIL", "result": "✅ PASS" if ok else "❌ FAIL"}]}, indent=2) + "\n", encoding="utf-8")
+        (log_dir / "qemu_summary.json").write_text(
+            json.dumps(
+                {
+                    "engine": "QEMU Espressif (Instruction-Accurate)",
+                    "boards": [
+                        {
+                            "board_fqbn": "esp32:esp32:esp32s3",
+                            "board_name": "ESP32-S3",
+                            "architecture": "Xtensa LX7 (ESP32-S3)",
+                            "compilation": "✅ Bazel",
+                            "emulation": "✅ PASS" if ok else "❌ FAIL",
+                            "result": "✅ PASS" if ok else "❌ FAIL",
+                        }
+                    ],
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
     return ok
 
 

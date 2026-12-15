@@ -1823,6 +1823,16 @@ def test_file_download_writes_to_mcu_resource(tmp_path_factory: pytest.TempPathF
                 await _run_download(svc, mcu_wire_pb2.FileDownload(path="../../etc/passwd"))
                 assert _status_args(status)[:2] == (Status.PERMISSION_DENIED, 8)
 
+                status.reset_mock()
+                with patch.object(mock_serial, "transfer_write", AsyncMock(side_effect=OSError("boom"))):
+                    await _run_download(svc, mcu_wire_pb2.FileDownload(path="cfg/board.bin"))
+                    assert _status_args(status)[:2] == (Status.UNAVAILABLE, 8)
+
+                status.reset_mock()
+                svc.serial = None
+                await _run_download(svc, mcu_wire_pb2.FileDownload(path="cfg/board.bin"))
+                assert _status_args(status)[:2] == (Status.UNAVAILABLE, 8)
+
     asyncio.run(_run())
 
 

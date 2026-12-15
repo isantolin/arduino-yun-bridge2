@@ -272,7 +272,8 @@ def profile_elf(build_dir: Path, elf_path: Path) -> str:
             f"#### 🔍 Symbol Profiling (pyelftools): {elf_path.name} ({board})\n\n"
             "_No symbols found or file unreadable._\n"
         )
-    formatted = "\n".join(symbols)
+    header = "| Size | Type | Section | Symbol |\n| ---: | :--- | :--- | :--- |"
+    formatted = "\n".join([header, *symbols])
     return f"#### 🔍 Symbol Profiling (pyelftools): {elf_path.name} ({board})\n\n{formatted}\n"
 
 
@@ -308,10 +309,14 @@ def main(
         bloat_out = run_pw_bloat(elf, base_elf)
         if bloat_out:
             board = detect_board_label(build_dir, elf)
-            md_rows = [l.strip() for l in bloat_out.splitlines() if l.strip().startswith("|") and l.strip().endswith("|")]
+            md_rows = [
+                ln.strip() for ln in bloat_out.splitlines() if ln.strip().startswith("|") and ln.strip().endswith("|")
+            ]
             if len(md_rows) >= 2:
                 sep = "| " + " | ".join(["---"] * max(1, md_rows[0].count("|") - 1)) + " |"
-                bloat_reports.append(f"#### Board: {board} (`{elf.name}`)\n\n" + "\n".join([md_rows[0], sep, *md_rows[1:]]) + "\n")
+                bloat_reports.append(
+                    f"#### Board: {board} (`{elf.name}`)\n\n" + "\n".join([md_rows[0], sep, *md_rows[1:]]) + "\n"
+                )
             else:
                 bloat_reports.append(f"#### Board: {board} (`{elf.name}`)\n\n```text\n{bloat_out}\n```\n")
 

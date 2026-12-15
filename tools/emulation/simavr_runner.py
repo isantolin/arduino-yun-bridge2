@@ -353,7 +353,26 @@ def main(
     if metrics_dir_env := os.environ.get("SIMAVR_METRICS_DIR"):
         sd = Path(metrics_dir_env)
         sd.mkdir(parents=True, exist_ok=True)
-        (sd / "simavr_summary.json").write_text(json.dumps({"engine": "simavr (Cycle-Accurate)", "boards": [{"board_fqbn": board, "board_name": mcu.upper(), "architecture": "AVR 8-bit", "compilation": "✅ Bazel", "emulation": "✅ PASS" if ok else "❌ FAIL", "result": "✅ PASS" if ok else "❌ FAIL"}]}, indent=2) + "\n", encoding="utf-8")
+        (sd / "simavr_summary.json").write_text(
+            json.dumps(
+                {
+                    "engine": "simavr (Cycle-Accurate)",
+                    "boards": [
+                        {
+                            "board_fqbn": board,
+                            "board_name": mcu.upper(),
+                            "architecture": "AVR 8-bit",
+                            "compilation": "✅ Bazel",
+                            "emulation": "✅ PASS" if ok else "❌ FAIL",
+                            "result": "✅ PASS" if ok else "❌ FAIL",
+                        }
+                    ],
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
     if not ok:
         logger.error("simavr emulation suite failed!")
         sys.exit(1)

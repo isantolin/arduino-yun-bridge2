@@ -670,6 +670,22 @@ TEST(HostFilesystem, FilesystemDownloadValidationAndTransferWrite) {
   EXPECT_EQ(rx_bytes.size(), FileSystem.lastDownloadSize());
   EXPECT_EQ(0, memcmp(rx_bytes.data(), dest.data(), rx_bytes.size()));
 
+  stream.tx_buf.clear();
+  EXPECT_TRUE(FileSystem.download(
+      "cfg/err.bin", pw::span<uint8_t>(dest.data(), dest.size())));
+  pw::rpc::internal::Packet dl_err_req;
+  std::array<uint8_t, 512> dl_err_payload{};
+  EXPECT_TRUE(find_tx_packet(
+      stream, pw::rpc::internal::pwpb::PacketType::REQUEST,
+      pw::tokenizer::Hash("rpc.pb.FileSystemService"),
+      pw::tokenizer::Hash("Download"), dl_err_req, dl_err_payload));
+  ba.invokeRpcResponse(pw::rpc::internal::Packet::ServerError(
+      dl_err_req, pw::Status::PermissionDenied()));
+  EXPECT_FALSE(FileSystem.downloadPending());
+  EXPECT_EQ(static_cast<int>(pw::Status::PermissionDenied().code()),
+            static_cast<int>(FileSystem.lastDownloadStatus().code()));
+  EXPECT_EQ(0U, FileSystem.lastDownloadSize());
+
   EXPECT_TRUE(FileSystem.download(
       "cfg/abort.bin", pw::span<uint8_t>(dest.data(), dest.size())));
   EXPECT_TRUE(FileSystem.downloadPending());

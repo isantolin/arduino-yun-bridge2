@@ -129,7 +129,9 @@ class BridgeService:
     cloud_publisher: Callable[[CloudQueuedPublish], Awaitable[None]] | None
     lifecycle_fsm: DaemonLifecycleMachine
 
-    _MCU_ONLY_LOCAL_HANDLERS: ClassVar[frozenset[str]] = frozenset({"rpc.pb.FileSystemService/Upload", "rpc.pb.FileSystemService/Download"})
+    _MCU_ONLY_LOCAL_HANDLERS: ClassVar[frozenset[str]] = frozenset(
+        {"rpc.pb.FileSystemService/Upload", "rpc.pb.FileSystemService/Download"}
+    )
 
     LOCAL_RPC_HANDLERS: ClassVar[dict[str, str]] = {
         "rpc.pb.SystemService/LinkSync": "handshake.handle_link_sync_resp",

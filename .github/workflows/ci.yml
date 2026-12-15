@@ -312,6 +312,59 @@ jobs:
           path: arduino-logs/bazel
           if-no-files-found: error
           retention-days: 1
+      - name: Verify standalone PigweedAVR and McuBridge Arduino library export
+        run: |
+          mkdir -p "$HOME/Arduino/libraries"
+          tar -xzf build/arduino-library-export/arduino_library_bundle.tar.gz -C "$HOME/Arduino/libraries"
+          for req in \
+            "$HOME/Arduino/libraries/Nanopb/src/pb.h" \
+            "$HOME/Arduino/libraries/McuBridge/src/Bridge.h" \
+            "$HOME/Arduino/libraries/PigweedAVR/src/PigweedAVR.h" \
+            "$HOME/Arduino/libraries/PigweedAVR/src/platform.cpp" \
+            "$HOME/Arduino/libraries/PigweedAVR/src/pw_platform_avr/platform.h" \
+            "$HOME/Arduino/libraries/PigweedAVR/src/pw_string/util.h" \
+            "$HOME/Arduino/libraries/PigweedAVR/src/pw_containers/inline_queue.h" \
+            "$HOME/Arduino/libraries/PigweedAVR/src/pw_metric_global.cpp" \
+            "$HOME/Arduino/libraries/PigweedAVR/src/system_clock_avr.cpp"; do
+            test -s "$req"
+          done
+          test ! -e "$HOME/Arduino/libraries/PigweedAVR/src/system_clock_arduino.cpp"
+      - name: Verify mandatory AVR resource reports across all Bazel examples
+        run: |
+          for sketch in BridgeControl BridgeBluetooth BridgeCloud BridgeWiFi CorrectedSmokeTest MeshFullServices; do
+            report="arduino-logs/bazel/arduino-avr-mega/${sketch}/resource_report.json"
+            tokens="arduino-logs/bazel/arduino-avr-mega/${sketch}/tokens.csv"
+            if [ ! -s "$report" ]; then
+              echo "::error::Missing firmware resource report: $report"
+              exit 1
+            fi
+            if [ ! -s "$tokens" ]; then
+              echo "::error::Missing Bazel ELF Pigweed tokenizer database: $tokens"
+              exit 1
+            fi
+            bazel run //tools:ci_summary_bin -- validate-json "$report"
+          done
+          bazel run //tools:check_token_database_bin -- \
+            --bundled mcubridge/mcubridge/tokens.csv \
+            --firmware arduino-logs/bazel/arduino-avr-mega/BridgeControl/tokens.csv
+      - name: Profile Memory Usage
+        if: always()
+        run: |
+          mkdir -p arduino-logs
+          chmod 0755 "$GITHUB_WORKSPACE/arduino-logs/bazel/bin/bloaty"
+          export PATH="$GITHUB_WORKSPACE/arduino-logs/bazel/bin:$PATH"
+          bazel run //tools:arduino_symbol_profiler_bin -- arduino-logs/bazel/arduino-avr-mega --output arduino-logs/symbol_profile.md
+          if ! grep -q "Pigweed Size Report (pw_bloat)" arduino-logs/symbol_profile.md; then
+            echo "::error::Expected pw_bloat size report for Bazel firmware ELF"
+            exit 1
+          fi
+      - name: Upload Arduino Logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: arduino-logs
+          path: arduino-logs
+          if-no-files-found: ignore
 
   bazel-esp32s3-toolchain:
     name: Bazel ESP32-S3 SDK Firmware Build
@@ -399,86 +452,6 @@ jobs:
             build/esp32s3/qemu_firmware.elf
           if-no-files-found: error
           retention-days: 1
-
-  arduino-examples:
-    name: Arduino Examples & Standalone Export Verification
-    runs-on: ubuntu-26.04
-    needs: [bazel-avr-firmware, bazel-esp32s3-toolchain]
-    timeout-minutes: 15
-    env:
-      ARDUINO_METRICS_DIR: arduino-logs
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - uses: ./.github/actions/restore-ci-artifacts
-      - uses: ./.github/actions/setup-bazel
-        with:
-          verify-lockfile: "true"
-      - name: Download Bazel AVR firmware reports
-        uses: actions/download-artifact@v8
-        with:
-          name: bazel-avr-firmware-reports
-          path: arduino-logs/bazel
-      - name: Download standalone Arduino library export
-        uses: actions/download-artifact@v8
-        with:
-          name: arduino-library-export
-          path: build/arduino-library-export
-      - name: Verify standalone PigweedAVR and McuBridge Arduino library export
-        run: |
-          mkdir -p "$HOME/Arduino/libraries"
-          tar -xzf build/arduino-library-export/arduino_library_bundle.tar.gz -C "$HOME/Arduino/libraries"
-          for req in \
-            "$HOME/Arduino/libraries/Nanopb/src/pb.h" \
-            "$HOME/Arduino/libraries/McuBridge/src/Bridge.h" \
-            "$HOME/Arduino/libraries/PigweedAVR/src/PigweedAVR.h" \
-            "$HOME/Arduino/libraries/PigweedAVR/src/platform.cpp" \
-            "$HOME/Arduino/libraries/PigweedAVR/src/pw_platform_avr/platform.h" \
-            "$HOME/Arduino/libraries/PigweedAVR/src/pw_string/util.h" \
-            "$HOME/Arduino/libraries/PigweedAVR/src/pw_containers/inline_queue.h" \
-            "$HOME/Arduino/libraries/PigweedAVR/src/pw_metric_global.cpp" \
-            "$HOME/Arduino/libraries/PigweedAVR/src/system_clock_avr.cpp"; do
-            test -s "$req"
-          done
-          test ! -e "$HOME/Arduino/libraries/PigweedAVR/src/system_clock_arduino.cpp"
-      - name: Verify mandatory AVR resource reports across all Bazel examples
-        run: |
-          for sketch in BridgeControl BridgeBluetooth BridgeCloud BridgeWiFi CorrectedSmokeTest MeshFullServices; do
-            report="arduino-logs/bazel/arduino-avr-mega/${sketch}/resource_report.json"
-            tokens="arduino-logs/bazel/arduino-avr-mega/${sketch}/tokens.csv"
-            if [ ! -s "$report" ]; then
-              echo "::error::Missing firmware resource report: $report"
-              exit 1
-            fi
-            if [ ! -s "$tokens" ]; then
-              echo "::error::Missing Bazel ELF Pigweed tokenizer database: $tokens"
-              exit 1
-            fi
-            bazel run //tools:ci_summary_bin -- validate-json "$report"
-          done
-          bazel run //tools:check_token_database_bin -- \
-            --bundled mcubridge/mcubridge/tokens.csv \
-            --firmware arduino-logs/bazel/arduino-avr-mega/BridgeControl/tokens.csv
-      - name: Profile Memory Usage
-        if: always()
-        run: |
-          mkdir -p arduino-logs
-          chmod 0755 "$GITHUB_WORKSPACE/arduino-logs/bazel/bin/bloaty"
-          export PATH="$GITHUB_WORKSPACE/arduino-logs/bazel/bin:$PATH"
-          bazel run //tools:arduino_symbol_profiler_bin -- arduino-logs/bazel/arduino-avr-mega --output arduino-logs/symbol_profile.md
-          bazel run //tools:arduino_symbol_profiler_bin -- arduino-logs/bazel/arduino-avr-mega/BridgeControl --output arduino-logs/bazel_mega2560_bridge_profile.md
-          if ! grep -q "Pigweed Size Report (pw_bloat)" arduino-logs/bazel_mega2560_bridge_profile.md; then
-            echo "::error::Expected pw_bloat size report for Bazel firmware ELF"
-            exit 1
-          fi
-      - name: Upload Arduino Logs
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: arduino-logs
-          path: arduino-logs
-          if-no-files-found: ignore
 
   # ═══════════════════════════════════════════════════════════════════════════
   # STAGE 2: Independent Tests, Firmware Builds & Emulation - ~10min total
@@ -1060,7 +1033,6 @@ jobs:
         checks,
         bazel-avr-firmware,
         bazel-esp32s3-toolchain,
-        arduino-examples,
         samd21-toolchain,
         unified-tests,
         arduino-emulation-build,

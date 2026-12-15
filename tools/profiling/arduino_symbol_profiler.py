@@ -309,13 +309,24 @@ def main(
         bloat_out = run_pw_bloat(elf, base_elf)
         if bloat_out:
             board = detect_board_label(build_dir, elf)
-            md_rows = [
+            raw_rows = [
                 ln.strip() for ln in bloat_out.splitlines() if ln.strip().startswith("|") and ln.strip().endswith("|")
             ]
-            if len(md_rows) >= 2:
-                sep = "| " + " | ".join(["---"] * max(1, md_rows[0].count("|") - 1)) + " |"
+            data_rows = []
+            for ln in raw_rows:
+                cells = [c.strip() for c in ln.strip("|").split("|")]
+                if cells and all(set(c) <= set("-=:") for c in cells):
+                    continue
+                data_rows.append(cells)
+            if len(data_rows) >= 2:
+                ncols = max(1, len(data_rows[0]))
+                norm_rows = []
+                for cells in data_rows:
+                    padded = (cells + [""] * ncols)[:ncols]
+                    norm_rows.append("| " + " | ".join(padded) + " |")
+                sep = "| " + " | ".join(["---"] * ncols) + " |"
                 bloat_reports.append(
-                    f"#### Board: {board} (`{elf.name}`)\n\n" + "\n".join([md_rows[0], sep, *md_rows[1:]]) + "\n"
+                    f"#### Board: {board} (`{elf.name}`)\n\n" + "\n".join([norm_rows[0], sep, *norm_rows[1:]]) + "\n"
                 )
             else:
                 bloat_reports.append(f"#### Board: {board} (`{elf.name}`)\n\n```text\n{bloat_out}\n```\n")

@@ -254,7 +254,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Export AVR linker memory map for SRAM attribution
-        if: always()
+        if: failure()
         run: |
           set -euo pipefail
           mkdir -p arduino-logs/bazel
@@ -279,7 +279,7 @@ jobs:
             echo "::warning::AVR linker map was not recoverable; SRAM link failure remains reported by the firmware build step"
           fi
       - name: Upload AVR linker memory map
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: bazel-avr-linker-map
@@ -908,15 +908,6 @@ jobs:
           name: qemu-logs
           path: qemu-logs
           if-no-files-found: ignore
-      - name: Upload QEMU firmware resource report
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: firmware-resource-qemu
-          path: |
-            build/qemu/**/resource_report.json
-            build/qemu/**/tokens.csv
-          if-no-files-found: ignore
 
   # The three-node mesh currently requires the unavailable SAMD21 firmware.
   fleet-mesh-emulation:
@@ -1101,32 +1092,11 @@ jobs:
           name: arduino-logs
           path: arduino-logs
         continue-on-error: true
-      - name: Download Renode firmware resource report
-        uses: actions/download-artifact@v8
-        with:
-          name: firmware-resource-renode
-          path: arduino-logs/renode
-        continue-on-error: true
-
-      - name: Download QEMU firmware resource report
-        uses: actions/download-artifact@v8
-        with:
-          name: firmware-resource-qemu
-          path: arduino-logs/qemu
-        continue-on-error: true
-
       - name: Download simavr Logs
         uses: actions/download-artifact@v8
         with:
           name: simavr-logs
           path: simavr-logs
-        continue-on-error: true
-
-      - name: Download Renode Logs
-        uses: actions/download-artifact@v8
-        with:
-          name: renode-logs
-          path: renode-logs
         continue-on-error: true
 
       - name: Download QEMU Logs

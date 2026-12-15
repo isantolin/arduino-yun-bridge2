@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from typing import Annotated, cast
@@ -111,9 +112,22 @@ def coverage_summary(
             chunks.append(stdout if stdout.endswith("\n") else f"{stdout}\n")
 
     if (ard_path := _resolve(arduino_summary)).is_file():
-        chunks.append(f"\n### ⚡ Arduino MCU C++ Coverage (gcovr)\n```\n{ard_path.read_text(encoding='utf-8')}\n```\n")
+        ard_txt = ard_path.read_text(encoding="utf-8")
+        ard_rows: list[str] = []
+        pat = re.compile(
+            r"^(Line|Branch|Function)\s+coverage:\s+([0-9.]+%)\s+\(([^)]+)\),\s+required\s+(.+)$"
+        )
+        for raw_line in ard_txt.splitlines():
+            if m := pat.match(raw_line.strip()):
+                ard_rows.append(f"| {m.group(1)} | {m.group(2)} | {m.group(3)} | {m.group(4)} |")
+        if ard_rows:
+            ard_hdr = ["| Metric | Coverage | Covered / Total | Required |", "| :--- | ---: | ---: | ---: |"]
+            ard_table = "\n".join([*ard_hdr, *ard_rows])
+            chunks.append(f"\n### ⚡ Arduino MCU C++ Coverage (Bazel LCOV)\n\n{ard_table}\n")
+        else:
+            chunks.append(f"\n### ⚡ Arduino MCU C++ Coverage (Bazel LCOV)\n```\n{ard_txt}\n```\n")
     if (gw_lcov := _resolve(gateway_lcov)).is_file() and (lcov_txt := _format_lcov_summary(gw_lcov)):
-        chunks.append(f"\n### 🌐 Gateway C++ Coverage (Bazel LCOV)\n```\n{lcov_txt}\n```\n")
+        chunks.append(f"\n### 🌐 Gateway C++ Coverage (Bazel LCOV)\n\n{lcov_txt}\n")
     elif (gw_path := _resolve(gateway_summary)).is_file():
         chunks.append(f"\n### 🌐 Gateway C++ Coverage (gcovr)\n```\n{gw_path.read_text(encoding='utf-8')}\n```\n")
     _append_summary("".join(chunks), summary_file)
@@ -193,8 +207,23 @@ def import_profile(
         sys.stderr.write(res.stdout)
         raise typer.Exit(code=res.returncode)
     captured = res.stdout.splitlines()
-    tail = "\n".join(captured[-tail_lines:] if tail_lines > 0 else captured)
-    _append_summary(f"### ⏱️ Python Import Time Profile\n```\n{tail}\n```\n", summary_file)
+    import_rows: list[str] = []
+    for raw_line in captured:
+        if not raw_line.startswith("import time:"):
+            continue
+        parts = raw_line[len("import time:") :].split("|", 2)
+        if len(parts) != 3:
+            continue
+        self_us, cum_us, pkg = parts[0].strip(), parts[1].strip(), parts[2].strip()
+        if self_us.isdigit():
+            import_rows.append(f"| {self_us} | {cum_us} | `{pkg}` |")
+    if import_rows:
+        selected = import_rows[-tail_lines:] if tail_lines > 0 else import_rows
+        table = "\n".join(["| Self (us) | Cumulative (us) | Package |", "| ---: | ---: | :--- |", *selected])
+        _append_summary(f"### ⏱️ Python Import Time Profile\n\n{table}\n", summary_file)
+    else:
+        tail = "\n".join(captured[-tail_lines:] if tail_lines > 0 else captured)
+        _append_summary(f"### ⏱️ Python Import Time Profile\n```\n{tail}\n```\n", summary_file)
 
 
 if __name__ == "__main__":

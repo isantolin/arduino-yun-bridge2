@@ -116,6 +116,10 @@ def test_definitions_build_bridge_args(monkeypatch: pytest.MonkeyPatch) -> None:
         "device_id": "yun-01",
         "topic_prefix": CLOUD_DEFAULT_TOPIC_PREFIX,
     }
+    # Empty topic_prefix omits the optional topic_prefix key
+    args_no_prefix = build_bridge_args(host="10.0.0.1", port=9000, device_id="dev1", topic_prefix="")
+    assert args_no_prefix == {"host": "10.0.0.1", "port": 9000, "device_id": "dev1"}
+
     # Explicit device_id is required: missing device_id raises ValueError
     with pytest.raises(ValueError, match="Explicit target device_id is required"):
         build_bridge_args(host="127.0.0.1", port=8443)

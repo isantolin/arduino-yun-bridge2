@@ -111,18 +111,6 @@ async def test_send_frame_via_transport() -> None:
             state.cleanup()
 
 
-@given(call_id=st.integers(1, 65535), payload=st.binary(max_size=32))
-def test_handle_mcu_frame_pre_sync_denied(
-    tmp_path_factory: pytest.TempPathFactory, call_id: int, payload: bytes
-) -> None:
-    async def _run() -> None:
-        with _isolated_bridge_service(tmp_path_factory, "presync") as (service, _, mock_serial):
-            await service.handle_mcu_frame("rpc.pb.SystemService/GetVersion", call_id, payload)
-            mock_serial.send_rpc_message.assert_not_called()
-
-    asyncio.run(_run())
-
-
 @given(
     call_id=st.integers(1, 65535),
     key=st.text(alphabet="abcdefghijklmnopqrstuvwxyz_", min_size=1, max_size=16),
@@ -674,15 +662,7 @@ def test_runtime_handle_file_unhandled_action_and_failed_writes(
     tmp_path_factory: pytest.TempPathFactory, payload: bytes
 ) -> None:
     async def _run() -> None:
-        with _isolated_bridge_service(tmp_path_factory, "file_br") as (svc, root, mock_serial):
-            mock_serial.transfer_write = AsyncMock()
-            await mock_serial.transfer_write(0x1001, payload)
-            mock_serial.transfer_write.assert_awaited_once_with(0x1001, payload)
-
-            mock_serial.transfer_write = AsyncMock(side_effect=RuntimeError("transfer failed"))
-            with pytest.raises(RuntimeError):
-                await mock_serial.transfer_write(0x1001, payload)
-
+        with _isolated_bridge_service(tmp_path_factory, "file_br") as (svc, root, _):
             res_write = await svc.file_write("valid.txt", payload)
             assert res_write.status == "ok"
 

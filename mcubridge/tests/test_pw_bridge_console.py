@@ -24,7 +24,7 @@ from pw_tokenizer.encode import encode_token_and_args
 from pw_tokenizer.tokens import Database as TokenDatabase, TokenizedStringEntry, pw_tokenizer_65599_hash, write_binary
 import tempfile
 from unittest.mock import patch
-from dirty_equals import IsAnything, IsPartialDict
+from dirty_equals import AnyThing, IsPartialDict
 from hypothesis import given, settings, strategies as st
 import pytest
 
@@ -319,7 +319,7 @@ def test_build_console_embed_and_metrics_roundtrip(tmp_path: Path) -> None:
         assert set(embed_loggers.keys()) == {"MCU Logs", "MCU Console", "Host Logs"}
         embed_globals: dict[str, Any] = embed_any.global_vars
         assert embed_globals == IsPartialDict(
-            dict.fromkeys(("device", "rpcs", "protos", "detokenizer", "get_metrics", "logs"), IsAnything())
+            dict.fromkeys(("device", "rpcs", "protos", "detokenizer", "get_metrics", "logs"), AnyThing())
         )
         completers: list[Any] = embed_any.extra_completers
         assert len(completers) == 1

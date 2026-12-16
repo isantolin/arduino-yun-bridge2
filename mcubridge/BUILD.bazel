@@ -164,6 +164,7 @@ bridge_pytest_test(
         ":mcubridge_py",
         ":mcubridge_tests_support",
         "//tools/protocol:generate_lib",
+        "@bridge_pypi//dirty_equals",
         "@bridge_pypi//hypothesis",
         "@bridge_pypi//jinja2",
     ],

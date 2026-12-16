@@ -13,9 +13,8 @@ from enum import StrEnum
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Annotated, Any
-from urllib.error import HTTPError, URLError
-from urllib.request import urlopen
 
+import httpx
 import tenacity
 import typer
 
@@ -95,12 +94,12 @@ class _ApkLinkParser(HTMLParser):
 
 def _resolve_package_name(base_url: str, pkg_prefix: str) -> str | None:
     try:
-        with urlopen(base_url, timeout=15.0) as resp:
-            raw_bytes: bytes = resp.read()
+        resp = httpx.get(base_url, timeout=15.0, follow_redirects=True)
+        resp.raise_for_status()
         parser = _ApkLinkParser(pkg_prefix)
-        parser.feed(raw_bytes.decode("utf-8"))
+        parser.feed(resp.text)
         return max(parser.matches) if parser.matches else None
-    except (URLError, TimeoutError, OSError, UnicodeDecodeError) as e:
+    except (httpx.HTTPError, UnicodeDecodeError) as e:
         log_error(f"[WARN] Could not list directory {base_url}: {e}")
         return None
 
@@ -111,11 +110,13 @@ def run(cmd: list[str], check: bool = True) -> subprocess.CompletedProcess[bytes
 
 
 def _is_retryable_download_error(exc: BaseException) -> bool:
-    return not (isinstance(exc, HTTPError) and exc.code == 404) and isinstance(exc, (URLError, TimeoutError, OSError))
+    return not (isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 404) and isinstance(
+        exc, (httpx.HTTPError, OSError)
+    )
 
 
 def _download_file_with_retry(url: str, filename: Path | str, attempts: int = 3) -> None:
-    """Download a file via urllib.request with bounded exponential backoff using tenacity."""
+    """Download a file via httpx with bounded exponential backoff using tenacity."""
     target_path = Path(filename)
     retryer = tenacity.Retrying(
         stop=tenacity.stop_after_attempt(attempts),
@@ -125,8 +126,11 @@ def _download_file_with_retry(url: str, filename: Path | str, attempts: int = 3)
     )
 
     def _download() -> None:
-        with urlopen(url, timeout=30.0) as resp, target_path.open("wb") as f_out:
-            shutil.copyfileobj(resp, f_out)
+        with httpx.stream("GET", url, timeout=30.0, follow_redirects=True) as resp:
+            resp.raise_for_status()
+            with target_path.open("wb") as f_out:
+                for chunk in resp.iter_bytes():
+                    f_out.write(chunk)
 
     retryer(_download)
 
@@ -170,8 +174,8 @@ def download_system_apks(dest_dir: Path) -> None:
         log_info(f"[INFO] Downloading {url} -> {file_path}")
         try:
             _download_file_with_retry(url, file_path)
-        except HTTPError as e:
-            if e.code == 404:
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 404:
                 log_info(f"[WARN] {filename} returned 404, attempting dynamic resolution...")
                 alt_url = SYS_APKS_TARGET_URL if base_url == SYS_APKS_BASE_URL else SYS_APKS_BASE_URL
                 for candidate_base in (base_url, alt_url):
@@ -186,7 +190,7 @@ def download_system_apks(dest_dir: Path) -> None:
                 continue
             log_error(f"[ERROR] Failed to download {url}: {e}")
             raise
-        except (URLError, OSError, tenacity.RetryError) as e:
+        except (httpx.HTTPError, OSError, tenacity.RetryError) as e:
             log_error(f"[ERROR] Failed to download {url} after retries: {e}")
             raise
 

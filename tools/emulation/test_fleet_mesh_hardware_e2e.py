@@ -18,6 +18,7 @@ from typing import Annotated
 
 import serial
 import structlog
+import tenacity
 import typer
 from google.protobuf.message import DecodeError, Message
 from pw_emu.frontend import Emulator
@@ -269,39 +270,42 @@ async def verify_with_emulator_watchdog(nodes: tuple[NodeRuntime, ...], emulator
 
 async def get_node_version_with_reconnect(node: NodeRuntime) -> mcu_wire_pb2.VersionResponse | None:
     """Probe GetVersion over a fresh Gateway session for each attempt."""
-    for attempt in range(5):
-        try:
-            async with bridge_session(host=CLOUD_HOST, port=CLOUD_PORT, device_id=node.name, timeout_ms=10000) as (
-                _channel,
-                stub,
-            ):
-                response = await stub.GetVersion(mcu_wire_pb2.SubscribeRequest())
-            if response.major == 2 and response.minor == 8:
-                logger.info(
-                    "Node GetVersion verified",
+    try:
+        async for attempt in tenacity.AsyncRetrying(
+            stop=tenacity.stop_after_attempt(5),
+            wait=tenacity.wait_fixed(1.0),
+            retry=tenacity.retry_if_exception_type((RuntimeError, OSError, tenacity.TryAgain)),
+            reraise=True,
+        ):
+            with attempt:
+                async with bridge_session(host=CLOUD_HOST, port=CLOUD_PORT, device_id=node.name, timeout_ms=10000) as (
+                    _channel,
+                    stub,
+                ):
+                    response = await stub.GetVersion(mcu_wire_pb2.SubscribeRequest())
+                if response.major == 2 and response.minor == 8:
+                    logger.info(
+                        "Node GetVersion verified",
+                        node=node.name,
+                        version=f"{response.major}.{response.minor}.{response.patch}",
+                        attempt=attempt.retry_state.attempt_number - 1,
+                    )
+                    return response
+                logger.warning(
+                    "GetVersion returned an unexpected version; reconnecting...",
                     node=node.name,
-                    version=f"{response.major}.{response.minor}.{response.patch}",
-                    attempt=attempt,
+                    attempt=attempt.retry_state.attempt_number - 1,
+                    major=response.major,
+                    minor=response.minor,
                 )
-                return response
-            logger.warning(
-                "GetVersion returned an unexpected version; reconnecting...",
-                node=node.name,
-                attempt=attempt,
-                major=response.major,
-                minor=response.minor,
-            )
-        except (RuntimeError, OSError) as exc:
-            logger.warning(
-                "GetVersion attempt failed; reconnecting with a fresh Gateway session...",
-                node=node.name,
-                attempt=attempt,
-                error=str(exc),
-                error_type=type(exc).__name__,
-            )
-        if attempt < 4:
-            await asyncio.sleep(1.0)
-    logger.error("GetVersion failed after reconnect attempts", node=node.name)
+                raise tenacity.TryAgain
+    except (RuntimeError, OSError, tenacity.TryAgain) as exc:
+        logger.error(
+            "GetVersion failed after reconnect attempts",
+            node=node.name,
+            error=str(exc),
+            error_type=type(exc).__name__,
+        )
     return None
 
 
@@ -316,18 +320,37 @@ async def _retry_node_rpc[T](
 ) -> T | None:
     """Retry a node RPC probe up to `attempts` times on transient transport errors or invalid results."""
     last_error: str | None = None
-    for attempt in range(attempts):
-        try:
-            result = await action()
-            if validate is None or validate(result):
-                return result
-            logger.warning(f"{label} returned invalid result, retrying...", node=node_name, attempt=attempt)
-        except (RuntimeError, TimeoutError, ConnectionError, OSError) as exc:
-            last_error = str(exc)
-            logger.warning(f"{label} attempt failed, retrying...", node=node_name, attempt=attempt, error=last_error)
-        if attempt + 1 < attempts:
-            await asyncio.sleep(delay_seconds)
-    logger.error(f"{label} failed", node=node_name, error=last_error)
+    try:
+        async for attempt in tenacity.AsyncRetrying(
+            stop=tenacity.stop_after_attempt(attempts),
+            wait=tenacity.wait_fixed(delay_seconds),
+            retry=tenacity.retry_if_exception_type(
+                (RuntimeError, TimeoutError, ConnectionError, OSError, tenacity.TryAgain)
+            ),
+            reraise=True,
+        ):
+            with attempt:
+                try:
+                    result = await action()
+                except (RuntimeError, TimeoutError, ConnectionError, OSError) as exc:
+                    last_error = str(exc)
+                    logger.warning(
+                        f"{label} attempt failed, retrying...",
+                        node=node_name,
+                        attempt=attempt.retry_state.attempt_number - 1,
+                        error=last_error,
+                    )
+                    raise
+                if validate is None or validate(result):
+                    return result
+                logger.warning(
+                    f"{label} returned invalid result, retrying...",
+                    node=node_name,
+                    attempt=attempt.retry_state.attempt_number - 1,
+                )
+                raise tenacity.TryAgain
+    except (RuntimeError, TimeoutError, ConnectionError, OSError, tenacity.TryAgain):
+        logger.error(f"{label} failed", node=node_name, error=last_error)
     return None
 
 

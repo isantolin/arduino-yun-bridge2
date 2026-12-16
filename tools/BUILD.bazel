@@ -124,6 +124,7 @@ pw_py_library(
         "//mcubridge-client-examples:mcubridge_client_py",
         "@avr_pigweed_port//tools/pw_emu_avr:pw_emu_avr_py",
         "@bridge_pypi//asyncssh",
+        "@bridge_pypi//httpx",
         "@bridge_pypi//hypothesis",
         "@bridge_pypi//pexpect",
         "@bridge_pypi//pigweed",

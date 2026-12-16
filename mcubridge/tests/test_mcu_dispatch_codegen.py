@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Final
 
+from dirty_equals import IsPositiveInt, IsStr
 from hypothesis import given, settings, strategies as st
 
 from mcubridge.protocol import cloud_gateway_pb2, config_schema_pb2, mcu_wire_pb2
@@ -82,14 +83,8 @@ def test_pigweed_rpc_method_mappings() -> None:
     assert len(protocol.PW_SERVICES) >= 8
 
     for (srv_id, meth_id), spec in protocol.BY_RPC.items():
-        assert isinstance(srv_id, int)
-        assert srv_id > 0
-        assert isinstance(meth_id, int)
-        assert meth_id > 0
-        assert isinstance(spec.service_name, str)
-        assert len(spec.service_name) > 0
-        assert isinstance(spec.method_name, str)
-        assert len(spec.method_name) > 0
+        assert (srv_id, meth_id) == (IsPositiveInt(), IsPositiveInt())
+        assert (spec.service_name, spec.method_name) == (IsStr(min_length=1), IsStr(min_length=1))
 
         assert protocol.get_operation((srv_id, meth_id)) is spec
         assert spec.service_id == srv_id

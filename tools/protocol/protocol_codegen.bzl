@@ -263,6 +263,7 @@ def _protocol_nanopb_sources_impl(ctx):
         ],
         executable = ctx.executable._protoc,
         arguments = [nanopb_args],
+        env = {"NANOPB_PB2_NO_REBUILD": "1"},
         mnemonic = "BridgeNanopbProto",
         progress_message = "Generating Nanopb C sources for Arduino library sync",
     )

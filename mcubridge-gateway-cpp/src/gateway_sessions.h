@@ -21,8 +21,10 @@
 #include "gateway/gateway_control.rpc.pwpb.h"
 #include "gateway_core.h"
 #include "gateway_transport.h"
+#include "pw_assert/check.h"
 #include "pw_bytes/span.h"
 #include "pw_chrono/system_clock.h"
+#include "pw_containers/vector.h"
 #include "pw_hdlc/decoder.h"
 #include "pw_log/log.h"
 #include "pw_metric/metric_service_pwpb.h"
@@ -52,6 +54,8 @@ class DeviceSessionRegistry {
   pw::Status Register(const std::string& device_id,
                       std::shared_ptr<GatewaySession> session)
       PW_LOCKS_EXCLUDED(mutex_) {
+    PW_DCHECK(!device_id.empty());
+    PW_DCHECK(session != nullptr);
     pw::ScopedLocker<pw::sync::Mutex> lock(mutex_);
     return sessions_.emplace(device_id, std::move(session)).second
                ? pw::OkStatus()
@@ -59,6 +63,8 @@ class DeviceSessionRegistry {
   }
   void Unregister(const std::string& device_id, const GatewaySession* session)
       PW_LOCKS_EXCLUDED(mutex_) {
+    PW_DCHECK(!device_id.empty());
+    PW_DCHECK(session != nullptr);
     pw::ScopedLocker<pw::sync::Mutex> lock(mutex_);
     const auto it = sessions_.find(device_id);
     if (it != sessions_.end() && it->second.get() == session) {
@@ -96,7 +102,9 @@ class DeviceTelemetryService final
  public:
   DeviceTelemetryService(const std::string& device_id, GatewayMetrics& metrics,
                          TelemetrySnapshotStore& snapshots)
-      : device_id_(device_id), metrics_(metrics), snapshots_(snapshots) {}
+      : device_id_(device_id), metrics_(metrics), snapshots_(snapshots) {
+    PW_DCHECK(!device_id_.empty());
+  }
 
   pw::Status ReportTelemetry(
       const mcubridge::gateway::pwpb::TelemetryReport::Message& request,
@@ -192,7 +200,7 @@ class GatewayTransportSession : public SessionControl {
     }
     transfer_active_ = true;
     transfer_session_id_ = session_id;
-    transfer_started_at_ = std::chrono::steady_clock::now();
+    transfer_started_at_ = pw::chrono::SystemClock::now();
     transfer_metrics_.pw_transfer_server_starts.Increment();
     transfer_metrics_.pw_transfer_server_active.Increment();
     (void)resource_id;
@@ -204,7 +212,7 @@ class GatewayTransportSession : public SessionControl {
       return;
     }
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - transfer_started_at_);
+        pw::chrono::SystemClock::now() - transfer_started_at_);
     if (elapsed.count() > 0) {
       const auto max_ms = static_cast<int64_t>(UINT32_MAX);
       const uint32_t duration_ms = static_cast<uint32_t>(
@@ -409,7 +417,7 @@ class GatewayTransportSession : public SessionControl {
   std::array<std::byte, kHdlcDecodeBytes> decoder_storage_{};
   pw::hdlc::Decoder decoder_;
   uint32_t transfer_session_id_ = 0U;
-  std::chrono::steady_clock::time_point transfer_started_at_{};
+  pw::chrono::SystemClock::time_point transfer_started_at_{};
   bool transfer_active_ = false;
   std::atomic<bool> default_handler_registered_{false};
   std::atomic<bool> file_handler_registered_{false};
@@ -956,7 +964,8 @@ struct SessionTask {
 };
 
 
-inline void ReapTasks(std::vector<std::unique_ptr<SessionTask>>& tasks) {
+inline void ReapTasks(
+    pw::Vector<std::unique_ptr<SessionTask>, kMaxSessions>& tasks) {
   auto it = tasks.begin();
   while (it != tasks.end()) {
     if ((*it)->done.load()) {

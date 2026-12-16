@@ -13,28 +13,27 @@ import pytest
 import typer
 from pw_emu.core import Error as PwEmuError
 
-from tools.arduino_core_metadata import ArduinoCoreMetadata, write_metadata_json
 from tools.ci.bazel_firmware import BazelFirmwareArtifacts
 from tools.emulation import pw_emu_runner, qemu_runner
 
 
 def _write_board_metadata(output_dir: Path, fqbn: str, led_pin: int = 13) -> None:
-    write_metadata_json(
-        ArduinoCoreMetadata(
-            fqbn=fqbn,
-            mcu="esp32s3",
-            frequency_hz=240_000_000,
-            led_builtin=led_pin,
-            digital_pins=49,
-            analog_inputs=20,
-            spi_ss=10,
-            spi_mosi=11,
-            spi_miso=13,
-            spi_sck=12,
-            i2c_sda=1,
-            i2c_scl=2,
-        ),
-        output_dir / "arduino_core_metadata.json",
+    from tests.conftest import write_board_metadata
+
+    write_board_metadata(
+        output_dir,
+        fqbn,
+        mcu="esp32s3",
+        frequency_hz=240_000_000,
+        led_builtin=led_pin,
+        digital_pins=49,
+        analog_inputs=20,
+        spi_ss=10,
+        spi_mosi=11,
+        spi_miso=13,
+        spi_sck=12,
+        i2c_sda=1,
+        i2c_scl=2,
     )
 
 
@@ -150,9 +149,6 @@ def test_start_qemu_emulator_enables_guest_diagnostics(tmp_path: Path, monkeypat
     assert start_args["pause"] is True
     assert "-D" in start_args["args"]
     assert str(tmp_path / "qemu.log") in start_args["args"]
-    assert "-m 8M" in start_args["args"]
-    assert "-global driver=ssi_psram,property=is_octal,value=true" in start_args["args"]
-    assert "-global driver=esp32s3.gpio,property=strap_mode,value=0x04" in start_args["args"]
     assert "-d cpu_reset,guest_errors,unimp" in start_args["args"]
 
 

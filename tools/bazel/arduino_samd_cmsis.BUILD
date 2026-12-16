@@ -86,6 +86,28 @@ cc_library(
 )
 
 
+cc_library(
+    name = "samd21_arduino_spi",
+    srcs = glob(["libraries/SPI/*.cpp"]),
+    hdrs = glob(["libraries/SPI/*.h"]),
+    copts = [
+        "-mcpu=cortex-m0plus",
+        "-mthumb",
+        "-fno-builtin",
+        "-Wno-error",
+    ],
+    defines = [
+        "ARDUINO=10819",
+        "ARDUINO_ARCH_SAMD",
+        "ARDUINO_SAMD_ZERO",
+        "__SAMD21G18A__",
+        "F_CPU=48000000L",
+    ],
+    includes = ["libraries/SPI"],
+    deps = [":samd21_arduino_core_compile"],
+    visibility = ["//visibility:public"],
+)
+
 filegroup(
     name = "samd21_zero_linker_script",
     srcs = ["variants/arduino_zero/linker_scripts/gcc/flash_with_bootloader.ld"],

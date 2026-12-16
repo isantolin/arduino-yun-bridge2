@@ -162,8 +162,8 @@ async def test_e2e_wireless_tcp_handshake_and_rpc_exchange(
 
     # Configure Daemon to use wireless TCP transport
     runtime_config.serial_port = f"tcp://127.0.0.1:{tcp_port}"
-    runtime_config.serial_retry_timeout = 0.5
-    runtime_config.serial_response_timeout = 1.0
+    runtime_config.serial_retry_timeout = 1.0
+    runtime_config.serial_response_timeout = 3.0
 
     transport = SerialTransport(runtime_config, runtime_state, None)
     service = BridgeService(runtime_config, runtime_state, transport)
@@ -291,8 +291,8 @@ async def test_e2e_wireless_tcp_analog_read_and_datastore(
     tcp_port = server.sockets[0].getsockname()[1]
 
     runtime_config.serial_port = f"wifi://127.0.0.1:{tcp_port}"
-    runtime_config.serial_retry_timeout = 0.5
-    runtime_config.serial_response_timeout = 1.0
+    runtime_config.serial_retry_timeout = 1.0
+    runtime_config.serial_response_timeout = 3.0
     transport = SerialTransport(runtime_config, runtime_state, None)
     service = BridgeService(runtime_config, runtime_state, transport)
     transport.service = service

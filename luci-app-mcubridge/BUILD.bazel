@@ -1,0 +1,20 @@
+load("@rules_python//python:defs.bzl", "py_test")
+
+package(default_visibility = ["//visibility:public"])
+
+filegroup(
+    name = "luci_assets",
+    srcs = glob([
+        "htdocs/**",
+        "i18n/**",
+        "root/**",
+    ]),
+)
+
+py_test(
+    name = "validate_luci_test",
+    srcs = ["validate_luci_test.py"],
+    main = "validate_luci_test.py",
+    data = [":luci_assets"],
+    deps = ["//tools:tools_audit_py"],
+)

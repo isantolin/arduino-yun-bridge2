@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -13,7 +14,12 @@ import typer
 
 
 def validate_luci_app(root_dir: Path | None = None) -> int:
-    repo_root = root_dir if root_dir is not None else Path(__file__).resolve().parents[2]
+    if root_dir is not None:
+        repo_root = root_dir
+    elif workspace := os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
+        repo_root = Path(workspace)
+    else:
+        repo_root = Path(__file__).resolve().parents[2]
     luci_dir = repo_root / "luci-app-mcubridge"
 
     if not luci_dir.exists():

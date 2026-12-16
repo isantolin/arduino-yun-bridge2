@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Automated Test Integrity Auditor (SIL-2 / MIL-SPEC).
 
-Enforces Rule 11, Rule 17, and Rule 18 compliance:
-1. 100% of Python test functions must assert concrete state or emitted frames.
-C++ test assertion (sil2-ban-cpp-test-without-assert), tautology, and discarded call
-checks are delegated to Semgrep (.semgrep.yml) and Ruff (B018, PT).
+Enforces Rule 5 zero test-only hooks compliance across Python production and test suites.
+Python/C++ test assertion, boolean identity, tautology, and discarded call checks are
+delegated to Semgrep (.semgrep.yml) and Ruff (B018, PT).
 """
 
 from __future__ import annotations
@@ -13,6 +12,7 @@ import ast
 from collections import Counter
 from collections.abc import Iterator, Sequence
 import io
+import os
 from pathlib import Path
 import re
 import sys
@@ -21,7 +21,11 @@ from typing import Annotated
 
 import typer
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = (
+    Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    else Path(__file__).resolve().parents[2]
+)
 
 _DOTTED_IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
 _DYNAMIC_DISPATCH_PREFIXES = (
@@ -72,87 +76,9 @@ ALLOWLIST_PY_HELPERS = {
 
 
 app = typer.Typer(
-    help="Audit Python test suites for Rule 17/18 assertions and Rule 5 test-only hooks.",
+    help="Audit Python production and test suites for Rule 5 test-only hooks.",
     add_completion=False,
 )
-
-MOCK_ASSERT_NAMES = {
-    "assert_called",
-    "assert_called_once",
-    "assert_called_with",
-    "assert_called_once_with",
-    "assert_any_call",
-    "assert_has_calls",
-    "assert_not_called",
-    "assert_awaited",
-    "assert_awaited_once",
-    "assert_awaited_with",
-    "assert_awaited_once_with",
-    "assert_not_awaited",
-}
-
-
-def _is_fixture(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    """Check if function is decorated with @pytest.fixture."""
-    for dec in node.decorator_list:
-        target = dec.func if isinstance(dec, ast.Call) else dec
-        if getattr(target, "id", None) == "fixture" or getattr(target, "attr", None) == "fixture":
-            return True
-    return False
-
-
-def _is_state_machine_runner(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    """Check if function is a Hypothesis RuleBasedStateMachine runner wrapper."""
-    dump = ast.dump(node)
-    return "StateMachine" in dump and any(
-        k in dump for k in ("default_runner", "_RUN_STATE_MACHINE", "run_state_machine_as_test")
-    )
-
-
-def _inspect_node_assertions(node: ast.FunctionDef | ast.AsyncFunctionDef) -> int:
-    """Count number of substantive assertions in a test function."""
-    count = 0
-    for sub in ast.walk(node):
-        if isinstance(sub, ast.Assert):
-            count += 1
-        elif isinstance(sub, ast.With):
-            for item in sub.items:
-                fn = item.context_expr.func if isinstance(item.context_expr, ast.Call) else None
-                if getattr(fn, "attr", None) == "raises" or getattr(fn, "id", None) == "raises":
-                    count += 1
-        elif isinstance(sub, ast.Call) and getattr(sub.func, "attr", None) in MOCK_ASSERT_NAMES:
-            count += 1
-    return count
-
-
-def audit_python_tests() -> list[str]:
-    """Scan all test files in python test directories."""
-    findings: list[str] = []
-    print("Auditing Python test integrity...")
-    search_dirs = [
-        ROOT / "mcubridge" / "tests",
-        ROOT / "mcubridge-client-examples" / "tests",
-    ]
-    for d in search_dirs:
-        if not d.exists():
-            continue
-        for py_path in sorted(d.glob("**/test_*.py")):
-            try:
-                tree = ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
-            except (SyntaxError, UnicodeDecodeError) as exc:
-                findings.append(f"[{py_path.relative_to(ROOT)}] Parse Error: {exc}")
-                continue
-            for node in ast.walk(tree):
-                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    continue
-                if not node.name.startswith("test_") or _is_fixture(node) or _is_state_machine_runner(node):
-                    continue
-                if _inspect_node_assertions(node) == 0:
-                    findings.append(
-                        f"[{py_path.relative_to(ROOT)}:{node.lineno}] Rule 17/18 Violation: "
-                        f"Function '{node.name}' has ZERO assertions."
-                    )
-    return findings
 
 
 def _iter_python_files(dirs: Sequence[Path]) -> list[Path]:
@@ -297,56 +223,6 @@ def audit_test_only_hooks(root: Path | None = None) -> list[str]:
     return findings
 
 
-def audit_boolean_identity_assertions() -> list[str]:
-    """Scan test suites for repeated boolean identity assertions ('is True' / 'is False')
-    that trigger Pyrefly unnecessary-comparison narrowing errors.
-    """
-    findings: list[str] = []
-    print("Auditing boolean identity comparisons in assertions...")
-    search_dirs = [
-        ROOT / "mcubridge" / "tests",
-        ROOT / "mcubridge-client-examples" / "tests",
-    ]
-    for d in search_dirs:
-        if not d.exists():
-            continue
-        for py_path in sorted(d.glob("**/test_*.py")):
-            try:
-                tree = ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
-            except (SyntaxError, UnicodeDecodeError) as exc:
-                findings.append(f"[{py_path.relative_to(ROOT)}] Parse Error: {exc}")
-                continue
-            for node in ast.walk(tree):
-                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    continue
-                seen_asserts: dict[str, list[int]] = {}
-                for sub in ast.walk(node):
-                    if (
-                        isinstance(sub, ast.Assert)
-                        and isinstance(sub.test, ast.Compare)
-                        and isinstance(sub.test.left, (ast.Attribute, ast.Name))
-                    ):
-                        for op, comp in zip(sub.test.ops, sub.test.comparators, strict=False):
-                            if (
-                                isinstance(op, (ast.Is, ast.IsNot))
-                                and isinstance(comp, ast.Constant)
-                                and isinstance(comp.value, bool)
-                            ):
-                                expr_str = ast.unparse(sub.test.left)
-                                seen_asserts.setdefault(expr_str, []).append(sub.lineno)
-
-                for expr_str, lines in seen_asserts.items():
-                    if len(lines) > 1:
-                        findings.append(
-                            f"[{py_path.relative_to(ROOT)}:{lines[1]}] Unnecessary Comparison Invariant: "
-                            f"Repeated boolean identity assertion on '{expr_str}' in '{node.name}' (lines {lines}). "
-                            f"Use 'assert {expr_str}' / 'assert not {expr_str}' to avoid Pyrefly "
-                            f"unnecessary-comparison narrowing errors."
-                        )
-
-    return findings
-
-
 @app.command()
 def main(
     strict: Annotated[
@@ -354,12 +230,10 @@ def main(
     ] = True,
 ) -> None:
     """Execute automated test integrity audit across Python test suites."""
-    all_findings = audit_python_tests() + audit_test_only_hooks() + audit_boolean_identity_assertions()
+    all_findings = audit_test_only_hooks()
     print("\n--- TEST INTEGRITY AUDIT RESULTS ---")
     if not all_findings:
-        print("✅ 100% of test functions have substantive assertions and pass Rule 17/18 integrity gates.")
         print("✅ Zero test-only hooks or dead backdoors detected in production code (Rule 5 compliant).")
-        print("✅ Zero repeated boolean identity assertions in test suites (Pyrefly unnecessary-comparison compliant).")
         return
 
     print(f"❌ Found {len(all_findings)} test integrity violation(s):")

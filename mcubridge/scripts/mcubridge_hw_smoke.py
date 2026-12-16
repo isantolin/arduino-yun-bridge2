@@ -7,24 +7,18 @@ and clock synchronization against the running McuBridge daemon.
 
 from __future__ import annotations
 
-import importlib
 import json
 import sys
 import time
-from typing import Annotated, Any, cast
+from typing import Annotated, Any
 
 import structlog
 import typer
-from mcubridge.transport.ubus_client import ubus_connection, unwrap_ubus_response
+from mcubridge.transport.ubus_client import load_ubus_module, ubus_call as _ubus_call
 
 logger = structlog.get_logger("mcubridge.hw-smoke")
 app = typer.Typer(help="Execute hardware smoke tests for McuBridge.", add_completion=False)
-
-try:
-    ubus: Any = importlib.import_module("ubus")
-except (ImportError, TypeError) as exc:
-    logger.debug("Native OpenWrt UBUS module unavailable", error=str(exc))
-    ubus = None
+ubus: Any = load_ubus_module(logger)
 
 
 def ubus_call(
@@ -36,15 +30,12 @@ def ubus_call(
 ) -> dict[str, Any] | None:
     """Call a UBUS method directly via the native OpenWrt python-ubus library API. [Rule 37]"""
     ubus_mod = ubus_module if ubus_module is not None else ubus
-    payload = params if params is not None else {}
     try:
-        with ubus_connection(ubus_mod) as conn:
-            res: Any = conn.call(obj, method, payload)
-        first = unwrap_ubus_response(res)
-        if isinstance(first, dict):
-            return cast(dict[str, Any], first)
-        if res is not None:
-            return {"result": res}
+        raw, res_dict = _ubus_call(ubus_mod, obj, method, params)
+        if res_dict is not None:
+            return res_dict
+        if raw is not None:
+            return {"result": raw}
     except (OSError, RuntimeError, AttributeError) as exc:
         logger.error("python-ubus call failed", method=method, error=str(exc))
     return None
@@ -56,19 +47,18 @@ def smoke_test(
     timeout: Annotated[float, typer.Option("--timeout", "-t", help="Timeout per check in seconds")] = 5.0,
 ) -> None:
     """Run comprehensive hardware smoke test suite across UBUS and MCU link."""
-    print("========================================")
-    print("McuBridge Hardware Smoke Test Suite")
-    print("========================================")
-
+    print(
+        "========================================\n"
+        "McuBridge Hardware Smoke Test Suite\n"
+        "========================================"
+    )
     all_passed = True
     results: dict[str, Any] = {}
 
-    # Check 1: Ping & Latency
     print("[1/3] Testing UBUS IPC & Ping...")
     start_time = time.monotonic()
     ping_res = ubus_call("mcubridge", "ping")
     elapsed_ms = (time.monotonic() - start_time) * 1000.0
-
     if ping_res is not None and ping_res.get("status") == "ok" and elapsed_ms <= (timeout * 1000.0):
         print(f"      PASS: Ping replied in {elapsed_ms:.2f} ms (status: ok)")
         results["ping"] = {"passed": True, "latency_ms": round(elapsed_ms, 2), "response": ping_res}
@@ -77,27 +67,23 @@ def smoke_test(
         results["ping"] = {"passed": False, "response": ping_res}
         all_passed = False
 
-    # Check 2: Daemon Status & Link FSM
     print("[2/3] Checking Bridge Status & FSM State...")
-    status_res = ubus_call("mcubridge", "status")
-    if status_res is not None:
+    if (status_res := ubus_call("mcubridge", "status")) is not None:
         state_str = status_res.get("state") or status_res.get("connection_state", "UNKNOWN")
         synced = bool(status_res.get("synchronized", False))
-        port = status_res.get("port", "unknown")
-        baud = status_res.get("baudrate", 0)
-        print(f"      PASS: State: {state_str} | Synced: {synced} | Port: {port}@{baud}")
+        print(
+            f"      PASS: State: {state_str} | Synced: {synced} | "
+            f"Port: {status_res.get('port', 'unknown')}@{status_res.get('baudrate', 0)}"
+        )
         results["status"] = {"passed": True, "state": state_str, "synced": synced, "details": status_res}
     else:
         print("      FAIL: Failed to query status from mcubridge UBUS service.")
         results["status"] = {"passed": False}
         all_passed = False
 
-    # Check 3: Clock Synchronization Status
     print("[3/3] Checking Clock Synchronization Status...")
-    clock_res = ubus_call("mcubridge", "clock_status")
-    if clock_res is not None:
-        clock_synced = bool(clock_res.get("synchronized", False))
-        drift_ms = clock_res.get("drift_ms", 0.0)
+    if (clock_res := ubus_call("mcubridge", "clock_status")) is not None:
+        clock_synced, drift_ms = bool(clock_res.get("synchronized", False)), clock_res.get("drift_ms", 0.0)
         print(f"      PASS: Clock Synchronized: {clock_synced} | Drift: {drift_ms} ms")
         results["clock"] = {"passed": True, "synced": clock_synced, "drift_ms": drift_ms}
     else:
@@ -109,13 +95,12 @@ def smoke_test(
     if verbose:
         print(json.dumps(results, indent=2))
         print("----------------------------------------")
-
-    if all_passed:
-        print("RESULT: SUCCESS - All hardware smoke checks passed cleanly.")
-        sys.exit(0)
-    else:
-        print("RESULT: FAILURE - One or more hardware smoke checks failed.")
-        sys.exit(1)
+    print(
+        "RESULT: SUCCESS - All hardware smoke checks passed cleanly."
+        if all_passed
+        else "RESULT: FAILURE - One or more hardware smoke checks failed."
+    )
+    sys.exit(0 if all_passed else 1)
 
 
 if __name__ == "__main__":

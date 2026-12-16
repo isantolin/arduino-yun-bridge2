@@ -11,7 +11,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT_DIR = Path(__file__).resolve().parents[2]
+ROOT_DIR = (
+    Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    else Path(__file__).resolve().parents[2]
+)
 DEFAULT_OUTPUT_ROOT = ROOT_DIR / "coverage" / "arduino"
 HOST_TEST_SUITE = "//mcubridge-library-arduino:host_tests"
 # Match gcovr --exclude-branches-by-pattern rule for fatal assert macros.
@@ -127,6 +131,8 @@ def main(argv: list[str] | None = None) -> int:
         default=float(os.environ.get("ARDUINO_COVERAGE_MIN_FUNCTION", "95")),
     )
     args = parser.parse_args(argv)
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
+        os.chdir(ROOT_DIR)
 
     if shutil.which("bazel") is None:
         print("[host-cpp] ERROR: Bazel/Bazelisk is required for Pigweed pw_unit_test.", file=sys.stderr)

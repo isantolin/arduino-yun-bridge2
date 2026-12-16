@@ -7,18 +7,12 @@ from collections.abc import Awaitable, Callable
 from unittest.mock import AsyncMock, MagicMock
 
 from hypothesis import given, strategies as st
-from mcubridge.config.settings import RuntimeConfig
 from mcubridge.protocol import cloud_gateway_pb2, mcu_wire_pb2
 from mcubridge.services.runtime import BridgeService
 from mcubridge.state.context import create_runtime_state
 
 
-def _make_config() -> RuntimeConfig:
-    return RuntimeConfig(
-        allowed_commands=("echo", "ls"),
-        serial_shared_secret=b"testsharedsecret",
-        allow_non_tmp_paths=True,
-    )
+from tests.conftest import make_test_config as _make_config
 
 
 @given(

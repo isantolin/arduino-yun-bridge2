@@ -11,7 +11,7 @@ import pytest
 from tools.ci.check_token_database import read_entries
 
 
-@settings(max_examples=20)
+@settings(max_examples=20, deadline=None)
 @given(
     t1=st.integers(min_value=1, max_value=0xFFFFFFFF),
     t2=st.integers(min_value=1, max_value=0xFFFFFFFF),

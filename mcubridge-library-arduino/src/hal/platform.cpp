@@ -406,7 +406,7 @@ void fillBoardName(rpc_pb_Capabilities& caps) {
 }
 [[noreturn]] void enterBootloader() {
   ESP.restart();
-  ::delay(20);
+  delayMilliseconds(20U);
   __builtin_trap();
 }
 

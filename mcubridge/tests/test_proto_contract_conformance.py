@@ -18,26 +18,8 @@ from mcubridge.config.settings import RuntimeConfig
 from mcubridge.protocol import protocol
 from mcubridge.protocol.protocol import Status, build_mcu_dispatch
 from mcubridge.services.runtime import BridgeService
-from mcubridge.state.context import RuntimeState, create_runtime_state
+from mcubridge.state.context import RuntimeState
 from mcubridge.transport.serial import SerialTransport
-
-
-def _make_config() -> RuntimeConfig:
-    return RuntimeConfig(
-        allowed_commands=("echo", "ls"),
-        serial_shared_secret=b"testsharedsecret",
-        allow_non_tmp_paths=True,
-    )
-
-
-@pytest.fixture
-def mock_config() -> RuntimeConfig:
-    return _make_config()
-
-
-@pytest.fixture
-def mock_state(mock_config: RuntimeConfig) -> RuntimeState:
-    return create_runtime_state(mock_config)
 
 
 @pytest.fixture

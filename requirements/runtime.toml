@@ -187,12 +187,6 @@ bazel = false
 rationale = "Strict static type checker enforcing zero-warning type safety across the Python stack"
 
 [[dev_dependency]]
-name = "ruff"
-pip = "ruff==0.17.7"
-bazel = false
-rationale = "Fast Python linter and code quality validator"
-
-[[dev_dependency]]
 name = "mypy-protobuf"
 pip = "mypy-protobuf==3.5.0"
 check_latest = false
@@ -282,7 +276,7 @@ rationale = "Strongly-typed pytest wrapper for unittest.mock"
 
 [[dev_dependency]]
 name = "hypothesis"
-pip = "hypothesis==6.173.3"
+pip = "hypothesis==6.175.0"
 check_latest = true
 rationale = "Property-based testing and state machine fuzzing engine"
 
@@ -321,7 +315,7 @@ rationale = "ECMAScript AST parser for LuCI JavaScript view validation without N
 
 [[dev_dependency]]
 name = "pyyaml"
-pip = "pyyaml==6.0.4"
+pip = "pyyaml==6.0.5"
 rationale = "Formal YAML parser for workflow frontmatter and configuration audit"
 
 [[dev_dependency]]
@@ -343,13 +337,6 @@ name = "packaging"
 openwrt = "python3-packaging"
 pip = "packaging==26.4"
 rationale = "Standardized core utilities for Python package version parsing and requirement specifiers"
-
-[[dev_dependency]]
-name = "clang-format"
-pip = "clang-format==23.1.5"
-bazel = false
-check_latest = true
-rationale = "Deterministic C++ and Arduino code formatter matching clang-format 23.x toolchain"
 
 [[dev_dependency]]
 name = "pytest-cov"
@@ -477,11 +464,6 @@ apt = "cppcheck"
 groups = ["static-analysis"]
 
 [[system_dependency]]
-name = "clang-tidy"
-apt = "clang-tidy"
-groups = ["static-analysis"]
-
-[[system_dependency]]
 name = "g++"
 apt = "g++"
 groups = ["avr-port-build"]
@@ -495,21 +477,6 @@ groups = ["avr-port-build"]
 name = "socat"
 apt = "socat"
 groups = ["emulation"]
-
-[[system_dependency]]
-name = "gcc-arm-none-eabi"
-apt = "gcc-arm-none-eabi"
-groups = ["arm-toolchain"]
-
-[[system_dependency]]
-name = "libnewlib-arm-none-eabi"
-apt = "libnewlib-arm-none-eabi"
-groups = ["arm-toolchain"]
-
-[[system_dependency]]
-name = "libstdc++-arm-none-eabi-newlib"
-apt = "libstdc++-arm-none-eabi-newlib"
-groups = ["arm-toolchain"]
 
 [[system_dependency]]
 name = "libgcrypt20"
@@ -530,16 +497,6 @@ groups = ["qemu-runtime", "fleet-mesh"]
 name = "libslirp0"
 apt = "libslirp0"
 groups = ["qemu-runtime", "fleet-mesh"]
-
-[[system_dependency]]
-name = "gcc-avr"
-apt = "gcc-avr"
-groups = ["fleet-mesh"]
-
-[[system_dependency]]
-name = "avr-libc"
-apt = "avr-libc"
-groups = ["fleet-mesh"]
 
 [[system_dependency]]
 name = "build-essential"
@@ -661,6 +618,3 @@ version = "9.3.3"
 
 [toolchain.bazelisk]
 version = "1.31.0"
-
-[toolchain.buf]
-version = "1.76.0"

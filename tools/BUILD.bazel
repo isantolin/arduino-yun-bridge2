@@ -1,5 +1,5 @@
-load("@rules_python//python:defs.bzl", "py_binary")
 load("@pigweed//pw_build:python.bzl", "pw_py_library")
+load("@rules_python//python:defs.bzl", "py_binary")
 load("//tools/testing:pytest.bzl", "bridge_pytest_test")
 
 package(default_visibility = ["//visibility:public"])
@@ -23,12 +23,11 @@ pw_py_library(
 
 pw_py_library(
     name = "tools_ci_py",
-    srcs = glob(
-        ["ci/*.py"],
-    ),
+    srcs = glob(["ci/*.py"]),
     deps = [
         ":tools_core_py",
         "@bridge_pypi//coverage",
+        "@bridge_pypi//pigweed",
         "@bridge_pypi//pyelftools",
         "@bridge_pypi//pytest",
         "@bridge_pypi//typer",
@@ -43,6 +42,7 @@ pw_py_library(
         "//mcubridge:mcubridge_py",
         "@bridge_pypi//esprima",
         "@bridge_pypi//httpx",
+        "@bridge_pypi//openwrt_luci_rpc",
         "@bridge_pypi//packaging",
         "@bridge_pypi//protobuf",
         "@bridge_pypi//pyyaml",
@@ -53,14 +53,27 @@ pw_py_library(
 )
 
 pw_py_library(
+    name = "tools_profiling_py",
+    srcs = glob(["profiling/*.py"]),
+    data = ["profiling/bloaty_mcu.config"],
+    deps = [
+        ":tools_core_py",
+        "//mcubridge:mcubridge_py",
+        "@bridge_pypi//cryptography",
+        "@bridge_pypi//pigweed",
+        "@bridge_pypi//psutil",
+        "@bridge_pypi//pyelftools",
+        "@bridge_pypi//typer",
+    ],
+)
+
+pw_py_library(
     name = "tools_emulation_pki_py",
     srcs = [
         "emulation/__init__.py",
         "emulation/emulation_pki.py",
     ],
-    deps = [
-        "@bridge_pypi//cryptography",
-    ],
+    deps = ["@bridge_pypi//cryptography"],
 )
 
 pw_py_library(
@@ -80,7 +93,38 @@ pw_py_library(
         ":tools_ci_py",
         ":tools_core_py",
         "//mcubridge:mcubridge_py",
+        "//mcubridge-client-examples:mcubridge_client_py",
         "@bridge_pypi//cryptography",
+        "@bridge_pypi//pigweed",
+        "@bridge_pypi//protobuf",
+        "@bridge_pypi//pyserial",
+        "@bridge_pypi//structlog",
+        "@bridge_pypi//tenacity",
+        "@bridge_pypi//typer",
+    ],
+)
+
+pw_py_library(
+    name = "tools_emulation_runners_py",
+    srcs = [
+        "emulation/hardware_harness.py",
+        "emulation/openwrt_smoke_test.py",
+        "emulation/protocol_fuzzer.py",
+        "emulation/qemu_runner.py",
+        "emulation/renode_runner.py",
+        "emulation/simavr_runner.py",
+        "emulation/sync_to_vm.py",
+        "emulation/test_fleet_mesh_hardware_e2e.py",
+    ],
+    deps = [
+        ":tools_audit_py",
+        ":tools_core_py",
+        ":tools_emulation_core_py",
+        "//mcubridge:mcubridge_py",
+        "//mcubridge-client-examples:mcubridge_client_py",
+        "@avr_pigweed_port//tools/pw_emu_avr:pw_emu_avr_py",
+        "@bridge_pypi//asyncssh",
+        "@bridge_pypi//hypothesis",
         "@bridge_pypi//pigweed",
         "@bridge_pypi//protobuf",
         "@bridge_pypi//pyserial",
@@ -100,12 +144,158 @@ bridge_pytest_test(
     ],
 )
 
+_SINGLE_DEP_BINS = [
+    # Core
+    ("arduino_core_metadata_bin", "arduino_core_metadata.py", ":tools_core_py"),
+    ("export_chatgpt_skills_bin", "export_chatgpt_skills.py", ":tools_core_py"),
+    # Audit
+    ("sync_runtime_deps_bin", "audit/sync_runtime_deps.py", ":tools_audit_py"),
+    ("validate_luci_bin", "audit/validate_luci.py", ":tools_audit_py"),
+    ("check_gemini_parity_bin", "audit/check_gemini_parity.py", ":tools_audit_py"),
+    ("audit_test_integrity_bin", "audit/audit_test_integrity.py", ":tools_audit_py"),
+    ("render_requirements_bin", "audit/render_requirements.py", ":tools_audit_py"),
+    ("sync_toolchains_bin", "audit/sync_toolchains.py", ":tools_audit_py"),
+    ("print_manifest_group_bin", "audit/print_manifest_group.py", ":tools_audit_py"),
+    ("audit_bridge_status_bin", "audit/audit_bridge_status.py", ":tools_audit_py"),
+    # CI
+    ("export_bazel_firmware_reports_bin", "ci/export_bazel_firmware_reports.py", ":tools_ci_py"),
+    ("check_token_database_bin", "ci/check_token_database.py", ":tools_ci_py"),
+    ("coverage_arduino_bin", "ci/coverage_arduino.py", ":tools_ci_py"),
+    ("consolidate_emulation_summary_bin", "ci/consolidate_emulation_summary.py", ":tools_ci_py"),
+    ("firmware_resource_report_bin", "ci/firmware_resource_report.py", ":tools_ci_py"),
+    ("sync_feed_overlay_bin", "ci/sync_feed_overlay.py", ":tools_ci_py"),
+    # Profiling
+    ("arduino_symbol_profiler_bin", "profiling/arduino_symbol_profiler.py", ":tools_profiling_py"),
+    ("benchmark_performance_bin", "profiling/benchmark_performance.py", ":tools_profiling_py"),
+    # Emulation & Console
+    ("pw_bridge_console_bin", "console/pw_bridge_console.py", ":tools_emulation_core_py"),
+    ("emulation_runner_bin", "emulation/emulation_runner.py", ":tools_emulation_runners_py"),
+    ("protocol_fuzzer_bin", "emulation/protocol_fuzzer.py", ":tools_emulation_runners_py"),
+    ("renode_runner_bin", "emulation/renode_runner.py", ":tools_emulation_runners_py"),
+    ("qemu_runner_bin", "emulation/qemu_runner.py", ":tools_emulation_runners_py"),
+    ("openwrt_smoke_test_bin", "emulation/openwrt_smoke_test.py", ":tools_emulation_runners_py"),
+    ("hardware_harness_bin", "emulation/hardware_harness.py", ":tools_emulation_runners_py"),
+    ("sync_to_vm_bin", "emulation/sync_to_vm.py", ":tools_emulation_runners_py"),
+    ("test_fleet_mesh_hardware_e2e_bin", "emulation/test_fleet_mesh_hardware_e2e.py", ":tools_emulation_runners_py"),
+    ("simavr_runner_bin", "emulation/simavr_runner.py", ":tools_emulation_runners_py"),
+]
+
+[
+    py_binary(
+        name = name,
+        srcs = [src],
+        main = src,
+        deps = [dep],
+    )
+    for name, src, dep in _SINGLE_DEP_BINS
+]
+
 py_binary(
-    name = "arduino_core_metadata_bin",
-    srcs = ["arduino_core_metadata.py"],
-    main = "arduino_core_metadata.py",
+    name = "ensure_mcp_servers_bin",
+    srcs = ["ensure_mcp_servers.py"],
+    main = "ensure_mcp_servers.py",
     deps = [
-        "@bridge_pypi//parse",
+        ":tools_audit_py",
+        ":tools_core_py",
+    ],
+)
+
+py_binary(
+    name = "coverage_python_bin",
+    srcs = ["ci/coverage_python.py"],
+    main = "ci/coverage_python.py",
+    deps = [
+        ":tools_audit_py",
+        ":tools_ci_py",
+        ":tools_emulation_core_py",
+        ":tools_emulation_runners_py",
+        ":tools_profiling_py",
+        "//mcubridge:mcubridge_py",
+        "//mcubridge-client-examples:mcubridge_client_py",
+        "//tools/protocol:generate_lib",
+        "@bridge_pypi//dirty_equals",
+        "@bridge_pypi//jinja2",
+        "@bridge_pypi//hypothesis",
+        "@bridge_pypi//pexpect",
+        "@bridge_pypi//pytest_asyncio",
+        "@bridge_pypi//pytest_cov",
+        "@bridge_pypi//pytest_mock",
+        "@bridge_pypi//pytest_timeout",
+        "@bridge_pypi//pytest_xdist",
+    ],
+)
+
+py_binary(
+    name = "codebase_auditor_bin",
+    srcs = ["audit/codebase_auditor.py"],
+    data = ["@rules_buf_toolchains//:buf"],
+    env = {"BUF_BIN": "$(rootpath @rules_buf_toolchains//:buf)"},
+    main = "audit/codebase_auditor.py",
+    deps = [":tools_audit_py"],
+)
+
+py_binary(
+    name = "run_clang_tidy_bin",
+    srcs = ["ci/run_clang_tidy.py"],
+    data = ["//tools/lint:clang_tidy"],
+    env = {"CLANG_TIDY": "$(rootpath //tools/lint:clang_tidy)"},
+    main = "ci/run_clang_tidy.py",
+    deps = [":tools_ci_py"],
+)
+
+py_binary(
+    name = "run_checks_bin",
+    srcs = ["ci/run_checks.py"],
+    data = [
+        "//tools/lint:clang_format",
+        "@aspect_rules_lint//lint:ruff_bin",
+        "@rules_buf_toolchains//:buf",
+    ],
+    env = {
+        "BUF_BIN": "$(rootpath @rules_buf_toolchains//:buf)",
+        "CLANG_FORMAT_BIN": "$(rootpath //tools/lint:clang_format)",
+        "RUFF_BIN": "$(rootpath @aspect_rules_lint//lint:ruff_bin)",
+    },
+    main = "ci/run_checks.py",
+    deps = [
+        ":tools_ci_py",
+        "@bridge_pypi//black",
+        "@bridge_pypi//vulture",
+    ],
+)
+
+py_binary(
+    name = "ci_summary_bin",
+    srcs = ["ci/ci_summary.py"],
+    main = "ci/ci_summary.py",
+    deps = [
+        ":tools_ci_py",
+        "//mcubridge:mcubridge_py",
+        "@bridge_pypi//coverage",
+    ],
+)
+
+py_binary(
+    name = "build_python_package_bin",
+    srcs = ["ci/build_python_package.py"],
+    main = "ci/build_python_package.py",
+    deps = [
+        ":tools_ci_py",
+        "@bridge_pypi//build",
+        "@bridge_pypi//setuptools",
+        "@bridge_pypi//wheel",
+    ],
+)
+
+py_binary(
+    name = "test_mega_physical_e2e_bin",
+    srcs = ["hardware/test_mega_physical_e2e.py"],
+    main = "hardware/test_mega_physical_e2e.py",
+    deps = [
+        ":tools_core_py",
+        ":tools_emulation_core_py",
+        ":tools_emulation_runners_py",
+        "@bridge_pypi//structlog",
         "@bridge_pypi//typer",
     ],
 )

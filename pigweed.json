@@ -85,7 +85,15 @@
                   "type": "pty"
                 }
               }
-            }
+            },
+            "args": [
+              "-m",
+              "8M",
+              "-global",
+              "driver=ssi_psram,property=is_octal,value=true",
+              "-global",
+              "driver=esp32s3.gpio,property=strap_mode,value=0x04"
+            ]
           }
         }
       }

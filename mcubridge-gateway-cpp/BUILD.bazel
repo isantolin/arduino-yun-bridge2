@@ -2,6 +2,7 @@ load("@pigweed//pw_unit_test:pw_cc_test.bzl", "pw_cc_test")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+load("//tools/testing:pytest.bzl", "bridge_pytest_test")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -28,6 +29,9 @@ cc_library(
         "@wolfssl//:wolfssl_tls",
         "@pigweed//pw_assert:check",
         "@pigweed//pw_bytes",
+        "@pigweed//pw_chrono:system_clock",
+        "@pigweed//pw_containers:vector",
+        "@pigweed//pw_log",
         "@pigweed//pw_result",
         "@pigweed//pw_status",
         "@pigweed//pw_stream",
@@ -87,6 +91,7 @@ cc_library(
         "//tools/protocol:gateway_control_pwpb_rpc",
         "@pigweed//pw_bytes",
         "@pigweed//pw_chrono:system_clock",
+        "@pigweed//pw_containers:vector",
         "@pigweed//pw_hdlc",
         "@pigweed//pw_log",
         "@pigweed//pw_metric:metric_service_pwpb",
@@ -122,6 +127,7 @@ cc_binary(
         ":gateway_transport",
         "@cli11//:cli11_header_only",
         "@pigweed//pw_assert:backend_impl",
+        "@pigweed//pw_containers:vector",
         "@pigweed//pw_log",
         "@pigweed//pw_log:backend_impl",
         "@pigweed//pw_log_basic",
@@ -130,7 +136,10 @@ cc_binary(
         "@pigweed//pw_string:builder",
         "@pigweed//pw_thread:thread",
         "@pigweed//pw_thread_stl:thread",
-    ],
+    ] + select({
+        "//platforms:musl_libc": ["@pigweed//pw_tokenizer:linker_script"],
+        "//conditions:default": [],
+    }),
 )
 
 pkg_tar(
@@ -209,4 +218,25 @@ oci_load(
     name = "mcubridge-gateway-load",
     image = ":mcubridge-gateway-image",
     repo_tags = ["mcubridge-gateway:latest"],
+)
+
+bridge_pytest_test(
+    name = "gateway_integration_tests",
+    tests = glob(["integration_tests/test_*.py"]),
+    data = [
+        ":mcubridge-gateway-cpp",
+        "BUILD.bazel",
+        "deploy/mcubridge-gateway.env.example",
+        "deploy/mcubridge-gateway.service",
+        "src/gateway_main.cc",
+    ],
+    env = {
+        "MCUBRIDGE_GATEWAY_BINARY": "$(rootpath :mcubridge-gateway-cpp)",
+    },
+    local = True,
+    deps = [
+        "//mcubridge:mcubridge_py",
+        "@bridge_pypi//hypothesis",
+        "@bridge_pypi//pigweed",
+    ],
 )

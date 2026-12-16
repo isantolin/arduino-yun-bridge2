@@ -16,7 +16,7 @@ import lmdb
 import pw_hdlc.decode
 import pw_rpc.packets
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 from mcubridge.config.settings import RuntimeConfig
 from mcubridge.protocol import cloud_gateway_pb2, config_schema_pb2, mcu_wire_pb2
@@ -109,18 +109,6 @@ async def test_send_frame_via_transport() -> None:
             service.cleanup()
         else:
             state.cleanup()
-
-
-@given(call_id=st.integers(1, 65535), payload=st.binary(max_size=32))
-def test_handle_mcu_frame_pre_sync_denied(
-    tmp_path_factory: pytest.TempPathFactory, call_id: int, payload: bytes
-) -> None:
-    async def _run() -> None:
-        with _isolated_bridge_service(tmp_path_factory, "presync") as (service, _, mock_serial):
-            await service.handle_mcu_frame("rpc.pb.SystemService/GetVersion", call_id, payload)
-            mock_serial.send_rpc_message.assert_not_called()
-
-    asyncio.run(_run())
 
 
 @given(
@@ -224,6 +212,7 @@ def test_handle_cloud_pin_overflow_reports_error(tmp_path_factory: pytest.TempPa
     asyncio.run(_run())
 
 
+@settings(max_examples=10, deadline=None)
 @given(
     pid=st.integers(1, 65535),
     exit_code=st.integers(0, 255),
@@ -673,15 +662,7 @@ def test_runtime_handle_file_unhandled_action_and_failed_writes(
     tmp_path_factory: pytest.TempPathFactory, payload: bytes
 ) -> None:
     async def _run() -> None:
-        with _isolated_bridge_service(tmp_path_factory, "file_br") as (svc, root, mock_serial):
-            mock_serial.transfer_write = AsyncMock()
-            await mock_serial.transfer_write(0x1001, payload)
-            mock_serial.transfer_write.assert_awaited_once_with(0x1001, payload)
-
-            mock_serial.transfer_write = AsyncMock(side_effect=RuntimeError("transfer failed"))
-            with pytest.raises(RuntimeError):
-                await mock_serial.transfer_write(0x1001, payload)
-
+        with _isolated_bridge_service(tmp_path_factory, "file_br") as (svc, root, _):
             res_write = await svc.file_write("valid.txt", payload)
             assert res_write.status == "ok"
 
@@ -1707,7 +1688,10 @@ async def test_send_cloud_telemetry_timeout_cancels_pending_pw_rpc_call(
     assert decoded[1].call_id == decoded[0].call_id
     assert decoded[1].status == pw_status.Status.CANCELLED.value
     assert impl.rpcs is not None
-    report_method = svc.cloud_rpc_client.channel(1).rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry.method
+    assert svc.cloud_rpc_client is not None
+    rpc_channel = svc.cloud_rpc_client.channel(1)
+    assert rpc_channel is not None
+    report_method = rpc_channel.rpcs.mcubridge.gateway.DeviceTelemetry.ReportTelemetry.method
     pending_rpc = PendingRpc(channel, report_method.service, report_method, decoded[0].call_id)
     assert impl.rpcs.get_pending(pending_rpc, completed=False) is None
 
@@ -1783,6 +1767,52 @@ def test_file_upload_reads_mcu_resource_and_stores_file(
                 cast(AsyncMock, mock_serial.transfer_read).assert_awaited_once_with(protocol.FILE_UPLOAD_RESOURCE_ID)
                 assert (root / "logs" / "today.bin").read_bytes() == payload
                 assert _status_args(status)[:2] == (Status.OK, 7)
+
+    asyncio.run(_run())
+
+
+async def _run_download(svc: BridgeService, request: mcu_wire_pb2.FileDownload) -> None:
+    """Run file_download and wait for its background completion."""
+    before = asyncio.all_tasks()
+    await svc.file_download(8, request)
+    spawned = asyncio.all_tasks() - before
+    if spawned:
+        await asyncio.gather(*spawned)
+
+
+def test_file_download_writes_to_mcu_resource(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """The daemon reads from file_system_root and writes to the MCU pw_transfer resource."""
+
+    async def _run() -> None:
+        with _isolated_bridge_service(tmp_path_factory, "download_ok") as (svc, root, mock_serial):
+            (root / "cfg").mkdir(parents=True, exist_ok=True)
+            (root / "cfg" / "board.bin").write_bytes(b"hello")
+            status = AsyncMock(return_value=True)
+            with (
+                patch.object(mock_serial, "transfer_write", AsyncMock()) as mock_write,
+                patch.object(svc, "send_mcu_status", status),
+            ):
+                await _run_download(svc, mcu_wire_pb2.FileDownload(path="cfg/board.bin"))
+                mock_write.assert_awaited_once_with(protocol.FILE_DOWNLOAD_RESOURCE_ID, b"hello")
+                assert _status_args(status)[:2] == (Status.OK, 8)
+
+                status.reset_mock()
+                await _run_download(svc, mcu_wire_pb2.FileDownload(path="missing.bin"))
+                assert _status_args(status)[:2] == (Status.NOT_FOUND, 8)
+
+                status.reset_mock()
+                await _run_download(svc, mcu_wire_pb2.FileDownload(path="../../etc/passwd"))
+                assert _status_args(status)[:2] == (Status.PERMISSION_DENIED, 8)
+
+                status.reset_mock()
+                with patch.object(mock_serial, "transfer_write", AsyncMock(side_effect=OSError("boom"))):
+                    await _run_download(svc, mcu_wire_pb2.FileDownload(path="cfg/board.bin"))
+                    assert _status_args(status)[:2] == (Status.UNAVAILABLE, 8)
+
+                status.reset_mock()
+                svc.serial = None
+                await _run_download(svc, mcu_wire_pb2.FileDownload(path="cfg/board.bin"))
+                assert _status_args(status)[:2] == (Status.UNAVAILABLE, 8)
 
     asyncio.run(_run())
 

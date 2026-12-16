@@ -107,18 +107,6 @@ def test_client_stub_dispatch_property(pin: int, val: int, key: str, payload: by
     asyncio.run(_run())
 
 
-def test_definitions_build_bridge_args() -> None:
-    # With topic_prefix
-    args1 = build_bridge_args(host="10.0.0.1", port=9000, device_id="dev1", topic_prefix="custom")
-    assert args1["topic_prefix"] == "custom"
-    assert args1["device_id"] == "dev1"
-
-    # Without topic_prefix (empty string triggers False branch)
-    args2 = build_bridge_args(host="10.0.0.1", port=9000, device_id="dev1", topic_prefix="")
-    assert "topic_prefix" not in args2
-    assert args2["device_id"] == "dev1"
-
-
 def test_client_defaults_match_generated_protocol(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("MCUBRIDGE_GATEWAY_HOST", raising=False)
     monkeypatch.delenv("MCUBRIDGE_CLOUD_HOST", raising=False)

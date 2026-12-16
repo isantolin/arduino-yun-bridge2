@@ -8,28 +8,30 @@ socket endpoint using upstream Pigweed ``pw_hdlc``, ``pw_rpc``,
 
 from __future__ import annotations
 
-from collections import deque
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 import hmac
 import json
 import logging
 import os
-from pathlib import Path
-import select
 import secrets
+import select
 import socket
 import ssl
 import sys
 import threading
 import time
+from collections import deque
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
 from types import ModuleType
 from typing import Annotated, Any, Final, cast
 from urllib.parse import urlparse
 
-from pw_console.embed import PwConsoleEmbed
 import pw_hdlc.rpc
+import serial
+import typer
 from google.protobuf.message import DecodeError as ProtobufDecodeError
+from pw_console.embed import PwConsoleEmbed
 from pw_hdlc.decode import Frame, FrameDecoder
 from pw_hdlc.encode import ui_frame
 from pw_metric import metric_parser
@@ -45,8 +47,6 @@ from pw_stream.stream_readers import CancellableReader
 from pw_tokenizer import detokenize, elf_reader
 from pw_tokenizer.tokens import DatabaseFormatError
 from pw_transfer import transfer_pb2
-import serial
-import typer
 
 from mcubridge.config.settings import get_config_source, load_runtime_config
 from mcubridge.protocol import cloud_gateway_pb2, config_schema_pb2, mcu_wire_pb2, protocol
@@ -71,6 +71,11 @@ HOST_LOG_LOGGER_NAME: Final[str] = "mcubridge.console.host"
 
 _LINK_RESET_SPEC: Final = protocol.BY_NAME["rpc.pb.SystemService/LinkReset"]
 _LINK_SYNC_SPEC: Final = protocol.BY_NAME["rpc.pb.SystemService/LinkSync"]
+_PYSERIAL_URL_SCHEMES: Final[tuple[str, ...]] = ("loop://", "rfc2217://", "hwgrep://", "spy://", "alt://")
+_HOST_LOGGER = logging.getLogger(HOST_LOG_LOGGER_NAME)
+_GATEWAY_METRIC_SERVICES = PwRpcServices(
+    [PwRpcService.from_descriptor(desc) for desc in cast(Any, metric_service_pb2).DESCRIPTOR.services_by_name.values()]
+)
 
 
 def _require_rpc_ids(service_id: int | None, method_id: int | None) -> tuple[int, int]:
@@ -83,17 +88,11 @@ def _require_rpc_ids(service_id: int | None, method_id: int | None) -> tuple[int
 _LINK_RESET_IDS: Final = _require_rpc_ids(_LINK_RESET_SPEC.service_id, _LINK_RESET_SPEC.method_id)
 _LINK_SYNC_IDS: Final = _require_rpc_ids(_LINK_SYNC_SPEC.service_id, _LINK_SYNC_SPEC.method_id)
 
-_PYSERIAL_URL_SCHEMES: Final[tuple[str, ...]] = ("loop://", "rfc2217://", "hwgrep://", "spy://", "alt://")
-
-_HOST_LOGGER = logging.getLogger(HOST_LOG_LOGGER_NAME)
-
 
 def resolve_console_endpoint(device: str) -> str:
     """Resolve a serial path, pyserial URL, or TCP endpoint into a canonical URL."""
     clean = device.strip()
-    if not clean:
-        return ""
-    if clean.startswith(_PYSERIAL_URL_SCHEMES):
+    if not clean or clean.startswith(_PYSERIAL_URL_SCHEMES):
         return clean
     return resolve_serial_url(clean)
 
@@ -112,90 +111,60 @@ class BridgeTransport:
 
     def close(self) -> None:
         """Deterministically cancel pending reads and close the underlying link."""
-        try:
-            self.reader.cancel_read()
-        except (AttributeError, OSError, RuntimeError) as exc:
-            _HOST_LOGGER.debug("Ignoring reader cancel error during teardown: %s", exc)
-        try:
-            self.closer()
-        except (AttributeError, OSError, RuntimeError) as exc:
-            _HOST_LOGGER.debug("Ignoring transport close error during teardown: %s", exc)
+        for label, fn in (("reader cancel", self.reader.cancel_read), ("transport close", self.closer)):
+            try:
+                fn()
+            except (AttributeError, OSError, RuntimeError) as exc:
+                _HOST_LOGGER.debug("Ignoring %s error during teardown: %s", label, exc)
 
 
 def load_rpc_protos() -> list[ModuleType]:
     """Return compiled Protobuf modules exposed to the Pigweed RPC client."""
-    return [
-        mcu_wire_pb2,
-        config_schema_pb2,
-        cloud_gateway_pb2,
-        transfer_pb2,
-        metric_service_pb2,
-    ]
+    return [mcu_wire_pb2, config_schema_pb2, cloud_gateway_pb2, transfer_pb2, metric_service_pb2]
 
 
 def list_rpc_service_names(protos: Sequence[ModuleType] | None = None) -> list[str]:
     """Return sorted fully qualified RPC service names from loaded proto modules."""
     modules = list(protos) if protos is not None else load_rpc_protos()
-    service_names: set[str] = set()
-    for module in modules:
-        descriptor = getattr(module, "DESCRIPTOR", None)
-        if descriptor is None:
-            continue
-        for service in descriptor.services_by_name.values():
-            service_names.add(str(service.full_name))
-    return sorted(service_names)
+    return sorted(
+        {
+            str(svc.full_name)
+            for mod in modules
+            if (desc := getattr(mod, "DESCRIPTOR", None)) is not None
+            for svc in desc.services_by_name.values()
+        }
+    )
 
 
-def resolve_token_database_path(
-    token_database: Path | None = None,
-    *,
-    firmware: Path | None = None,
-) -> Path | None:
-    """Resolve the active Pigweed token database path with explicit priority.
-
-    Priority:
-      1. Explicit ``token_database`` CLI/API argument.
-      2. Sibling ``tokens.csv`` or ELF via ``resolve_firmware_token_database``.
-      3. ``MCUBRIDGE_TOKEN_DATABASE`` environment variable.
-      4. Standard installed OpenWrt paths under ``/etc/mcubridge`` and ``/usr/share/mcubridge``.
-    """
+def resolve_token_database_path(token_database: Path | None = None, *, firmware: Path | None = None) -> Path | None:
+    """Resolve the active Pigweed token database path with explicit priority."""
     if token_database is not None:
         return token_database
-    if firmware is not None:
-        resolved = resolve_firmware_token_database(firmware)
-        if resolved is not None:
-            return resolved
-    env_path = os.environ.get("MCUBRIDGE_TOKEN_DATABASE")
-    if env_path:
+    if firmware is not None and (resolved := resolve_firmware_token_database(firmware)) is not None:
+        return resolved
+    if env_path := os.environ.get("MCUBRIDGE_TOKEN_DATABASE"):
         return Path(env_path)
-    for candidate in DEFAULT_TOKEN_DATABASE_CANDIDATES:
-        if candidate.is_file():
-            return candidate
-    return None
+    return next((c for c in DEFAULT_TOKEN_DATABASE_CANDIDATES if c.is_file()), None)
 
 
 def build_detokenizer(
-    token_database: Path | None = None,
-    *,
-    firmware: Path | None = None,
+    token_database: Path | None = None, *, firmware: Path | None = None
 ) -> tuple[detokenize.Detokenizer, Path | None]:
     """Load a Pigweed Detokenizer from a CSV, binary, or ELF database."""
-    resolved_path = resolve_token_database_path(token_database, firmware=firmware)
-    if resolved_path is None:
+    resolved = resolve_token_database_path(token_database, firmware=firmware)
+    if resolved is None:
         return detokenize.Detokenizer(), None
-
-    if not resolved_path.is_file():
+    if not resolved.is_file():
         if token_database is not None:
-            raise FileNotFoundError(f"Token database not found: {resolved_path}")
-        _HOST_LOGGER.warning("Configured Pigweed token database does not exist: %s", resolved_path)
+            raise FileNotFoundError(f"Token database not found: {resolved}")
+        _HOST_LOGGER.warning("Configured Pigweed token database does not exist: %s", resolved)
         return detokenize.Detokenizer(), None
-
     try:
-        return detokenize.Detokenizer(resolved_path), resolved_path
+        return detokenize.Detokenizer(resolved), resolved
     except (OSError, ValueError, TypeError, DatabaseFormatError, elf_reader.FileDecodeError) as exc:
         if token_database is not None:
-            raise ValueError(f"Failed to load token database '{resolved_path}': {exc}") from exc
-        _HOST_LOGGER.warning("Failed to load Pigweed token database '%s': %s", resolved_path, exc)
+            raise ValueError(f"Failed to load token database '{resolved}': {exc}") from exc
+        _HOST_LOGGER.warning("Failed to load Pigweed token database '%s': %s", resolved, exc)
         return detokenize.Detokenizer(), None
 
 
@@ -204,10 +173,7 @@ def decode_hdlc_log_frame(payload: bytes, detokenizer: detokenize.Detokenizer) -
     return decode_tokenized_log_payload(payload, detokenizer)
 
 
-def make_log_frame_handler(
-    detokenizer: detokenize.Detokenizer,
-    mcu_logger: logging.Logger,
-) -> Callable[[bytes], str]:
+def make_log_frame_handler(detokenizer: detokenize.Detokenizer, mcu_logger: logging.Logger) -> Callable[[bytes], str]:
     """Create an HDLC_ADDRESS_LOG frame callback that emits into the MCU Logs pane."""
 
     def _handle_log(payload: bytes) -> str:
@@ -233,10 +199,7 @@ def make_console_frame_handler(console_logger: logging.Logger) -> Callable[[Fram
 
 
 def collect_metrics_tree(
-    rpcs: Any,
-    detokenizer: detokenize.Detokenizer,
-    *,
-    timeout_s: float = DEFAULT_METRICS_TIMEOUT_S,
+    rpcs: Any, detokenizer: detokenize.Detokenizer, *, timeout_s: float = DEFAULT_METRICS_TIMEOUT_S
 ) -> dict[str, Any]:
     """Query ``pw.metric.proto.MetricService`` and return detokenized nested metrics."""
     try:
@@ -245,11 +208,6 @@ def collect_metrics_tree(
         _HOST_LOGGER.warning("MetricService.Get failed: %s", exc)
         return {}
     return dict(cast(dict[str, Any], parsed)) if isinstance(parsed, dict) else {}
-
-
-_GATEWAY_METRIC_SERVICES = PwRpcServices(
-    [PwRpcService.from_descriptor(desc) for desc in cast(Any, metric_service_pb2).DESCRIPTOR.services_by_name.values()]
-)
 
 
 def open_gateway_tls_socket(
@@ -286,31 +244,17 @@ def fetch_gateway_metrics(
     timeout_s: float = DEFAULT_METRICS_TIMEOUT_S,
 ) -> dict[str, Any]:
     """Query ``pw.metric.proto.MetricService/Get`` over mTLS 1.3 + HDLC + pw_rpc."""
-    detokenizer, _resolved = build_detokenizer(token_database=token_database)
-    sock = open_gateway_tls_socket(
-        host,
-        port,
-        cafile=cafile,
-        certfile=certfile,
-        keyfile=keyfile,
-        timeout_s=timeout_s,
-    )
+    detokenizer, _ = build_detokenizer(token_database=token_database)
+    sock = open_gateway_tls_socket(host, port, cafile=cafile, certfile=certfile, keyfile=keyfile, timeout_s=timeout_s)
     sock.settimeout(0.05)
-    io_lock = threading.Lock()
-    stop_event = threading.Event()
-    decoder = FrameDecoder()
+    io_lock, stop_event, decoder = threading.Lock(), threading.Event(), FrameDecoder()
     errors: list[OSError] = []
 
     def _send_packet(payload: bytes) -> None:
-        frame = ui_frame(1, payload)
         with io_lock:
-            sock.sendall(frame)
+            sock.sendall(ui_frame(1, payload))
 
-    rpc_client = PwRpcClient(
-        PwCallbackClientImpl(),
-        [PwRpcChannel(1, _send_packet)],
-        _GATEWAY_METRIC_SERVICES,
-    )
+    rpc_client = PwRpcClient(PwCallbackClientImpl(), [PwRpcChannel(1, _send_packet)], _GATEWAY_METRIC_SERVICES)
 
     def _reader() -> None:
         while not stop_event.is_set():
@@ -332,11 +276,7 @@ def fetch_gateway_metrics(
     reader_thread = threading.Thread(target=_reader, name="gateway-metric-reader", daemon=True)
     reader_thread.start()
     try:
-        metrics = collect_metrics_tree(
-            cast(Any, rpc_client.channel(1)).rpcs,
-            detokenizer,
-            timeout_s=timeout_s,
-        )
+        metrics = collect_metrics_tree(cast(Any, rpc_client.channel(1)).rpcs, detokenizer, timeout_s=timeout_s)
         if errors:
             raise RuntimeError(f"Gateway MetricService transport error: {errors[0]}")
         return metrics
@@ -348,19 +288,22 @@ def fetch_gateway_metrics(
 
 
 def _resolve_gateway_tls_material(
-    cafile: Path | None,
-    certfile: Path | None,
-    keyfile: Path | None,
+    cafile: Path | None, certfile: Path | None, keyfile: Path | None
 ) -> tuple[Path, Path, Path]:
-    resolved_ca = cafile or (Path(v) if (v := os.environ.get("MCUBRIDGE_CA_CERT")) else None)
-    resolved_cert = certfile or (Path(v) if (v := os.environ.get("MCUBRIDGE_CLIENT_CERT")) else None)
-    resolved_key = keyfile or (Path(v) if (v := os.environ.get("MCUBRIDGE_CLIENT_KEY")) else None)
-    if resolved_ca is None or resolved_cert is None or resolved_key is None:
+    resolved = tuple(
+        path or (Path(v) if (v := os.environ.get(env)) else None)
+        for path, env in (
+            (cafile, "MCUBRIDGE_CA_CERT"),
+            (certfile, "MCUBRIDGE_CLIENT_CERT"),
+            (keyfile, "MCUBRIDGE_CLIENT_KEY"),
+        )
+    )
+    if any(p is None for p in resolved):
         raise typer.BadParameter(
             "--gateway-metrics requires --cafile, --certfile, and --keyfile "
             "(or MCUBRIDGE_CA_CERT, MCUBRIDGE_CLIENT_CERT, MCUBRIDGE_CLIENT_KEY)"
         )
-    return resolved_ca, resolved_cert, resolved_key
+    return cast(tuple[Path, Path, Path], resolved)
 
 
 def run_gateway_metrics_poll(
@@ -396,58 +339,37 @@ def run_gateway_metrics_poll(
 
 def _parse_socket_host_port(socket_url: str) -> tuple[str, int]:
     parsed = urlparse(socket_url)
-    host = parsed.hostname
-    port = parsed.port
-    if not host or port is None:
+    if not parsed.hostname or parsed.port is None:
         raise ValueError(f"Invalid socket endpoint URL (expected socket://host:port): {socket_url}")
-    return host, port
+    return parsed.hostname, parsed.port
 
 
 def open_bridge_transport(
-    device: str,
-    *,
-    baudrate: int = protocol.DEFAULT_BAUDRATE,
-    socket_timeout_s: float = DEFAULT_SOCKET_TIMEOUT_S,
+    device: str, *, baudrate: int = protocol.DEFAULT_BAUDRATE, socket_timeout_s: float = DEFAULT_SOCKET_TIMEOUT_S
 ) -> BridgeTransport:
     """Open either a serial/PTY device or a TCP socket endpoint for HDLC traffic."""
     resolved_url = resolve_console_endpoint(device)
     if not resolved_url:
         raise ValueError("Device or socket endpoint must not be empty")
-
     if resolved_url.startswith("socket://"):
-        host, port = _parse_socket_host_port(resolved_url)
-        sock = socket.create_connection((host, port), timeout=socket_timeout_s)
+        sock = socket.create_connection(_parse_socket_host_port(resolved_url), timeout=socket_timeout_s)
         sock.settimeout(None)
-        reader: CancellableReader = pw_hdlc.rpc.SocketReader(sock, DEFAULT_READ_SIZE)
-
-        def read_socket_chunk(size: int) -> bytes:
-            ready, _, _ = select.select([sock], [], [], 0.1)
-            return sock.recv(size) if ready else b""
-
         return BridgeTransport(
             endpoint=device,
             resolved_url=resolved_url,
-            reader=reader,
+            reader=pw_hdlc.rpc.SocketReader(sock, DEFAULT_READ_SIZE),
             writer=sock.sendall,
             closer=sock.close,
-            read_chunk=read_socket_chunk,
+            read_chunk=lambda size: sock.recv(size) if select.select([sock], [], [], 0.1)[0] else b"",
             flush=lambda: None,
         )
-
     ser = serial.serial_for_url(
-        resolved_url,
-        baudrate=baudrate,
-        timeout=0.1,
-        write_timeout=2.0,
-        xonxoff=False,
-        rtscts=False,
-        dsrdtr=False,
+        resolved_url, baudrate=baudrate, timeout=0.1, write_timeout=2.0, xonxoff=False, rtscts=False, dsrdtr=False
     )
-    serial_reader: CancellableReader = pw_hdlc.rpc.SerialReader(cast(Any, ser), DEFAULT_READ_SIZE)
     return BridgeTransport(
         endpoint=device,
         resolved_url=resolved_url,
-        reader=serial_reader,
+        reader=pw_hdlc.rpc.SerialReader(cast(Any, ser), DEFAULT_READ_SIZE),
         writer=ser.write,
         closer=ser.close,
         read_chunk=ser.read,
@@ -456,22 +378,14 @@ def open_bridge_transport(
 
 
 def resolve_link_secret(*, insecure: bool = False) -> bytes:
-    """Resolve the authenticated-link secret from the environment or OpenWrt UCI.
-
-    An unauthenticated link is available only when the caller explicitly opts in
-    with the insecure flag. Secrets are never printed or included in check output.
-    """
+    """Resolve the authenticated-link secret from the environment or OpenWrt UCI."""
     if insecure:
         return b""
-
-    environment_secret = os.environ.get("MCUBRIDGE_SERIAL_SHARED_SECRET")
-    if environment_secret:
-        return environment_secret.encode("utf-8")
-
+    if env_secret := os.environ.get("MCUBRIDGE_SERIAL_SHARED_SECRET"):
+        return env_secret.encode("utf-8")
     config = load_runtime_config()
     if get_config_source() == "uci" and config.serial_shared_secret:
         return config.serial_shared_secret
-
     raise ValueError(
         "No serial shared secret is available. Configure OpenWrt UCI, set "
         "MCUBRIDGE_SERIAL_SHARED_SECRET, or explicitly use --insecure for an isolated test link."
@@ -488,39 +402,22 @@ def establish_link_security(
     """Run LinkReset/LinkSync v2 before exposing RPC; reuse daemon HMAC and AEAD implementations."""
     host_nonce = secrets.token_bytes(protocol.HANDSHAKE_NONCE_LENGTH)
 
-    def write_plain_rpc(packet: bytes) -> None:
-        transport.writer(ui_frame(protocol.HDLC_ADDRESS_RPC, packet))
+    def _send_plain(rpc_ids: tuple[int, int], call_id: int, payload: Any) -> None:
+        pkt = pw_packets.encode_request(RpcIds(protocol.HDLC_ADDRESS_RPC, rpc_ids[0], rpc_ids[1], call_id), payload)
+        transport.writer(ui_frame(protocol.HDLC_ADDRESS_RPC, pkt))
         transport.flush()
 
-    assert _LINK_RESET_SPEC.service_id is not None
-    assert _LINK_RESET_SPEC.method_id is not None
-    write_plain_rpc(
-        pw_packets.encode_request(
-            RpcIds(protocol.HDLC_ADDRESS_RPC, _LINK_RESET_SPEC.service_id, _LINK_RESET_SPEC.method_id, 1),
-            mcu_wire_pb2.SubscribeRequest(),
-        )
-    )
+    _send_plain(_LINK_RESET_IDS, 1, mcu_wire_pb2.SubscribeRequest())
     if reset_settle_s > 0:
         time.sleep(reset_settle_s)
-
     host_tag = SerialHandshakeManager.calculate_handshake_tag(shared_secret, host_nonce)
-    request = mcu_wire_pb2.LinkSync(nonce=host_nonce, tag=host_tag)
-    assert _LINK_SYNC_SPEC.service_id is not None
-    assert _LINK_SYNC_SPEC.method_id is not None
-    write_plain_rpc(
-        pw_packets.encode_request(
-            RpcIds(protocol.HDLC_ADDRESS_RPC, _LINK_SYNC_SPEC.service_id, _LINK_SYNC_SPEC.method_id, 2),
-            request,
-        )
-    )
+    _send_plain(_LINK_SYNC_IDS, 2, mcu_wire_pb2.LinkSync(nonce=host_nonce, tag=host_tag))
 
-    decoder = FrameDecoder()
-    deadline = time.monotonic() + response_timeout_s
+    decoder, deadline = FrameDecoder(), time.monotonic() + response_timeout_s
     while time.monotonic() < deadline:
         chunk = transport.read_chunk(DEFAULT_READ_SIZE)
         if not chunk:
             continue
-
         for byte_index, value in enumerate(chunk):
             for frame in decoder.process(bytes((value,))):
                 if not frame.ok() or frame.address != protocol.HDLC_ADDRESS_RPC:
@@ -529,47 +426,33 @@ def establish_link_security(
                     packet = pw_packets.decode(frame.data)
                 except (ProtobufDecodeError, ValueError, TypeError):
                     continue
-
                 if _require_rpc_ids(packet.service_id, packet.method_id) != _LINK_SYNC_IDS or packet.call_id != 2:
                     continue
                 if packet.type != PacketType.RESPONSE or packet.status != 0:
                     raise ConnectionError(f"MCU rejected LinkSync (packet_type={packet.type}, status={packet.status})")
-
                 response = mcu_wire_pb2.LinkSync.FromString(packet.payload)
                 if not hmac.compare_digest(response.nonce, host_nonce):
                     raise ConnectionError("MCU LinkSync response nonce does not match the outstanding request")
                 if shared_secret and len(response.mcu_nonce) != protocol.HANDSHAKE_NONCE_LENGTH:
                     raise ConnectionError("MCU LinkSync response omitted its required v2 nonce")
-
                 expected_tag = SerialHandshakeManager.calculate_handshake_response_tag(
                     shared_secret, host_nonce, response.mcu_nonce
                 )
                 if not hmac.compare_digest(response.tag, expected_tag):
                     raise ConnectionError("MCU LinkSync response authentication failed")
-
                 cipher = LinkCipher.for_host(shared_secret, host_nonce, response.mcu_nonce) if shared_secret else None
                 next_offset = byte_index + 1
                 return cipher, chunk[next_offset:]
-
     raise TimeoutError(f"Timed out waiting {response_timeout_s:.1f}s for authenticated MCU LinkSync v2 response")
 
 
 class SecureHdlcReader(CancellableReader):
     """Decrypt complete MCU HDLC frames before passing them to upstream HdlcRpcClient."""
 
-    def __init__(
-        self,
-        reader: CancellableReader,
-        cipher: LinkCipher | None,
-        *,
-        initial_bytes: bytes = b"",
-    ) -> None:
+    def __init__(self, reader: CancellableReader, cipher: LinkCipher | None, *, initial_bytes: bytes = b"") -> None:
         cast(Any, super()).__init__(reader)
-        self._reader = reader
-        self._cipher = cipher
-        self._decoder = FrameDecoder()
-        self._ready: deque[bytes] = deque()
-        self._initial_bytes = initial_bytes
+        self._reader, self._cipher = reader, cipher
+        self._decoder, self._ready, self._initial_bytes = FrameDecoder(), deque[bytes](), initial_bytes
 
     def read(self) -> bytes:
         while not self._ready:
@@ -602,49 +485,40 @@ class SecureHdlcWriter:
     """Encrypt host HDLC frames with the active session cipher before physical TX."""
 
     def __init__(self, transport: BridgeTransport, cipher: LinkCipher | None) -> None:
-        self._transport = transport
-        self._cipher = cipher
+        self._transport, self._cipher = transport, cipher
         self._protected_control_ids = (_LINK_RESET_IDS, _LINK_SYNC_IDS)
 
     def __call__(self, encoded_frame: bytes) -> None:
-        frames = FrameDecoder().process(encoded_frame)
-        valid_frames = [frame for frame in frames if frame.ok()]
+        valid_frames = [f for f in FrameDecoder().process(encoded_frame) if f.ok()]
         if len(valid_frames) != 1:
             raise ValueError("Pigweed console writer expected exactly one complete HDLC frame")
-
         frame = valid_frames[0]
         if frame.address == protocol.HDLC_ADDRESS_RPC:
             try:
                 packet = pw_packets.decode(frame.data)
             except (ProtobufDecodeError, ValueError, TypeError) as exc:
                 raise ValueError("Pigweed console produced a malformed RPC packet") from exc
-            method_key = _require_rpc_ids(packet.service_id, packet.method_id)
-            if packet.type == PacketType.REQUEST and method_key in self._protected_control_ids:
+            if (
+                packet.type == PacketType.REQUEST
+                and _require_rpc_ids(packet.service_id, packet.method_id) in self._protected_control_ids
+            ):
                 raise ValueError(
                     "LinkReset/LinkSync cannot be issued from the REPL; restart the console to re-handshake"
                 )
-
         payload = self._cipher.encrypt(frame.address, frame.data) if self._cipher is not None else frame.data
         self._transport.writer(ui_frame(frame.address, payload))
         self._transport.flush()
 
 
 def create_secure_rpc_io(
-    transport: BridgeTransport,
-    *,
-    shared_secret: bytes,
-    reset_settle_s: float = 0.15,
-    response_timeout_s: float = 5.0,
+    transport: BridgeTransport, *, shared_secret: bytes, reset_settle_s: float = 0.15, response_timeout_s: float = 5.0
 ) -> tuple[SecureHdlcReader, SecureHdlcWriter, bool]:
     """Authenticate the physical link and create the encrypted Pigweed stream adapters."""
-    cipher, pending_bytes = establish_link_security(
-        transport,
-        shared_secret,
-        reset_settle_s=reset_settle_s,
-        response_timeout_s=response_timeout_s,
+    cipher, pending = establish_link_security(
+        transport, shared_secret, reset_settle_s=reset_settle_s, response_timeout_s=response_timeout_s
     )
     return (
-        SecureHdlcReader(transport.reader, cipher, initial_bytes=pending_bytes),
+        SecureHdlcReader(transport.reader, cipher, initial_bytes=pending),
         SecureHdlcWriter(transport, cipher),
         cipher is not None,
     )
@@ -661,17 +535,10 @@ def create_rpc_client(
     channel_id: int = DEFAULT_CHANNEL_ID,
 ) -> pw_hdlc.rpc.HdlcRpcClient:
     """Construct an upstream Pigweed ``HdlcRpcClient`` wired to MCU Bridge HDLC addresses."""
-    loaded_protos = list(protos) if protos is not None else load_rpc_protos()
-    channels = [
-        PwRpcChannel(
-            channel_id,
-            pw_hdlc.rpc.channel_output(writer, address=protocol.HDLC_ADDRESS_RPC),
-        )
-    ]
     return pw_hdlc.rpc.HdlcRpcClient(
         reader=reader,
-        paths_or_modules=loaded_protos,
-        channels=channels,
+        paths_or_modules=list(protos) if protos is not None else load_rpc_protos(),
+        channels=[PwRpcChannel(channel_id, pw_hdlc.rpc.channel_output(writer, address=protocol.HDLC_ADDRESS_RPC))],
         output=make_log_frame_handler(detokenizer, mcu_logger),
         rpc_frames_address=protocol.HDLC_ADDRESS_RPC,
         log_frames_address=protocol.HDLC_ADDRESS_LOG,
@@ -693,53 +560,38 @@ def build_console_embed(
     metrics_timeout_s: float = DEFAULT_METRICS_TIMEOUT_S,
 ) -> PwConsoleEmbed:
     """Configure an upstream ``pw_console.PwConsoleEmbed`` with REPL helpers and log panes."""
-    resolved_mcu_logger = mcu_logger or logging.getLogger(MCU_LOG_LOGGER_NAME)
-    resolved_console_logger = console_logger or logging.getLogger(MCU_CONSOLE_LOGGER_NAME)
-    resolved_host_logger = host_logger or logging.getLogger(HOST_LOG_LOGGER_NAME)
+    mcu_log = mcu_logger or logging.getLogger(MCU_LOG_LOGGER_NAME)
+    console_log = console_logger or logging.getLogger(MCU_CONSOLE_LOGGER_NAME)
+    host_log = host_logger or logging.getLogger(HOST_LOG_LOGGER_NAME)
     rpcs = device.rpcs(channel_id)
-
-    def get_metrics(timeout_s: float = metrics_timeout_s) -> dict[str, Any]:
-        return collect_metrics_tree(rpcs, detokenizer, timeout_s=timeout_s)
-
-    protos_packages: Any = cast(Any, device.protos).packages
-    global_vars: dict[str, Any] = {
-        "device": device,
-        "rpcs": rpcs,
-        "protos": protos_packages,
-        "detokenizer": detokenizer,
-        "get_metrics": get_metrics,
-        "logs": resolved_mcu_logger,
-        "console_logs": resolved_console_logger,
-        "host_logs": resolved_host_logger,
-    }
-
-    loggers: dict[str, list[logging.Logger]] = {
-        "MCU Logs": [resolved_mcu_logger],
-        "MCU Console": [resolved_console_logger],
-        "Host Logs": [
-            resolved_host_logger,
-            logging.getLogger("pw_rpc"),
-            logging.getLogger("pw_hdlc"),
-        ],
-    }
-
     title = f"{APP_TITLE} ({endpoint_label})" if endpoint_label else APP_TITLE
     db_line = str(token_db_path) if token_db_path is not None else "none (raw UTF-8 fallback)"
-    welcome_message = (
-        f"{title}\n"
-        f"Token database: {db_line}\n\n"
-        "REPL examples:\n"
-        "  rpcs.rpc.pb.SystemService.GetVersion()\n"
-        "  rpcs.rpc.pb.SystemService.GetCapabilities()\n"
-        "  rpcs.rpc.pb.GpioService.DigitalRead(pin=13)\n"
-        "  get_metrics()\n"
-    )
-
     embed = PwConsoleEmbed(
-        global_vars=global_vars,
+        global_vars={
+            "device": device,
+            "rpcs": rpcs,
+            "protos": cast(Any, device.protos).packages,
+            "detokenizer": detokenizer,
+            "get_metrics": lambda timeout_s=metrics_timeout_s: collect_metrics_tree(
+                rpcs, detokenizer, timeout_s=timeout_s
+            ),
+            "logs": mcu_log,
+            "console_logs": console_log,
+            "host_logs": host_log,
+        },
         local_vars=None,
-        loggers=loggers,
-        repl_startup_message=welcome_message,
+        loggers={
+            "MCU Logs": [mcu_log],
+            "MCU Console": [console_log],
+            "Host Logs": [host_log, logging.getLogger("pw_rpc"), logging.getLogger("pw_hdlc")],
+        },
+        repl_startup_message=(
+            f"{title}\nToken database: {db_line}\n\nREPL examples:\n"
+            "  rpcs.rpc.pb.SystemService.GetVersion()\n"
+            "  rpcs.rpc.pb.SystemService.GetCapabilities()\n"
+            "  rpcs.rpc.pb.GpioService.DigitalRead(pin=13)\n"
+            "  get_metrics()\n"
+        ),
         help_text=__doc__,
         app_title=title,
         config_file_path=config_file_path,
@@ -769,10 +621,8 @@ def build_check_summary(
     """Resolve configuration, tokenizer, protos, and link-security mode without opening hardware."""
     detokenizer, loaded_db = build_detokenizer(token_database, firmware=firmware)
     shared_secret = resolve_link_secret(insecure=insecure)
-    protos = load_rpc_protos()
-    link_security = "unauthenticated (explicit opt-in)" if not shared_secret else "authenticated ChaCha20-Poly1305"
     return {
-        "link_security": link_security,
+        "link_security": "authenticated ChaCha20-Poly1305" if shared_secret else "unauthenticated (explicit opt-in)",
         "app_title": APP_TITLE,
         "device": device,
         "resolved_url": resolve_console_endpoint(device),
@@ -785,7 +635,7 @@ def build_check_summary(
         },
         "token_database": str(loaded_db) if loaded_db is not None else None,
         "token_entries": len(detokenizer.database),
-        "services": list_rpc_service_names(protos),
+        "services": list_rpc_service_names(load_rpc_protos()),
     }
 
 
@@ -807,16 +657,11 @@ def run_console(
         ),
     ] = DEFAULT_DEVICE,
     baudrate: Annotated[
-        int,
-        typer.Option("--baudrate", "-b", help="UART baud rate for serial/PTY links."),
+        int, typer.Option("--baudrate", "-b", help="UART baud rate for serial/PTY links.")
     ] = protocol.DEFAULT_BAUDRATE,
     token_database: Annotated[
         Path | None,
-        typer.Option(
-            "--token-database",
-            "-t",
-            help="Path to Pigweed token database (.csv, .bin, or firmware .elf).",
-        ),
+        typer.Option("--token-database", "-t", help="Path to Pigweed token database (.csv, .bin, or firmware .elf)."),
     ] = None,
     firmware: Annotated[
         Path | None,
@@ -827,16 +672,11 @@ def run_console(
         ),
     ] = None,
     config_file: Annotated[
-        Path | None,
-        typer.Option("--config-file", help="Optional pw_console YAML configuration file."),
+        Path | None, typer.Option("--config-file", help="Optional pw_console YAML configuration file.")
     ] = None,
-    channel_id: Annotated[
-        int,
-        typer.Option("--channel-id", help="Pigweed RPC channel ID."),
-    ] = DEFAULT_CHANNEL_ID,
+    channel_id: Annotated[int, typer.Option("--channel-id", help="Pigweed RPC channel ID.")] = DEFAULT_CHANNEL_ID,
     metrics_timeout: Annotated[
-        float,
-        typer.Option("--metrics-timeout", help="Timeout in seconds for get_metrics() RPC calls."),
+        float, typer.Option("--metrics-timeout", help="Timeout in seconds for get_metrics() RPC calls.")
     ] = DEFAULT_METRICS_TIMEOUT_S,
     check: Annotated[
         bool,
@@ -848,8 +688,7 @@ def run_console(
     insecure: Annotated[
         bool,
         typer.Option(
-            "--insecure",
-            help="Explicitly use an unauthenticated link. Only for isolated development/testing links.",
+            "--insecure", help="Explicitly use an unauthenticated link. Only for isolated development/testing links."
         ),
     ] = False,
     gateway_metrics: Annotated[
@@ -860,16 +699,13 @@ def run_console(
         ),
     ] = False,
     gateway_host: Annotated[
-        str,
-        typer.Option("--gateway-host", help="Gateway hostname for --gateway-metrics."),
+        str, typer.Option("--gateway-host", help="Gateway hostname for --gateway-metrics.")
     ] = "127.0.0.1",
     gateway_port: Annotated[
-        int,
-        typer.Option("--gateway-port", help="Gateway mTLS port for --gateway-metrics."),
+        int, typer.Option("--gateway-port", help="Gateway mTLS port for --gateway-metrics.")
     ] = protocol.DEFAULT_CLOUD_PORT,
     cafile: Annotated[
-        Path | None,
-        typer.Option("--cafile", help="CA certificate PEM for --gateway-metrics (env: MCUBRIDGE_CA_CERT)."),
+        Path | None, typer.Option("--cafile", help="CA certificate PEM for --gateway-metrics (env: MCUBRIDGE_CA_CERT).")
     ] = None,
     certfile: Annotated[
         Path | None,
@@ -884,8 +720,7 @@ def run_console(
         typer.Option("--watch", help="Polling interval in seconds for continuous --gateway-metrics collection."),
     ] = None,
     count: Annotated[
-        int,
-        typer.Option("--count", help="Number of --gateway-metrics samples to collect with --watch (0=infinite)."),
+        int, typer.Option("--count", help="Number of --gateway-metrics samples to collect with --watch (0=infinite).")
     ] = 1,
 ) -> None:
     """Launch the interactive Pigweed bridge console or validate its configuration."""
@@ -908,30 +743,33 @@ def run_console(
         )
         return
     if check:
-        summary = build_check_summary(
-            device=device,
-            baudrate=baudrate,
-            token_database=token_database,
-            firmware=firmware,
-            channel_id=channel_id,
-            insecure=insecure,
+        typer.echo(
+            json.dumps(
+                build_check_summary(
+                    device=device,
+                    baudrate=baudrate,
+                    token_database=token_database,
+                    firmware=firmware,
+                    channel_id=channel_id,
+                    insecure=insecure,
+                ),
+                indent=2,
+                sort_keys=True,
+            )
         )
-        typer.echo(json.dumps(summary, indent=2, sort_keys=True))
         return
 
     detokenizer, loaded_db = build_detokenizer(token_database, firmware=firmware)
     shared_secret = resolve_link_secret(insecure=insecure)
-    mcu_logger = logging.getLogger(MCU_LOG_LOGGER_NAME)
-    console_logger = logging.getLogger(MCU_CONSOLE_LOGGER_NAME)
-    host_logger = logging.getLogger(HOST_LOG_LOGGER_NAME)
-
+    mcu_log, console_log, host_log = (
+        logging.getLogger(MCU_LOG_LOGGER_NAME),
+        logging.getLogger(MCU_CONSOLE_LOGGER_NAME),
+        logging.getLogger(HOST_LOG_LOGGER_NAME),
+    )
     transport = open_bridge_transport(device, baudrate=baudrate)
     rpc_client: pw_hdlc.rpc.HdlcRpcClient | None = None
     try:
-        secure_reader, secure_writer, authenticated = create_secure_rpc_io(
-            transport,
-            shared_secret=shared_secret,
-        )
+        secure_reader, secure_writer, authenticated = create_secure_rpc_io(transport, shared_secret=shared_secret)
         if authenticated:
             _HOST_LOGGER.info("MCU link authenticated; ChaCha20-Poly1305 protection enabled")
         else:
@@ -940,23 +778,23 @@ def run_console(
             secure_reader,
             secure_writer,
             detokenizer=detokenizer,
-            mcu_logger=mcu_logger,
-            console_logger=console_logger,
+            mcu_logger=mcu_log,
+            console_logger=console_log,
             channel_id=channel_id,
         )
         embed = build_console_embed(
             rpc_client,
             detokenizer,
-            mcu_logger=mcu_logger,
-            console_logger=console_logger,
-            host_logger=host_logger,
+            mcu_logger=mcu_log,
+            console_logger=console_log,
+            host_logger=host_log,
             endpoint_label=transport.resolved_url,
             token_db_path=loaded_db,
             config_file_path=config_file,
             channel_id=channel_id,
             metrics_timeout_s=metrics_timeout,
         )
-        embed.setup_python_logging(loggers_with_no_propagation=[mcu_logger, console_logger])
+        embed.setup_python_logging(loggers_with_no_propagation=[mcu_log, console_log])
         cast(Any, embed).embed()
     finally:
         if rpc_client is not None:
@@ -966,15 +804,10 @@ def run_console(
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point registered as the ``pw bridge-console`` plugin in ``pigweed.json``."""
-    args = list(argv) if argv is not None else None
     try:
-        cli(args=args, prog_name="pw bridge-console", standalone_mode=True)
+        cli(args=list(argv) if argv is not None else None, prog_name="pw bridge-console", standalone_mode=True)
     except SystemExit as exc:
-        if exc.code is None:
-            return 0
-        if isinstance(exc.code, int):
-            return exc.code
-        return 1
+        return 0 if exc.code is None else (exc.code if isinstance(exc.code, int) else 1)
     return 0
 
 

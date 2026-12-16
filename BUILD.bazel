@@ -7,6 +7,7 @@ load("//mcubridge-library-arduino:firmware.bzl", "bridge_esp32_flash_images")
 
 exports_files(
     [
+        ".clang-tidy",
         "VERSION",
         "pyproject.toml",
         "requirements/runtime.toml",
@@ -71,16 +72,6 @@ pw_compile_commands_generator(
     bazel_args = ["--config=esp32s3_target"],
     target_patterns = [
         "//mcubridge-library-arduino:bridge_firmware_nano_esp32",
-    ],
-)
-
-pw_compile_commands_generator(
-    name = "compile_commands",
-    deps = [
-        ":arduino_compile_commands",
-        ":avr_compile_commands",
-        ":esp32s3_compile_commands",
-        ":gateway_compile_commands",
     ],
 )
 

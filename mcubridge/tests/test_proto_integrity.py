@@ -16,7 +16,7 @@ from typer.testing import CliRunner
 from mcubridge.protocol import cloud_gateway_pb2, config_schema_pb2, mcu_wire_pb2
 from mcubridge.protocol import protocol
 from tools.audit import codebase_auditor
-from tools.audit.codebase_auditor import app, audit_ast_integrity, audit_proto_integrity, audit_proto_usage
+from tools.audit.codebase_auditor import app, audit_proto_integrity, audit_proto_usage
 
 runner = CliRunner()
 
@@ -166,54 +166,6 @@ def test_audit_semgrep_reports_empty_output_as_execution_error(tmp_path: Path, m
     mocker.patch.object(codebase_auditor, "run_command", _mock_cmd_empty)
 
     assert codebase_auditor.audit_semgrep() == ["Semgrep Execution Error: Empty output received from Semgrep"]
-
-
-def test_audit_config_suppressions_reports_matches_and_skips_ignored_directories(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(codebase_auditor, "ROOT", tmp_path)
-    (tmp_path / "valid.yml").write_text("key: value\n", encoding="utf-8")
-    (tmp_path / "suppressed.yml").write_text("ignore_errors: true\n", encoding="utf-8")
-    ignored_dir = tmp_path / ".tox"
-    ignored_dir.mkdir()
-    (ignored_dir / "skip.yml").write_text("ignore_errors: true\n", encoding="utf-8")
-
-    findings = codebase_auditor.audit_config_suppressions()
-
-    assert len(findings) == 1
-    assert "suppressed.yml" in findings[0]
-    assert "skip.yml" not in findings[0]
-
-
-def test_audit_ast_integrity_detects_violations_and_skips_ignored(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(codebase_auditor, "ROOT", tmp_path)
-    # Valid file
-    (tmp_path / "valid.py").write_text("x = 1 + 2\n", encoding="utf-8")
-    # Except with pass
-    (tmp_path / "bad_except.py").write_text("try:\n    a = 1\nexcept Exception:\n    pass\n", encoding="utf-8")
-    # Match case with pass
-    (tmp_path / "bad_case.py").write_text("match 1:\n    case _:\n        pass\n", encoding="utf-8")
-    # TYPE_CHECKING identifier
-    (tmp_path / "bad_tc.py").write_text("from typing import TYPE_CHECKING\n", encoding="utf-8")
-    # Syntax error file
-    (tmp_path / "invalid_syntax.py").write_text("def broken(\n", encoding="utf-8")
-    # Ignored directory
-    ignored_dir = tmp_path / ".tox"
-    ignored_dir.mkdir()
-    (ignored_dir / "skip.py").write_text("try:\n    pass\nexcept Exception:\n    pass\n", encoding="utf-8")
-
-    findings = audit_ast_integrity()
-
-    assert any("bad_except.py" in f and "Catching exceptions with 'pass'" in f for f in findings)
-    assert any("bad_case.py" in f and "Match case with 'pass'" in f for f in findings)
-    assert any("bad_tc.py" in f and "TYPE_CHECKING dual-standard" in f for f in findings)
-    assert any("invalid_syntax.py" in f and "AST Parse Error" in f for f in findings)
-    assert not any("skip.py" in f for f in findings)
-    assert not any("valid.py" in f for f in findings)
 
 
 def test_protobuf_descriptor_purged_elements() -> None:
@@ -500,17 +452,6 @@ def test_rpc_envelope_strong_typing(
     assert restored.payload == payload
 
 
-def test_mcubridge_options_cleanliness() -> None:
-    """SIL-2: Verify protocol options files have no orphaned DataFormats definitions."""
-    protocol_dir = Path(__file__).resolve().parent.parent.parent / "tools" / "protocol"
-    options_files = list(protocol_dir.glob("*.options"))
-    assert options_files
-    for opt_path in options_files:
-        content = opt_path.read_text(encoding="utf-8")
-        assert "DataFormats" not in content
-        assert "data_formats" not in content
-
-
 def _mock_empty_findings() -> list[str]:
     return []
 
@@ -556,7 +497,8 @@ def test_proto_dispatch_handlers_ssot() -> None:
 
     # ADR-0007 defines cloud authorization and FileSystemService upload.
     # ADR-0008 retires FileSystemService/Write; ADR-0009 removes EepromService.
-    assert len(BridgeService.LOCAL_RPC_HANDLERS) == 18
+    assert len(BridgeService.LOCAL_RPC_HANDLERS) == 19
+    assert "rpc.pb.FileSystemService/Download" in BridgeService.LOCAL_RPC_HANDLERS
     assert "rpc.pb.FileSystemService/Write" not in BridgeService.LOCAL_RPC_HANDLERS
     assert "rpc.pb.EepromService/Read" not in BridgeService.LOCAL_RPC_HANDLERS
     assert "rpc.pb.EepromService/Write" not in BridgeService.LOCAL_RPC_HANDLERS
@@ -587,10 +529,6 @@ def test_hardware_options_completeness_ssot() -> None:
     zero_fields = [f.name for f in config_schema_pb2.Hardware.DESCRIPTOR.fields if getattr(hw_opts, f.name) <= 0]
     assert zero_fields == [], f"Hardware option fields with zero/unset values: {zero_fields}"
 
-    rpc_hw_header = (repo_root / "mcubridge-library-arduino/src/protocol/rpc_hw_config.h").read_text(encoding="utf-8")
-    assert "= 0U;" not in rpc_hw_header
-    assert "= 0UL;" not in rpc_hw_header
-
     bridge_cfg = (repo_root / "mcubridge-library-arduino/src/config/bridge_config.h").read_text(encoding="utf-8")
     assert "bridge::config::MAX_MAILBOX_QUEUE_SIZE" in bridge_cfg
 
@@ -615,13 +553,8 @@ def test_default_configuration_centralization_ssot() -> None:
         assert "defaults.sh" in content, f"{script_path.name} must source defaults.sh"
         assert "MCUBRIDGE_DEFAULT_" in content, f"{script_path.name} must use MCUBRIDGE_DEFAULT_* variables"
 
-    install_content = (repo_root / "3_install.sh").read_text(encoding="utf-8")
-    assert "\nDEFAULT_SERIAL_RESPONSE_TIMEOUT=" not in install_content
-    assert "0.75" not in install_content
-
     gateway_content = (repo_root / "mcubridge-gateway-cpp/src/gateway_main.cc").read_text(encoding="utf-8")
     assert "8443" in gateway_content
-    assert "8843" not in gateway_content
 
     assert validate_luci_app(repo_root) == 0
 

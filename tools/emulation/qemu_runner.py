@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import functools
+import hashlib
 import os
 import shlex
 import shutil
@@ -28,9 +29,14 @@ from tools.emulation.pw_emu_runner import (
     run_hardware_matrix,
     run_pw_emu_session,
     stop_pw_emu_emulator,
+    write_emulation_board_summary,
 )
 
-repo_root = Path(__file__).resolve().parents[2]
+repo_root = (
+    Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    else Path(__file__).resolve().parents[2]
+)
 logger = structlog.get_logger("qemu_runner")
 
 QEMU_TARGET = "esp32s3"
@@ -52,6 +58,7 @@ QEMU_PROFILE = PwEmuTargetProfile(
     watermark_log_title="QEMU ESP32-S3 runtime stack watermark recorded",
     missing_tool_label="⚠️ Skipped (QEMU binary not installed)",
 )
+_BOOT_READY_MARKERS = (b"BRIDGE_QEMU_SETUP_ENTERED", b"BRIDGE_QEMU_POST_OR_BEGIN_FAILED")
 
 stop_qemu_emulator = functools.partial(stop_pw_emu_emulator, label="qemu")
 
@@ -73,9 +80,7 @@ def find_qemu_binary() -> str | None:
         candidate = directory / "qemu-system-xtensa"
         if candidate.is_file() and os.access(candidate, os.X_OK) and supports_esp32s3(str(candidate)):
             return str(candidate)
-    if (found := shutil.which("qemu-system-xtensa")) is not None and supports_esp32s3(found):
-        return found
-    return None
+    return found if (found := shutil.which("qemu-system-xtensa")) is not None and supports_esp32s3(found) else None
 
 
 def build_esp32s3_drive_arg(flash_image: Path, wdir: Path | None = None) -> str:
@@ -93,19 +98,12 @@ def build_esp32s3_drive_arg(flash_image: Path, wdir: Path | None = None) -> str:
 
 
 def start_qemu_emulator(
-    wdir: Path,
-    flash_image: Path,
-    target: str = QEMU_TARGET,
-    *,
-    pause: bool = False,
+    wdir: Path, flash_image: Path, target: str = QEMU_TARGET, *, pause: bool = False
 ) -> tuple[Emulator, str]:
     """Start an ESP32-S3 target via Pigweed ``pw_emu.frontend.Emulator`` and return ``(emu, pty_path)``."""
     qemu_bin = find_qemu_binary()
     if qemu_bin is None:
         raise PwEmuError("Espressif qemu-system-xtensa executable with esp32s3 support not found")
-
-    import hashlib
-
     drive_arg = build_esp32s3_drive_arg(flash_image, wdir=wdir)
     emu = Emulator(wdir, config_path=PW_EMU_CONFIG_PATH)
     try:
@@ -118,8 +116,7 @@ def start_qemu_emulator(
         flash_size = flash_image.stat().st_size
         flash_sha256 = hashlib.sha256(flash_image.read_bytes()).hexdigest()
     except (OSError, subprocess.SubprocessError) as exc:
-        qemu_version = f"diagnostic query failed: {exc}"
-        machine_help = ""
+        qemu_version, machine_help = f"diagnostic query failed: {exc}", ""
         flash_size = flash_image.stat().st_size if flash_image.is_file() else None
         flash_sha256 = "unavailable"
     logger.info(
@@ -134,28 +131,10 @@ def start_qemu_emulator(
         uart_channel=QEMU_UART_CHANNEL,
         pw_emu_config=str(PW_EMU_CONFIG_PATH),
     )
-    # Preserve QEMU's guest-side diagnostics in the same temporary workspace
-    # that pw_emu later copies into the CI execution artifact. This captures
-    # illegal/unimplemented guest operations even when the firmware never
-    # reaches its UART startup banner.
     qemu_log = wdir / "qemu.log"
-    # Arduino Nano ESP32 (NORA-W106-10B) has 8 MiB of octal PSRAM.
-    # Espressif QEMU does not add PSRAM by default; without this device the
-    # Nano boot path cannot initialize the board's configured OPI PSRAM.
-    # Select SPI-flash boot explicitly; Espressif QEMU uses 0x04 for SPI flash boot.
-    qemu_args = (
-        f"{drive_arg} -m 8M "
-        "-global driver=ssi_psram,property=is_octal,value=true "
-        "-global driver=esp32s3.gpio,property=strap_mode,value=0x04 "
-        # Include target assembly and reset-state diagnostics so a boot-time
-        # Xtensa exception can be traced to the guest instruction that preceded it.
-        f"-D {shlex.quote(str(qemu_log))} -d cpu_reset,guest_errors,unimp"
-    )
-
-    # Pass file=None so QemuLauncher boots from MTD flash, paused (-S) until QMP resolves the PTY.
+    qemu_args = f"{drive_arg} -D {shlex.quote(str(qemu_log))} -d cpu_reset,guest_errors,unimp"
     with prepend_to_path(Path(qemu_bin).parent):
         emu.start(target=target, file=None, pause=True, args=qemu_args)
-
     try:
         pty_path = emu.get_channel_path(QEMU_UART_CHANNEL)
         if not pause:
@@ -163,7 +142,6 @@ def start_qemu_emulator(
     except (PwEmuError, OSError):
         stop_qemu_emulator(emu)
         raise
-
     logger.info(
         "pw_emu QEMU UART PTY ready",
         channel=QEMU_UART_CHANNEL,
@@ -175,42 +153,26 @@ def start_qemu_emulator(
     return emu, pty_path
 
 
-_BOOT_READY_MARKERS = (
-    b"BRIDGE_QEMU_SETUP_ENTERED",
-    b"BRIDGE_QEMU_POST_OR_BEGIN_FAILED",
-)
-
-
-def capture_boot_uart_output(
-    pty_path: str,
-    log_dir: Path | None,
-    *,
-    wait_seconds: float = 10.0,
-) -> bytes:
+def capture_boot_uart_output(pty_path: str, log_dir: Path | None, *, wait_seconds: float = 10.0) -> bytes:
     """Drain pre-daemon UART0 boot output until setup readiness or timeout."""
-    collected = bytearray()
-    deadline = time.monotonic() + wait_seconds
+    collected, deadline = bytearray(), time.monotonic() + wait_seconds
     for _ in range(32):
-        remaining = deadline - time.monotonic()
-        if remaining <= 0.0:
+        if (remaining := deadline - time.monotonic()) <= 0.0:
             break
-        chunk = drain_pty_nonblocking(pty_path, timeout=min(0.5, remaining))
-        if chunk:
+        if chunk := drain_pty_nonblocking(pty_path, timeout=min(0.5, remaining)):
             collected.extend(chunk)
             if len(collected) > 16384:
                 del collected[:-4096]
-            if any(marker in collected for marker in _BOOT_READY_MARKERS):
+            if any(m in collected for m in _BOOT_READY_MARKERS):
                 break
     boot_output = bytes(collected[-4096:])
     if log_dir is not None:
         log_dir.mkdir(parents=True, exist_ok=True)
         (log_dir / "boot_uart0.bin").write_bytes(boot_output)
         try:
-            boot_text = boot_output.decode("utf-8")
+            (log_dir / "boot_uart0.txt").write_text(boot_output.decode("utf-8"), encoding="utf-8")
         except UnicodeDecodeError:
-            boot_text = None
-        if boot_text is not None:
-            (log_dir / "boot_uart0.txt").write_text(boot_text, encoding="utf-8")
+            logger.debug("Skipping non-UTF-8 boot_uart0.txt export")
     return boot_output
 
 
@@ -228,14 +190,8 @@ def run_qemu_emulation(
     if find_qemu_binary() is None:
         logger.warning("qemu-system-xtensa executable not found")
         return False
-
-    # The CI single-image entrypoint uses --firmware and therefore does not
-    # provide run_hardware_matrix's summary_dir. Preserve daemon/QEMU output
-    # in the configured metrics directory on failures as well as successes.
-    if log_dir is None:
-        metrics_dir = os.environ.get("QEMU_METRICS_DIR")
-        if metrics_dir:
-            log_dir = Path(metrics_dir)
+    if log_dir is None and (metrics_dir := os.environ.get("QEMU_METRICS_DIR")):
+        log_dir = Path(metrics_dir)
 
     def _drain_boot_log(pty_path: str) -> None:
         boot_output = capture_boot_uart_output(pty_path, log_dir)
@@ -250,7 +206,7 @@ def run_qemu_emulation(
             raw=b"" if boot_text else boot_output,
         )
 
-    return run_pw_emu_session(
+    ok = run_pw_emu_session(
         QEMU_PROFILE,
         flash_image,
         lambda wdir: start_qemu_emulator(wdir, flash_image),
@@ -260,13 +216,20 @@ def run_qemu_emulation(
         log_dir=log_dir,
         on_started=_drain_boot_log,
     )
+    if log_dir is not None:
+        write_emulation_board_summary(
+            log_dir,
+            "qemu_summary.json",
+            engine="QEMU Espressif (Instruction-Accurate)",
+            board_fqbn="esp32:esp32:esp32s3",
+            board_name="ESP32-S3",
+            architecture="Xtensa LX7 (ESP32-S3)",
+            ok=ok,
+        )
+    return ok
 
 
-def run_matrix(
-    sketch_path: Path,
-    timeout_seconds: float = 90.0,
-    test_scripts: list[Path] | None = None,
-) -> int:
+def run_matrix(sketch_path: Path, timeout_seconds: float = 90.0, test_scripts: list[Path] | None = None) -> int:
     """Execute the QEMU Xtensa emulation matrix natively in Python (Rule 37)."""
 
     def _run_board(
@@ -307,6 +270,8 @@ def main(
     timeout: Annotated[float, typer.Option("--timeout", "-t", help="Timeout per client script in seconds")] = 90.0,
 ) -> None:
     """Entrypoint for the QEMU Xtensa hardware emulation runner."""
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
+        os.chdir(repo_root)
     run_hardware_cli(
         QEMU_PROFILE,
         firmware=firmware,

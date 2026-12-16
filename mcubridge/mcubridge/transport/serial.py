@@ -222,6 +222,32 @@ def close_serial_port(ser: serial.Serial) -> None:
                 logger.debug("Raw socket close handled during teardown", error=str(exc))
 
 
+async def run_pw_transfer_in_worker[T](
+    lock: asyncio.Lock,
+    get_manager: Callable[[], PwTransferManager],
+    operation: Callable[[PwTransferManager], T],
+    *,
+    log: Any,
+    label: str,
+) -> T:
+    """Serialize pw_transfer calls and drain the worker thread before releasing ``lock``."""
+    async with lock:
+        worker = asyncio.create_task(asyncio.to_thread(operation, get_manager()))
+        try:
+            return await asyncio.shield(worker)
+        except asyncio.CancelledError:
+            drain = asyncio.gather(worker, return_exceptions=True)
+            while not drain.done():
+                try:
+                    await asyncio.shield(drain)
+                except asyncio.CancelledError:
+                    continue
+            outcomes = drain.result()
+            if outcomes and isinstance(outcomes[0], BaseException):
+                log.debug(f"{label} failed after caller cancellation", error=str(outcomes[0]))
+            raise
+
+
 class SerialTransport:
     """High-performance asyncio serial/wireless transport with flattened pipeline. [SIL-2]"""
 
@@ -953,66 +979,41 @@ class SerialTransport:
 
     async def _run_transfer_in_worker[T](self, operation: Callable[[PwTransferManager], T]) -> T:
         """Keep the transfer lock until a blocking Pigweed operation really exits."""
-        async with self._transfer_lock:
+
+        def _require_manager() -> PwTransferManager:
             if self.serial is None or not self.serial.is_open:
                 raise ConnectionError("MCU transfer requested while the serial link is disconnected")
-            manager = self._get_transfer_manager()
-            worker = asyncio.create_task(asyncio.to_thread(operation, manager))
-            try:
-                return await asyncio.shield(worker)
-            except asyncio.CancelledError:
-                # asyncio cannot stop a running thread and pw_transfer.Manager does
-                # not expose a public per-operation abort. Drain the worker while
-                # retaining the lock, even if the caller is cancelled again, so no
-                # subsequent transfer can overlap this operation on the AVR.
-                drain = asyncio.gather(worker, return_exceptions=True)
-                while not drain.done():
-                    try:
-                        await asyncio.shield(drain)
-                    except asyncio.CancelledError:
-                        continue
-                outcomes = drain.result()
-                if outcomes and isinstance(outcomes[0], BaseException):
-                    logger.debug(
-                        "pw_transfer worker failed after caller cancellation",
-                        error=str(outcomes[0]),
-                    )
-                raise
+            return self._get_transfer_manager()
+
+        return await run_pw_transfer_in_worker(
+            self._transfer_lock, _require_manager, operation, log=logger, label="pw_transfer worker"
+        )
+
+    async def _timed_transfer[T](self, operation: Callable[[PwTransferManager], T]) -> T:
+        started = time.monotonic()
+        try:
+            return await self._run_transfer_in_worker(operation)
+        except asyncio.CancelledError:
+            self.state.metrics.pw_transfer_aborts += 1
+            raise
+        except Exception:
+            self.state.metrics.pw_transfer_failures += 1
+            raise
+        finally:
+            self.state.metrics.pw_transfer_duration_ms += (time.monotonic() - started) * 1000.0
 
     async def transfer_read(self, resource_id: int, *, offset: int = 0) -> bytes:
         """Read an MCU transfer resource and account for Pigweed transfer telemetry."""
-        started = time.monotonic()
-        try:
-            data = await self._run_transfer_in_worker(lambda mgr: mgr.read(resource_id, initial_offset=offset))
-        except asyncio.CancelledError:
-            self.state.metrics.pw_transfer_aborts += 1
-            raise
-        except Exception:
-            self.state.metrics.pw_transfer_failures += 1
-            raise
-        else:
-            self.state.metrics.pw_transfer_reads += 1
-            self.state.metrics.pw_transfer_bytes_read += len(data)
-            return data
-        finally:
-            self.state.metrics.pw_transfer_duration_ms += (time.monotonic() - started) * 1000.0
+        data = await self._timed_transfer(lambda mgr: mgr.read(resource_id, initial_offset=offset))
+        self.state.metrics.pw_transfer_reads += 1
+        self.state.metrics.pw_transfer_bytes_read += len(data)
+        return data
 
     async def transfer_write(self, resource_id: int, data: bytes, *, offset: int = 0) -> None:
         """Write an MCU transfer resource and account for Pigweed transfer telemetry."""
-        started = time.monotonic()
-        try:
-            await self._run_transfer_in_worker(lambda mgr: mgr.write(resource_id, data, initial_offset=offset))
-        except asyncio.CancelledError:
-            self.state.metrics.pw_transfer_aborts += 1
-            raise
-        except Exception:
-            self.state.metrics.pw_transfer_failures += 1
-            raise
-        else:
-            self.state.metrics.pw_transfer_writes += 1
-            self.state.metrics.pw_transfer_bytes_written += len(data)
-        finally:
-            self.state.metrics.pw_transfer_duration_ms += (time.monotonic() - started) * 1000.0
+        await self._timed_transfer(lambda mgr: mgr.write(resource_id, data, initial_offset=offset))
+        self.state.metrics.pw_transfer_writes += 1
+        self.state.metrics.pw_transfer_bytes_written += len(data)
 
     async def _invoke_unary_once(
         self,

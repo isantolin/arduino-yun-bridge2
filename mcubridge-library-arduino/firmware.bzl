@@ -92,6 +92,57 @@ def bridge_avr_firmware(
         deps = AVR_FIRMWARE_DEPS + deps,
     )
 
+def bridge_samd21_firmware(
+        name,
+        srcs,
+        deps = [],
+        defines = [],
+        local_defines = []):
+    """Build and link a SAMD21G18A Bridge firmware binary once HAL backends exist."""
+    cc_binary(
+        name = name,
+        srcs = [
+            "//mcubridge-library-arduino:src/BridgeInstance.cpp",
+        ] + srcs,
+        additional_linker_inputs = [
+            "@arduino_samd_cmsis//:samd21_zero_linker_script",
+        ],
+        copts = [
+            "-mcpu=cortex-m0plus",
+            "-mthumb",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-unused-parameter",
+            "-ffunction-sections",
+            "-fdata-sections",
+            "-fno-exceptions",
+            "-fno-rtti",
+        ],
+        defines = [
+            "BRIDGE_PLATFORM_SAMD=1",
+            "ARDUINO_ARCH_SAMD",
+            "__SAMD21G18A__",
+        ] + defines,
+        includes = AVR_FIRMWARE_INCLUDES,
+        linkopts = [
+            "-mcpu=cortex-m0plus",
+            "-mthumb",
+            "-Wl,-T,$(location @arduino_samd_cmsis//:samd21_zero_linker_script)",
+            "-Wl,--gc-sections",
+        ],
+        local_defines = local_defines,
+        target_compatible_with = ["//platforms:samd21_mcu"],
+        deps = [
+            "//mcubridge-library-arduino:bridge_lib",
+            "@arduino_samd_cmsis//:samd21_arduino_core_compile",
+            "@arduino_samd_cmsis//:samd21_arduino_spi",
+            "@flashstorage_samd//:flashstorage_samd",
+            "@pigweed//pw_assert:backend_impl",
+            "@pigweed//pw_log:backend_impl",
+        ] + deps,
+    )
+
 def bridge_esp32_firmware(
         name,
         srcs,

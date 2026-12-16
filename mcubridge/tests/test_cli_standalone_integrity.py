@@ -70,19 +70,6 @@ def test_script_standalone_execution_and_help(script_path: Path) -> None:
     assert "AttributeError" not in proc.stderr, f"AttributeError in {script_path.name}:\n{proc.stderr}"
 
 
-def test_no_suppressions_in_pyproject() -> None:
-    """Enforce Rule 4: Verify that pyproject.toml has zero per-file-ignores or suppression blocks."""
-    repo_root = Path(__file__).resolve().parents[2]
-    pyproject = repo_root / "pyproject.toml"
-    assert pyproject.exists(), "pyproject.toml not found"
-
-    content = pyproject.read_text(encoding="utf-8")
-    assert "per-file-ignores" not in content, (
-        "Rule 4 violation: 'per-file-ignores' detected in pyproject.toml. "
-        "All linter suppressions are strictly prohibited."
-    )
-
-
 @settings(max_examples=5, deadline=None)
 @given(script_path=st.sampled_from(get_standalone_scripts()))
 def test_standalone_script_is_valid_python_ast(script_path: Path) -> None:

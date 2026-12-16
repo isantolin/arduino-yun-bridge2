@@ -62,6 +62,7 @@ option (rpc.pb.constants) = {
   default_pin_interval_ms: 50
   min_pin_interval_ms: 10
   file_upload_resource_id: 0x55504C44
+  file_download_resource_id: 0x444F574E
   default_pin_hysteresis: 1
   default_clock_sync_interval_seconds: 30
   default_clock_sync_timeout_ms: 1000
@@ -527,6 +528,14 @@ message Constants {
     (cpp_name) = "RPC_FILE_UPLOAD_RESOURCE_ID",
     (cpp_type) = "uint32_t",
     (py_name) = "FILE_UPLOAD_RESOURCE_ID",
+    (py_type) = "int",
+    (client_constant) = true
+  ];
+  // ADR-0007 (E6): write-only MCU resource ("DOWN") for Linux -> MCU downloads.
+  uint32 file_download_resource_id = 96 [
+    (cpp_name) = "RPC_FILE_DOWNLOAD_RESOURCE_ID",
+    (cpp_type) = "uint32_t",
+    (py_name) = "FILE_DOWNLOAD_RESOURCE_ID",
     (py_type) = "int",
     (client_constant) = true
   ];

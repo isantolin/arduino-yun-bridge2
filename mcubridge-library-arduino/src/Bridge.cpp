@@ -2,11 +2,13 @@
 
 #include "Bridge.h"
 
-#include <pw_analog_avr/analog_input.h>
 #include <pw_assert/assert.h>
 #include <pw_bytes/endian.h>
+#if !defined(BRIDGE_PLATFORM_SAMD)
+#include <pw_analog_avr/analog_input.h>
 #include <pw_chrono_cooperative/system_timer.h>
 #include <pw_digital_io_avr/digital_io.h>
+#endif
 #include <pw_hdlc/encoder.h>
 #include <string.h>
 
@@ -400,6 +402,10 @@ class FileSystemRpcService final
   pw::Status Upload(const rpc_pb_FileUpload&, rpc_pb_Empty&) {
     return pw::Status::Unimplemented();
   }
+
+  pw::Status Download(const rpc_pb_FileDownload&, rpc_pb_Empty&) {
+    return pw::Status::Unimplemented();
+  }
 };
 #endif
 
@@ -554,6 +560,7 @@ BridgeClass::~BridgeClass() {
   _arduino_stream.setStream(static_cast<Stream*>(nullptr));
 #if BRIDGE_ENABLE_FILESYSTEM
   FileSystemClass::unregisterUploadHandler(_transfer_service);
+  FileSystemClass::unregisterDownloadHandler(_transfer_service);
 #endif
   _pin_stream_writer.reset();
   _clearObservers();
@@ -680,7 +687,9 @@ void BridgeClass::begin(uint32_t baudrate, const char* secret) {
 
 #if BRIDGE_ENABLE_FILESYSTEM
   if (!FileSystemClass::registerUploadHandler(_transfer_service,
-                                              _transfer_thread)) {
+                                              _transfer_thread) ||
+      !FileSystemClass::registerDownloadHandler(_transfer_service,
+                                                _transfer_thread)) {
     emitStatus(pw::Status::Unavailable());
     enterSafeState();
     return;
@@ -1016,6 +1025,7 @@ bool BridgeClass::_decryptHdlcFrame(uint64_t address,
 void BridgeClass::_clearLinkSession() {
 #if BRIDGE_ENABLE_FILESYSTEM
   FileSystemClass::_resetUpload();
+  FileSystemClass::_resetDownload();
 #endif
   _pin_stream_writer = {};
   rpc::security::secure_zero(
@@ -1282,6 +1292,7 @@ void BridgeClass::_handleLinkSync(const rpc_pb_LinkSync& request,
             pw::span<const uint8_t>(_shared_secret),
             pw::span<const uint8_t>(request.nonce.bytes, request.nonce.size),
             pw::span<const uint8_t>(request.tag.bytes, request.tag.size))) {
+      PW_LOG_WARN("BRIDGE_HANDSHAKE_AUTH_FAIL");
       _clearLinkSession();
       _fsm.receive(bridge::fsm::Event::kHandshakeFailed);
       emitStatus(pw::Status::Unauthenticated());
@@ -1323,6 +1334,7 @@ void BridgeClass::_handleLinkSync(const rpc_pb_LinkSync& request,
   } else {
     _clearLinkSession();
   }
+  PW_LOG_INFO("BRIDGE_HANDSHAKE_OK");
   _fsm.receive(bridge::fsm::Event::kHandshakeStart);
   _fsm.receive(bridge::fsm::Event::kHandshakeComplete);
   _setFlag(FLAG_TX_ENABLED, true);

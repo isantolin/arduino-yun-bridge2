@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import codecs
 import contextlib
+import hashlib
+import json
 import os
-import socket
 import shutil
 import ssl
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from collections.abc import Callable, Generator, Sequence
 from dataclasses import dataclass
@@ -22,16 +22,13 @@ import structlog
 import typer
 from pw_emu.core import Error as PwEmuError
 from pw_emu.frontend import Emulator
-from pw_hdlc.decode import FrameDecoder
-from pw_hdlc.encode import ui_frame
+from mcubridge_client.client import GatewayConnection
 from pw_metric_proto import metric_service_pb2
 from pw_rpc.callback_client.errors import RpcError as PwRpcError, RpcTimeout as PwRpcTimeout
-from pw_rpc.callback_client.impl import Impl as PwCallbackClientImpl
-from pw_rpc.client import Client as PwRpcClient
-from pw_rpc.descriptors import Channel as PwRpcChannel, Service as PwRpcService, Services as PwRpcServices
+from pw_rpc.descriptors import Service as PwRpcService, Services as PwRpcServices
 
 from tools.ci.bazel_firmware import build_firmware_with_bazel
-from tools.console.pw_bridge_console import build_detokenizer, collect_metrics_tree
+from tools.console.pw_bridge_console import build_detokenizer, collect_metrics_tree, open_gateway_tls_socket
 from tools.emulation.emulation_pki import get_emulation_pki
 from tools.emulation.emulation_runner import (
     CLOUD_HOST,
@@ -52,13 +49,9 @@ from tools.emulation.process_utils import (
     terminate_process_tree,
     wait_for_tcp_ready,
 )
-from tools.emulation.stack_metrics import (
-    extract_latest_mcu_stack_watermark,
-    write_stack_watermark_report,
-)
+from tools.emulation.stack_metrics import extract_latest_mcu_stack_watermark, write_stack_watermark_report
 
 logger = structlog.get_logger("pw_emu_runner")
-
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _METRIC_SERVICES = PwRpcServices(
     [PwRpcService.from_descriptor(desc) for desc in cast(Any, metric_service_pb2).DESCRIPTOR.services_by_name.values()]
@@ -92,85 +85,88 @@ def resolve_gateway_binary() -> Path:
     )
 
 
-class TlsMetricSession:
+def write_resolved_pw_emu_config(
+    cfg_path: Path,
+    wdir: Path,
+    filename: str,
+    mutate: Callable[[dict[str, Any]], None],
+) -> Path:
+    """Load canonical ``pw_emu`` JSON config, absolutize ``target_files``, apply ``mutate``, and write it."""
+    raw_obj: object = json.loads(cfg_path.read_text(encoding="utf-8"))
+    if not isinstance(raw_obj, dict):
+        return cfg_path
+    raw = cast(dict[str, Any], raw_obj)
+    pw_emu_cfg = raw.setdefault("pw", {}).setdefault("pw_emu", {})
+    if isinstance(target_files := pw_emu_cfg.get("target_files"), list):
+        pw_emu_cfg["target_files"] = [
+            str(entry) if Path(str(entry)).is_absolute() else str((cfg_path.parent / str(entry)).resolve())
+            for entry in cast(list[object], target_files)
+        ]
+    mutate(pw_emu_cfg)
+    wdir.mkdir(parents=True, exist_ok=True)
+    out = wdir / filename
+    out.write_text(json.dumps(raw, indent=2) + "\n", encoding="utf-8")
+    return out
+
+
+def write_emulation_board_summary(
+    out_dir: Path,
+    filename: str,
+    *,
+    engine: str,
+    board_fqbn: str,
+    board_name: str,
+    architecture: str,
+    ok: bool,
+) -> Path:
+    """Write a single-board emulation summary JSON consumed by consolidate_emulation_summary.py."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    status = "✅ PASS" if ok else "❌ FAIL"
+    out_path = out_dir / filename
+    out_path.write_text(
+        json.dumps(
+            {
+                "engine": engine,
+                "boards": [
+                    {
+                        "board_fqbn": board_fqbn,
+                        "board_name": board_name,
+                        "architecture": architecture,
+                        "compilation": "✅ Bazel",
+                        "emulation": status,
+                        "result": status,
+                    }
+                ],
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    return out_path
+
+
+class TlsMetricSession(GatewayConnection):
     """Serialized TLS 1.3 + HDLC + pw_rpc session dedicated to MetricService queries."""
 
     def __init__(self, sock: ssl.SSLSocket) -> None:
-        self._sock = sock
-        self._sock.settimeout(0.05)
-        self._io_lock = threading.Lock()
-        self._decoder = FrameDecoder()
-        self._stop = threading.Event()
-        self._closed = False
-        self.errors: list[OSError] = []
-        self.rpc_client = PwRpcClient(
-            PwCallbackClientImpl(),
-            [PwRpcChannel(1, self._send_rpc_packet)],
-            _METRIC_SERVICES,
-        )
-        self._reader_thread = start_daemon_thread(self._pump_incoming, "gateway-metrics-reader")
-
-    def _send_rpc_packet(self, payload: bytes) -> None:
-        frame = ui_frame(1, payload)
-        with self._io_lock:
-            if self._closed:
-                raise OSError("TLS gateway metrics socket is closed")
-            self._sock.sendall(frame)
-
-    def _pump_incoming(self) -> None:
-        while not self._stop.is_set():
-            with self._io_lock:
-                if self._closed:
-                    return
-                try:
-                    chunk = self._sock.recv(4096)
-                except (TimeoutError, ssl.SSLWantReadError, ssl.SSLWantWriteError):
-                    continue
-                except OSError as exc:
-                    if not self._stop.is_set():
-                        self.errors.append(exc)
-                    return
-            if not chunk:
-                return
-            for frame in self._decoder.process(chunk):
-                if frame.ok() and frame.address == 1:
-                    self.rpc_client.process_packet(frame.data)
-
-    def close(self) -> None:
-        self._stop.set()
-        self._reader_thread.join(timeout=2.0)
-        with self._io_lock:
-            if not self._closed:
-                self._closed = True
-                self._sock.close()
+        super().__init__(host="", port=0, sock=sock, services=_METRIC_SERVICES)
 
 
 def open_tls_client_socket(host: str, port: int, timeout_s: float) -> ssl.SSLSocket:
     """Open a mutually authenticated TLS 1.3 client socket to the emulation gateway."""
     pki = get_emulation_pki()
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
-    ctx.verify_mode = ssl.CERT_REQUIRED
-    ctx.load_verify_locations(cafile=str(pki.ca_cert))
-    ctx.load_cert_chain(certfile=str(pki.client.cert), keyfile=str(pki.client.key))
-    raw_sock = socket.create_connection((host, port), timeout=timeout_s)
-    try:
-        return ctx.wrap_socket(raw_sock, server_hostname=host)
-    except OSError:
-        raw_sock.close()
-        raise
+    return open_gateway_tls_socket(
+        host, port, cafile=pki.ca_cert, certfile=pki.client.cert, keyfile=pki.client.key, timeout_s=timeout_s
+    )
 
 
 def fetch_gateway_pw_metrics(
-    host: str = CLOUD_HOST,
-    port: int = CLOUD_PORT,
-    *,
-    timeout_s: float = 5.0,
-    gateway_binary: Path | None = None,
+    host: str = CLOUD_HOST, port: int = CLOUD_PORT, *, timeout_s: float = 5.0, gateway_binary: Path | None = None
 ) -> dict[str, Any]:
     """Query ``pw.metric.proto.MetricService/Get`` on the live emulation gateway."""
     binary = gateway_binary if gateway_binary is not None else resolve_gateway_binary()
-    detokenizer, _resolved = build_detokenizer(token_database=binary if binary.is_file() else None)
+    detokenizer, _ = build_detokenizer(token_database=binary if binary.is_file() else None)
     session = TlsMetricSession(open_tls_client_socket(host, port, timeout_s))
     try:
         metrics = collect_metrics_tree(session.rpc_client.channel(1).rpcs, detokenizer, timeout_s=timeout_s)
@@ -195,27 +191,26 @@ def audit_gateway_pw_metrics(
     except (OSError, RuntimeError, ValueError, PwRpcError, PwRpcTimeout) as exc:
         logger.error("Pigweed MetricService gateway audit failed", error=str(exc))
         return False
-
     gateway_obj: object = metrics.get("gateway")
     if not isinstance(gateway_obj, dict):
         logger.error("Gateway MetricService response missing 'gateway' group", keys=sorted(metrics.keys()))
         return False
 
     gw = cast(dict[str, Any], gateway_obj)
-    anomalies: list[str] = []
-    if int(gw.get("device_sessions_opened", 0)) < min_device_sessions:
-        anomalies.append(f"device_sessions_opened={gw.get('device_sessions_opened')} < {min_device_sessions}")
-    if int(gw.get("client_sessions_opened", 0)) < 1:
-        anomalies.append(f"client_sessions_opened={gw.get('client_sessions_opened')} < 1")
-    if int(gw.get("dispatches_total", 0)) < min_dispatches:
-        anomalies.append(f"dispatches_total={gw.get('dispatches_total')} < {min_dispatches}")
+    anomalies = [
+        f"{k}={gw.get(k)} < {minimum}"
+        for k, minimum in (
+            ("device_sessions_opened", min_device_sessions),
+            ("client_sessions_opened", 1),
+            ("dispatches_total", min_dispatches),
+        )
+        if int(gw.get(k, 0)) < minimum
+    ]
     if int(gw.get("acl_denials_total", 0)) != 0:
         anomalies.append(f"acl_denials_total={gw.get('acl_denials_total')} != 0")
-
     if anomalies:
         logger.error("Pigweed MetricService gateway audit detected anomalies", anomalies=anomalies, gateway=gw)
         return False
-
     logger.info("Pigweed MetricService gateway audit passed", gateway=gw)
     return True
 
@@ -238,7 +233,6 @@ def verify_pw_emu_reset_recovery(
     except (PwEmuError, OSError) as exc:
         logger.error("Hardware reset via pw_emu failed", engine=engine_name, error=str(exc))
         return False
-
     if not state.sync_event.wait(timeout=timeout_seconds):
         logger.error("MCU/daemon link failed to re-synchronize after pw_emu reset", engine=engine_name)
         return False
@@ -250,8 +244,7 @@ def verify_pw_emu_reset_recovery(
 @contextlib.contextmanager
 def prepend_to_path(directory: Path) -> Generator[None]:
     """Temporarily prepend ``directory`` to PATH so ``pw_emu`` resolves the selected binary."""
-    old_path = os.environ.get("PATH")
-    dir_str = str(directory)
+    old_path, dir_str = os.environ.get("PATH"), str(directory)
     if old_path and old_path.split(os.pathsep)[0] == dir_str:
         yield
         return
@@ -276,66 +269,63 @@ def stop_pw_emu_emulator(emu: Emulator | None, *, label: str) -> None:
 
 
 def _record_watermark_and_log(
-    profile: PwEmuTargetProfile,
-    state: EmulationState,
-    firmware_path: Path,
-    wdir: Path,
-    log_dir: Path | None,
+    profile: PwEmuTargetProfile, state: EmulationState, firmware_path: Path, wdir: Path, log_dir: Path | None
 ) -> None:
     if profile.measurement_source:
         with state.lock:
             log_lines = [line for _src, line in state.output_lines]
-        watermark = extract_latest_mcu_stack_watermark(log_lines, default_arch=profile.architecture)
-        if watermark is not None:
+        if (wm := extract_latest_mcu_stack_watermark(log_lines, default_arch=profile.architecture)) is not None:
             metrics_env = os.environ.get(f"{profile.engine_name.upper()}_METRICS_DIR")
             metrics_dir = Path(metrics_env) if metrics_env else (log_dir or firmware_path.parent)
             target_slug = firmware_path.parent.name or profile.default_board.replace(":", "-")
-            report_path = write_stack_watermark_report(
+            report = write_stack_watermark_report(
                 metrics_dir,
                 target_slug,
-                stack_used_bytes=int(watermark["stack_used_bytes"]),
-                stack_budget_bytes=int(watermark["stack_budget_bytes"]),
-                stack_margin_bytes=int(watermark["stack_margin_bytes"]),
-                extra={"arch": watermark["arch"], "measurement_source": profile.measurement_source},
+                stack_used_bytes=int(wm["stack_used_bytes"]),
+                stack_budget_bytes=int(wm["stack_budget_bytes"]),
+                stack_margin_bytes=int(wm["stack_margin_bytes"]),
+                extra={"arch": wm["arch"], "measurement_source": profile.measurement_source},
             )
             logger.info(
                 profile.watermark_log_title,
                 target=target_slug,
-                stack_used_bytes=watermark["stack_used_bytes"],
-                stack_budget_bytes=watermark["stack_budget_bytes"],
-                stack_margin_bytes=watermark["stack_margin_bytes"],
-                report=str(report_path),
+                stack_used_bytes=wm["stack_used_bytes"],
+                stack_budget_bytes=wm["stack_budget_bytes"],
+                stack_margin_bytes=wm["stack_margin_bytes"],
+                report=str(report),
             )
-    if log_dir is not None:
-        internal_log = wdir / f"{profile.engine_name}.log"
-        log_file = log_dir / f"{profile.engine_name}_execution.log"
-        try:
-            log_dir.mkdir(parents=True, exist_ok=True)
-            with log_file.open("w", encoding="utf-8") as f:
-                for src, line in state.output_lines:
-                    f.write(f"[{src}] {line}\n")
-                if internal_log.exists():
-                    f.write(f"\n=== {profile.engine_name.upper()} INTERNAL LOG ===\n")
-                    max_inline_bytes = 512 * 1024
-                    file_size = internal_log.stat().st_size
-                    with internal_log.open("rb") as src_log:
-                        if file_size > max_inline_bytes:
-                            src_log.seek(file_size - max_inline_bytes)
-                            # Align to the next UTF-8 leading byte if seek landed mid-sequence.
-                            while (peek := src_log.read(1)) and (peek[0] & 0xC0) == 0x80:
-                                pass
-                            if peek:
-                                src_log.seek(-1, os.SEEK_CUR)
-                            f.write(f"[truncated to last {max_inline_bytes} bytes of {file_size}]\n")
-                        decoder = codecs.getincrementaldecoder("utf-8")()
-                        while chunk := src_log.read(65536):
-                            f.write(decoder.decode(chunk, final=False))
-                        f.write(decoder.decode(b"", final=True))
-            # Keep the raw emulator trace separate from the combined transcript.
-            if internal_log.is_file():
-                shutil.copy2(internal_log, log_dir / internal_log.name)
-        except (OSError, UnicodeDecodeError) as exc:
-            logger.warning("Could not write execution log", path=str(log_file), error=str(exc))
+    if log_dir is None:
+        return
+    internal_log, log_file = wdir / f"{profile.engine_name}.log", log_dir / f"{profile.engine_name}_execution.log"
+    try:
+        log_dir.mkdir(parents=True, exist_ok=True)
+        with log_file.open("w", encoding="utf-8") as f:
+            f.writelines(f"[{src}] {line}\n" for src, line in state.output_lines)
+            if internal_log.exists():
+                f.write(f"\n=== {profile.engine_name.upper()} INTERNAL LOG ===\n")
+                max_bytes, file_size = 512 * 1024, internal_log.stat().st_size
+                with internal_log.open("rb") as src_log:
+                    if file_size > max_bytes:
+                        src_log.seek(file_size - max_bytes)
+                        while (peek := src_log.read(1)) and (peek[0] & 0xC0) == 0x80:
+                            pass
+                        if peek:
+                            src_log.seek(-1, os.SEEK_CUR)
+                        f.write(f"[truncated to last {max_bytes} bytes of {file_size}]\n")
+                    decoder = codecs.getincrementaldecoder("utf-8")()
+                    while chunk := src_log.read(65536):
+                        f.write(decoder.decode(chunk, final=False))
+                    f.write(decoder.decode(b"", final=True))
+        if internal_log.is_file():
+            shutil.copy2(internal_log, log_dir / internal_log.name)
+    except (OSError, UnicodeDecodeError) as exc:
+        logger.warning("Could not write execution log", path=str(log_file), error=str(exc))
+
+
+def _proc_info(proc: subprocess.Popen[str] | None) -> dict[str, int | None]:
+    if proc is None:
+        return {"pid": None, "returncode": None}
+    return {"pid": getattr(proc, "pid", None), "returncode": proc.poll()}
 
 
 def _write_session_diagnostics(
@@ -352,14 +342,10 @@ def _write_session_diagnostics(
     if log_dir is None:
         return
     try:
-        import hashlib
-        import json
-
         log_dir.mkdir(parents=True, exist_ok=True)
         with state.lock:
             output_lines = list(state.output_lines)
-            sync_seen = state.sync_event.is_set()
-            capabilities_seen = state.capabilities_event.is_set()
+            sync_seen, capabilities_seen = state.sync_event.is_set(), state.capabilities_event.is_set()
         status_path = Path(os.environ.get("MCUBRIDGE_STATUS_FILE", "/tmp/mcubridge_status.json"))
         status: object = None
         if status_path.is_file():
@@ -370,50 +356,38 @@ def _write_session_diagnostics(
         workspace_files: list[dict[str, str | int]] = []
         if wdir.exists():
             artifact_root = log_dir / f"{profile.engine_name}_pw_emu_workspace"
-            for path in sorted(wdir.rglob("*")):
-                if path.is_file():
-                    try:
-                        relative = path.relative_to(wdir)
-                        size = path.stat().st_size
-                        workspace_files.append({"path": str(relative), "size": size})
-                        # Preserve emulator-generated logs, configs, traces, and
-                        # small diagnostic dumps before the temporary workspace is removed.
-                        if size <= 50 * 1024 * 1024:
-                            target = artifact_root / relative
-                            target.parent.mkdir(parents=True, exist_ok=True)
-                            shutil.copy2(path, target)
-                    except OSError as exc:
-                        logger.warning(
-                            "Could not preserve pw_emu workspace file",
-                            engine=profile.engine_name,
-                            path=str(path),
-                            error=str(exc),
-                        )
+            for path in sorted(p for p in wdir.rglob("*") if p.is_file()):
+                try:
+                    rel, size = path.relative_to(wdir), path.stat().st_size
+                    workspace_files.append({"path": str(rel), "size": size})
+                    if size <= 50 * 1024 * 1024:
+                        dst = artifact_root / rel
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(path, dst)
+                except OSError as exc:
+                    logger.warning(
+                        "Could not preserve pw_emu workspace file",
+                        engine=profile.engine_name,
+                        path=str(path),
+                        error=str(exc),
+                    )
         try:
-            digest = hashlib.sha256(firmware_path.read_bytes()).hexdigest()
-            firmware_size = firmware_path.stat().st_size
+            digest, fw_size = hashlib.sha256(firmware_path.read_bytes()).hexdigest(), firmware_path.stat().st_size
         except OSError as exc:
-            digest = f"unavailable: {exc}"
-            firmware_size = None
+            digest, fw_size = f"unavailable: {exc}", None
         snapshot = {
             "engine": profile.engine_name,
-            "firmware": {"path": str(firmware_path), "size": firmware_size, "sha256": digest},
+            "firmware": {"path": str(firmware_path), "size": fw_size, "sha256": digest},
             "workspace": str(wdir),
             "workspace_files": workspace_files,
             "sync_event": sync_seen,
             "capabilities_event": capabilities_seen,
-            "daemon": {
-                "pid": getattr(daemon_proc, "pid", None) if daemon_proc is not None else None,
-                "returncode": daemon_proc.poll() if daemon_proc is not None else None,
-            },
-            "gateway": {
-                "pid": getattr(gateway_proc, "pid", None) if gateway_proc is not None else None,
-                "returncode": gateway_proc.poll() if gateway_proc is not None else None,
-            },
+            "daemon": _proc_info(daemon_proc),
+            "gateway": _proc_info(gateway_proc),
             "emulator_started": emu is not None,
             "status_file": str(status_path),
             "status": status,
-            "recent_output": [{"source": source, "line": line} for source, line in output_lines[-500:]],
+            "recent_output": [{"source": src, "line": ln} for src, ln in output_lines[-500:]],
         }
         target = log_dir / f"{profile.engine_name}_diagnostics.json"
         target.write_text(json.dumps(snapshot, indent=2, default=str) + "\n", encoding="utf-8")
@@ -458,13 +432,11 @@ def run_pw_emu_session(
         if not wait_for_tcp_ready(CLOUD_HOST, CLOUD_PORT, timeout=profile.gateway_timeout):
             logger.error("Gateway did not start in time", engine=profile.engine_name)
             return False
-
         try:
             emu, pty_path = start_emulator(wdir)
         except (PwEmuError, OSError) as exc:
             logger.error("Failed to start emulator via pw_emu", engine=profile.engine_name, error=str(exc))
             return False
-
         if on_started is not None:
             on_started(pty_path)
 
@@ -474,7 +446,6 @@ def run_pw_emu_session(
             token_database=resolve_firmware_token_database(firmware_path),
             label=f"{profile.engine_name} runner",
         )
-
         daemon_cmd = [sys.executable, "-u", "-m", "mcubridge.daemon"]
         logger.info("Spawning mcubridge daemon", engine=profile.engine_name, cmd=daemon_cmd)
         daemon_proc = subprocess.Popen(
@@ -495,10 +466,10 @@ def run_pw_emu_session(
             return False
 
         logger.info("Waiting for MCU/daemon link cryptographic synchronization...", engine=profile.engine_name)
-        if not state.sync_event.wait(timeout=max(timeout_seconds, profile.sync_timeout_floor)):
+        sync_timeout = max(timeout_seconds, profile.sync_timeout_floor)
+        if not state.sync_event.wait(timeout=sync_timeout):
             logger.error("MCU/daemon link failed to synchronize within timeout", engine=profile.engine_name)
             return False
-
         logger.info(
             "MCU/daemon link synchronized! Waiting for post-handshake capabilities...", engine=profile.engine_name
         )
@@ -508,20 +479,14 @@ def run_pw_emu_session(
         ok = run_client_scripts(test_scripts, device_id=profile.device_id, led_builtin_pin=led_builtin_pin)
         if ok and verify_reset:
             ok = verify_pw_emu_reset_recovery(
-                emu,
-                state,
-                engine_name=profile.engine_name,
-                timeout_seconds=max(timeout_seconds, profile.sync_timeout_floor),
-                after_reset=after_reset,
+                emu, state, engine_name=profile.engine_name, timeout_seconds=sync_timeout, after_reset=after_reset
             )
         return (
             ok and audit_post_execution_status() and audit_gateway_pw_metrics(min_dispatches=1 if test_scripts else 0)
         )
     finally:
-        # Snapshot state before stopping processes or deleting pw_emu's workspace.
         _write_session_diagnostics(profile, wdir, log_dir, state, emu, daemon_proc, gateway_proc, firmware_path)
-        procs: list[subprocess.Popen[Any]] = [p for p in (daemon_proc, gateway_proc) if p is not None]
-        terminate_process_tree(procs, timeout=5.0)
+        terminate_process_tree([p for p in (daemon_proc, gateway_proc) if p is not None], timeout=5.0)
         stop_pw_emu_emulator(emu, label=profile.engine_name)
         cleanup_paths(fake_uci_dir, storage_path)
         if on_teardown is not None:
@@ -560,7 +525,6 @@ def run_hardware_matrix(
         out_dir.mkdir(parents=True, exist_ok=True)
         artifact = out_dir / profile.artifact_filename
         artifact.unlink(missing_ok=True)
-
         logger.info(
             "Building firmware with Bazel for hardware emulation matrix",
             engine=profile.engine_name,
@@ -575,22 +539,20 @@ def run_hardware_matrix(
             emulation_status.append("⏭️ Not run (compilation failed)")
             fail_count += 1
             continue
-
         if artifacts is None or not artifact.exists():
             compilation_status.append(profile.skipped_compile_label)
             emulation_status.append("⏭️ Skipped (No binary)")
+            continue
+        compilation_status.append("✅ Compiled")
+        if not tool_installed:
+            emulation_status.append(profile.missing_tool_label)
+        elif run_board(board_fqbn, out_dir, artifact, summary_dir, test_paths, timeout_seconds):
+            logger.info("Emulation PASSED for board", engine=profile.engine_name, board=board_fqbn)
+            emulation_status.append("✅ Passed (100% E2E)")
         else:
-            compilation_status.append("✅ Compiled")
-            if not tool_installed:
-                emulation_status.append(profile.missing_tool_label)
-                continue
-            if run_board(board_fqbn, out_dir, artifact, summary_dir, test_paths, timeout_seconds):
-                logger.info("Emulation PASSED for board", engine=profile.engine_name, board=board_fqbn)
-                emulation_status.append("✅ Passed (100% E2E)")
-            else:
-                logger.error("Emulation FAILED for board", engine=profile.engine_name, board=board_fqbn)
-                emulation_status.append("❌ Failed")
-                fail_count += 1
+            logger.error("Emulation FAILED for board", engine=profile.engine_name, board=board_fqbn)
+            emulation_status.append("❌ Failed")
+            fail_count += 1
 
     write_matrix_summary(
         summary_dir,
@@ -621,18 +583,15 @@ def run_hardware_cli(
     if sketch is not None:
         if not sketch.exists():
             raise typer.BadParameter(f"Sketch does not exist: {sketch}")
-        fail_count = run_matrix_fn(sketch, timeout, [Path(s) for s in scripts] if scripts else None)
-        if fail_count != 0:
+        if fail_count := run_matrix_fn(sketch, timeout, [Path(s) for s in scripts] if scripts else None):
             sys.exit(fail_count)
         return
-
     effective_fw = firmware or Path(
         f"build/{profile.engine_name}/{board.replace(':', '-')}/{profile.artifact_filename}"
     )
     if not effective_fw.exists():
         logger.warning("Firmware artifact not found", engine=profile.engine_name, path=str(effective_fw))
         sys.exit(1)
-
     test_paths = [Path(s) for s in scripts] if scripts else default_client_test_paths()
     if not run_single_fn(effective_fw, test_paths, timeout):
         logger.error("Hardware emulation suite failed!", engine=profile.engine_name)

@@ -65,6 +65,42 @@ cc_library(
     target_compatible_with = ["//platforms:samd21_mcu"],
 )
 
+# Compile portable security and wolfCrypt/Pigweed SHA-256 modules for SAMD21.
+cc_library(
+    name = "samd21_portable_bridge_compile",
+    srcs = [
+        "src/security/security.cpp",
+    ],
+    hdrs = [
+        "src/config/bridge_config.h",
+        "src/security/security.h",
+    ],
+    copts = [
+        "-mcpu=cortex-m0plus",
+        "-mthumb",
+        "-Wall",
+        "-Wextra",
+        "-Wno-error",
+    ],
+    defines = [
+        "BRIDGE_PLATFORM_SAMD=1",
+        "ARDUINO_ARCH_SAMD",
+        "__SAMD21G18A__",
+    ],
+    includes = ["src", "src/config", "src/protocol"],
+    target_compatible_with = ["//platforms:samd21_mcu"],
+    deps = [
+        "//tools/protocol:protocol_cpp_headers_cc",
+        "//tools/protocol:protocol_headers",
+        "@arduino_samd_cmsis//:samd21_arduino_core_compile",
+        "@pigweed//pw_assert:assert",
+        "@pigweed//pw_bytes",
+        "@pigweed//pw_crypto:sha256",
+        "@pigweed//pw_span",
+        "@wolfssl",
+    ],
+)
+
 config_setting(
     name = "avr_target",
     constraint_values = ["@avr//avr/platform:atmega2560"],
@@ -336,6 +372,12 @@ cc_library(
     textual_hdrs = ["examples/BridgeControl/BridgeControl.ino"],
 )
 
+genrule(
+    name = "bridge_control_sketch_tu",
+    outs = ["bridge_control_sketch.cpp"],
+    cmd = "echo '#include \"mcubridge-library-arduino/examples/BridgeControl/BridgeControl.ino\"' > $@",
+)
+
 cc_binary(
     name = "bridge_emulator",
     srcs = [
@@ -397,8 +439,7 @@ cc_library(
 # Production ATmega2560 firmware, linked with the pinned Arduino AVR core.
 bridge_avr_firmware(
     name = "bridge_firmware_mega2560",
-    srcs = ["src/BridgeControlFirmware.cpp"],
-    local_defines = ["MCUBRIDGE_BUILD_BRIDGE_CONTROL_FIRMWARE=1"],
+    srcs = [":bridge_control_sketch_tu"],
     map_name = "bridge_firmware_mega2560_bin.map",
     deps = [":bridge_control_sketch"],
 )
@@ -408,8 +449,7 @@ bridge_avr_firmware(
 # Bridge contributes only its production entrypoints and shared bridge_lib.
 bridge_esp32_firmware(
     name = "bridge_firmware_nano_esp32",
-    srcs = ["src/BridgeControlFirmware.cpp"],
-    local_defines = ["MCUBRIDGE_BUILD_BRIDGE_CONTROL_FIRMWARE=1"],
+    srcs = [":bridge_control_sketch_tu"],
     deps = [":bridge_control_sketch"],
 )
 
@@ -418,8 +458,7 @@ bridge_esp32_firmware(
 # production Nano ESP32 target above on the board's normal Serial selection.
 bridge_esp32_firmware(
     name = "bridge_firmware_nano_esp32_qemu",
-    srcs = ["src/BridgeControlFirmware.cpp"],
-    local_defines = ["MCUBRIDGE_BUILD_BRIDGE_CONTROL_FIRMWARE=1"],
+    srcs = [":bridge_control_sketch_tu"],
     qemu = True,
     deps = [":bridge_control_sketch"],
 )

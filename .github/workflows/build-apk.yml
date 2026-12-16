@@ -37,8 +37,6 @@ on:
       - 'tools/ci/apt_update_with_fallback.sh'
       - 'tools/ci/install_ci_apt_group.sh'
       - '.github/workflows/build-apk.yml'
-      - '.github/actions/setup-buf/action.yml'
-      - '.github/actions/setup-protoc/action.yml'
       - '.github/actions/setup-python-env/action.yml'
       - '.github/actions/setup-runtime-dependencies/action.yml'
   workflow_dispatch:
@@ -110,9 +108,6 @@ jobs:
       - name: Install Host Dependencies
         run: bash tools/ci/install_ci_apt_group.sh openwrt-build
 
-      - name: Set up pinned Buf CLI
-        uses: ./.github/actions/setup-buf
-
       - name: Pre-download Python feed dependencies to bypass PyPI mirror issues
         run: |
           mkdir -p dl
@@ -122,7 +117,7 @@ jobs:
         env:
           MCUBRIDGE_DEPS_ALREADY_SYNCED: "1"
         run: |
-          ./1_compile.sh --skip-host-deps
+          bash ./1_compile.sh --skip-host-deps
 
       - name: Prune Transient SDK Artifacts for Cache Optimization
         run: |
@@ -146,6 +141,8 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v6
+        with:
+          submodules: recursive
 
       - name: Setup Python 3.14 with Pip Cache
         uses: actions/setup-python@v7
@@ -164,6 +161,8 @@ jobs:
 
       - name: Set up centralized runtime and development dependencies
         uses: ./.github/actions/setup-runtime-dependencies
+      - name: Set up Bazel
+        uses: ./.github/actions/setup-bazel
       - name: Install Verification Dependencies
         run: bash tools/ci/install_ci_apt_group.sh openwrt-verify
 
@@ -178,7 +177,7 @@ jobs:
           # Flatten APKs into a single directory for the test script
           mkdir -p apks-flat
           find bin-download/ -name "*.apk" -exec cp {} apks-flat/ \;
-          python3 tools/emulation/openwrt_smoke_test.py apks-flat/
+          bazel run //tools:openwrt_smoke_test_bin -- apks-flat/
 
   publish-apk-feed-oci:
     name: Publish OpenWrt APK Feed to GHCR

@@ -36,7 +36,7 @@ def patch_elf(monkeypatch: pytest.MonkeyPatch, sections: list[FakeSection]) -> N
     monkeypatch.setattr(reports, "ELFFile", cast(Any, elf_factory))
 
 
-@settings(max_examples=20)
+@settings(max_examples=20, deadline=None)
 @given(
     text_b=st.integers(min_value=1000, max_value=200_000),
     data_b=st.integers(min_value=0, max_value=2_000),

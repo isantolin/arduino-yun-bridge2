@@ -1,6 +1,11 @@
 common --enable_bzlmod
 common --repo_env=DO_NOT_TRACK=1
 
+# Skip nested avr_pigweed_port submodule packages during root `bazel query //...`
+# (e.g. VS Code Bazel WorkspaceTree/TestExplorer) without hiding its patch dirs.
+query --deleted_packages=third_party/avr_pigweed_port,third_party/avr_pigweed_port/arduino,third_party/avr_pigweed_port/examples,third_party/avr_pigweed_port/platforms,third_party/avr_pigweed_port/pw_analog_avr,third_party/avr_pigweed_port/pw_assert_avr,third_party/avr_pigweed_port/pw_chrono_mcu,third_party/avr_pigweed_port/pw_crypto_avr,third_party/avr_pigweed_port/pw_digital_io_avr,third_party/avr_pigweed_port/pw_log_avr,third_party/avr_pigweed_port/pw_metric_avr,third_party/avr_pigweed_port/pw_platform_avr,third_party/avr_pigweed_port/pw_spi_avr,third_party/avr_pigweed_port/pw_stream_avr,third_party/avr_pigweed_port/pw_transfer_avr,third_party/avr_pigweed_port/src,third_party/avr_pigweed_port/tests,third_party/avr_pigweed_port/tools,third_party/avr_pigweed_port/tools/bazel,third_party/avr_pigweed_port/tools/bazel/avr_libstdcpp_module,third_party/avr_pigweed_port/tools/bazel/avr_toolchain,third_party/avr_pigweed_port/tools/bazel/esp32s3_toolchain
+
+build --incompatible_default_to_explicit_init_py
 build --@com_google_protobuf//bazel/toolchains:prefer_prebuilt_protoc
 build --cxxopt=-std=c++20
 build --host_cxxopt=-std=c++20
@@ -53,7 +58,7 @@ build:avr --@pigweed//pw_chrono:system_clock_backend=@avr_pigweed_port//pw_chron
 build:avr --@pigweed//pw_chrono:system_timer_backend=@avr_pigweed_port//pw_chrono_mcu:pw_chrono_cooperative_system_timer
 
 coverage --combined_report=lcov
-coverage --instrumentation_filter="^//mcubridge-gateway-cpp[/:],^//mcubridge-library-arduino[/:]"
+coverage --instrumentation_filter="^//mcubridge-gateway-cpp[/:],^//mcubridge-library-arduino[/:],^//mcubridge[/:],^//mcubridge-client-examples[/:],^//tools[/:]"
 
 # SAMD21 selects Pigweed's upstream ARM Cortex-M0+ toolchain only. The Bridge
 # firmware target is incompatible until upstream provides the required hardware
@@ -61,6 +66,13 @@ coverage --instrumentation_filter="^//mcubridge-gateway-cpp[/:],^//mcubridge-lib
 build:samd21 --platforms=//platforms:samd21
 build:samd21 --cxxopt=-std=gnu++20
 build:samd21 --@pigweed//pw_rpc:config_override=//mcubridge-library-arduino:pw_rpc_config
+build:samd21 --@pigweed//pw_assert:assert_backend=@pigweed//pw_assert_trap:assert_backend
+build:samd21 --@pigweed//pw_assert:check_backend=@pigweed//pw_assert_trap:check_backend
+build:samd21 --@pigweed//pw_assert:backend_impl=@pigweed//pw_assert_trap:impl
+build:samd21 --@pigweed//pw_assert:check_backend_impl=@pigweed//pw_assert_trap:impl
+build:samd21 --@pigweed//pw_sync:interrupt_spin_lock_backend=@pigweed//pw_sync_baremetal:interrupt_spin_lock
+build:samd21 --@pigweed//pw_log:backend=@pigweed//pw_log_tokenized
+build:samd21 --@pigweed//pw_log:backend_impl=@pigweed//pw_build:empty_cc_library
 
 # Select the canonical ESP32-S3 target and toolchain exported by avr_pigweed_port.
 build:esp32s3_target --platforms=@avr_pigweed_port//:esp32s3
@@ -79,3 +91,11 @@ build:esp32s3_target --@pigweed//pw_chrono:system_timer_backend=@avr_pigweed_por
 # Static musl Linux platforms for portable mcubridge-gateway-cpp OCI images.
 build:linux_musl --platforms=//platforms:linux_x86_64_musl
 build:linux_musl_arm64 --platforms=//platforms:linux_arm64_musl
+
+# Bazel-native incremental linters (ruff, buf, clang-tidy) via aspect_rules_lint.
+build:lint --aspects=//tools/lint:linters.bzl%ruff,//tools/lint:linters.bzl%buf,//tools/lint:linters.bzl%clang_tidy
+build:lint --output_groups=+rules_lint_human
+
+# Opt-in hermetic LLVM/Clang 23.1.5 host toolchain.
+build:llvm --extra_toolchains=@llvm_toolchain//:all
+build:llvm --features=-layering_check

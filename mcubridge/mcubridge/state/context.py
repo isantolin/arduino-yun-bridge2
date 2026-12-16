@@ -431,42 +431,38 @@ class RuntimeState:
         if (ev := getattr(self, attr, None)) is not None:
             ev.set() if active else ev.clear()
 
+    def _apply_link_state(
+        self, link_state: str | None = None, *, sync: bool | None = None, tx: bool | None = None
+    ) -> None:
+        if link_state is not None:
+            self.metrics.link_state = link_state
+        if sync is not None:
+            self._set_event("link_sync_event", sync)
+        if tx is not None:
+            self._set_event("serial_tx_allowed", tx)
+
     def on_enter_connected(self) -> None:
-        """[SIL-2] Native hook executed on entering connected state."""
-        self.metrics.link_state = "connected"
-        self._set_event("serial_tx_allowed", True)
+        self._apply_link_state("connected", tx=True)
 
     def on_enter_disconnected(self) -> None:
-        """[SIL-2] Native hook executed on entering disconnected state."""
-        self.metrics.link_state = "disconnected"
-        self._set_event("link_sync_event", False)
+        self._apply_link_state("disconnected", sync=False)
 
     def on_enter_synchronized(self) -> None:
-        """[SIL-2] Native hook executed on entering synchronized state."""
-        self.metrics.link_state = "synchronized"
-        self._set_event("link_sync_event", True)
-        self._set_event("serial_tx_allowed", True)
+        self._apply_link_state("synchronized", sync=True, tx=True)
 
     def on_enter_paused(self) -> None:
-        """[SIL-2] Native hook executed on entering paused state."""
-        self._set_event("serial_tx_allowed", False)
+        self._apply_link_state(tx=False)
 
     def on_enter_fault(self) -> None:
-        """[SIL-2] Native hook executed on entering fault state."""
-        self.metrics.link_state = "disconnected"
-        self._set_event("link_sync_event", False)
-        self._set_event("serial_tx_allowed", False)
+        self._apply_link_state("disconnected", sync=False, tx=False)
 
     def on_enter_negotiating_baud(self) -> None:
-        """[SIL-2] Native hook executed on entering negotiating_baud state."""
-        self._set_event("serial_tx_allowed", False)
+        self._apply_link_state(tx=False)
 
     def on_enter_connected_tls(self) -> None:
-        """[SIL-2] Native hook executed on entering connected_tls state."""
         self._cloud_spool_degraded = False
 
     def on_enter_spooling_degraded(self) -> None:
-        """[SIL-2] Native hook executed on entering spooling_degraded state."""
         self._cloud_spool_degraded = True
 
     @property

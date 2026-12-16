@@ -2,6 +2,7 @@
 """Deep profiling of Arduino ELF files to identify largest symbols using pyelftools."""
 
 from __future__ import annotations
+import os
 import re
 import shutil
 import subprocess
@@ -259,7 +260,7 @@ def extract_symbols(elf_path: Path, limit: int = 20) -> list[str]:
         return []
 
     syms.sort(key=lambda s: s[0], reverse=True)
-    return [f"- `{size:5d} B` **[{st_type} / {sec}]** `{name}`" for size, name, st_type, sec in syms[:limit]]
+    return [f"| {size:,} B | `{st_type}` | `{sec}` | `{name}` |" for size, name, st_type, sec in syms[:limit]]
 
 
 def profile_elf(build_dir: Path, elf_path: Path) -> str:
@@ -271,7 +272,8 @@ def profile_elf(build_dir: Path, elf_path: Path) -> str:
             f"#### 🔍 Symbol Profiling (pyelftools): {elf_path.name} ({board})\n\n"
             "_No symbols found or file unreadable._\n"
         )
-    formatted = "\n".join(symbols)
+    header = "| Size | Type | Section | Symbol |\n| ---: | :--- | :--- | :--- |"
+    formatted = "\n".join([header, *symbols])
     return f"#### 🔍 Symbol Profiling (pyelftools): {elf_path.name} ({board})\n\n{formatted}\n"
 
 
@@ -291,6 +293,8 @@ def main(
     ] = None,
 ) -> None:
     """Generate symbol profiling report and Pigweed size analysis for all ELF files in build directory."""
+    if workspace := os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
+        os.chdir(workspace)
     if not build_dir.exists():
         sys.stderr.write(f"Error: {build_dir} not found.\n")
         return
@@ -305,7 +309,24 @@ def main(
         bloat_out = run_pw_bloat(elf, base_elf)
         if bloat_out:
             board = detect_board_label(build_dir, elf)
-            bloat_reports.append(f"#### Board: {board} (`{elf.name}`)\n\n```text\n{bloat_out}\n```\n")
+            raw_rows = [
+                ln.strip() for ln in bloat_out.splitlines() if ln.strip().startswith("|") and ln.strip().endswith("|")
+            ]
+            data_rows: list[list[str]] = []
+            for ln in raw_rows:
+                cells = [c.strip() for c in ln.strip("|").split("|")]
+                if cells and all(set(c) <= set("-=:") for c in cells):
+                    continue
+                data_rows.append(cells)
+            if len(data_rows) >= 2:
+                ncols = max(1, len(data_rows[0]))
+                norm_rows = ["| " + " | ".join((cells + [""] * ncols)[:ncols]) + " |" for cells in data_rows]
+                sep = "| " + " | ".join(["---"] * ncols) + " |"
+                bloat_reports.append(
+                    f"#### Board: {board} (`{elf.name}`)\n\n" + "\n".join([norm_rows[0], sep, *norm_rows[1:]]) + "\n"
+                )
+            else:
+                bloat_reports.append(f"#### Board: {board} (`{elf.name}`)\n\n```text\n{bloat_out}\n```\n")
 
     bloat_section = (
         ("### 🔬 Pigweed Size Report (pw_bloat)\n\n" + "\n".join(bloat_reports) + "\n") if bloat_reports else ""

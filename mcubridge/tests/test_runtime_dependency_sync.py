@@ -13,6 +13,10 @@ from tools.audit import (
     sync_runtime_deps,
     sync_toolchains,
 )
+import tempfile
+from unittest.mock import patch
+from hypothesis import settings
+from tools.ci import sync_feed_overlay
 
 
 def test_write_requirements_dry_run_does_not_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -102,17 +106,14 @@ def test_cli_exposes_dry_run_option() -> None:
 
 def test_etl_is_absent_from_runtime_build_and_ci_dependencies() -> None:
     manifest = sync_runtime_deps.load_manifest()
-    workflow = (sync_runtime_deps.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    installer_sync = sync_runtime_deps.ROOT / "tools/audit/sync_runtime_deps.py"
     checker = sync_runtime_deps.ROOT / "tools/ci/check_avr_pigweed_upstream_only.sh"
+    semgrep_cfg = (sync_runtime_deps.ROOT / ".semgrep.yml").read_text(encoding="utf-8")
 
     assert not any("etl" in dep["name"].lower() for dep in manifest.cpp)
-    assert "ETL_VERSION" not in installer_sync.read_text(encoding="utf-8")
-    assert "Embedded Template Library ETL" not in workflow
+    assert "sil2-ban-etl-usage" in semgrep_cfg
     checker_text = checker.read_text(encoding="utf-8")
     assert "ETL" in checker_text
     assert '"${PORT_ROOT}"' in checker_text
-    assert '"${ROOT_DIR}/mcubridge-gateway-cpp/src"' in checker_text
     assert "Embedded_Template_Library" in checker_text
 
 
@@ -208,25 +209,19 @@ def test_main_dry_run_reports_up_to_date_when_no_changes() -> None:
     assert "[dry-run] All dependency manifests are up to date." in result.stdout
 
 
-def test_update_workflows_preserves_action_inputs_and_updates_literal_pins(
+def test_update_workflows_updates_protobuf_pins(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     workflows_dir = tmp_path / ".github" / "workflows"
-    actions_dir = tmp_path / ".github" / "actions" / "setup-protoc"
+    actions_dir = tmp_path / ".github" / "actions" / "setup-python-env"
     workflows_dir.mkdir(parents=True)
     actions_dir.mkdir(parents=True)
 
     action_file = actions_dir / "action.yml"
-    action_file.write_text(
-        'PROTOC_VERSION="${{ inputs.version }}"\n',
-        encoding="utf-8",
-    )
+    action_file.write_text('PROTOBUF_VERSION="${{ inputs.version }}"\n', encoding="utf-8")
     workflow_file = workflows_dir / "ci.yml"
-    workflow_file.write_text(
-        "PROTOC_VERSION=35.0\nprotobuf==7.35.0\n",
-        encoding="utf-8",
-    )
+    workflow_file.write_text("protobuf==7.35.0\n", encoding="utf-8")
     monkeypatch.setattr(sync_runtime_deps, "ROOT", tmp_path)
 
     deps: list[sync_runtime_deps.DepEntry] = [
@@ -241,8 +236,8 @@ def test_update_workflows_preserves_action_inputs_and_updates_literal_pins(
     ]
     assert sync_runtime_deps.update_workflows(deps)
 
-    assert action_file.read_text(encoding="utf-8") == 'PROTOC_VERSION="${{ inputs.version }}"\n'
-    assert workflow_file.read_text(encoding="utf-8") == "PROTOC_VERSION=36.2\nprotobuf==7.36.2\n"
+    assert action_file.read_text(encoding="utf-8") == 'PROTOBUF_VERSION="${{ inputs.version }}"\n'
+    assert workflow_file.read_text(encoding="utf-8") == "protobuf==7.36.2\n"
 
 
 def test_generated_requirement_groups_come_from_one_manifest() -> None:
@@ -360,12 +355,6 @@ def test_nanopb_toolchain_is_owned_by_bzlmod_without_duplicate_pip_generator() -
     assert 'bazel_dep(name = "nanopb", version = "0.4.9.3")' in module
     assert 'bazel_dep(name = "nanopb", version = "0.4.9.3")' in port_module
     assert not any(dep["name"] == "nanopb_core" for dep in manifest.cpp)
-
-    for relative_path in (
-        ".github/workflows/build-apk.yml",
-        ".github/workflows/publish-packages.yml",
-    ):
-        assert "nanopb==" not in (root / relative_path).read_text(encoding="utf-8"), relative_path
 
 
 def test_check_external_versions_accepts_submodule_pin_based_on_latest_main(tmp_path: Path) -> None:
@@ -756,15 +745,12 @@ def test_toolchain_versions_are_synchronized_from_runtime_manifest(
     manifest = tmp_path / "requirements" / "runtime.toml"
     manifest.parent.mkdir(parents=True)
     manifest.write_text(
-        '[toolchain.bazel]\nversion = "9.4.0"\n'
-        '[toolchain.bazelisk]\nversion = "1.32.0"\n'
-        '[toolchain.buf]\nversion = "1.76.0"\n',
+        '[toolchain.bazel]\nversion = "9.4.0"\n[toolchain.bazelisk]\nversion = "1.32.0"\n',
         encoding="utf-8",
     )
     files = {
         ".bazelversion": "9.3.3\n",
         ".github/workflows/ci.yml": "steps:\n          bazelisk-version: 1.31.0\n",
-        ".github/actions/setup-buf/action.yml": 'inputs:\n  version:\n    default: "1.75.0"\n',
     }
     for relative, content in files.items():
         path = tmp_path / relative
@@ -774,20 +760,14 @@ def test_toolchain_versions_are_synchronized_from_runtime_manifest(
     assert sync_toolchains.update_toolchain_files(tmp_path, manifest)
     assert (tmp_path / ".bazelversion").read_text(encoding="utf-8") == "9.4.0\n"
     assert "bazelisk-version: 1.32.0" in (tmp_path / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert 'default: "1.76.0"' in (tmp_path / ".github/actions/setup-buf/action.yml").read_text(encoding="utf-8")
 
 
 def test_ci_apt_groups_are_derived_from_runtime_manifest() -> None:
     import tomllib
 
     manifest = tomllib.loads(sync_runtime_deps.MANIFEST_PATH.read_text(encoding="utf-8"))
-    assert print_manifest_group.get_group_values(manifest, "apt", "static-analysis") == [
-        "clang-tidy",
-        "cppcheck",
-    ]
+    assert print_manifest_group.get_group_values(manifest, "apt", "static-analysis") == ["cppcheck"]
     assert print_manifest_group.get_group_values(manifest, "apt", "fleet-mesh") == [
-        "avr-libc",
-        "gcc-avr",
         "libgcrypt20",
         "libpixman-1-0",
         "libsdl2-2.0-0",
@@ -805,3 +785,41 @@ def test_ci_apt_groups_nonempty_property(group: str) -> None:
     manifest = tomllib.loads(sync_runtime_deps.MANIFEST_PATH.read_text(encoding="utf-8"))
     values = print_manifest_group.get_group_values(manifest, "apt", group)
     assert isinstance(values, list)
+
+
+# --- Consolidated from test_sync_feed_overlay.py ---
+
+
+def test_sync_feed_overlay_creates_valid_symlinks(tmp_path: Path) -> None:
+    dest = tmp_path / "feeds"
+    sync_feed_overlay.main(dest=dest, clean=True)
+
+    for pkg_name in sync_feed_overlay.MANAGED_PACKAGES:
+        target = dest / pkg_name
+        assert target.is_symlink()
+        assert target.resolve().is_dir()
+        assert target.resolve() == (sync_feed_overlay.REPO_ROOT / pkg_name).resolve()
+
+
+def test_sync_feed_overlay_clean_removes_existing(tmp_path: Path) -> None:
+    dest = tmp_path / "feeds"
+    dest.mkdir(parents=True)
+    stale_file = dest / "mcubridge"
+    stale_file.write_text("stale content", encoding="utf-8")
+
+    sync_feed_overlay.main(dest=dest, clean=True)
+
+    assert (dest / "mcubridge").is_symlink()
+    assert (dest / "mcubridge").resolve().is_dir()
+
+
+@settings(max_examples=15)
+@given(pkg=st.from_regex(r"non_existent_[a-z0-9]{2,10}", fullmatch=True))
+def test_sync_feed_overlay_missing_source_raises(pkg: str) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        dest = Path(tmp) / "feeds"
+        with (
+            patch.object(sync_feed_overlay, "MANAGED_PACKAGES", (pkg,)),
+            pytest.raises(FileNotFoundError, match="Source directory .* not found"),
+        ):
+            sync_feed_overlay.main(dest=dest, clean=False)

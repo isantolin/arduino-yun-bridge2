@@ -1,33 +1,31 @@
 #!/usr/bin/env python3
 """Unified Performance Benchmark and Memory Profiler for MCU Bridge 2 (SIL-2 / MIL-SPEC).
 
-Measures:
-- Framing throughput (Pigweed HDLC + FCS CRC32)
-- AEAD Cryptographic performance (ChaCha20-Poly1305)
-- Protobuf wire serialization latency
-- Memory usage (RSS, peak allocations, LMDB footprint)
-- Architecture profile, module audit, and top RAM symbols
+Measures HDLC framing, ChaCha20-Poly1305 AEAD, Protobuf wire serialization,
+LMDB cache throughput, process memory (RSS/VMS/tracemalloc), and module import cost.
 """
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
 import importlib
 import importlib.util
 import json
 import os
+from pathlib import Path
 import sys
 import time
 import tracemalloc
-from dataclasses import dataclass
-from pathlib import Path
 from typing import Annotated
 
-import typer
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from pw_hdlc.decode import FrameDecoder
 from pw_hdlc.encode import ui_frame
 from pw_rpc import packets as pw_packets
 from pw_rpc.descriptors import RpcIds
+import typer
 
 from mcubridge.protocol import mcu_wire_pb2 as pb
 from mcubridge.protocol import protocol
@@ -36,6 +34,15 @@ from mcubridge.state.storage import LmdbCache
 os.environ.setdefault("CRYPTOGRAPHY_OPENSSL_NO_LEGACY", "1")
 
 app = typer.Typer(add_completion=False)
+
+_CORE_MODULES = (
+    "mcubridge.protocol.structures",
+    "mcubridge.protocol.protocol",
+    "mcubridge.services.runtime",
+    "mcubridge.services.handshake",
+    "mcubridge.transport.serial",
+    "mcubridge.state.storage",
+)
 
 
 @dataclass(slots=True)
@@ -48,125 +55,63 @@ class BenchmarkMetric:
     latency_us_per_op: float
 
 
-def benchmark_hdlc_framing(iterations: int = 20_000) -> list[BenchmarkMetric]:
-    """Benchmark raw HDLC encoding and decoding."""
-    payload = b"\x01\x02\x03\x00\x05\x06\x07\x00\x09\x10\x11\x12\x13\x14\x15" * 4  # 60 bytes
-    payload_len = len(payload)
-
-    # 1. Encode
-    start = time.perf_counter()
-    encoded_list = [ui_frame(1, payload) for _ in range(iterations)]
-    dur_enc = time.perf_counter() - start
-    enc_metric = BenchmarkMetric(
-        name="HDLC Encode",
+def _metric(name: str, iterations: int, payload_bytes: int, duration_sec: float) -> BenchmarkMetric:
+    return BenchmarkMetric(
+        name=name,
         operations=iterations,
-        duration_sec=dur_enc,
-        ops_per_sec=iterations / dur_enc,
-        throughput_mb_s=(payload_len * iterations) / (dur_enc * 1024 * 1024),
-        latency_us_per_op=(dur_enc / iterations) * 1_000_000,
+        duration_sec=duration_sec,
+        ops_per_sec=iterations / duration_sec,
+        throughput_mb_s=(payload_bytes * iterations) / (duration_sec * 1024 * 1024),
+        latency_us_per_op=(duration_sec / iterations) * 1_000_000,
     )
 
-    # 2. Decode
-    enc_data = encoded_list[0]
+
+def _measure(name: str, iterations: int, payload_bytes: int, fn: Callable[[], object]) -> BenchmarkMetric:
     start = time.perf_counter()
     for _ in range(iterations):
-        decoder = FrameDecoder()
-        list(decoder.process(enc_data))
-    dur_dec = time.perf_counter() - start
-    dec_metric = BenchmarkMetric(
-        name="HDLC Decode",
-        operations=iterations,
-        duration_sec=dur_dec,
-        ops_per_sec=iterations / dur_dec,
-        throughput_mb_s=(payload_len * iterations) / (dur_dec * 1024 * 1024),
-        latency_us_per_op=(dur_dec / iterations) * 1_000_000,
-    )
+        fn()
+    return _metric(name, iterations, payload_bytes, time.perf_counter() - start)
 
-    return [enc_metric, dec_metric]
+
+def benchmark_hdlc_framing(iterations: int = 20_000) -> list[BenchmarkMetric]:
+    """Benchmark raw HDLC encoding and decoding."""
+    payload = b"\x01\x02\x03\x00\x05\x06\x07\x00\x09\x10\x11\x12\x13\x14\x15" * 4
+    encoded = ui_frame(1, payload)
+    return [
+        _measure("HDLC Encode", iterations, len(payload), lambda: ui_frame(1, payload)),
+        _measure("HDLC Decode", iterations, len(payload), lambda: list(FrameDecoder().process(encoded))),
+    ]
 
 
 def benchmark_aead_crypto(iterations: int = 10_000) -> list[BenchmarkMetric]:
     """Benchmark ChaCha20-Poly1305 AEAD encryption and decryption."""
-    key = ChaCha20Poly1305.generate_key()
-    chacha = ChaCha20Poly1305(key)
+    chacha = ChaCha20Poly1305(ChaCha20Poly1305.generate_key())
     nonce = os.urandom(12)
     aad = b"HEADER_AAD_DATA"
-    data = b"PAYLOAD_TO_ENCRYPT_12345678901234567890" * 2  # 80 bytes
-    data_len = len(data)
-
-    # 1. Encrypt
-    start = time.perf_counter()
+    data = b"PAYLOAD_TO_ENCRYPT_12345678901234567890" * 2
     encrypted = chacha.encrypt(nonce, data, aad)
-    for _ in range(iterations - 1):
-        chacha.encrypt(nonce, data, aad)
-    dur_enc = time.perf_counter() - start
-    enc_metric = BenchmarkMetric(
-        name="ChaCha20-Poly1305 Encrypt",
-        operations=iterations,
-        duration_sec=dur_enc,
-        ops_per_sec=iterations / dur_enc,
-        throughput_mb_s=(data_len * iterations) / (dur_enc * 1024 * 1024),
-        latency_us_per_op=(dur_enc / iterations) * 1_000_000,
-    )
-
-    # 2. Decrypt
-    start = time.perf_counter()
-    for _ in range(iterations):
-        chacha.decrypt(nonce, encrypted, aad)
-    dur_dec = time.perf_counter() - start
-    dec_metric = BenchmarkMetric(
-        name="ChaCha20-Poly1305 Decrypt",
-        operations=iterations,
-        duration_sec=dur_dec,
-        ops_per_sec=iterations / dur_dec,
-        throughput_mb_s=(data_len * iterations) / (dur_dec * 1024 * 1024),
-        latency_us_per_op=(dur_dec / iterations) * 1_000_000,
-    )
-
-    return [enc_metric, dec_metric]
+    return [
+        _measure("ChaCha20-Poly1305 Encrypt", iterations, len(data), lambda: chacha.encrypt(nonce, data, aad)),
+        _measure("ChaCha20-Poly1305 Decrypt", iterations, len(data), lambda: chacha.decrypt(nonce, encrypted, aad)),
+    ]
 
 
 def benchmark_protobuf_serialization(iterations: int = 20_000) -> list[BenchmarkMetric]:
     """Benchmark Protobuf message serialization and parsing."""
     msg = pb.DigitalWrite(pin=13, value=1)
     serialized = msg.SerializeToString()
-    msg_len = len(serialized)
 
-    # 1. Serialize
-    start = time.perf_counter()
-    for _ in range(iterations):
-        msg.SerializeToString()
-    dur_ser = time.perf_counter() - start
-    ser_metric = BenchmarkMetric(
-        name="Protobuf Serialize (DigitalWrite)",
-        operations=iterations,
-        duration_sec=dur_ser,
-        ops_per_sec=iterations / dur_ser,
-        throughput_mb_s=(msg_len * iterations) / (dur_ser * 1024 * 1024),
-        latency_us_per_op=(dur_ser / iterations) * 1_000_000,
-    )
+    def _parse() -> None:
+        pb.DigitalWrite().ParseFromString(serialized)
 
-    # 2. Parse
-    start = time.perf_counter()
-    for _ in range(iterations):
-        target = pb.DigitalWrite()
-        target.ParseFromString(serialized)
-    dur_par = time.perf_counter() - start
-    par_metric = BenchmarkMetric(
-        name="Protobuf Parse (DigitalWrite)",
-        operations=iterations,
-        duration_sec=dur_par,
-        ops_per_sec=iterations / dur_par,
-        throughput_mb_s=(msg_len * iterations) / (dur_par * 1024 * 1024),
-        latency_us_per_op=(dur_par / iterations) * 1_000_000,
-    )
-
-    return [ser_metric, par_metric]
+    return [
+        _measure("Protobuf Serialize (DigitalWrite)", iterations, len(serialized), msg.SerializeToString),
+        _measure("Protobuf Parse (DigitalWrite)", iterations, len(serialized), _parse),
+    ]
 
 
 def benchmark_lmdb_storage(iterations: int = 10_000) -> list[BenchmarkMetric]:
     """Benchmark LMDB embedded cache put and get."""
-    import asyncio
 
     async def _run() -> list[BenchmarkMetric]:
         cache = LmdbCache(":memory:")
@@ -175,28 +120,12 @@ def benchmark_lmdb_storage(iterations: int = 10_000) -> list[BenchmarkMetric]:
         start = time.perf_counter()
         for i in range(iterations):
             await cache.set(f"key_{i % 100}", data)
-        dur_put = time.perf_counter() - start
-        put_metric = BenchmarkMetric(
-            name="LMDB Cache Put",
-            operations=iterations,
-            duration_sec=dur_put,
-            ops_per_sec=iterations / dur_put,
-            throughput_mb_s=(len(data) * iterations) / (dur_put * 1024 * 1024),
-            latency_us_per_op=(dur_put / iterations) * 1_000_000,
-        )
+        put_metric = _metric("LMDB Cache Put", iterations, len(data), time.perf_counter() - start)
 
         start = time.perf_counter()
         for i in range(iterations):
             await cache.get(f"key_{i % 100}")
-        dur_get = time.perf_counter() - start
-        get_metric = BenchmarkMetric(
-            name="LMDB Cache Get",
-            operations=iterations,
-            duration_sec=dur_get,
-            ops_per_sec=iterations / dur_get,
-            throughput_mb_s=(len(data) * iterations) / (dur_get * 1024 * 1024),
-            latency_us_per_op=(dur_get / iterations) * 1_000_000,
-        )
+        get_metric = _metric("LMDB Cache Get", iterations, len(data), time.perf_counter() - start)
         return [put_metric, get_metric]
 
     return asyncio.run(_run())
@@ -205,65 +134,38 @@ def benchmark_lmdb_storage(iterations: int = 10_000) -> list[BenchmarkMetric]:
 def benchmark_rpc_frames(iterations: int = 20_000) -> list[BenchmarkMetric]:
     """Benchmark full RPC frame construction and parsing with Pigweed HDLC."""
     msg = pb.DigitalWrite(pin=13, value=1)
-    operation = protocol.get_operation("rpc.pb.GpioService/DigitalWrite")
-    assert operation is not None
-    assert operation.service_id is not None
-    assert operation.method_id is not None
+    op = protocol.get_operation("rpc.pb.GpioService/DigitalWrite")
+    assert op is not None
+    assert op.service_id is not None
+    assert op.method_id is not None
+    sid, mid = op.service_id, op.method_id
 
-    # 1. Build Frame
     start = time.perf_counter()
     raw_frames = [
         ui_frame(
             protocol.HDLC_ADDRESS_RPC,
-            pw_packets.encode_request(
-                RpcIds(protocol.HDLC_ADDRESS_RPC, operation.service_id, operation.method_id, i), msg
-            ),
+            pw_packets.encode_request(RpcIds(protocol.HDLC_ADDRESS_RPC, sid, mid, i), msg),
         )
         for i in range(iterations)
     ]
-    dur_build = time.perf_counter() - start
-    build_metric = BenchmarkMetric(
-        name="ui_frame(pw_rpc.encode_request()) Frame",
-        operations=iterations,
-        duration_sec=dur_build,
-        ops_per_sec=iterations / dur_build,
-        throughput_mb_s=(len(raw_frames[0]) * iterations) / (dur_build * 1024 * 1024),
-        latency_us_per_op=(dur_build / iterations) * 1_000_000,
+    build_metric = _metric(
+        "ui_frame(pw_rpc.encode_request()) Frame", iterations, len(raw_frames[0]), time.perf_counter() - start
     )
 
-    # 2. Parse Frame
     sample = raw_frames[0]
-    start = time.perf_counter()
-    for _ in range(iterations):
-        decoder = FrameDecoder()
-        for frame in decoder.process(sample):
+
+    def _decode() -> None:
+        for frame in FrameDecoder().process(sample):
             if frame.ok():
                 pw_packets.decode(frame.data)
-    dur_parse = time.perf_counter() - start
-    parse_metric = BenchmarkMetric(
-        name="decode_hdlc_rpc() Frame",
-        operations=iterations,
-        duration_sec=dur_parse,
-        ops_per_sec=iterations / dur_parse,
-        throughput_mb_s=(len(sample) * iterations) / (dur_parse * 1024 * 1024),
-        latency_us_per_op=(dur_parse / iterations) * 1_000_000,
-    )
 
-    return [build_metric, parse_metric]
+    return [build_metric, _measure("decode_hdlc_rpc() Frame", iterations, len(sample), _decode)]
 
 
 def measure_module_audit() -> list[tuple[str, float, float, str]]:
     """Audit core python modules for import latency and disk footprint."""
-    core_modules = [
-        "mcubridge.protocol.structures",
-        "mcubridge.protocol.protocol",
-        "mcubridge.services.runtime",
-        "mcubridge.services.handshake",
-        "mcubridge.transport.serial",
-        "mcubridge.state.storage",
-    ]
     results: list[tuple[str, float, float, str]] = []
-    for mod in core_modules:
+    for mod in _CORE_MODULES:
         start = time.perf_counter()
         try:
             importlib.import_module(mod)
@@ -277,21 +179,86 @@ def measure_module_audit() -> list[tuple[str, float, float, str]]:
                 size_kb = Path(spec.origin).stat().st_size / 1024
         except (OSError, ValueError) as exc:
             sys.stderr.write(f"Diagnostic: Unable to measure file size for module {mod}: {exc}\n")
-        status = "🟢 Optimized" if dur_ms < 50 else "🟡 Heavy"
-        results.append((mod, dur_ms, size_kb, status))
+        results.append((mod, dur_ms, size_kb, "🟢 Optimized" if dur_ms < 50 else "🟡 Heavy"))
     return results
 
 
 def measure_top_symbols() -> list[tuple[str, float, int]]:
     """Capture top memory-allocated symbols and traceback locations."""
-    snapshot = tracemalloc.take_snapshot()
-    top_stats = snapshot.statistics("traceback")
-    results: list[tuple[str, float, int]] = []
-    for stat in top_stats[:10]:
-        frame = stat.traceback[0]
-        loc = f"{Path(frame.filename).name}:{frame.lineno}"
-        results.append((loc, stat.size / 1024, stat.count))
-    return results
+    top_stats = tracemalloc.take_snapshot().statistics("traceback")[:10]
+    return [
+        (f"{Path(s.traceback[0].filename).name}:{s.traceback[0].lineno}", s.size / 1024, s.count) for s in top_stats
+    ]
+
+
+def _process_memory_mib() -> tuple[float, float]:
+    try:
+        import psutil
+
+        mem = psutil.Process().memory_info()
+        return mem.rss / (1024 * 1024), mem.vms / (1024 * 1024)
+    except (ImportError, AttributeError, OSError) as exc:
+        sys.stderr.write(f"Diagnostic: psutil memory info not available: {exc}\n")
+        return 0.0, 0.0
+
+
+def _render_report(
+    rss_mb: float,
+    vms_mb: float,
+    peak_kib: float,
+    module_stats: list[tuple[str, float, float, str]],
+    top_symbols: list[tuple[str, float, int]],
+    all_metrics: list[BenchmarkMetric],
+) -> str:
+    lines = [
+        "### 🖥️ Daemon Resource Profile",
+        "",
+        "| Metric | Value |",
+        "| :--- | ---: |",
+        f"| Total Runtime RAM (RSS) | `{rss_mb:.2f} MiB` |",
+        f"| Process Virtual Memory (VMS) | `{vms_mb:.2f} MiB` |",
+        f"| Peak Traced Allocations | `{peak_kib:.2f} KiB` |",
+        "",
+        "### 🐍 Python Architecture Profiling",
+        "",
+    ]
+    if module_stats:
+        tot_dur = sum(m[1] for m in module_stats)
+        tot_sz = sum(m[2] for m in module_stats)
+        lines.extend(
+            [
+                "#### 🔍 Module Audit (Time & Size)",
+                "| Module | Import Time (ms) | Disk Size (KB) | Status |",
+                "| :--- | :---: | :---: | :--- |",
+                *(f"| `{mod}` | {dur:.2f} | {sz:.1f} | {st} |" for mod, dur, sz, st in module_stats),
+                f"| **TOTAL** | **{tot_dur:.2f}** | **{tot_sz:.1f}** | |",
+                "",
+            ]
+        )
+    if top_symbols:
+        lines.extend(
+            [
+                "#### 🧠 RAM Symbols (Top Allocations)",
+                "| Source (File:Line) | Allocation (KB) | Obj Count |",
+                "| :--- | :---: | :---: |",
+                *(f"| `{sym}` | {sz:.1f} | {cnt} |" for sym, sz, cnt in top_symbols),
+                "",
+            ]
+        )
+    lines.extend(
+        [
+            "### ⚡ Performance Benchmark Matrix",
+            "",
+            "| Operation / Subsystem | Iterations | Total Time (s) | Ops/Sec | Throughput (MB/s) | Latency (µs/op) |",
+            "| :--- | :---: | :---: | :---: | :---: | :---: |",
+            *(
+                f"| **{m.name}** | {m.operations:,} | {m.duration_sec:.3f} | "
+                f"{m.ops_per_sec:,.0f} | {m.throughput_mb_s:.2f} | {m.latency_us_per_op:.2f} |"
+                for m in all_metrics
+            ),
+        ]
+    )
+    return "\n".join(lines) + "\n"
 
 
 @app.command()
@@ -304,91 +271,27 @@ def main(
     ] = None,
 ) -> None:
     """Run full benchmark suite and report memory metrics."""
+    if workspace := os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
+        os.chdir(workspace)
     tracemalloc.start()
 
     print("🚀 Running MCU Bridge 2 Performance Benchmarks...")
-    framing_metrics = benchmark_hdlc_framing(iterations=iterations)
-    rpc_metrics = benchmark_rpc_frames(iterations=iterations)
-    crypto_metrics = benchmark_aead_crypto(iterations=min(iterations, 10_000))
-    proto_metrics = benchmark_protobuf_serialization(iterations=iterations)
-    lmdb_metrics = benchmark_lmdb_storage(iterations=min(iterations, 10_000))
-
+    capped = min(iterations, 10_000)
+    all_metrics = [
+        *benchmark_hdlc_framing(iterations=iterations),
+        *benchmark_rpc_frames(iterations=iterations),
+        *benchmark_aead_crypto(iterations=capped),
+        *benchmark_protobuf_serialization(iterations=iterations),
+        *benchmark_lmdb_storage(iterations=capped),
+    ]
     module_stats = measure_module_audit()
     top_symbols = measure_top_symbols()
-
-    _current_mem, peak_mem = tracemalloc.get_traced_memory()
+    _, peak_mem = tracemalloc.get_traced_memory()
     tracemalloc.stop()
 
-    rss_mb = 0.0
-    vms_mb = 0.0
-    try:
-        import psutil
-
-        proc = psutil.Process()
-        mem_info = proc.memory_info()
-        rss_mb = mem_info.rss / (1024 * 1024)
-        vms_mb = mem_info.vms / (1024 * 1024)
-    except (ImportError, AttributeError, OSError) as exc:
-        sys.stderr.write(f"Diagnostic: psutil memory info not available: {exc}\n")
-
-    all_metrics = framing_metrics + rpc_metrics + crypto_metrics + proto_metrics + lmdb_metrics
-
-    md_lines: list[str] = [
-        "### 🖥️ Daemon Resource Profile",
-        "",
-        "| Metric | Value |",
-        "| :--- | ---: |",
-        f"| Total Runtime RAM (RSS) | `{rss_mb:.2f} MiB` |",
-        f"| Process Virtual Memory (VMS) | `{vms_mb:.2f} MiB` |",
-        f"| Peak Traced Allocations | `{peak_mem / 1024:.2f} KiB` |",
-        "",
-        "### 🐍 Python Architecture Profiling",
-        "",
-    ]
-
-    if module_stats:
-        md_lines.extend(
-            [
-                "#### 🔍 Module Audit (Time & Size)",
-                "| Module | Import Time (ms) | Disk Size (KB) | Status |",
-                "| :--- | :---: | :---: | :--- |",
-            ]
-        )
-        total_time = sum(m[1] for m in module_stats)
-        total_size = sum(m[2] for m in module_stats)
-        for mod, dur, sz, st in module_stats:
-            md_lines.append(f"| `{mod}` | {dur:.2f} | {sz:.1f} | {st} |")
-        md_lines.append(f"| **TOTAL** | **{total_time:.2f}** | **{total_size:.1f}** | |")
-        md_lines.append("")
-
-    if top_symbols:
-        md_lines.extend(
-            [
-                "#### 🧠 RAM Symbols (Top Allocations)",
-                "| Source (File:Line) | Allocation (KB) | Obj Count |",
-                "| :--- | :---: | :---: |",
-            ]
-        )
-        for sym, sz, cnt in top_symbols:
-            md_lines.append(f"| `{sym}` | {sz:.1f} | {cnt} |")
-        md_lines.append("")
-
-    md_lines.extend(
-        [
-            "### ⚡ Performance Benchmark Matrix",
-            "",
-            "| Operation / Subsystem | Iterations | Total Time (s) | Ops/Sec | Throughput (MB/s) | Latency (µs/op) |",
-            "| :--- | :---: | :---: | :---: | :---: | :---: |",
-        ]
-    )
-
-    md_lines.extend(
-        f"| **{m.name}** | {m.operations:,} | {m.duration_sec:.3f} | "
-        f"{m.ops_per_sec:,.0f} | {m.throughput_mb_s:.2f} | {m.latency_us_per_op:.2f} |"
-        for m in all_metrics
-    )
-
-    report_text = "\n".join(md_lines) + "\n"
+    rss_mb, vms_mb = _process_memory_mib()
+    peak_kib = peak_mem / 1024
+    report_text = _render_report(rss_mb, vms_mb, peak_kib, module_stats, top_symbols, all_metrics)
     print("\n" + report_text)
 
     if output_file:
@@ -396,35 +299,22 @@ def main(
         output_file.write_text(report_text, encoding="utf-8")
         print(f"✅ Report saved to {output_file}")
 
-    summary_dest = github_step_summary
-    if summary_dest is None and "GITHUB_STEP_SUMMARY" in os.environ:
-        summary_dest = Path(os.environ["GITHUB_STEP_SUMMARY"])
-
+    summary_dest = github_step_summary or (Path(p) if (p := os.environ.get("GITHUB_STEP_SUMMARY")) else None)
     if summary_dest:
         summary_dest.parent.mkdir(parents=True, exist_ok=True)
         with summary_dest.open("a", encoding="utf-8") as f:
-            f.write(report_text + chr(10))
+            f.write(report_text + "\n")
         print(f"✅ Step summary saved to {summary_dest}")
 
     if json_path:
         json_path.parent.mkdir(parents=True, exist_ok=True)
-        metrics_dict: dict[str, object] = {
-            "traced_peak_kib": peak_mem / 1024,
+        payload: dict[str, object] = {
+            "traced_peak_kib": peak_kib,
             "process_rss_mib": rss_mb,
             "process_vms_mib": vms_mb,
-            "metrics": [
-                {
-                    "name": m.name,
-                    "operations": m.operations,
-                    "duration_sec": m.duration_sec,
-                    "ops_per_sec": m.ops_per_sec,
-                    "throughput_mb_s": m.throughput_mb_s,
-                    "latency_us_per_op": m.latency_us_per_op,
-                }
-                for m in all_metrics
-            ],
+            "metrics": [asdict(m) for m in all_metrics],
         }
-        json_path.write_text(json.dumps(metrics_dict, indent=2), encoding="utf-8")
+        json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         print(f"✅ JSON metrics saved to {json_path}")
 
 

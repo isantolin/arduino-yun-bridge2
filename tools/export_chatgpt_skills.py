@@ -4,10 +4,15 @@
 from __future__ import annotations
 
 import argparse
+import os
 import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = (
+    Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    else Path(__file__).resolve().parents[1]
+)
 SKILLS_ROOT = ROOT / ".agents" / "skills"
 REQUIRED_SKILLS = (
     "ci-failure-diagnosis",

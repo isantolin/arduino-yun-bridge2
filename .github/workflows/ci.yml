@@ -33,16 +33,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Set up Python for dependency manifest
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-          cache: pip
-          cache-dependency-path: |
-            requirements/runtime.toml
-            tools/audit/render_requirements.py
-      - name: Set up centralized runtime and development dependencies
-        uses: ./.github/actions/setup-runtime-dependencies
+      - uses: ./.github/actions/setup-bazel
+      - name: Render and verify centralized runtime dependencies via Bazel
+        run: |
+          bazel run //tools:render_requirements_bin
+          bazel run //tools:sync_runtime_deps_bin -- --skip-network
+          bazel run //tools:render_requirements_bin -- --check
       - name: Validate generated dependency artifacts
         run: |
           test -s requirements/runtime.txt
@@ -62,7 +58,6 @@ jobs:
             requirements/openwrt.txt
           if-no-files-found: error
           retention-days: 1
-      - uses: ./.github/actions/setup-bazel
       - name: Restore Bzlmod lockfile cache
         id: bzlmod-lock-cache
         uses: actions/cache@v6
@@ -95,8 +90,7 @@ jobs:
           mkdir -p build
           bazel mod graph --output=json > build/bzlmod-graph.json
       - name: Audit resolved Bzlmod graph
-        run: python tools/audit/sync_runtime_deps.py --check --check-latest --strict-external --bzlmod-graph build/bzlmod-graph.json
-      - uses: ./.github/actions/setup-buf
+        run: bazel run //tools:sync_runtime_deps_bin -- --check --check-latest --strict-external --bzlmod-graph build/bzlmod-graph.json
       - name: Generate canonical Bazel protocol bindings
         run: bazel run //:sync_generated_protocol
       - name: Compile Nanopb protocol probe
@@ -158,50 +152,46 @@ jobs:
         with:
           protocol: "false"
       - uses: ./.github/actions/setup-python-env
+        if: matrix.env == 'typecheck' || matrix.env == 'lint' || matrix.env == 'codebase-auditor'
         with:
-          install-buf: ${{ (matrix.env == 'lint' || matrix.env == 'codebase-auditor') && 'true' || 'false' }}
           cache-suffix: ${{ matrix.env }}
+      - uses: ./.github/actions/setup-bazel
+        with:
+          disk-cache: checks-${{ matrix.env }}
+          verify-lockfile: "true"
       - name: Install Static Analysis Tools
-        if: matrix.env == 'cppcheck' || matrix.env == 'lint'
+        if: matrix.env == 'cppcheck'
         run: bash tools/ci/install_ci_apt_group.sh static-analysis
       - name: Verify canonical Pigweed patches and AVR STL mapping
         if: matrix.env == 'lint'
         run: bash tools/ci/check_avr_pigweed_upstream_only.sh
       - name: Check for Hardcoded Secrets
         if: matrix.env == 'lint'
+        run: bazel run //tools:run_checks_bin -- secrets
+      - name: Run hermetic buf lint via Bazel
+        if: matrix.env == 'lint'
+        run: bazel test //tools/protocol:protocol_buf_lint_test
+      - name: Run Bazel-native lint aspects (ruff & buf)
+        if: matrix.env == 'lint'
         run: |
-          echo "Checking for hardcoded secrets..."
-          set +e
-          secret_scan_output=$(grep -r -n "serial_shared_secret.*=.*['\"][^'\"]\{8,\}['\"]" mcubridge/uci-defaults/)
-          secret_scan_status=$?
-          set -e
-          if [ "$secret_scan_status" -gt 1 ]; then
-            echo "::error::Failed to scan mcubridge/uci-defaults for hardcoded secrets."
-            exit "$secret_scan_status"
-          fi
-          if [ "$secret_scan_status" -eq 0 ]; then
-            set +e
-            filtered_secret_output=$(printf '%s\n' "$secret_scan_output" | grep -v "6368616e67656d65313233" | grep -v '""' | grep -v "''")
-            filtered_secret_status=$?
-            set -e
-            if [ "$filtered_secret_status" -gt 1 ]; then
-              echo "::error::Failed to filter secret scan results."
-              exit "$filtered_secret_status"
-            fi
-            if [ "$filtered_secret_status" -eq 0 ]; then
-              printf '%s\n' "$filtered_secret_output"
-              echo "::error::Hardcoded secret found!"
-              exit 1
-            fi
-          fi
-          echo "✅ No hardcoded secrets"
+          bazel build --config=lint \
+            //tools/protocol/... \
+            //mcubridge:mcubridge_py \
+            //mcubridge-client-examples:mcubridge_client_py \
+            //tools:tools_core_py //tools:tools_ci_py //tools:tools_audit_py
+      - name: Run Bazel-native C++ lint aspect (clang-tidy via LLVM)
+        if: matrix.env == 'lint'
+        run: |
+          bazel build --config=llvm --config=lint //mcubridge-gateway-cpp:mcubridge-gateway-cpp
+          bazel build --config=arduino_host --config=llvm --config=lint //mcubridge-library-arduino:bridge_lib
       - name: Run LuCI validation
         if: matrix.env == 'luci'
-        run: python tools/audit/validate_luci.py
+        run: bazel run //tools:validate_luci_bin
       - name: Run cppcheck
         if: matrix.env == 'cppcheck'
         run: |
-          python tools/arduino_core_metadata.py --host-test --if-missing --write-header build/cppcheck/ArduinoCoreMetadata.h
+          set -euo pipefail
+          bazel run //tools:arduino_core_metadata_bin -- --host-test --if-missing --write-header build/cppcheck/ArduinoCoreMetadata.h
           cppcheck --enable=warning,style,performance,portability \
             -i mcubridge-library-arduino/src/protocol \
             --suppress=uninitMemberVarNoCtor:mcubridge-library-arduino/src/protocol/*.pb.h \
@@ -212,32 +202,25 @@ jobs:
             mcubridge-library-arduino/src
       - name: Run typecheck (pyright & pyrefly)
         if: matrix.env == 'typecheck'
-        run: |
-          pyright
-          pyrefly check
+        run: bazel run //tools:run_checks_bin -- typecheck
       - name: Run lint (buf, clang-format, clang-tidy, black, ruff, flake8, vulture)
         if: matrix.env == 'lint'
         run: |
-          buf format -d tools/protocol --exit-code
-          find mcubridge-library-arduino/src mcubridge-library-arduino/tests mcubridge-library-arduino/examples \( -name "*.cpp" -o -name "*.h" -o -name "*.ino" \) -not -path "*/src/protocol/*" -print0 | xargs -0 clang-format -i
-          python tools/ci/run_clang_tidy.py
-          black --check --diff .
-          ruff check mcubridge mcubridge-client-examples tools mcubridge/scripts
-          flake8
-          vulture
+          bazel run //tools:run_checks_bin -- lint
+          bazel run //tools:run_clang_tidy_bin
       - name: Run agent parity check
         if: matrix.env == 'agent-parity'
-        run: python tools/audit/check_gemini_parity.py
+        run: bazel run //tools:check_gemini_parity_bin
       - name: Run codebase auditor and test integrity audit
         if: matrix.env == 'codebase-auditor'
         run: |
-          python tools/audit/codebase_auditor.py
-          python tools/audit/audit_test_integrity.py
+          bazel run //tools:codebase_auditor_bin
+          bazel run //tools:audit_test_integrity_bin
 
   bazel-avr-firmware:
     name: Bazel ATmega2560 Bridge Firmware
     runs-on: ubuntu-26.04
-    needs: [checks]
+    needs: [prepare-runtime]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -247,10 +230,6 @@ jobs:
         with:
           verify-lockfile: "true"
       - uses: ./.github/actions/restore-ci-artifacts
-      - uses: ./.github/actions/setup-python-env
-        with:
-          install-buf: "false"
-          cache-suffix: bazel-avr-firmware
       - name: Build production Bridge firmware, examples, and probes with Bazel
         run: >-
           bazel build --strategy=CppLink=local --sandbox_debug --verbose_failures --config=avr
@@ -275,7 +254,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Export AVR linker memory map for SRAM attribution
-        if: always()
+        if: failure()
         run: |
           set -euo pipefail
           mkdir -p arduino-logs/bazel
@@ -300,7 +279,7 @@ jobs:
             echo "::warning::AVR linker map was not recoverable; SRAM link failure remains reported by the firmware build step"
           fi
       - name: Upload AVR linker memory map
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: bazel-avr-linker-map
@@ -309,7 +288,7 @@ jobs:
           retention-days: 3
       - name: Export ELF resource, tokenizer, and stack reports
         run: >-
-          python tools/ci/export_bazel_firmware_reports.py
+          bazel run //tools:export_bazel_firmware_reports_bin --
           --skip-build
           --examples
           --examples-dir arduino-logs/bazel/arduino-avr-mega
@@ -333,11 +312,64 @@ jobs:
           path: arduino-logs/bazel
           if-no-files-found: error
           retention-days: 1
+      - name: Verify standalone PigweedAVR and McuBridge Arduino library export
+        run: |
+          mkdir -p "$HOME/Arduino/libraries"
+          tar -xzf build/arduino-library-export/arduino_library_bundle.tar.gz -C "$HOME/Arduino/libraries"
+          for req in \
+            "$HOME/Arduino/libraries/Nanopb/src/pb.h" \
+            "$HOME/Arduino/libraries/McuBridge/src/Bridge.h" \
+            "$HOME/Arduino/libraries/PigweedAVR/src/PigweedAVR.h" \
+            "$HOME/Arduino/libraries/PigweedAVR/src/platform.cpp" \
+            "$HOME/Arduino/libraries/PigweedAVR/src/pw_platform_avr/platform.h" \
+            "$HOME/Arduino/libraries/PigweedAVR/src/pw_string/util.h" \
+            "$HOME/Arduino/libraries/PigweedAVR/src/pw_containers/inline_queue.h" \
+            "$HOME/Arduino/libraries/PigweedAVR/src/pw_metric_global.cpp" \
+            "$HOME/Arduino/libraries/PigweedAVR/src/system_clock_avr.cpp"; do
+            test -s "$req"
+          done
+          test ! -e "$HOME/Arduino/libraries/PigweedAVR/src/system_clock_arduino.cpp"
+      - name: Verify mandatory AVR resource reports across all Bazel examples
+        run: |
+          for sketch in BridgeControl BridgeBluetooth BridgeCloud BridgeWiFi CorrectedSmokeTest MeshFullServices; do
+            report="arduino-logs/bazel/arduino-avr-mega/${sketch}/resource_report.json"
+            tokens="arduino-logs/bazel/arduino-avr-mega/${sketch}/tokens.csv"
+            if [ ! -s "$report" ]; then
+              echo "::error::Missing firmware resource report: $report"
+              exit 1
+            fi
+            if [ ! -s "$tokens" ]; then
+              echo "::error::Missing Bazel ELF Pigweed tokenizer database: $tokens"
+              exit 1
+            fi
+            bazel run //tools:ci_summary_bin -- validate-json "$report"
+          done
+          bazel run //tools:check_token_database_bin -- \
+            --bundled mcubridge/mcubridge/tokens.csv \
+            --firmware arduino-logs/bazel/arduino-avr-mega/BridgeControl/tokens.csv
+      - name: Profile Memory Usage
+        if: always()
+        run: |
+          mkdir -p arduino-logs
+          chmod 0755 "$GITHUB_WORKSPACE/arduino-logs/bazel/bin/bloaty"
+          export PATH="$GITHUB_WORKSPACE/arduino-logs/bazel/bin:$PATH"
+          bazel run //tools:arduino_symbol_profiler_bin -- arduino-logs/bazel/arduino-avr-mega --output arduino-logs/symbol_profile.md
+          if ! grep -q "Pigweed Size Report (pw_bloat)" arduino-logs/symbol_profile.md; then
+            echo "::error::Expected pw_bloat size report for Bazel firmware ELF"
+            exit 1
+          fi
+      - name: Upload Arduino Logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: arduino-logs
+          path: arduino-logs
+          if-no-files-found: ignore
 
   bazel-esp32s3-toolchain:
     name: Bazel ESP32-S3 SDK Firmware Build
     runs-on: ubuntu-26.04
-    needs: [checks]
+    needs: [prepare-runtime]
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
@@ -421,89 +453,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  arduino-examples:
-    name: Arduino Examples & Standalone Export Verification
-    runs-on: ubuntu-26.04
-    needs: [checks, bazel-avr-firmware, bazel-esp32s3-toolchain]
-    timeout-minutes: 15
-    env:
-      ARDUINO_METRICS_DIR: arduino-logs
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - uses: ./.github/actions/restore-ci-artifacts
-      - uses: ./.github/actions/setup-python-env
-        with:
-          install-buf: "false"
-          cache-suffix: arduino-examples
-      - name: Download Bazel AVR firmware reports
-        uses: actions/download-artifact@v8
-        with:
-          name: bazel-avr-firmware-reports
-          path: arduino-logs/bazel
-      - name: Download standalone Arduino library export
-        uses: actions/download-artifact@v8
-        with:
-          name: arduino-library-export
-          path: build/arduino-library-export
-      - name: Verify standalone PigweedAVR and McuBridge Arduino library export
-        run: |
-          mkdir -p "$HOME/Arduino/libraries"
-          tar -xzf build/arduino-library-export/arduino_library_bundle.tar.gz -C "$HOME/Arduino/libraries"
-          for req in \
-            "$HOME/Arduino/libraries/Nanopb/src/pb.h" \
-            "$HOME/Arduino/libraries/McuBridge/src/Bridge.h" \
-            "$HOME/Arduino/libraries/PigweedAVR/src/PigweedAVR.h" \
-            "$HOME/Arduino/libraries/PigweedAVR/src/platform.cpp" \
-            "$HOME/Arduino/libraries/PigweedAVR/src/pw_platform_avr/platform.h" \
-            "$HOME/Arduino/libraries/PigweedAVR/src/pw_string/util.h" \
-            "$HOME/Arduino/libraries/PigweedAVR/src/pw_containers/inline_queue.h" \
-            "$HOME/Arduino/libraries/PigweedAVR/src/pw_metric_global.cpp" \
-            "$HOME/Arduino/libraries/PigweedAVR/src/system_clock_avr.cpp"; do
-            test -s "$req"
-          done
-          test ! -e "$HOME/Arduino/libraries/PigweedAVR/src/system_clock_arduino.cpp"
-      - name: Verify mandatory AVR resource reports across all Bazel examples
-        run: |
-          for sketch in BridgeControl BridgeBluetooth BridgeCloud BridgeWiFi CorrectedSmokeTest MeshFullServices; do
-            report="arduino-logs/bazel/arduino-avr-mega/${sketch}/resource_report.json"
-            tokens="arduino-logs/bazel/arduino-avr-mega/${sketch}/tokens.csv"
-            if [ ! -s "$report" ]; then
-              echo "::error::Missing firmware resource report: $report"
-              exit 1
-            fi
-            if [ ! -s "$tokens" ]; then
-              echo "::error::Missing Bazel ELF Pigweed tokenizer database: $tokens"
-              exit 1
-            fi
-            python -m json.tool "$report" >/dev/null
-          done
-          python3 tools/ci/check_token_database.py \
-            --bundled mcubridge/mcubridge/tokens.csv \
-            --firmware arduino-logs/bazel/arduino-avr-mega/BridgeControl/tokens.csv
-      - name: Profile Memory Usage
-        if: always()
-        run: |
-          mkdir -p arduino-logs
-          chmod 0755 "$GITHUB_WORKSPACE/arduino-logs/bazel/bin/bloaty"
-          export PATH="$GITHUB_WORKSPACE/arduino-logs/bazel/bin:$PATH"
-          python tools/profiling/arduino_symbol_profiler.py arduino-logs/bazel/arduino-avr-mega --output arduino-logs/symbol_profile.md
-          python tools/profiling/arduino_symbol_profiler.py arduino-logs/bazel/arduino-avr-mega/BridgeControl --output arduino-logs/bazel_mega2560_bridge_profile.md
-          if ! grep -q "Pigweed Size Report (pw_bloat)" arduino-logs/bazel_mega2560_bridge_profile.md; then
-            echo "::error::Expected pw_bloat size report for Bazel firmware ELF"
-            exit 1
-          fi
-      - name: Upload Arduino Logs
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: arduino-logs
-          path: arduino-logs
-          if-no-files-found: ignore
-
   # ═══════════════════════════════════════════════════════════════════════════
-  # STAGE 2: Tests (after fast checks pass) - ~10min total
+  # STAGE 2: Independent Tests, Firmware Builds & Emulation - ~10min total
   # ═══════════════════════════════════════════════════════════════════════════
 
 
@@ -512,7 +463,7 @@ jobs:
   samd21-toolchain:
     name: SAMD21 Pigweed Portable API Compile
     runs-on: ubuntu-26.04
-    needs: [checks]
+    needs: [prepare-runtime]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -531,9 +482,11 @@ jobs:
             //tools/bazel:samd21_pigweed_portable_probe \
             //tools/bazel:samd21_boot_probe_elf \
             //tools/bazel:samd21_arduino_core_compile \
-            //mcubridge-library-arduino:samd21_hal_backend_compile
+            //tools/bazel:samd21_arduino_spi \
+            //mcubridge-library-arduino:samd21_hal_backend_compile \
+            //mcubridge-library-arduino:samd21_portable_bridge_compile
           bazel cquery --config=samd21 \
-            'deps(//tools/bazel:samd21_pigweed_portable_probe) union deps(//tools/bazel:samd21_arduino_core_compile) union deps(//mcubridge-library-arduino:samd21_hal_backend_compile)' \
+            'deps(//tools/bazel:samd21_pigweed_portable_probe) union deps(//tools/bazel:samd21_arduino_core_compile) union deps(//tools/bazel:samd21_arduino_spi) union deps(//mcubridge-library-arduino:samd21_hal_backend_compile) union deps(//mcubridge-library-arduino:samd21_portable_bridge_compile)' \
             --output=label > "$RUNNER_TEMP/samd21-dependency-graph.txt"
           if grep -q 'avr_pigweed_port' "$RUNNER_TEMP/samd21-dependency-graph.txt"; then
             echo "::error::SAMD21 portable graph must not depend on avr_pigweed_port"
@@ -544,7 +497,7 @@ jobs:
   unified-tests:
     name: Unified Host Tests & Coverage
     runs-on: ubuntu-26.04
-    needs: [checks]
+    needs: [prepare-runtime]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -562,24 +515,30 @@ jobs:
           protocol: "false"
       - uses: ./.github/actions/setup-python-env
         with:
-          install-buf: "false"
           cache-suffix: coverage
       - name: Install Build Tools
         run: |
           bash tools/ci/install_ci_apt_group.sh avr-port-build
-      - name: Enforce upstream Pigweed RPC and transfer
-        run: bash tools/ci/check_avr_pigweed_upstream_only.sh
       - name: Build AVR port cooperative transfer target with Bazel
         run: |
           bazel build --config=arduino_host \
             @pigweed//pw_transfer:pw_transfer_avr
-      - name: Run Hermetic Bazel Python & Protocol Tests
+      - name: Run Hermetic Bazel Python & Protocol Tests with Native Coverage
         run: |
-          bazel test --test_output=errors \
+          bazel coverage --keep_going --test_output=errors \
             //tools:tools_ci_tests \
             //mcubridge-client-examples:client_unit_tests \
             //mcubridge:mcubridge_protocol_codegen_tests \
             //mcubridge:mcubridge_unit_tests
+      - name: Dump Failed Bazel Test Logs
+        if: failure()
+        run: |
+          find -L bazel-testlogs -name "test.log" | sort | while read -r log; do
+            if grep -qE "(=====+ (FAILURES|ERRORS) =====+|^ERROR |^FAILED )" "$log"; then
+              echo "=== $log ==="
+              tail -n 120 "$log"
+            fi
+          done
       - name: Run All Tests with Coverage
         env:
           CONSOLIDATE_EMULATION_SUMMARY: "1"
@@ -590,9 +549,17 @@ jobs:
           ARDUINO_COVERAGE_MIN_BRANCH: "95"
           ARDUINO_COVERAGE_MIN_FUNCTION: "95"
         run: |
-          bazel run //:sync_generated_protocol
-          python tools/ci/coverage_python.py
-          python tools/ci/coverage_arduino.py
+          bazel run //tools:coverage_python_bin
+          bazel run //tools:coverage_arduino_bin
+      - name: Dump Failed Coverage Test Logs
+        if: failure()
+        run: |
+          find -L bazel-testlogs -name "test.log" | sort | while read -r log; do
+            if grep -qE "(\[  FAILED  \]|=====+ (FAILURES|ERRORS) =====+|^ERROR |^FAILED |SIGSEGV|SIGABRT)" "$log"; then
+              echo "=== $log ==="
+              tail -n 120 "$log"
+            fi
+          done
       - name: Upload Python Coverage
         if: always()
         uses: actions/upload-artifact@v7
@@ -612,7 +579,7 @@ jobs:
   arduino-emulation-build:
     name: Build shared Arduino host emulation binaries
     runs-on: ubuntu-26.04
-    needs: [checks]
+    needs: [prepare-runtime]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -628,10 +595,6 @@ jobs:
       - uses: ./.github/actions/restore-ci-artifacts
         with:
           protocol: "false"
-      - uses: ./.github/actions/setup-python-env
-        with:
-          install-buf: "false"
-          cache-suffix: emulation-build
       - name: Compile both host emulators and SimAVR runner once
         run: |
           set -euo pipefail
@@ -661,7 +624,7 @@ jobs:
   arduino-emulation:
     name: Arduino Emulation (${{ matrix.name }})
     runs-on: ubuntu-26.04
-    needs: [checks, gateway-cpp, arduino-emulation-build]
+    needs: [gateway-cpp, arduino-emulation-build]
     env:
       MCUBRIDGE_GATEWAY_BINARY: ${{ github.workspace }}/build/mcubridge-gateway/mcubridge-gateway-cpp
     strategy:
@@ -696,10 +659,9 @@ jobs:
         with:
           submodules: recursive
       - uses: ./.github/actions/restore-ci-artifacts
-      - uses: ./.github/actions/setup-python-env
+      - uses: ./.github/actions/setup-bazel
         with:
-          install-buf: "false"
-          cache-suffix: emulation
+          verify-lockfile: "true"
       - name: Install Emulation Tools
         run: bash tools/ci/install_ci_apt_group.sh emulation
       - name: Download shared emulator binaries and board metadata
@@ -721,13 +683,13 @@ jobs:
           MCUBRIDGE_LOG_STREAM: "1"
           MCUBRIDGE_NON_INTERACTIVE: "1"
         run: |
-          python tools/emulation/emulation_runner.py --firmware "${{ matrix.firmware }}" \
+          bazel run //tools:emulation_runner_bin -- --firmware "${{ matrix.firmware }}" \
             ${{ matrix.scripts }}
 
   protocol-fuzzing:
     name: Protocol Stress Test (Fuzzing)
     runs-on: ubuntu-26.04
-    needs: [checks, arduino-emulation-build]
+    needs: [arduino-emulation-build]
     timeout-minutes: 10
     env:
       MCUBRIDGE_EMULATOR_BINARY: ${{ github.workspace }}/build/emulation/bridge_control_emulator
@@ -736,10 +698,9 @@ jobs:
         with:
           submodules: recursive
       - uses: ./.github/actions/restore-ci-artifacts
-      - uses: ./.github/actions/setup-python-env
+      - uses: ./.github/actions/setup-bazel
         with:
-          install-buf: "false"
-          cache-suffix: fuzz
+          verify-lockfile: "true"
       - name: Install Emulation Tools
         run: bash tools/ci/install_ci_apt_group.sh emulation
       - name: Download shared emulator binaries
@@ -750,12 +711,12 @@ jobs:
       - name: Make downloaded emulator executable
         run: chmod +x build/emulation/bridge_control_emulator
       - name: Run Fuzzing Campaign
-        run: python tools/emulation/protocol_fuzzer.py --emulator --count 500
+        run: bazel run //tools:protocol_fuzzer_bin -- --emulator --count 500
 
   simavr-emulation:
     name: simavr AVR Emulation (Bazel ATmega2560 Firmware)
     runs-on: ubuntu-26.04
-    needs: [checks, gateway-cpp, bazel-avr-firmware, arduino-emulation-build]
+    needs: [gateway-cpp, bazel-avr-firmware, arduino-emulation-build]
     timeout-minutes: 15
     env:
       SIMAVR_METRICS_DIR: simavr-logs
@@ -768,10 +729,9 @@ jobs:
         with:
           submodules: recursive
       - uses: ./.github/actions/restore-ci-artifacts
-      - uses: ./.github/actions/setup-python-env
+      - uses: ./.github/actions/setup-bazel
         with:
-          install-buf: "false"
-          cache-suffix: simavr
+          verify-lockfile: "true"
       - name: Download Bazel ATmega2560 firmware ELF and reports
         uses: actions/download-artifact@v8
         with:
@@ -794,7 +754,7 @@ jobs:
       - name: Run simavr E2E Test Suite
         run: |
           mkdir -p simavr-logs
-          MCUBRIDGE_PROTOCOL_GENERATED=1 python tools/emulation/simavr_runner.py --board atmega2560 --frequency 16000000 --led-builtin-pin 13 --firmware "${SIMAVR_FIRMWARE:-build/simavr/arduino-avr-mega/firmware.elf}"
+          MCUBRIDGE_PROTOCOL_GENERATED=1 bazel run //tools:simavr_runner_bin -- --board atmega2560 --frequency 16000000 --led-builtin-pin 13 --firmware "${SIMAVR_FIRMWARE:-build/simavr/arduino-avr-mega/firmware.elf}"
       - name: Upload simavr Logs
         if: always()
         uses: actions/upload-artifact@v7
@@ -820,7 +780,7 @@ jobs:
     if: false
     name: "Renode SAMD21 Emulation (paused: upstream backend unavailable)"
     runs-on: ubuntu-26.04
-    needs: [checks, gateway-cpp, arduino-emulation-build]
+    needs: [gateway-cpp, arduino-emulation-build]
     timeout-minutes: 15
     env:
       RENODE_METRICS_DIR: renode-logs
@@ -834,12 +794,6 @@ jobs:
         with:
           verify-lockfile: "true"
       - uses: ./.github/actions/restore-ci-artifacts
-      - uses: ./.github/actions/setup-python-env
-        with:
-          install-buf: "false"
-          cache-suffix: renode
-      - name: Install ARM host toolchain
-        run: bash tools/ci/install_ci_apt_group.sh arm-toolchain
       - name: Provision hermetic Renode via Bazel
         run: |
           set -euo pipefail
@@ -859,7 +813,7 @@ jobs:
       - name: Run Renode E2E Test Suite
         run: |
           mkdir -p renode-logs
-          MCUBRIDGE_PROTOCOL_GENERATED=1 python tools/emulation/renode_runner.py --sketch mcubridge-library-arduino/examples/BridgeControl/BridgeControl.ino
+          MCUBRIDGE_PROTOCOL_GENERATED=1 bazel run //tools:renode_runner_bin -- --sketch mcubridge-library-arduino/examples/BridgeControl/BridgeControl.ino
       - name: Upload Renode Logs
         if: always()
         uses: actions/upload-artifact@v7
@@ -880,7 +834,7 @@ jobs:
   qemu-esp32-emulation:
     name: QEMU Xtensa Emulation (Bazel Bridge Firmware)
     runs-on: ubuntu-26.04
-    needs: [checks, gateway-cpp, bazel-esp32s3-toolchain, arduino-emulation-build]
+    needs: [gateway-cpp, bazel-esp32s3-toolchain, arduino-emulation-build]
     timeout-minutes: 15
     env:
       QEMU_METRICS_DIR: qemu-logs
@@ -895,10 +849,6 @@ jobs:
         with:
           verify-lockfile: "true"
       - uses: ./.github/actions/restore-ci-artifacts
-      - uses: ./.github/actions/setup-python-env
-        with:
-          install-buf: "false"
-          cache-suffix: qemu-esp32
       - name: Install QEMU runtime dependencies
         run: bash tools/ci/install_ci_apt_group.sh qemu-runtime
       - name: Provision hermetic Espressif QEMU via Bazel
@@ -926,7 +876,7 @@ jobs:
       - name: Run QEMU ESP32-S3 E2E Test Suite
         run: |
           mkdir -p qemu-logs
-          MCUBRIDGE_PROTOCOL_GENERATED=1 python tools/emulation/qemu_runner.py --firmware "${QEMU_FIRMWARE:-build/esp32s3/qemu_firmware_flash.bin}"
+          MCUBRIDGE_PROTOCOL_GENERATED=1 bazel run //tools:qemu_runner_bin -- --firmware "${QEMU_FIRMWARE:-build/esp32s3/qemu_firmware_flash.bin}"
       - name: Record QEMU runtime and firmware diagnostics
         if: always()
         run: |
@@ -958,22 +908,13 @@ jobs:
           name: qemu-logs
           path: qemu-logs
           if-no-files-found: ignore
-      - name: Upload QEMU firmware resource report
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: firmware-resource-qemu
-          path: |
-            build/qemu/**/resource_report.json
-            build/qemu/**/tokens.csv
-          if-no-files-found: ignore
 
   # The three-node mesh currently requires the unavailable SAMD21 firmware.
   fleet-mesh-emulation:
     if: ${{ false }}
     name: "Master Fleet Mesh Emulation (paused: SAMD21 upstream support unavailable)"
     runs-on: ubuntu-26.04
-    needs: [checks, gateway-cpp]
+    needs: [gateway-cpp]
     timeout-minutes: 25
     env:
       CONSOLIDATE_EMULATION_SUMMARY: "1"
@@ -987,10 +928,6 @@ jobs:
       - uses: ./.github/actions/restore-ci-artifacts
         with:
           protocol: "false"
-      - uses: ./.github/actions/setup-python-env
-        with:
-          install-buf: "true"
-          cache-suffix: fleet-mesh
       - name: Install emulation system packages
         run: bash tools/ci/install_ci_apt_group.sh fleet-mesh
       - name: Provision hermetic Renode via Bazel
@@ -1021,7 +958,7 @@ jobs:
         run: chmod +x build/mcubridge-gateway/mcubridge-gateway-cpp
       - name: Run Fleet Mesh Hardware E2E Suite
         run: |
-          MCUBRIDGE_PROTOCOL_GENERATED=1 python tools/emulation/test_fleet_mesh_hardware_e2e.py
+          MCUBRIDGE_PROTOCOL_GENERATED=1 bazel run //tools:test_fleet_mesh_hardware_e2e_bin
 
   gateway-cpp:
     name: Standalone Pigweed Linux Gateway
@@ -1042,43 +979,21 @@ jobs:
       - uses: ./.github/actions/restore-ci-artifacts
         with:
           protocol: "false"
-      - uses: ./.github/actions/setup-python-env
-        with:
-          install-buf: "false"
-          cache-suffix: gateway
       - name: Install Gateway build dependencies
         run: bash tools/ci/install_ci_apt_group.sh gateway-build
-      - name: Run Gateway Pigweed native unit tests
-        run: bazel test --test_output=errors //mcubridge-gateway-cpp:gateway_core_test
-      - name: Record Gateway Pigweed unit-test coverage
+      - name: Run Gateway Pigweed native unit tests with Bazel coverage
         run: |
-          # Instrument the pw_cc_test target as well as its production-code
-          # dependencies. Run the binary directly so GCC writes .gcda files
-          # beside Bazel's .gcno objects, which the Gateway gcovr step scans.
-          bazel build \
-            --strategy=CppCompile=local \
-            --disk_cache= \
-            --collect_code_coverage \
-            --instrument_test_targets \
-            --instrumentation_filter='^//mcubridge-gateway-cpp[/:]' \
-            --copt=-fprofile-abs-path \
-            //mcubridge-gateway-cpp:gateway_core_test
-          BAZEL_BIN="$(bazel info bazel-bin)"
-          chmod -R u+w "$BAZEL_BIN/mcubridge-gateway-cpp/_objs"
-          TEST_BINARY="$BAZEL_BIN/mcubridge-gateway-cpp/gateway_core_test"
-          test -x "$TEST_BINARY"
-          "$TEST_BINARY"
-          GCDA_FILE="$(find "$BAZEL_BIN/mcubridge-gateway-cpp/_objs" -type f -name '*.gcda' -print -quit)"
-          if [ -z "$GCDA_FILE" ]; then
-            echo "::error::Gateway Pigweed unit tests did not produce GCC coverage data"
-            exit 1
-          fi
-          echo "Gateway Pigweed unit-test coverage data: $GCDA_FILE"
-      - name: Build Gateway binary, dist tar, and musl OCI image with Bazel
+          bazel coverage --test_output=errors //mcubridge-gateway-cpp:gateway_core_test
+          mkdir -p coverage/gateway
+          LCOV_REPORT="$(bazel info output_path)/_coverage/_coverage_report.dat"
+          test -s "$LCOV_REPORT"
+          cp "$LCOV_REPORT" coverage/gateway/coverage.lcov
+      - name: Build Gateway binary, dist tar, and multi-arch musl OCI images with Bazel
         run: |
-          bazel build -c opt --config=linux_musl \
+          bazel build -c opt --config=linux_musl_arm64 \
             //mcubridge-gateway-cpp:mcubridge-gateway-image
-          bazel build \
+          bazel build -c opt --config=linux_musl \
+            //mcubridge-gateway-cpp:mcubridge-gateway-image \
             //mcubridge-gateway-cpp:mcubridge-gateway-cpp \
             //mcubridge-gateway-cpp:gateway_dist_tar
           mkdir -p build/mcubridge-gateway
@@ -1101,39 +1016,8 @@ jobs:
           path: build/mcubridge-gateway/mcubridge-gateway-cpp
           if-no-files-found: error
           retention-days: 1
-      - name: Build instrumented Gateway and run TLS & packaging tests
-        run: |
-          # Root gcovr at Bazel's execroot so generated source paths outside the checkout resolve.
-          bazel build \
-            --strategy=CppCompile=local \
-            --disk_cache= \
-            --collect_code_coverage \
-            --instrument_test_targets \
-            --instrumentation_filter='^//mcubridge-gateway-cpp[/:]' \
-            --copt=-fprofile-abs-path \
-            //mcubridge-gateway-cpp:mcubridge-gateway-cpp
-          chmod -R u+w "$(bazel info bazel-bin)/mcubridge-gateway-cpp/_objs" || true
-          export PYTHONPATH=.:mcubridge
-          export MCUBRIDGE_GATEWAY_BINARY="$PWD/bazel-bin/mcubridge-gateway-cpp/mcubridge-gateway-cpp"
-          pytest mcubridge-gateway-cpp/integration_tests -vv --timeout=30 --timeout-method=thread
-      - name: Generate Gateway Coverage Report
-        run: |
-          mkdir -p coverage/gateway
-          EXECUTION_ROOT="$(bazel info execution_root)"
-          BAZEL_BIN="$(bazel info bazel-bin)"
-          GCOV_EXECUTABLE="$(command -v gcov)"
-          test -n "$EXECUTION_ROOT"
-          test -n "$BAZEL_BIN"
-          test -x "$GCOV_EXECUTABLE"
-          gcovr -r "$EXECUTION_ROOT" "$BAZEL_BIN/mcubridge-gateway-cpp/_objs" \
-            --gcov-object-directory "$EXECUTION_ROOT" \
-            --gcov-executable "$GCOV_EXECUTABLE" \
-            --gcov-ignore-parse-errors=negative_hits.warn \
-            -j 1 \
-            --filter 'mcubridge-gateway-cpp/src/' \
-            --txt coverage/gateway/summary.txt \
-            --html-details coverage/gateway/index.html \
-            --print-summary
+      - name: Run Gateway TLS & packaging tests
+        run: bazel test --test_output=errors //mcubridge-gateway-cpp:gateway_integration_tests
       - name: Upload Gateway Coverage
         if: always()
         uses: actions/upload-artifact@v7
@@ -1155,28 +1039,31 @@ jobs:
     runs-on: ubuntu-26.04
     needs:
       [
-        unified-tests,
+        checks,
+        bazel-avr-firmware,
+        bazel-esp32s3-toolchain,
         samd21-toolchain,
-        gateway-cpp,
-        arduino-examples,
+        unified-tests,
+        arduino-emulation-build,
         arduino-emulation,
         protocol-fuzzing,
         simavr-emulation,
+        renode-emulation,
         qemu-esp32-emulation,
+        fleet-mesh-emulation,
+        gateway-cpp,
       ]
-    # Publish the consolidated report on every successful CI event,
-    # including pull requests, so the tested head exposes its own measurements.
-    if: ${{ success() && !cancelled() }}
-    timeout-minutes: 3
+    # Publish the summary even when an independent validation or build job fails.
+    if: ${{ !cancelled() }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
       - uses: ./.github/actions/restore-ci-artifacts
-      - uses: ./.github/actions/setup-python-env
+      - uses: ./.github/actions/setup-bazel
         with:
-          install-buf: "false"
-          cache-suffix: summary
+          verify-lockfile: "true"
 
       - name: Download Python Coverage
         uses: actions/download-artifact@v8
@@ -1205,32 +1092,11 @@ jobs:
           name: arduino-logs
           path: arduino-logs
         continue-on-error: true
-      - name: Download Renode firmware resource report
-        uses: actions/download-artifact@v8
-        with:
-          name: firmware-resource-renode
-          path: arduino-logs/renode
-        continue-on-error: true
-
-      - name: Download QEMU firmware resource report
-        uses: actions/download-artifact@v8
-        with:
-          name: firmware-resource-qemu
-          path: arduino-logs/qemu
-        continue-on-error: true
-
       - name: Download simavr Logs
         uses: actions/download-artifact@v8
         with:
           name: simavr-logs
           path: simavr-logs
-        continue-on-error: true
-
-      - name: Download Renode Logs
-        uses: actions/download-artifact@v8
-        with:
-          name: renode-logs
-          path: renode-logs
         continue-on-error: true
 
       - name: Download QEMU Logs
@@ -1262,85 +1128,10 @@ jobs:
           fi
 
       - name: Generate Coverage Summary
-        run: |
-          echo "## 📊 Test & Coverage Summary" >> "$GITHUB_STEP_SUMMARY"
-          if [ -f coverage/python/.coverage ]; then
-            echo "### 🐍 Python Coverage (coverage.py native)" >> "$GITHUB_STEP_SUMMARY"
-            coverage report --data-file=coverage/python/.coverage --format=markdown --fail-under=0 >> "$GITHUB_STEP_SUMMARY" || true
-          fi
-          if [ -f coverage/arduino/summary.txt ]; then
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "### ⚡ Arduino MCU C++ Coverage (gcovr)" >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-            cat coverage/arduino/summary.txt >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-          fi
-          if [ -f coverage/gateway/summary.txt ]; then
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "### 🌐 Gateway C++ Coverage (gcovr)" >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-            cat coverage/gateway/summary.txt >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-          fi
+        run: bazel run //tools:ci_summary_bin -- coverage-summary
 
       - name: Generate Firmware Resource Summary
-        run: |
-          python - <<'PY'
-          import json
-          from pathlib import Path
-
-          reports = sorted(Path("arduino-logs").rglob("resource_report.json"))
-          summary = Path(__import__("os").environ["GITHUB_STEP_SUMMARY"])
-          with summary.open("a", encoding="utf-8") as output:
-              output.write("## Firmware resource measurements\n\n")
-              if not reports:
-                  output.write("No resource reports were produced by the Arduino build job.\n")
-              else:
-                  output.write(
-                      "| Target / build | Flash used | Flash limit | Static RAM used | "
-                      "Static RAM remaining | ELF Flash | ELF static RAM |\n"
-                  )
-                  output.write("|---|---:|---:|---:|---:|---:|---:|\n")
-                  for path in reports:
-                      report = json.loads(path.read_text(encoding="utf-8"))
-                      elf_flash = report.get("elf_flash_used_bytes")
-                      elf_ram = report.get("elf_static_ram_used_bytes")
-                      output.write(
-                          f"| {report['target']} / {path.parent.name} "
-                          f"| {report['flash_used_bytes']} B "
-                          f"| {report['flash_limit_bytes']} B "
-                          f"| {report['static_ram_used_bytes']} B "
-                          f"| {report['static_ram_remaining_bytes']} B "
-                          f"| {f'{elf_flash} B' if elf_flash is not None else '—'} "
-                          f"| {f'{elf_ram} B' if elf_ram is not None else '—'} |\n"
-                      )
-                  stack_reports = sorted(
-                      [
-                          *Path("simavr-logs").glob("*_stack_watermark.json"),
-                          *Path("renode-logs").glob("*_stack_watermark.json"),
-                          *Path("qemu-logs").glob("*_stack_watermark.json"),
-                      ],
-                      key=lambda p: p.name,
-                  )
-                  output.write("\n### Runtime MCU stack watermark\n\n")
-                  if stack_reports:
-                      output.write("| Target | Stack used | Stack budget | Remaining margin |\n")
-                      output.write("|---|---:|---:|---:|\n")
-                      for path in stack_reports:
-                          report = json.loads(path.read_text(encoding="utf-8"))
-                          budget = report.get("stack_budget_bytes")
-                          margin = report.get("stack_margin_bytes")
-                          output.write(
-                              f"| {report['target']} "
-                              f"| {report['stack_used_bytes']} B "
-                              f"| {f'{budget} B' if budget is not None else 'unknown'} "
-                              f"| {f'{margin} B' if margin is not None else 'unknown'} |\n"
-                          )
-                  else:
-                      output.write(
-                          "No MCU stack watermark report was produced for this run.\n"
-                      )
-          PY
+        run: bazel run //tools:ci_summary_bin -- firmware-summary
       - name: Generate Memory & Hardware Emulation Summary
         run: |
           # 1. Advanced Symbol Profiling (cat pre-generated report via pyelftools)
@@ -1349,7 +1140,7 @@ jobs:
           fi
 
           # 2. Consolidated Multi-Architecture Hardware Emulation Matrix
-          python tools/ci/consolidate_emulation_summary.py \
+          bazel run //tools:consolidate_emulation_summary_bin -- \
             --simavr-dir simavr-logs \
             --renode-dir renode-logs \
             --qemu-dir qemu-logs
@@ -1361,15 +1152,12 @@ jobs:
           # Generated protocol sources are already present from the tested checkout.
           # Reuse them for profiling; dependency packages were installed once above.
           # Performance benchmark
-          python tools/profiling/benchmark_performance.py \
+          bazel run //tools:benchmark_performance_bin -- \
            --iterations 2000 \
            --json coverage/protocol-benchmark.json
 
           # 3. Native Python import time profiling
-          echo "### ⏱️ Python Import Time Profile" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          python -X importtime -c "import mcubridge" 2>&1 | tail -n 25 >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          bazel run //tools:ci_summary_bin -- import-profile
 
       - name: Upload Combined Coverage
         uses: actions/upload-artifact@v7

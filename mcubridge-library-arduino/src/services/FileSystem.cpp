@@ -69,15 +69,81 @@ class UploadTransferHandler final : public pw::transfer::ReadOnlyHandler {
   std::optional<pw::stream::MemoryReader> reader_;
 };
 
+class DownloadTransferHandler final : public pw::transfer::WriteOnlyHandler {
+ public:
+  DownloadTransferHandler()
+      : pw::transfer::WriteOnlyHandler(rpc::RPC_FILE_DOWNLOAD_RESOURCE_ID) {
+    writer_.emplace(pw::ByteSpan());
+    set_writer(*writer_);
+  }
+
+  ~DownloadTransferHandler() override { registration_.Detach(*this); }
+
+  bool attach(pw::transfer::TransferService& service,
+              pw::transfer::TransferThread& thread) {
+    return registration_.Attach(*this, service, thread);
+  }
+
+  bool detachFrom(const pw::transfer::TransferService& service) {
+    return registration_.DetachFrom(*this, service);
+  }
+
+  void arm(pw::ByteSpan dest) {
+    dest_ = dest;
+    written_bytes_ = 0U;
+  }
+
+  void disarm() {
+    dest_ = pw::ByteSpan();
+    writer_.emplace(pw::ByteSpan());
+  }
+
+  size_t writtenBytes() const { return written_bytes_; }
+
+  pw::Status PrepareWrite() override {
+    if (dest_.empty()) return pw::Status::FailedPrecondition();
+    written_bytes_ = 0U;
+    writer_.emplace(dest_);
+    set_writer(*writer_);
+    return pw::OkStatus();
+  }
+
+  pw::Status FinalizeWrite(pw::Status status) override {
+    if (status.ok() && writer_.has_value()) {
+      written_bytes_ = writer_->bytes_written();
+    }
+    return status;
+  }
+
+ private:
+  pw::transfer::CooperativeHandlerRegistration registration_;
+  pw::ByteSpan dest_;
+  size_t written_bytes_ = 0U;
+  std::optional<pw::stream::MemoryWriter> writer_;
+};
+
 UploadTransferHandler g_upload_handler;
 pw::rpc::NanopbUnaryReceiver<rpc_pb_Empty> g_upload_call;
 bool g_upload_pending = false;
 pw::Status g_last_upload_status;
 
+DownloadTransferHandler g_download_handler;
+pw::rpc::NanopbUnaryReceiver<rpc_pb_Empty> g_download_call;
+bool g_download_pending = false;
+pw::Status g_last_download_status;
+size_t g_last_download_size = 0U;
+
 void finishUpload(pw::Status status) {
   g_upload_handler.disarm();
   g_last_upload_status = status;
   g_upload_pending = false;
+}
+
+void finishDownload(pw::Status status) {
+  g_last_download_size = status.ok() ? g_download_handler.writtenBytes() : 0U;
+  g_download_handler.disarm();
+  g_last_download_status = status;
+  g_download_pending = false;
 }
 
 }  // namespace
@@ -129,6 +195,59 @@ bool FileSystemClass::upload(std::string_view path,
       request,
       [](const rpc_pb_Empty&, pw::Status status) { finishUpload(status); },
       [](pw::Status status) { finishUpload(status); });
+  return true;
+}
+
+void FileSystemClass::_resetDownload() {
+  g_download_handler.disarm();
+  g_download_call = {};
+  if (g_download_pending) {
+    g_last_download_status = pw::Status::Aborted();
+    g_last_download_size = 0U;
+  }
+  g_download_pending = false;
+}
+
+bool FileSystemClass::registerDownloadHandler(
+    pw::transfer::TransferService& service,
+    pw::transfer::TransferThread& thread) {
+  return g_download_handler.attach(service, thread);
+}
+
+void FileSystemClass::unregisterDownloadHandler(
+    const pw::transfer::TransferService& service) {
+  if (g_upload_handler_destroyed) return;
+  if (g_download_handler.detachFrom(service)) {
+    _resetDownload();
+  }
+}
+
+bool FileSystemClass::downloadPending() { return g_download_pending; }
+
+pw::Status FileSystemClass::lastDownloadStatus() {
+  return g_last_download_status;
+}
+
+size_t FileSystemClass::lastDownloadSize() { return g_last_download_size; }
+
+bool FileSystemClass::download(std::string_view path, pw::span<uint8_t> dest) {
+  const bool invalid = g_download_pending || path.empty() || dest.empty() ||
+                       path.size() >= sizeof(rpc_pb_FileDownload{}.path);
+  if (invalid) return false;
+  if (!Bridge.isRpcTxReady()) {
+    Bridge.emitStatus(pw::Status::Unavailable());
+    return false;
+  }
+  rpc_pb_FileDownload request = rpc_pb_FileDownload_init_default;
+  bridge::pb::copy_string(request.path, sizeof(request.path), path);
+
+  g_download_handler.arm(pw::as_writable_bytes(dest));
+  g_download_pending = true;
+  g_last_download_size = 0U;
+  g_download_call = Bridge.fileSystemClient().Download(
+      request,
+      [](const rpc_pb_Empty&, pw::Status status) { finishDownload(status); },
+      [](pw::Status status) { finishDownload(status); });
   return true;
 }
 

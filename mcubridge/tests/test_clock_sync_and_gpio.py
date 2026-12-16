@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import time
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock
@@ -22,15 +21,9 @@ from mcubridge.transport.serial import SerialTransport
 
 
 def _make_config() -> RuntimeConfig:
-    fs_root = f".tmp_tests/mcubridge-test-fs-{os.getpid()}-{time.time_ns()}"
-    spool_dir = f".tmp_tests/mcubridge-test-spool-{os.getpid()}-{time.time_ns()}"
-    return RuntimeConfig(
-        allowed_commands=("echo", "ls"),
-        serial_shared_secret=b"testshared",
-        file_system_root=fs_root,
-        cloud_spool_dir=spool_dir,
-        allow_non_tmp_paths=True,
-    )
+    from tests.conftest import make_test_config
+
+    return make_test_config(isolated_dirs=True, serial_shared_secret=b"testshared")
 
 
 async def test_clock_sync_service() -> None:

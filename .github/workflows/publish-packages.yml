@@ -35,17 +35,11 @@ jobs:
       - name: Install System Dependencies
         run: bash tools/ci/install_ci_apt_group.sh publish
 
-      - name: Set up pinned protoc
-        uses: ./.github/actions/setup-protoc
-
-      - name: Set up pinned Buf CLI
-        uses: ./.github/actions/setup-buf
-
       - name: Generate Protocol Bindings
         run: bazel run //:sync_generated_protocol
 
       - name: Build Python Package (sdist & wheel)
-        run: python -m build
+        run: bazel run //tools:build_python_package_bin
 
       - name: Upload Python Package Artifacts
         uses: actions/upload-artifact@v7.0.0

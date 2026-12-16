@@ -59,25 +59,6 @@
   "makefile.dryrunSwitches": [],
   "python.analysis.autoImportCompletions": true,
   "python.analysis.languageServerMode": "full",
-  "python.analysis.exclude": [
-    "**/_pyrefly_virtual__/**",
-    "**/__pyrefly_virtual__/**",
-    "**/inmemory/**",
-    "/__pyrefly_virtual__/**",
-    "**/*_pb2.py",
-    "**/*_pb2.pyi",
-    "**/*_grpc.py",
-    "**/third_party/**",
-    ".tox",
-    ".venv"
-  ],
-  "python.analysis.ignore": [
-    "**/_pyrefly_virtual__/**",
-    "**/__pyrefly_virtual__/**",
-    "**/inmemory/**",
-    "/__pyrefly_virtual__/**",
-    "**/third_party/**"
-  ],
   "pyrefly.analysis.exclude": [
     "**/_pyrefly_virtual__/**",
     "**/__pyrefly_virtual__/**",
@@ -135,7 +116,7 @@
   "pigweed.disableInactiveFileCodeIntelligence": false,
   "pigweed.disableInactiveFileNotice": true,
   "pigweed.hideInactiveFileIndicators": true,
-  "pigweed.refreshCompileCommandsTarget": "//:compile_commands",
+  "pigweed.refreshCompileCommandsTarget": "//:gateway_compile_commands",
   "pigweed.enforceExtensionRecommendations": false,
   "pigweed.compDbSearchPaths": [
     {
@@ -152,7 +133,7 @@
   "clangd.path": "/home/ignaciosantolin/.cache/bazel/_bazel_ignaciosantolin/b1901e6fb4e6a3ffd801aac1ec9c1400/execroot/_main/bazel-out/k8-fastbuild/bin/external/pigweed+/pw_toolchain/host_clang/clangd",
   "clangd.arguments": [
     "--compile-commands-dir=/home/ignaciosantolin/arduino-yun-bridge2/.compile_commands/@@bazel_tools____tools__host_platform",
-    "--query-driver=/*",
+    "--query-driver=/**",
     "--header-insertion=never",
     "--background-index",
     "-j=1"
@@ -160,6 +141,5 @@
   "bazel.executable": "/home/ignaciosantolin/.vscode-insiders/extensions/pigweed.pigweed-1.11.1/node_modules/@bazel/bazelisk/bazelisk-linux_amd64",
   "bazel.buildifier.executable": "/home/ignaciosantolin/.vscode-insiders/extensions/pigweed.pigweed-1.11.1/node_modules/@bazel/buildifier/buildifier-linux_amd64",
   "bazel.codeLens.enable": true,
-  "pigweed.disableBazelSettingsRecommendations": true,
-  "bazel.buildifierExecutable": "/home/ignaciosantolin/.vscode-insiders/extensions/pigweed.pigweed-1.11.1/node_modules/@bazel/buildifier/buildifier-linux_amd64"
+  "pigweed.disableBazelSettingsRecommendations": true
 }

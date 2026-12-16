@@ -13,7 +13,11 @@ import sys
 from pathlib import Path
 from typing import Any, cast
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = (
+    Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    else Path(__file__).resolve().parents[2]
+)
 DATABASE_ROOT = ROOT / ".compile_commands"
 CPP_SUFFIXES = {".cc", ".cpp", ".cxx", ".c++"}
 PROJECT_ROOTS = (
@@ -162,7 +166,11 @@ def main(argv: list[str] | None = None) -> int:
     if not args.skip_refresh:
         _refresh_compile_databases()
     requested_clang_tidy = os.environ.get("CLANG_TIDY", "clang-tidy-21")
-    clang_tidy = shutil.which(requested_clang_tidy) or shutil.which("clang-tidy")
+    clang_tidy = (
+        str(Path(requested_clang_tidy).resolve())
+        if Path(requested_clang_tidy).is_file()
+        else shutil.which(requested_clang_tidy) or shutil.which("clang-tidy")
+    )
     if clang_tidy is None:
         raise RuntimeError(f"{requested_clang_tidy} (or clang-tidy) not found on PATH")
     databases = sorted(DATABASE_ROOT.rglob("compile_commands.json"))

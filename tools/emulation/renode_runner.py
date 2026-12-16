@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import functools
-import json
 import os
 import shutil
 from pathlib import Path
@@ -26,9 +25,15 @@ from tools.emulation.pw_emu_runner import (
     run_hardware_matrix,
     run_pw_emu_session,
     stop_pw_emu_emulator,
+    write_emulation_board_summary,
+    write_resolved_pw_emu_config,
 )
 
-repo_root = Path(__file__).resolve().parents[2]
+repo_root = (
+    Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    else Path(__file__).resolve().parents[2]
+)
 configure_logging(console=True)
 logger = structlog.get_logger("renode_runner")
 
@@ -71,31 +76,17 @@ def find_renode_binary() -> str | None:
 
 def _effective_renode_config(wdir: Path, target: str) -> Path:
     """Return canonical pw_emu config, resolving relative platform paths if CWD != repo_root."""
-    cfg_path = PW_EMU_CONFIG_PATH
     if (Path.cwd() / "tools" / "emulation" / "renode" / "mkrwifi1010.repl").is_file():
-        return cfg_path
-    raw_obj: object = json.loads(cfg_path.read_text(encoding="utf-8"))
-    if not isinstance(raw_obj, dict):
-        return cfg_path
+        return PW_EMU_CONFIG_PATH
 
-    raw = cast(dict[str, Any], raw_obj)
-    pw_emu_cfg = raw.get("pw", {}).get("pw_emu", {})
-    if isinstance(target_files := pw_emu_cfg.get("target_files"), list):
-        pw_emu_cfg["target_files"] = [
-            str(entry) if Path(str(entry)).is_absolute() else str((cfg_path.parent / str(entry)).resolve())
-            for entry in cast(list[object], target_files)
-        ]
-    raw_target = pw_emu_cfg.get("targets", {}).get(target, {}).get("renode")
-    if isinstance(raw_target, dict):
-        target_cfg = cast(dict[str, Any], raw_target)
-        machine: object = target_cfg.get("machine")
-        if isinstance(machine, str) and not Path(machine).is_absolute():
-            target_cfg["machine"] = str((repo_root / machine).resolve())
+    def _resolve_machine(pw_emu_cfg: dict[str, Any]) -> None:
+        raw_target = pw_emu_cfg.get("targets", {}).get(target, {}).get("renode")
+        if isinstance(raw_target, dict):
+            target_cfg = cast(dict[str, Any], raw_target)
+            if isinstance(machine := target_cfg.get("machine"), str) and not Path(machine).is_absolute():
+                target_cfg["machine"] = str((repo_root / machine).resolve())
 
-    wdir.mkdir(parents=True, exist_ok=True)
-    resolved_cfg = wdir / "pw_emu_renode_config.json"
-    resolved_cfg.write_text(json.dumps(raw, indent=2) + "\n", encoding="utf-8")
-    return resolved_cfg
+    return write_resolved_pw_emu_config(PW_EMU_CONFIG_PATH, wdir, "pw_emu_renode_config.json", _resolve_machine)
 
 
 def configure_samd21_renode(emu: Emulator, firmware_path: Path, *, resume: bool = True) -> None:
@@ -104,7 +95,6 @@ def configure_samd21_renode(emu: Emulator, firmware_path: Path, *, resume: bool 
     emu.get_property("machine", "Reset")
     emu.set_property("sysbus", "LoadELF", f"@{firmware_path.resolve()}")
     emu.set_property("sysbus.cpu", "VectorTableOffset", hex(SAMD21_VECTOR_TABLE_OFFSET))
-
     sp_value = str(emu.get_property("sysbus", f"ReadDoubleWord {hex(SAMD21_VECTOR_TABLE_OFFSET)}")).strip()
     pc_value = str(emu.get_property("sysbus", f"ReadDoubleWord {hex(SAMD21_VECTOR_TABLE_OFFSET + 4)}")).strip()
     if not sp_value or not pc_value:
@@ -112,7 +102,6 @@ def configure_samd21_renode(emu: Emulator, firmware_path: Path, *, resume: bool 
             f"SAMD21 vector table at {hex(SAMD21_VECTOR_TABLE_OFFSET)} returned empty SP/PC: "
             f"sp={sp_value!r}, pc={pc_value!r}"
         )
-
     emu.set_property("sysbus.cpu", "SP", sp_value)
     emu.set_property("sysbus.cpu", "PC", pc_value)
     for address, value in SAMD21_INIT_WRITES:
@@ -122,31 +111,24 @@ def configure_samd21_renode(emu: Emulator, firmware_path: Path, *, resume: bool 
 
 
 def start_renode_emulator(
-    wdir: Path,
-    firmware_path: Path,
-    target: str = RENODE_TARGET,
-    *,
-    pause: bool = False,
+    wdir: Path, firmware_path: Path, target: str = RENODE_TARGET, *, pause: bool = False
 ) -> tuple[Emulator, str]:
     """Start a Renode ARM target via Pigweed ``pw_emu.frontend.Emulator`` and return ``(emu, pty_path)``."""
     renode_bin = find_renode_binary()
     if renode_bin is None:
         raise PwEmuError("Renode executable not found in PATH or standard installation directories")
-
     emu = Emulator(wdir, config_path=_effective_renode_config(wdir, target))
     logger.info(
         "Starting Renode via pw_emu", target=target, firmware=str(firmware_path), uart_channel=RENODE_UART_CHANNEL
     )
     with prepend_to_path(Path(renode_bin).parent):
         emu.start(target=target, file=None, pause=True)
-
     try:
         pty_path = emu.get_channel_path(RENODE_UART_CHANNEL)
         configure_samd21_renode(emu, firmware_path, resume=not pause)
     except (PwEmuError, OSError):
         stop_renode_emulator(emu)
         raise
-
     logger.info("pw_emu Renode UART PTY ready", channel=RENODE_UART_CHANNEL, pty=pty_path)
     return emu, pty_path
 
@@ -165,7 +147,7 @@ def run_renode_emulation(
     if find_renode_binary() is None:
         logger.warning("Renode executable not found in PATH")
         return False
-    return run_pw_emu_session(
+    ok = run_pw_emu_session(
         RENODE_PROFILE,
         firmware_path,
         lambda wdir: start_renode_emulator(wdir, firmware_path),
@@ -174,13 +156,20 @@ def run_renode_emulation(
         timeout_seconds=timeout_seconds,
         log_dir=log_dir,
     )
+    if log_dir is not None:
+        write_emulation_board_summary(
+            log_dir,
+            "renode_summary.json",
+            engine="Renode (SAMD21)",
+            board_fqbn="arduino:samd:mkrwifi1010",
+            board_name="MKRWIFI1010",
+            architecture="ARM Cortex-M0+ (SAMD21)",
+            ok=ok,
+        )
+    return ok
 
 
-def run_matrix(
-    sketch_path: Path,
-    timeout_seconds: float = 90.0,
-    test_scripts: list[Path] | None = None,
-) -> int:
+def run_matrix(sketch_path: Path, timeout_seconds: float = 90.0, test_scripts: list[Path] | None = None) -> int:
     """Execute multi-board Renode ARM emulation matrix natively in Python (Rule 37)."""
 
     def _run_board(
@@ -218,6 +207,8 @@ def main(
     timeout: Annotated[float, typer.Option("--timeout", "-t", help="Timeout per client script in seconds")] = 90.0,
 ) -> None:
     """Entrypoint for the Renode ARM hardware emulation runner."""
+    if os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
+        os.chdir(repo_root)
     run_hardware_cli(
         RENODE_PROFILE,
         firmware=firmware,

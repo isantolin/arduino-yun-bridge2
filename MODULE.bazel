@@ -20,7 +20,7 @@ single_version_override(
 # rules_oci, rules_pkg, and their archive/toolchain dependencies.
 single_version_override(
     module_name = "bazel_features",
-    version = "1.57.0",
+    version = "1.58.0",
 )
 single_version_override(
     module_name = "bazel_lib",
@@ -67,6 +67,61 @@ single_version_override(
     module_name = "rules_shell",
     version = "0.10.0",
 )
+single_version_override(
+    module_name = "rules_go",
+    version = "0.66.0",
+)
+single_version_override(
+    module_name = "gazelle",
+    version = "0.55.0",
+)
+single_version_override(
+    module_name = "aspect_rules_js",
+    version = "3.6.1",
+)
+single_version_override(
+    module_name = "aspect_tools_telemetry",
+    version = "0.5.2",
+)
+single_version_override(
+    module_name = "buildifier_prebuilt",
+    version = "10.3.0.2",
+)
+single_version_override(
+    module_name = "diff.bzl",
+    version = "0.6.1",
+)
+single_version_override(
+    module_name = "jq.bzl",
+    version = "0.8.0",
+)
+single_version_override(
+    module_name = "rules_multirun",
+    version = "0.14.0",
+)
+single_version_override(
+    module_name = "rules_multitool",
+    version = "1.11.1",
+)
+single_version_override(
+    module_name = "yq.bzl",
+    version = "0.4.0",
+)
+single_version_override(
+    module_name = "apple_support",
+    version = "2.13.0",
+)
+# rules_java 10.0.0 drops compatibility_level=1 and breaks bazel mod deps with
+# protobuf 36.2 / aspect_rules_lint. Keep the latest compatibility_level=1 pin.
+single_version_override(
+    module_name = "rules_java",
+    version = "9.9.0",
+)
+
+single_version_override(
+    module_name = "pybind11_bazel",
+    version = "3.0.3",
+)
 
 # Temporary override while GitHub Release Assets returns HTTP 618 for
 # rules_jvm_external-7.2.tar.gz; fetch the identical tag archive from codeload.
@@ -86,6 +141,7 @@ bazel_dep(name = "rules_cc", version = "0.2.30")
 bazel_dep(name = "cli11", version = "2.7.2")
 bazel_dep(name = "rules_oci", version = "2.3.5")
 bazel_dep(name = "rules_pkg", version = "1.4.0")
+bazel_dep(name = "hermetic_launcher", version = "0.0.18")
 
 # Hermetic Python runtime aligned with avr_pigweed_port (esptool_deps targets 3.14).
 python = use_extension("@rules_python//python/extensions:python.bzl", "python")
@@ -247,7 +303,7 @@ oci.pull(
     image = "index.docker.io/library/debian",
     platforms = [
         "linux/amd64",
-        "linux/arm64",
+        "linux/arm64/v8",
     ],
     digest = "sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e",
 )
@@ -255,7 +311,7 @@ use_repo(
     oci,
     "debian_bookworm_slim",
     "debian_bookworm_slim_linux_amd64",
-    "debian_bookworm_slim_linux_arm64",
+    "debian_bookworm_slim_linux_arm64_v8",
 )
 
 # SAMD21 is ARM Cortex-M0+. Use Pigweed upstream's hermetic Clang toolchain,
@@ -336,3 +392,24 @@ filegroup(
         "https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20261109/qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz",
     ],
 )
+
+# Hermetic Buf CLI, LLVM/Clang host toolchain, and Bazel-native lint aspects.
+bazel_dep(name = "bazel_skylib", version = "1.9.2", dev_dependency = True)
+bazel_dep(name = "rules_buf", version = "0.6.1", dev_dependency = True)
+buf = use_extension("@rules_buf//buf:extensions.bzl", "buf", dev_dependency = True)
+buf.toolchains(
+    version = "v1.76.0",
+    sha256 = "48e212bf9472f6009a720b23b4d10d9ec08eb10e600cce724431aa91d501984f",
+)
+use_repo(buf, "rules_buf_toolchains")
+register_toolchains("@rules_buf_toolchains//:all", dev_dependency = True)
+
+bazel_dep(name = "toolchains_llvm", version = "1.14.0", dev_dependency = True)
+llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm", dev_dependency = True)
+llvm.toolchain(
+    name = "llvm_toolchain",
+    llvm_version = "23.1.5",
+)
+use_repo(llvm, "llvm_toolchain", "llvm_toolchain_llvm")
+
+bazel_dep(name = "aspect_rules_lint", version = "2.9.1", dev_dependency = True)

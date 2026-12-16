@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -316,6 +317,8 @@ def main_cmd(
     header_path: Annotated[Path | None, typer.Option("--write-header", help="Write C++ header to path")] = None,
     json_path: Annotated[Path | None, typer.Option("--json-output", help="Write JSON metadata to path")] = None,
 ) -> None:
+    if workspace := os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
+        os.chdir(workspace)
     if not host_test and not fqbn:
         print(
             "Arduino core metadata error: at least one of --fqbn or --host-test is required",

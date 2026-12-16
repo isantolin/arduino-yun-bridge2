@@ -7,41 +7,26 @@ via native OpenWrt UBUS IPC, matching LuCI ACL /usr/bin/mcubridge-led-control.
 
 from __future__ import annotations
 
-import importlib
 import sys
-from typing import Annotated, Any, cast
+from typing import Annotated, Any
 
 import structlog
 import typer
-from mcubridge.transport.ubus_client import ubus_connection, unwrap_ubus_response
+from mcubridge.transport.ubus_client import load_ubus_module, ubus_call
 
 logger = structlog.get_logger("mcubridge.led-control")
 app = typer.Typer(help="Control MCU GPIO LEDs via McuBridge UBUS IPC.", add_completion=False)
-
-try:
-    ubus: Any = importlib.import_module("ubus")
-except (ImportError, TypeError) as exc:
-    logger.debug("Native OpenWrt UBUS module unavailable", error=str(exc))
-    ubus = None
+ubus: Any = load_ubus_module(logger)
 
 
 def set_digital_pin(pin: int, value: int, *, ubus_module: Any = None) -> bool:
     """Set digital pin state via OpenWrt UBUS IPC. [SIL-2 / Rule 37]"""
     ubus_mod = ubus_module if ubus_module is not None else ubus
-    payload: dict[str, Any] = {
-        "pin": pin,
-        "value": 1 if value else 0,
-    }
-
     try:
-        with ubus_connection(ubus_mod) as conn:
-            res: Any = conn.call("mcubridge", "digital_write", payload)
-        first = unwrap_ubus_response(res)
-        if isinstance(first, dict):
-            res_dict: dict[str, Any] = cast(dict[str, Any], first)
-            if res_dict.get("status") in ("accepted", "ok"):
-                return True
-        logger.warning("UBUS digital_write replied with non-accepted status", response=res)
+        raw, res_dict = ubus_call(ubus_mod, "mcubridge", "digital_write", {"pin": pin, "value": 1 if value else 0})
+        if res_dict is not None and res_dict.get("status") in ("accepted", "ok"):
+            return True
+        logger.warning("UBUS digital_write replied with non-accepted status", response=raw)
         return False
     except (OSError, RuntimeError, AttributeError) as exc:
         logger.error("python-ubus digital_write failed", pin=pin, value=value, error=str(exc))
@@ -56,36 +41,28 @@ def set_pin(
     """Set the state of an MCU digital pin / LED."""
     normalized = state.strip().upper()
     if normalized in ("ON", "1", "HIGH", "TRUE"):
-        val = 1
-        name = "ON"
+        val, name = 1, "ON"
     elif normalized in ("OFF", "0", "LOW", "FALSE"):
-        val = 0
-        name = "OFF"
+        val, name = 0, "OFF"
     else:
         print(f"Error: Invalid state '{state}'. Expected ON, OFF, 1, or 0.", file=sys.stderr)
         sys.exit(2)
 
-    success = set_digital_pin(pin, val)
-    if success:
+    if set_digital_pin(pin, val):
         print(f"OK: Pin {pin} set to {name} ({val})")
         sys.exit(0)
-    else:
-        print(f"FAIL: Failed to set pin {pin} to {name} via UBUS", file=sys.stderr)
-        sys.exit(1)
+    print(f"FAIL: Failed to set pin {pin} to {name} via UBUS", file=sys.stderr)
+    sys.exit(1)
 
 
 @app.command()
-def on(
-    pin: Annotated[int, typer.Option("--pin", "-p", help="Pin index (default: 13)")] = 13,
-) -> None:
+def on(pin: Annotated[int, typer.Option("--pin", "-p", help="Pin index (default: 13)")] = 13) -> None:
     """Turn ON the specified pin (default: LED 13)."""
     set_pin(pin=pin, state="ON")
 
 
 @app.command()
-def off(
-    pin: Annotated[int, typer.Option("--pin", "-p", help="Pin index (default: 13)")] = 13,
-) -> None:
+def off(pin: Annotated[int, typer.Option("--pin", "-p", help="Pin index (default: 13)")] = 13) -> None:
     """Turn OFF the specified pin (default: LED 13)."""
     set_pin(pin=pin, state="OFF")
 

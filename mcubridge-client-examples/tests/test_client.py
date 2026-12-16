@@ -5,7 +5,8 @@ import ssl
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
@@ -60,6 +61,44 @@ async def test_client_analog_read_timeout(mock_grpc: tuple[MagicMock, MagicMock]
         await mock_stub.AnalogRead(msg)
 
 
+async def _verify_client_stub_dispatch(pin: int, val: int, key: str, payload: bytes) -> None:
+    mock_stub = MagicMock(spec=GatewayClient)
+    digital_write = AsyncMock()
+    analog_write = AsyncMock()
+    push_bytes = AsyncMock(return_value=len(payload))
+    mock_stub.DigitalWrite = digital_write
+    mock_stub.AnalogWrite = analog_write
+    mock_stub.DatastorePut = AsyncMock(return_value=cloud_gateway_pb2.GenericResponse(status="ok"))
+    mock_stub.push_bytes_to_device = push_bytes
+    mock_stub.PinSubscribe = AsyncMock(return_value=mcu_wire_pb2.PinSubscribeResponse(pin=pin, success=True))
+
+    d_msg = mcu_wire_pb2.DigitalWrite(pin=pin, value=val & 1)
+    await mock_stub.DigitalWrite(d_msg)
+    digital_write.assert_awaited_once_with(d_msg)
+
+    a_msg = mcu_wire_pb2.AnalogWrite(pin=pin, value=val)
+    await mock_stub.AnalogWrite(a_msg)
+    analog_write.assert_awaited_once_with(a_msg)
+
+    ds_msg = mcu_wire_pb2.DatastorePut(key=key, value=payload)
+    ds_res = cast(cloud_gateway_pb2.GenericResponse, await mock_stub.DatastorePut(ds_msg))
+    assert ds_res.status == "ok"
+
+    await mock_stub.push_bytes_to_device(payload, "test.txt")
+    push_bytes.assert_awaited_once_with(payload, "test.txt")
+
+    sub_msg = mcu_wire_pb2.PinSubscribeRequest(
+        pin=pin,
+        mode=config_schema_pb2.PinModeType.PIN_INPUT,
+        interval_ms=100,
+        hysteresis=1,
+        enabled=True,
+    )
+    sub_res = cast(mcu_wire_pb2.PinSubscribeResponse, await mock_stub.PinSubscribe(sub_msg))
+    assert sub_res.pin == pin
+    assert sub_res.success is True
+
+
 @given(
     pin=st.integers(min_value=0, max_value=255),
     val=st.integers(min_value=0, max_value=255),
@@ -67,44 +106,7 @@ async def test_client_analog_read_timeout(mock_grpc: tuple[MagicMock, MagicMock]
     payload=st.binary(max_size=128),
 )
 def test_client_stub_dispatch_property(pin: int, val: int, key: str, payload: bytes) -> None:
-    async def _run() -> None:
-        mock_stub = MagicMock(spec=GatewayClient)
-        digital_write = AsyncMock()
-        analog_write = AsyncMock()
-        push_bytes = AsyncMock(return_value=len(payload))
-        mock_stub.DigitalWrite = digital_write
-        mock_stub.AnalogWrite = analog_write
-        mock_stub.DatastorePut = AsyncMock(return_value=cloud_gateway_pb2.GenericResponse(status="ok"))
-        mock_stub.push_bytes_to_device = push_bytes
-        mock_stub.PinSubscribe = AsyncMock(return_value=mcu_wire_pb2.PinSubscribeResponse(pin=pin, success=True))
-
-        d_msg = mcu_wire_pb2.DigitalWrite(pin=pin, value=val & 1)
-        await mock_stub.DigitalWrite(d_msg)
-        digital_write.assert_awaited_once_with(d_msg)
-
-        a_msg = mcu_wire_pb2.AnalogWrite(pin=pin, value=val)
-        await mock_stub.AnalogWrite(a_msg)
-        analog_write.assert_awaited_once_with(a_msg)
-
-        ds_msg = mcu_wire_pb2.DatastorePut(key=key, value=payload)
-        ds_res = cast(cloud_gateway_pb2.GenericResponse, await mock_stub.DatastorePut(ds_msg))
-        assert ds_res.status == "ok"
-
-        await mock_stub.push_bytes_to_device(payload, "test.txt")
-        push_bytes.assert_awaited_once_with(payload, "test.txt")
-
-        sub_msg = mcu_wire_pb2.PinSubscribeRequest(
-            pin=pin,
-            mode=config_schema_pb2.PinModeType.PIN_INPUT,
-            interval_ms=100,
-            hysteresis=1,
-            enabled=True,
-        )
-        sub_res = cast(mcu_wire_pb2.PinSubscribeResponse, await mock_stub.PinSubscribe(sub_msg))
-        assert sub_res.pin == pin
-        assert sub_res.success is True
-
-    asyncio.run(_run())
+    asyncio.run(_verify_client_stub_dispatch(pin, val, key, payload))
 
 
 def test_client_defaults_match_generated_protocol(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -253,56 +255,33 @@ def _write_self_signed_localhost_cert(tmp_path: Path) -> tuple[Path, Path]:
     return cert_path, key_path
 
 
-def test_gateway_connection_raw_and_ssl(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    sock_srv, sock_cli = socket.socketpair()
-    monkeypatch.setattr(socket, "create_connection", _fake_create_connection(sock_cli))
+def _serve_tls_echo(
+    listener: socket.socket,
+    server_ctx: ssl.SSLContext,
+    frame_count: int,
+    server_received: list[bytes],
+    server_errors: list[BaseException],
+) -> None:
+    try:
+        raw_conn, _ = listener.accept()
+        with server_ctx.wrap_socket(raw_conn, server_side=True) as tls_conn:
+            tls_conn.settimeout(5.0)
+            decoder = pw_hdlc.decode.FrameDecoder()
+            while len(server_received) < frame_count and (chunk := tls_conn.recv(4096)):
+                for frame in decoder.process(chunk):
+                    if frame.ok() and frame.address == 1:
+                        server_received.append(frame.data)
+                        tls_conn.sendall(pw_hdlc.encode.ui_frame(1, frame.data))
+    except (OSError, ValueError) as exc:
+        server_errors.append(exc)
+    finally:
+        listener.close()
 
-    # 1. Plain socket connection uses non-blocking mode (0.0) so connect timeout never leaks.
-    sock_cli.settimeout(10.0)
-    conn = GatewayConnection("127.0.0.1", 8443)
-    assert conn.running is True
-    assert sock_cli.gettimeout() == 0.0
-    conn.send_frame(b"ping")
-    raw = sock_srv.recv(1024)
-    assert len(raw) > 0
 
-    # Test reading valid HDLC frame with address 1
-    mock_process = MagicMock()
-    conn.rpc_client.process_packet = mock_process
-    sock_srv.sendall(pw_hdlc.encode.ui_frame(1, b"\x08\x01"))
-
-    for _ in range(100):
-        if mock_process.called:
-            break
-        time.sleep(0.01)
-    assert mock_process.called
-
-    # Test reading frame with non-rpc address (should be ignored)
-    sock_srv.sendall(pw_hdlc.encode.ui_frame(2, b"log_data"))
-
-    # Close connection: the peer (the Gateway) must observe EOF immediately so it
-    # releases the client principal before the next session with the same identity.
-    conn.close()
-    # Sending on an already-closed connection is a clean no-op.
-    conn.send_frame(b"after-close")
-    sock_srv.settimeout(1.0)
-    assert sock_srv.recv(16) == b""
-    sock_srv.close()
-    sock_cli.close()
-
-    # 2. Close error handling on already-failed socket
-    mock_sock = MagicMock()
-    mock_sock.fileno.side_effect = OSError("closed")
-    mock_sock.shutdown.side_effect = OSError("not connected")
-    mock_sock.close.side_effect = OSError("close error")
-    monkeypatch.setattr(socket, "create_connection", _fake_create_connection(mock_sock))
-    conn_err = GatewayConnection("127.0.0.1", 8443)
-    conn_err.close()
-    mock_sock.setblocking.assert_called_once_with(False)
-    mock_sock.shutdown.assert_called_once_with(socket.SHUT_RDWR)
-    mock_sock.close.assert_called_once_with()
-
-    # 3. Real TLS 1.3 concurrent bidirectional send + recv regression test
+@contextmanager
+def _tls_echo_server(
+    tmp_path: Path, frame_count: int
+) -> Iterator[tuple[int, ssl.SSLContext, list[bytes], list[BaseException]]]:
     cert_path, key_path = _write_self_signed_localhost_cert(tmp_path)
     server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     server_ctx.minimum_version = ssl.TLSVersion.TLSv1_3
@@ -315,33 +294,59 @@ def test_gateway_connection_raw_and_ssl(monkeypatch: pytest.MonkeyPatch, tmp_pat
     port = listener.getsockname()[1]
     server_received: list[bytes] = []
     server_errors: list[BaseException] = []
-    frame_count = 40
-
-    def _tls_echo_server() -> None:
-        try:
-            raw_conn, _ = listener.accept()
-            with server_ctx.wrap_socket(raw_conn, server_side=True) as tls_conn:
-                tls_conn.settimeout(5.0)
-                decoder = pw_hdlc.decode.FrameDecoder()
-                while len(server_received) < frame_count:
-                    chunk = tls_conn.recv(4096)
-                    if not chunk:
-                        break
-                    for frame in decoder.process(chunk):
-                        if frame.ok() and frame.address == 1:
-                            payload = frame.data
-                            server_received.append(payload)
-                            tls_conn.sendall(pw_hdlc.encode.ui_frame(1, payload))
-        except (OSError, ValueError) as exc:
-            server_errors.append(exc)
-        finally:
-            listener.close()
-
-    srv_thread = threading.Thread(target=_tls_echo_server, daemon=True)
+    srv_thread = threading.Thread(
+        target=_serve_tls_echo,
+        args=(listener, server_ctx, frame_count, server_received, server_errors),
+        daemon=True,
+    )
     srv_thread.start()
+    try:
+        yield port, client_ctx, server_received, server_errors
+    finally:
+        srv_thread.join(timeout=5.0)
 
-    monkeypatch.undo()
-    conn_tls = GatewayConnection("127.0.0.1", port, ssl_context=client_ctx)
+
+def test_gateway_connection_raw_socket(monkeypatch: pytest.MonkeyPatch) -> None:
+    sock_srv, sock_cli = socket.socketpair()
+    monkeypatch.setattr(socket, "create_connection", _fake_create_connection(sock_cli))
+
+    sock_cli.settimeout(10.0)
+    conn = GatewayConnection("127.0.0.1", 8443)
+    assert conn.running is True
+    assert sock_cli.gettimeout() == 0.0
+    conn.send_frame(b"ping")
+    assert len(sock_srv.recv(1024)) > 0
+
+    packet_received = threading.Event()
+    conn.rpc_client.process_packet = MagicMock(side_effect=lambda *_: packet_received.set())
+    sock_srv.sendall(pw_hdlc.encode.ui_frame(1, b"\x08\x01"))
+    assert packet_received.wait(timeout=1.0)
+
+    sock_srv.sendall(pw_hdlc.encode.ui_frame(2, b"log_data"))
+    conn.close()
+    conn.send_frame(b"after-close")
+    sock_srv.settimeout(1.0)
+    assert sock_srv.recv(16) == b""
+    sock_srv.close()
+    sock_cli.close()
+
+
+def test_gateway_connection_close_error_handling(monkeypatch: pytest.MonkeyPatch) -> None:
+    mock_sock = MagicMock()
+    mock_sock.fileno.side_effect = OSError("closed")
+    mock_sock.shutdown.side_effect = OSError("not connected")
+    mock_sock.close.side_effect = OSError("close error")
+    monkeypatch.setattr(socket, "create_connection", _fake_create_connection(mock_sock))
+
+    conn_err = GatewayConnection("127.0.0.1", 8443)
+    conn_err.close()
+    mock_sock.setblocking.assert_called_once_with(False)
+    mock_sock.shutdown.assert_called_once_with(socket.SHUT_RDWR)
+    mock_sock.close.assert_called_once_with()
+
+
+def test_gateway_connection_tls13_concurrent_echo(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    frame_count = 40
     client_received: list[bytes] = []
     done_event = threading.Event()
 
@@ -350,21 +355,21 @@ def test_gateway_connection_raw_and_ssl(monkeypatch: pytest.MonkeyPatch, tmp_pat
         if len(client_received) >= frame_count:
             done_event.set()
 
-    monkeypatch.setattr(conn_tls.rpc_client, "process_packet", _on_packet)
-    try:
-        # Include a >8 KiB payload so OpenSSL buffers >4096 decrypted bytes and
-        # exercises the ssl.SSLSocket.pending() > 0 continuation path natively.
+    with ExitStack() as stack:
+        port, client_ctx, server_received, server_errors = stack.enter_context(_tls_echo_server(tmp_path, frame_count))
+        conn_tls = GatewayConnection("127.0.0.1", port, ssl_context=client_ctx)
+        stack.callback(conn_tls.close)
+        monkeypatch.setattr(conn_tls.rpc_client, "process_packet", _on_packet)
+
         expected = [f"tls-frame-{i:03d}".encode() for i in range(frame_count - 1)]
         expected.append(b"L" * 9000)
         for payload in expected:
             conn_tls.send_frame(payload)
+
         assert done_event.wait(timeout=5.0), f"Only received {len(client_received)}/{frame_count} TLS frames"
         assert client_received == expected
         assert server_received == expected
         assert not server_errors
-    finally:
-        conn_tls.close()
-        srv_thread.join(timeout=5.0)
 
 
 async def test_gateway_client_dispatch_lifecycle() -> None:
@@ -905,40 +910,61 @@ async def test_gateway_client_timeout_configuration(monkeypatch: pytest.MonkeyPa
         GatewayClient(mock_conn, target_device_id="dev-4")
 
 
+async def _verify_file_transfer_round_trip(payload: bytes, resource_id: int) -> None:
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        mock_manager = MagicMock()
+        mock_manager.read.return_value = payload
+        client = GatewayClient(MagicMock(), target_device_id="dev-test", transfer_manager=mock_manager)
+        ok_resp = cloud_gateway_pb2.FileTransferSyncResponse(
+            success=True, bytes_transferred=len(payload), message="OK"
+        ).SerializeToString()
+        mock_dispatch = AsyncMock(return_value=ok_resp)
+        client.dispatch = mock_dispatch
+
+        local_file = tmp_path / "local.txt"
+        local_file.write_bytes(payload)
+        assert await client.push_file_to_device(local_file, "/etc/config/test.txt", resource_id=resource_id) == len(
+            payload
+        )
+        mock_manager.write.assert_called_with(resource_id, payload)
+        assert mock_dispatch.call_args[0][0] == "rpc.pb.FileTransferService/PushToLinux"
+        assert mock_dispatch.call_args[0][1].resource_id == resource_id
+
+        dest_file = tmp_path / "subdir" / "dest.txt"
+        assert await client.fetch_file_from_device("/var/log/messages", dest_file, resource_id=resource_id) == len(
+            payload
+        )
+        assert dest_file.read_bytes() == payload
+        assert mock_dispatch.call_args[0][0] == "rpc.pb.FileTransferService/FetchFromLinux"
+
+        assert await client.push_bytes_to_device(payload, "/tmp/bytes.bin", resource_id=resource_id) == len(payload)
+        assert await client.fetch_bytes_from_device("/tmp/bytes.bin", resource_id=resource_id) == payload
+
+
 @given(payload=st.binary(max_size=256), resource_id=st.integers(min_value=1, max_value=16))
 def test_gateway_client_file_transfer_round_trip_property(payload: bytes, resource_id: int) -> None:
-    async def _run() -> None:
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            tmp_path = Path(tmp_dir)
-            mock_manager = MagicMock()
-            mock_manager.read.return_value = payload
-            client = GatewayClient(MagicMock(), target_device_id="dev-test", transfer_manager=mock_manager)
-            ok_resp = cloud_gateway_pb2.FileTransferSyncResponse(
-                success=True, bytes_transferred=len(payload), message="OK"
-            ).SerializeToString()
-            mock_dispatch = AsyncMock(return_value=ok_resp)
-            client.dispatch = mock_dispatch
+    asyncio.run(_verify_file_transfer_round_trip(payload, resource_id))
 
+
+async def _verify_file_transfer_failure(direction: str, err_msg: str) -> None:
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        client = GatewayClient(MagicMock(), target_device_id="dev-test", transfer_manager=MagicMock())
+        fail_resp = cloud_gateway_pb2.FileTransferSyncResponse(
+            success=False, bytes_transferred=0, message=err_msg
+        ).SerializeToString()
+        client.dispatch = AsyncMock(return_value=fail_resp)
+
+        if direction == "push":
             local_file = tmp_path / "local.txt"
-            local_file.write_bytes(payload)
-            assert await client.push_file_to_device(local_file, "/etc/config/test.txt", resource_id=resource_id) == len(
-                payload
-            )
-            mock_manager.write.assert_called_with(resource_id, payload)
-            assert mock_dispatch.call_args[0][0] == "rpc.pb.FileTransferService/PushToLinux"
-            assert mock_dispatch.call_args[0][1].resource_id == resource_id
+            local_file.write_bytes(b"fail data")
+            with pytest.raises(RuntimeError, match="Push to Linux device failed:"):
+                await client.push_file_to_device(local_file, "/etc/config/test.txt")
+            return
 
-            dest_file = tmp_path / "subdir" / "dest.txt"
-            assert await client.fetch_file_from_device("/var/log/messages", dest_file, resource_id=resource_id) == len(
-                payload
-            )
-            assert dest_file.read_bytes() == payload
-            assert mock_dispatch.call_args[0][0] == "rpc.pb.FileTransferService/FetchFromLinux"
-
-            assert await client.push_bytes_to_device(payload, "/tmp/bytes.bin", resource_id=resource_id) == len(payload)
-            assert await client.fetch_bytes_from_device("/tmp/bytes.bin", resource_id=resource_id) == payload
-
-    asyncio.run(_run())
+        with pytest.raises(RuntimeError, match="Fetch from Linux device failed:"):
+            await client.fetch_file_from_device("/var/log/missing", tmp_path / "dest.txt")
 
 
 @given(
@@ -946,22 +972,4 @@ def test_gateway_client_file_transfer_round_trip_property(payload: bytes, resour
     err_msg=st.text(alphabet=st.characters(whitelist_categories=("Ll", "Lu", "Nd", "Zs")), min_size=1, max_size=32),
 )
 def test_gateway_client_file_transfer_failure_property(direction: str, err_msg: str) -> None:
-    async def _run() -> None:
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            tmp_path = Path(tmp_dir)
-            client = GatewayClient(MagicMock(), target_device_id="dev-test", transfer_manager=MagicMock())
-            fail_resp = cloud_gateway_pb2.FileTransferSyncResponse(
-                success=False, bytes_transferred=0, message=err_msg
-            ).SerializeToString()
-            client.dispatch = AsyncMock(return_value=fail_resp)
-
-            if direction == "push":
-                local_file = tmp_path / "local.txt"
-                local_file.write_bytes(b"fail data")
-                with pytest.raises(RuntimeError, match="Push to Linux device failed:"):
-                    await client.push_file_to_device(local_file, "/etc/config/test.txt")
-            else:
-                with pytest.raises(RuntimeError, match="Fetch from Linux device failed:"):
-                    await client.fetch_file_from_device("/var/log/missing", tmp_path / "dest.txt")
-
-    asyncio.run(_run())
+    asyncio.run(_verify_file_transfer_failure(direction, err_msg))

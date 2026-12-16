@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import cast
-from unittest.mock import MagicMock
-
 import tempfile
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+
 from hypothesis import given, settings, strategies as st
 import pytest
 
@@ -45,61 +43,32 @@ def test_stop_gateway_with_pid(pid: int) -> None:
 
 
 def test_sync_mcp_configs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    cfg1 = tmp_path / "agent_mcp.json"
-    cfg2 = tmp_path / "gemini_mcp.json"
+    repo_root = tmp_path / "repo"
+    home_dir = tmp_path / "home"
+    cfg_workspace = repo_root / ".agent" / "mcp_config.json"
+    cfg_user = home_dir / ".gemini" / "config" / "mcp_config.json"
 
-    # Pre-populate cfg1 with grpcurl-mcp to ensure it gets removed
-    cfg1.write_text(
-        json.dumps({"mcpServers": {"grpcurl-mcp": {"command": "old"}}}),
+    cfg_workspace.parent.mkdir(parents=True, exist_ok=True)
+    cfg_workspace.write_text(
+        json.dumps({"mcpServers": {"grpcurl-mcp": {"command": "old"}, "custom": {"command": "keep"}}}),
         encoding="utf-8",
     )
 
-    configs = [cfg1, cfg2]
+    monkeypatch.setattr(ensure_mcp_servers, "REPO_ROOT", repo_root)
+    monkeypatch.setattr(ensure_mcp_servers, "HOME", home_dir)
 
-    # Monkeypatch the configs list inside _sync_mcp_configs
-    def mock_sync(semgrep_path: Path, serial_mcp_path: Path) -> None:
-        server_definitions = {
-            "semgrep": {"command": str(semgrep_path), "args": ["mcp"]},
-            "serial-mcp-server": {"command": str(serial_mcp_path), "args": ["serve"]},
-        }
-        for cfg in configs:
-            data: dict[str, dict[str, object]] = {"mcpServers": {}}
-            if cfg.exists():
-                try:
-                    raw_data = json.loads(cfg.read_text(encoding="utf-8"))
-                    if (
-                        isinstance(raw_data, dict)
-                        and "mcpServers" in raw_data
-                        and isinstance(raw_data["mcpServers"], dict)
-                    ):
-                        data = cast(dict[str, dict[str, object]], raw_data)
-                except (json.JSONDecodeError, OSError):
-                    data = {"mcpServers": {}}
+    ensure_mcp_servers.sync_mcp_configs(Path("/bin/semgrep"), Path("/bin/serial-mcp-server"))
 
-            mcp_servers = data.setdefault("mcpServers", {})
-            updated = False
-            if "grpcurl-mcp" in mcp_servers:
-                del mcp_servers["grpcurl-mcp"]
-                updated = True
+    ws_data = json.loads(cfg_workspace.read_text(encoding="utf-8"))
+    assert ws_data["mcpServers"]["custom"] == {"command": "keep"}
+    assert ws_data["mcpServers"]["semgrep"]["command"] == "semgrep"
+    assert ws_data["mcpServers"]["serial-mcp-server"]["command"] == "serial-mcp-server"
+    assert ws_data["mcpServers"]["grpcurl-mcp"]["command"] == "grpcurl-mcp"
 
-            for srv_name, srv_def in server_definitions.items():
-                if mcp_servers.get(srv_name) != srv_def:
-                    mcp_servers[srv_name] = srv_def
-                    updated = True
-
-            if updated or not cfg.exists():
-                cfg.parent.mkdir(parents=True, exist_ok=True)
-                cfg.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-
-    mock_sync(Path("/bin/semgrep"), Path("/bin/serial-mcp-server"))
-
-    data1 = json.loads(cfg1.read_text(encoding="utf-8"))
-    assert "grpcurl-mcp" not in data1["mcpServers"]
-    assert data1["mcpServers"]["semgrep"]["command"] == "/bin/semgrep"
-    assert data1["mcpServers"]["serial-mcp-server"]["command"] == "/bin/serial-mcp-server"
-
-    data2 = json.loads(cfg2.read_text(encoding="utf-8"))
-    assert data2["mcpServers"]["semgrep"]["command"] == "/bin/semgrep"
+    user_data = json.loads(cfg_user.read_text(encoding="utf-8"))
+    assert user_data["mcpServers"]["semgrep"]["command"] == "/bin/semgrep"
+    assert user_data["mcpServers"]["serial-mcp-server"]["command"] == "/bin/serial-mcp-server"
+    assert user_data["mcpServers"]["grpcurl-mcp"]["command"] == str(home_dir / ".local" / "bin" / "grpcurl-mcp")
 
 
 def test_main_stop_gateway(monkeypatch: pytest.MonkeyPatch) -> None:

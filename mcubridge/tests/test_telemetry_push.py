@@ -3,16 +3,54 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from unittest.mock import AsyncMock, MagicMock
 
 from hypothesis import given, strategies as st
+
 from mcubridge.protocol import cloud_gateway_pb2, mcu_wire_pb2
 from mcubridge.services.runtime import BridgeService
 from mcubridge.state.context import create_runtime_state
-
-
 from tests.conftest import make_test_config as _make_config
+
+
+@contextmanager
+def _telemetry_service_ctx() -> Iterator[BridgeService]:
+    cfg = _make_config()
+    state = create_runtime_state(cfg)
+    svc = BridgeService(cfg, state, MagicMock())
+    svc.cloud_rpc_client = MagicMock()
+    mock_writer = MagicMock()
+    mock_writer.drain = AsyncMock()
+    svc.cloud_writer = mock_writer
+    try:
+        yield svc
+    finally:
+        svc.cleanup()
+
+
+async def _verify_pure_telemetry_push_mode(topic_and_field: tuple[str, str], payload_seed: bytes) -> None:
+    topic_name, telemetry_field = topic_and_field
+    with _telemetry_service_ctx() as svc:
+        assert not hasattr(svc, "exporter")
+        svc.send_cloud_telemetry = AsyncMock(return_value=True)
+
+        metrics = mcu_wire_pb2.DaemonMetrics(cloud_queue_depth=0, cloud_dropped_messages=10)
+        payload = metrics.SerializeToString() if telemetry_field == "daemon_metrics_blob" else payload_seed
+        msg = cloud_gateway_pb2.CloudQueuedPublish(topic_name=topic_name, payload=payload)
+
+        publish_cloud_msg: Callable[[cloud_gateway_pb2.CloudQueuedPublish], Awaitable[bool]] = svc.publish_cloud_message
+        assert await publish_cloud_msg(msg) is True
+        svc.send_cloud_telemetry.assert_awaited_once()
+        assert svc.send_cloud_telemetry.await_args is not None
+        kwargs = svc.send_cloud_telemetry.await_args.kwargs
+        assert kwargs.get(telemetry_field) == payload
+        if telemetry_field == "daemon_metrics_blob":
+            status_msg = cloud_gateway_pb2.SystemStatus.FromString(kwargs["system_status_blob"])
+            assert status_msg.uptime_seconds >= 0.0
+        elif telemetry_field == "event_blob":
+            assert kwargs.get("event_topic") == topic_name
 
 
 @given(
@@ -33,41 +71,16 @@ def test_pure_telemetry_push_mode(
     payload_seed: bytes,
 ) -> None:
     """Validate that BridgeService operates in Pure Telemetry Push mode without local HTTP exporter."""
-    topic_name, telemetry_field = topic_and_field
+    asyncio.run(_verify_pure_telemetry_push_mode(topic_and_field, payload_seed))
 
-    async def _run() -> None:
-        cfg = _make_config()
-        state = create_runtime_state(cfg)
-        svc = BridgeService(cfg, state, MagicMock())
-        try:
-            assert not hasattr(svc, "exporter")
-            svc.cloud_rpc_client = MagicMock()
-            mock_writer = MagicMock()
-            mock_writer.drain = AsyncMock()
-            svc.cloud_writer = mock_writer
-            svc.send_cloud_telemetry = AsyncMock(return_value=True)
 
-            metrics = mcu_wire_pb2.DaemonMetrics(cloud_queue_depth=0, cloud_dropped_messages=10)
-            payload = metrics.SerializeToString() if telemetry_field == "daemon_metrics_blob" else payload_seed
-            msg = cloud_gateway_pb2.CloudQueuedPublish(topic_name=topic_name, payload=payload)
-
-            publish_cloud_msg: Callable[[cloud_gateway_pb2.CloudQueuedPublish], Awaitable[bool]] = (
-                svc.publish_cloud_message
-            )
-            assert await publish_cloud_msg(msg) is True
-            svc.send_cloud_telemetry.assert_awaited_once()
-            assert svc.send_cloud_telemetry.await_args is not None
-            kwargs = svc.send_cloud_telemetry.await_args.kwargs
-            assert kwargs.get(telemetry_field) == payload
-            if telemetry_field == "daemon_metrics_blob":
-                status_msg = cloud_gateway_pb2.SystemStatus.FromString(kwargs["system_status_blob"])
-                assert status_msg.uptime_seconds >= 0.0
-            elif telemetry_field == "event_blob":
-                assert kwargs.get("event_topic") == topic_name
-        finally:
-            svc.cleanup()
-
-    asyncio.run(_run())
+async def _verify_oversized_telemetry_rejected(oversized_len: int, oversized_topic_len: int) -> None:
+    with _telemetry_service_ctx() as svc:
+        assert await svc.send_cloud_telemetry(daemon_metrics_blob=b"x" * oversized_len) is False
+        assert await svc.send_cloud_telemetry(event_topic="t" * oversized_topic_len, event_blob=b"ok") is False
+        assert await svc.send_cloud_telemetry(event_topic="br/evt/test", event_blob=b"x" * oversized_len) is False
+        assert svc.cloud_rpc_client is not None
+        svc.cloud_rpc_client.channel.assert_not_called()
 
 
 @given(
@@ -79,21 +92,4 @@ def test_send_cloud_telemetry_rejects_oversized_blob(
     oversized_topic_len: int,
 ) -> None:
     """Gateway telemetry fields are bounded to the server-side Nanopb limit."""
-
-    async def _run() -> None:
-        cfg = _make_config()
-        state = create_runtime_state(cfg)
-        svc = BridgeService(cfg, state, MagicMock())
-        try:
-            svc.cloud_rpc_client = MagicMock()
-            svc.cloud_writer = MagicMock()
-            svc.cloud_writer.drain = AsyncMock()
-
-            assert await svc.send_cloud_telemetry(daemon_metrics_blob=b"x" * oversized_len) is False
-            assert await svc.send_cloud_telemetry(event_topic="t" * oversized_topic_len, event_blob=b"ok") is False
-            assert await svc.send_cloud_telemetry(event_topic="br/evt/test", event_blob=b"x" * oversized_len) is False
-            svc.cloud_rpc_client.channel.assert_not_called()
-        finally:
-            svc.cleanup()
-
-    asyncio.run(_run())
+    asyncio.run(_verify_oversized_telemetry_rejected(oversized_len, oversized_topic_len))

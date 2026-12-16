@@ -125,6 +125,7 @@ pw_py_library(
         "@avr_pigweed_port//tools/pw_emu_avr:pw_emu_avr_py",
         "@bridge_pypi//asyncssh",
         "@bridge_pypi//hypothesis",
+        "@bridge_pypi//pexpect",
         "@bridge_pypi//pigweed",
         "@bridge_pypi//protobuf",
         "@bridge_pypi//pyserial",

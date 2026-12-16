@@ -827,6 +827,16 @@ async def test_connect_and_run_synchronizes_before_baudrate_negotiation(mocker: 
         state.cleanup()
 
 
+def _expected_log_detokenize_failures(transport: SerialTransport, payload: bytes) -> int:
+    if transport.detokenizer.detokenize(payload).ok():
+        return 0
+    try:
+        stripped = payload.decode("utf-8").rstrip("\r\n")
+    except UnicodeDecodeError:
+        return 1
+    return 0 if stripped and all(ch.isprintable() or ch in "\r\n\t" for ch in stripped) else 1
+
+
 @given(payload=st.binary(min_size=1, max_size=64))
 async def test_serial_transport_process_hdlc_log_frame(payload: bytes) -> None:
     config = _make_config()
@@ -838,15 +848,7 @@ async def test_serial_transport_process_hdlc_log_frame(payload: bytes) -> None:
         mock_frame.address = protocol.HDLC_ADDRESS_LOG
         mock_frame.data = peer_cipher.encrypt(protocol.HDLC_ADDRESS_LOG, payload)
         mock_frame.raw_encoded = b"~test~"
-        expected_failures = 0
-        if not transport.detokenizer.detokenize(payload).ok():
-            try:
-                stripped = payload.decode("utf-8").rstrip("\r\n")
-            except UnicodeDecodeError:
-                expected_failures = 1
-            else:
-                if not (stripped and all(ch.isprintable() or ch in "\r\n\t" for ch in stripped)):
-                    expected_failures = 1
+        expected_failures = _expected_log_detokenize_failures(transport, payload)
         await transport.process_hdlc_frame(mock_frame)
         assert state.metrics.serial_frames_received == 1
         assert state.metrics.pw_log_frames_received == 1

@@ -261,7 +261,7 @@ rationale = "Asyncio integration for pytest managing event loop lifecycles"
 
 [[dev_dependency]]
 name = "pytest-timeout"
-pip = "pytest-timeout==2.4.0"
+pip = "pytest-timeout==2.5.0"
 rationale = "Test timeout monitor enforcing WCET safety limits during validation"
 
 [[dev_dependency]]
@@ -276,7 +276,7 @@ rationale = "Strongly-typed pytest wrapper for unittest.mock"
 
 [[dev_dependency]]
 name = "hypothesis"
-pip = "hypothesis==6.176.0"
+pip = "hypothesis==6.176.1"
 check_latest = true
 rationale = "Property-based testing and state machine fuzzing engine"
 

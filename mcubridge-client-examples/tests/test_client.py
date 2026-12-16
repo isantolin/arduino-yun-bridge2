@@ -738,7 +738,7 @@ def test_gateway_connection_reader_idle_retry_and_recv_error(monkeypatch: pytest
     recv_calls = 0
 
     def _fake_select(
-        r: list[Any], w: list[Any], x: list[Any], timeout: float
+        r: list[Any], w: list[Any], _x: list[Any], timeout: float
     ) -> tuple[list[Any], list[Any], list[Any]]:
         nonlocal select_calls
         select_calls += 1

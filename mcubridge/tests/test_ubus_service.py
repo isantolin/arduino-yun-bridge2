@@ -1260,7 +1260,7 @@ def test_ubus_pump_events_fallback_loop_error(mock_runtime: MockRuntimeFacade, m
 
     mocker.patch.object(service, "detect_ubus_fd", return_value=None)
 
-    def mock_loop(to: int) -> None:
+    def mock_loop(_to: int) -> None:
         service.is_active = False
         raise RuntimeError("Native poll error")
 

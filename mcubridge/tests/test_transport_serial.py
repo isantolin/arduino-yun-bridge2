@@ -709,7 +709,7 @@ async def test_serial_reader_task_reconnects(mocker: MockerFixture) -> None:
     mock_serial_for_url = MagicMock(return_value=mock_serial)
     sleep_count = 0
 
-    async def mock_sleep_fn(duration: Any) -> None:
+    async def mock_sleep_fn(_duration: Any) -> None:
         nonlocal sleep_count
         sleep_count += 1
         if sleep_count > 10:

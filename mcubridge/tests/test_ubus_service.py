@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import ExitStack, contextmanager
 import re
 import threading
@@ -67,7 +67,7 @@ def _create_mock_runtime() -> tuple[MockRuntimeFacade, RuntimeState]:
 
 
 @contextmanager
-def _mock_runtime_ctx() -> Iterator[MockRuntimeFacade]:
+def _mock_runtime_ctx() -> Generator[MockRuntimeFacade]:
     mock_rt, state = _create_mock_runtime()
     try:
         yield mock_rt
@@ -289,7 +289,7 @@ def test_ubus_schedule_async_without_running_loop(mock_runtime: MockRuntimeFacad
     assert ran[0] is True
 
 
-async def _verify_ubus_run_pumps_native_loop(iterations: int) -> None:
+async def _verify_ubus_run_pumps_native_loop(iterations: int) -> bool:
     with _mock_runtime_ctx() as mock_rt:
         mock_ubus: Any = MagicMock()
         mock_ubus.connect.return_value = True
@@ -311,23 +311,25 @@ async def _verify_ubus_run_pumps_native_loop(iterations: int) -> None:
         assert len(worker_thread_ids) == iterations
         assert all(tid != main_thread_id for tid in worker_thread_ids)
         service.stop()
+    return True
 
 
 @given(iterations=st.integers(1, 3))
 def test_ubus_run_pumps_native_loop_on_worker_thread(iterations: int) -> None:
-    asyncio.run(_verify_ubus_run_pumps_native_loop(iterations))
+    assert asyncio.run(_verify_ubus_run_pumps_native_loop(iterations))
 
 
-async def _verify_run_sync_bridges_worker_thread(result_val: str) -> None:
+async def _verify_run_sync_bridges_worker_thread(result_val: str) -> bool:
     with _mock_runtime_ctx() as mock_rt:
         service = UbusService(mock_rt, loop=asyncio.get_running_loop())
         result = await asyncio.to_thread(service.run_sync, asyncio.sleep(0, result=result_val))
         assert result == result_val
+    return True
 
 
 @given(result_val=st.text(min_size=1, max_size=24))
 def test_run_sync_bridges_worker_thread_to_running_loop(result_val: str) -> None:
-    asyncio.run(_verify_run_sync_bridges_worker_thread(result_val))
+    assert asyncio.run(_verify_run_sync_bridges_worker_thread(result_val))
 
 
 @given(err_msg=st.text(min_size=1, max_size=32))
@@ -596,7 +598,7 @@ def test_ubus_handle_datastore_get_cache_none(key: str) -> None:
         state.cleanup()
 
 
-async def _verify_ubus_run_sync_with_running_loop(result_val: str) -> None:
+async def _verify_ubus_run_sync_with_running_loop(result_val: str) -> bool:
     with _mock_runtime_ctx() as mock_rt:
         service = UbusService(mock_rt)
 
@@ -606,11 +608,12 @@ async def _verify_ubus_run_sync_with_running_loop(result_val: str) -> None:
 
         res = await asyncio.to_thread(service.run_sync, sample_async())
         assert res == result_val
+    return True
 
 
 @given(result_val=st.text(min_size=1, max_size=24))
 def test_ubus_run_sync_with_running_loop(result_val: str) -> None:
-    asyncio.run(_verify_ubus_run_sync_with_running_loop(result_val))
+    assert asyncio.run(_verify_ubus_run_sync_with_running_loop(result_val))
 
 
 @given(payload=st.binary(max_size=64))
@@ -973,29 +976,31 @@ async def _sample_status(status_val: str) -> dict[str, str]:
     return {"status": status_val}
 
 
-async def _verify_ubus_run_coro_sync_rejects_nested_loop(status_val: str) -> None:
+async def _verify_ubus_run_coro_sync_rejects_nested_loop(status_val: str) -> bool:
     with _mock_runtime_ctx() as mock_rt:
         service = UbusService(mock_rt)
         service.loop = None
         with pytest.raises(RuntimeError, match="cannot start a nested event loop"):
             service.run_sync(_sample_status(status_val))
+    return True
 
 
 @given(status_val=st.text(min_size=1, max_size=16))
 def test_ubus_run_coro_sync_rejects_nested_loop_without_target(status_val: str) -> None:
-    asyncio.run(_verify_ubus_run_coro_sync_rejects_nested_loop(status_val))
+    assert asyncio.run(_verify_ubus_run_coro_sync_rejects_nested_loop(status_val))
 
 
-async def _verify_ubus_run_coro_sync_same_loop(status_val: str) -> None:
+async def _verify_ubus_run_coro_sync_same_loop(status_val: str) -> bool:
     with _mock_runtime_ctx() as mock_rt:
         service = UbusService(mock_rt, loop=asyncio.get_running_loop())
         with pytest.raises(RuntimeError, match="cannot block the asyncio loop"):
             service.run_sync(_sample_status(status_val))
+    return True
 
 
 @given(status_val=st.text(min_size=1, max_size=16))
 def test_ubus_run_coro_sync_same_loop(status_val: str) -> None:
-    asyncio.run(_verify_ubus_run_coro_sync_same_loop(status_val))
+    assert asyncio.run(_verify_ubus_run_coro_sync_same_loop(status_val))
 
 
 def test_ubus_register_methods_no_add(mock_runtime: MockRuntimeFacade) -> None:

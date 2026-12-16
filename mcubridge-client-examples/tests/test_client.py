@@ -5,7 +5,7 @@ import ssl
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any, cast
@@ -61,7 +61,7 @@ async def test_client_analog_read_timeout(mock_grpc: tuple[MagicMock, MagicMock]
         await mock_stub.AnalogRead(msg)
 
 
-async def _verify_client_stub_dispatch(pin: int, val: int, key: str, payload: bytes) -> None:
+async def _verify_client_stub_dispatch(pin: int, val: int, key: str, payload: bytes) -> bool:
     mock_stub = MagicMock(spec=GatewayClient)
     digital_write = AsyncMock()
     analog_write = AsyncMock()
@@ -97,6 +97,7 @@ async def _verify_client_stub_dispatch(pin: int, val: int, key: str, payload: by
     sub_res = cast(mcu_wire_pb2.PinSubscribeResponse, await mock_stub.PinSubscribe(sub_msg))
     assert sub_res.pin == pin
     assert sub_res.success is True
+    return True
 
 
 @given(
@@ -106,7 +107,7 @@ async def _verify_client_stub_dispatch(pin: int, val: int, key: str, payload: by
     payload=st.binary(max_size=128),
 )
 def test_client_stub_dispatch_property(pin: int, val: int, key: str, payload: bytes) -> None:
-    asyncio.run(_verify_client_stub_dispatch(pin, val, key, payload))
+    assert asyncio.run(_verify_client_stub_dispatch(pin, val, key, payload))
 
 
 def test_client_defaults_match_generated_protocol(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -281,7 +282,7 @@ def _serve_tls_echo(
 @contextmanager
 def _tls_echo_server(
     tmp_path: Path, frame_count: int
-) -> Iterator[tuple[int, ssl.SSLContext, list[bytes], list[BaseException]]]:
+) -> Generator[tuple[int, ssl.SSLContext, list[bytes], list[BaseException]]]:
     cert_path, key_path = _write_self_signed_localhost_cert(tmp_path)
     server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     server_ctx.minimum_version = ssl.TLSVersion.TLSv1_3
@@ -910,7 +911,7 @@ async def test_gateway_client_timeout_configuration(monkeypatch: pytest.MonkeyPa
         GatewayClient(mock_conn, target_device_id="dev-4")
 
 
-async def _verify_file_transfer_round_trip(payload: bytes, resource_id: int) -> None:
+async def _verify_file_transfer_round_trip(payload: bytes, resource_id: int) -> bool:
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
         mock_manager = MagicMock()
@@ -940,14 +941,15 @@ async def _verify_file_transfer_round_trip(payload: bytes, resource_id: int) -> 
 
         assert await client.push_bytes_to_device(payload, "/tmp/bytes.bin", resource_id=resource_id) == len(payload)
         assert await client.fetch_bytes_from_device("/tmp/bytes.bin", resource_id=resource_id) == payload
+    return True
 
 
 @given(payload=st.binary(max_size=256), resource_id=st.integers(min_value=1, max_value=16))
 def test_gateway_client_file_transfer_round_trip_property(payload: bytes, resource_id: int) -> None:
-    asyncio.run(_verify_file_transfer_round_trip(payload, resource_id))
+    assert asyncio.run(_verify_file_transfer_round_trip(payload, resource_id))
 
 
-async def _verify_file_transfer_failure(direction: str, err_msg: str) -> None:
+async def _verify_file_transfer_failure(direction: str, err_msg: str) -> bool:
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
         client = GatewayClient(MagicMock(), target_device_id="dev-test", transfer_manager=MagicMock())
@@ -961,10 +963,11 @@ async def _verify_file_transfer_failure(direction: str, err_msg: str) -> None:
             local_file.write_bytes(b"fail data")
             with pytest.raises(RuntimeError, match="Push to Linux device failed:"):
                 await client.push_file_to_device(local_file, "/etc/config/test.txt")
-            return
+            return True
 
         with pytest.raises(RuntimeError, match="Fetch from Linux device failed:"):
             await client.fetch_file_from_device("/var/log/missing", tmp_path / "dest.txt")
+    return True
 
 
 @given(
@@ -972,4 +975,4 @@ async def _verify_file_transfer_failure(direction: str, err_msg: str) -> None:
     err_msg=st.text(alphabet=st.characters(whitelist_categories=("Ll", "Lu", "Nd", "Zs")), min_size=1, max_size=32),
 )
 def test_gateway_client_file_transfer_failure_property(direction: str, err_msg: str) -> None:
-    asyncio.run(_verify_file_transfer_failure(direction, err_msg))
+    assert asyncio.run(_verify_file_transfer_failure(direction, err_msg))

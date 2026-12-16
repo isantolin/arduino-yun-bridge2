@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 
 from google.protobuf.message import DecodeError
@@ -191,7 +191,7 @@ async def _wireless_bridge_session(
     scheme: str,
     extra_replies: dict[str, _ReplyBuilder],
     frames_received: list[tuple[str, bytes, int]] | None = None,
-) -> AsyncIterator[tuple[SerialTransport, BridgeService]]:
+) -> AsyncGenerator[tuple[SerialTransport, BridgeService]]:
     active_writers: list[asyncio.StreamWriter] = []
     service_holder: list[BridgeService] = []
 

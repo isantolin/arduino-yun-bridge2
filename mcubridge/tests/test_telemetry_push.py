@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
 from unittest.mock import AsyncMock, MagicMock
 
@@ -16,7 +16,7 @@ from tests.conftest import make_test_config as _make_config
 
 
 @contextmanager
-def _telemetry_service_ctx() -> Iterator[BridgeService]:
+def _telemetry_service_ctx() -> Generator[BridgeService]:
     cfg = _make_config()
     state = create_runtime_state(cfg)
     svc = BridgeService(cfg, state, MagicMock())
@@ -30,7 +30,7 @@ def _telemetry_service_ctx() -> Iterator[BridgeService]:
         svc.cleanup()
 
 
-async def _verify_pure_telemetry_push_mode(topic_and_field: tuple[str, str], payload_seed: bytes) -> None:
+async def _verify_pure_telemetry_push_mode(topic_and_field: tuple[str, str], payload_seed: bytes) -> bool:
     topic_name, telemetry_field = topic_and_field
     with _telemetry_service_ctx() as svc:
         assert not hasattr(svc, "exporter")
@@ -51,6 +51,7 @@ async def _verify_pure_telemetry_push_mode(topic_and_field: tuple[str, str], pay
             assert status_msg.uptime_seconds >= 0.0
         elif telemetry_field == "event_blob":
             assert kwargs.get("event_topic") == topic_name
+    return True
 
 
 @given(
@@ -71,16 +72,17 @@ def test_pure_telemetry_push_mode(
     payload_seed: bytes,
 ) -> None:
     """Validate that BridgeService operates in Pure Telemetry Push mode without local HTTP exporter."""
-    asyncio.run(_verify_pure_telemetry_push_mode(topic_and_field, payload_seed))
+    assert asyncio.run(_verify_pure_telemetry_push_mode(topic_and_field, payload_seed))
 
 
-async def _verify_oversized_telemetry_rejected(oversized_len: int, oversized_topic_len: int) -> None:
+async def _verify_oversized_telemetry_rejected(oversized_len: int, oversized_topic_len: int) -> bool:
     with _telemetry_service_ctx() as svc:
         assert await svc.send_cloud_telemetry(daemon_metrics_blob=b"x" * oversized_len) is False
         assert await svc.send_cloud_telemetry(event_topic="t" * oversized_topic_len, event_blob=b"ok") is False
         assert await svc.send_cloud_telemetry(event_topic="br/evt/test", event_blob=b"x" * oversized_len) is False
         assert svc.cloud_rpc_client is not None
         svc.cloud_rpc_client.channel.assert_not_called()
+    return True
 
 
 @given(
@@ -92,4 +94,4 @@ def test_send_cloud_telemetry_rejects_oversized_blob(
     oversized_topic_len: int,
 ) -> None:
     """Gateway telemetry fields are bounded to the server-side Nanopb limit."""
-    asyncio.run(_verify_oversized_telemetry_rejected(oversized_len, oversized_topic_len))
+    assert asyncio.run(_verify_oversized_telemetry_rejected(oversized_len, oversized_topic_len))

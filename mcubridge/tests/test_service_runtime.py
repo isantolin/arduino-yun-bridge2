@@ -113,7 +113,7 @@ async def test_send_frame_via_transport() -> None:
 
 async def _verify_handle_mcu_frame_dispatches_by_pigweed_service_and_method(
     tmp_path_factory: pytest.TempPathFactory, call_id: int, key: str, val: bytes
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "dispatch_pw") as (service, _, mock_serial):
         service.state.state = "synchronized"
         spec = protocol.get_operation("rpc.pb.DataStoreService/Put")
@@ -128,6 +128,7 @@ async def _verify_handle_mcu_frame_dispatches_by_pigweed_service_and_method(
 
         handler.assert_awaited_once_with(call_id, payload)
         mock_serial.invoke_rpc.assert_not_called()
+    return True
 
 
 @given(
@@ -138,25 +139,28 @@ async def _verify_handle_mcu_frame_dispatches_by_pigweed_service_and_method(
 def test_handle_mcu_frame_dispatches_by_pigweed_service_and_method(
     tmp_path_factory: pytest.TempPathFactory, call_id: int, key: str, val: bytes
 ) -> None:
-    asyncio.run(_verify_handle_mcu_frame_dispatches_by_pigweed_service_and_method(tmp_path_factory, call_id, key, val))
+    assert asyncio.run(
+        _verify_handle_mcu_frame_dispatches_by_pigweed_service_and_method(tmp_path_factory, call_id, key, val)
+    )
 
 
-async def _verify_set_mcu_paused_toggles_tx_event(tmp_path_factory: pytest.TempPathFactory, paused: bool) -> None:
+async def _verify_set_mcu_paused_toggles_tx_event(tmp_path_factory: pytest.TempPathFactory, paused: bool) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "mcu_paused") as (service, _, _):
         service.state.state = "synchronized"
         await service.set_mcu_paused(paused)
         assert service.state.mcu_is_paused is paused
         assert service.state.serial_tx_allowed.is_set() is (not paused)
+    return True
 
 
 @given(paused=st.booleans())
 def test_set_mcu_paused_toggles_tx_event(tmp_path_factory: pytest.TempPathFactory, paused: bool) -> None:
-    asyncio.run(_verify_set_mcu_paused_toggles_tx_event(tmp_path_factory, paused))
+    assert asyncio.run(_verify_set_mcu_paused_toggles_tx_event(tmp_path_factory, paused))
 
 
 async def _verify_handle_cloud_console_queues_and_flushes(
     tmp_path_factory: pytest.TempPathFactory, payload: bytes
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "console_flush") as (service, _, mock_serial):
         mock_serial.send_console.return_value = True
         service.state.state = "synchronized"
@@ -167,16 +171,17 @@ async def _verify_handle_cloud_console_queues_and_flushes(
         await service.flush_console_queue()
 
         mock_serial.send_console.assert_called()
+    return True
 
 
 @given(payload=st.binary(min_size=1, max_size=64))
 def test_handle_cloud_console_queues_and_flushes(tmp_path_factory: pytest.TempPathFactory, payload: bytes) -> None:
-    asyncio.run(_verify_handle_cloud_console_queues_and_flushes(tmp_path_factory, payload))
+    assert asyncio.run(_verify_handle_cloud_console_queues_and_flushes(tmp_path_factory, payload))
 
 
 async def _verify_enqueue_cloud_spools_until_client_recovers(
     tmp_path_factory: pytest.TempPathFactory, topic: str, payload: bytes
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "spool_rec") as (service, _, _):
         message = cloud_gateway_pb2.CloudQueuedPublish(topic_name=topic, payload=payload)
 
@@ -193,6 +198,7 @@ async def _verify_enqueue_cloud_spools_until_client_recovers(
 
         service.send_cloud_telemetry.assert_awaited_once()
         assert service.state.cloud_spool_pending_messages == 0
+    return True
 
 
 @given(
@@ -202,10 +208,10 @@ async def _verify_enqueue_cloud_spools_until_client_recovers(
 def test_enqueue_cloud_spools_until_client_recovers(
     tmp_path_factory: pytest.TempPathFactory, topic: str, payload: bytes
 ) -> None:
-    asyncio.run(_verify_enqueue_cloud_spools_until_client_recovers(tmp_path_factory, topic, payload))
+    assert asyncio.run(_verify_enqueue_cloud_spools_until_client_recovers(tmp_path_factory, topic, payload))
 
 
-async def _verify_handle_cloud_pin_overflow_reports_error(tmp_path_factory: pytest.TempPathFactory, pin: int) -> None:
+async def _verify_handle_cloud_pin_overflow_reports_error(tmp_path_factory: pytest.TempPathFactory, pin: int) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "pin_ovf") as (service, _, mock_serial):
         mock_serial.invoke_rpc.side_effect = RuntimeError("serial-transport-error")
         service.state.state = "synchronized"
@@ -216,16 +222,17 @@ async def _verify_handle_cloud_pin_overflow_reports_error(tmp_path_factory: pyte
                 "rpc.pb.GpioService/DigitalRead",
                 mcu_wire_pb2.PinRead(pin=pin).SerializeToString(),
             )
+    return True
 
 
 @given(pin=st.integers(0, 63))
 def test_handle_cloud_pin_overflow_reports_error(tmp_path_factory: pytest.TempPathFactory, pin: int) -> None:
-    asyncio.run(_verify_handle_cloud_pin_overflow_reports_error(tmp_path_factory, pin))
+    assert asyncio.run(_verify_handle_cloud_pin_overflow_reports_error(tmp_path_factory, pin))
 
 
 async def _verify_process_poll_stream_timeout(
     tmp_path_factory: pytest.TempPathFactory, pid: int, exit_code: int, partial: bytes
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "poll_to") as (svc, _, _):
         mock_proc = MagicMock()
         mock_proc.pid = pid
@@ -247,6 +254,7 @@ async def _verify_process_poll_stream_timeout(
         res = await svc.process_poll(pid)
         assert res.finished is False
         assert res.stdout_truncated is True
+    return True
 
 
 @settings(max_examples=10, deadline=None)
@@ -258,7 +266,7 @@ async def _verify_process_poll_stream_timeout(
 def test_process_poll_stream_timeout(
     tmp_path_factory: pytest.TempPathFactory, pid: int, exit_code: int, partial: bytes
 ) -> None:
-    asyncio.run(_verify_process_poll_stream_timeout(tmp_path_factory, pid, exit_code, partial))
+    assert asyncio.run(_verify_process_poll_stream_timeout(tmp_path_factory, pid, exit_code, partial))
 
 
 async def test_connect_cloud_session(mock_bridge_service: BridgeService, mocker: MockerFixture) -> None:
@@ -283,7 +291,7 @@ async def test_connect_cloud_session(mock_bridge_service: BridgeService, mocker:
     assert svc.state.cloud_fsm.spooling_degraded.is_active
 
 
-async def _verify_process_terminate_sigkill_escalation(pid: int, grace_period: float) -> None:
+async def _verify_process_terminate_sigkill_escalation(pid: int, grace_period: float) -> bool:
     mock_ctx = MagicMock()
     mock_ctx.handle.returncode = None
     mock_ctx.handle.pid = pid
@@ -293,6 +301,7 @@ async def _verify_process_terminate_sigkill_escalation(pid: int, grace_period: f
         code = await terminate_proc(MagicMock(), pid, mock_ctx, grace_period=grace_period)
         mock_term.assert_called_once_with(pid, timeout=grace_period)
         assert code == -1
+    return True
 
 
 @given(
@@ -300,7 +309,7 @@ async def _verify_process_terminate_sigkill_escalation(pid: int, grace_period: f
     grace_period=st.floats(min_value=0.1, max_value=5.0, allow_nan=False, allow_infinity=False),
 )
 def test_process_terminate_sigkill_escalation(pid: int, grace_period: float) -> None:
-    asyncio.run(_verify_process_terminate_sigkill_escalation(pid, grace_period))
+    assert asyncio.run(_verify_process_terminate_sigkill_escalation(pid, grace_period))
 
 
 async def test_runtime_service_run_and_teardown_exceptions(mock_bridge_service: BridgeService) -> None:
@@ -336,7 +345,7 @@ async def test_runtime_run_cloud_disabled(mock_bridge_service: BridgeService) ->
 
 async def _verify_runtime_handle_datastore_flavors(
     tmp_path_factory: pytest.TempPathFactory, key: str, value: bytes
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "ds_flavors") as (service, _, _):
         put_resp = await service.execute_rpc(
             "rpc.pb.DataStoreService/Put",
@@ -357,6 +366,7 @@ async def _verify_runtime_handle_datastore_flavors(
             mcu_wire_pb2.DatastoreGet(key=f"non_existing_{key}").SerializeToString(),
         )
         assert mcu_wire_pb2.DatastoreGetResponse.FromString(get_miss_resp).value == b""
+    return True
 
 
 @given(
@@ -364,12 +374,12 @@ async def _verify_runtime_handle_datastore_flavors(
     value=st.binary(min_size=1, max_size=128),
 )
 def test_runtime_handle_datastore_flavors(tmp_path_factory: pytest.TempPathFactory, key: str, value: bytes) -> None:
-    asyncio.run(_verify_runtime_handle_datastore_flavors(tmp_path_factory, key, value))
+    assert asyncio.run(_verify_runtime_handle_datastore_flavors(tmp_path_factory, key, value))
 
 
 async def _verify_runtime_handle_mcu_status_binary_undecodable(
     tmp_path_factory: pytest.TempPathFactory, seq_id: int, raw_tail: bytes
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "mcu_stat") as (service, _, _):
         mock_enqueue = AsyncMock()
         service.cloud_publisher = mock_enqueue
@@ -378,13 +388,14 @@ async def _verify_runtime_handle_mcu_status_binary_undecodable(
         assert mock_enqueue.await_count == 1
         await handle_mcu_status(Status.INTERNAL, seq_id + 1, cast(Any, 12345))
         assert mock_enqueue.await_count == 2
+    return True
 
 
 @given(seq_id=st.integers(1, 65535), raw_tail=st.binary(max_size=32))
 def test_runtime_handle_mcu_status_binary_undecodable(
     tmp_path_factory: pytest.TempPathFactory, seq_id: int, raw_tail: bytes
 ) -> None:
-    asyncio.run(_verify_runtime_handle_mcu_status_binary_undecodable(tmp_path_factory, seq_id, raw_tail))
+    assert asyncio.run(_verify_runtime_handle_mcu_status_binary_undecodable(tmp_path_factory, seq_id, raw_tail))
 
 
 async def _verify_runtime_request_mcu_version_and_system_version(
@@ -392,7 +403,7 @@ async def _verify_runtime_request_mcu_version_and_system_version(
     major: int,
     minor: int,
     patch_ver: int,
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "ver_prop") as (service, _, mock_serial):
         v_resp = mcu_wire_pb2.VersionResponse(major=major, minor=minor, patch=patch_ver)
         mock_serial.invoke_rpc = AsyncMock(return_value=v_resp)
@@ -403,6 +414,7 @@ async def _verify_runtime_request_mcu_version_and_system_version(
         rpc_bytes = await service.execute_rpc("rpc.pb.SystemService/GetVersion", b"")
         decoded = mcu_wire_pb2.VersionResponse.FromString(rpc_bytes)
         assert (decoded.major, decoded.minor, decoded.patch) == (major, minor, patch_ver)
+    return True
 
 
 @given(
@@ -416,12 +428,14 @@ def test_runtime_request_mcu_version_and_system_version(
     minor: int,
     patch_ver: int,
 ) -> None:
-    asyncio.run(_verify_runtime_request_mcu_version_and_system_version(tmp_path_factory, major, minor, patch_ver))
+    assert asyncio.run(
+        _verify_runtime_request_mcu_version_and_system_version(tmp_path_factory, major, minor, patch_ver)
+    )
 
 
 async def _verify_runtime_pin_analog_and_invalid_digits(
     tmp_path_factory: pytest.TempPathFactory, pin: int, analog_val: int
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "pin_analog", with_rpc_method=True) as (
         service,
         _,
@@ -443,6 +457,7 @@ async def _verify_runtime_pin_analog_and_invalid_digits(
         mock_serial.invoke_rpc.assert_called_with(
             "rpc.pb.GpioService/DigitalWrite", mcu_wire_pb2.DigitalWrite(pin=pin, value=0)
         )
+    return True
 
 
 @given(
@@ -452,7 +467,7 @@ async def _verify_runtime_pin_analog_and_invalid_digits(
 def test_runtime_pin_analog_and_invalid_digits(
     tmp_path_factory: pytest.TempPathFactory, pin: int, analog_val: int
 ) -> None:
-    asyncio.run(_verify_runtime_pin_analog_and_invalid_digits(tmp_path_factory, pin, analog_val))
+    assert asyncio.run(_verify_runtime_pin_analog_and_invalid_digits(tmp_path_factory, pin, analog_val))
 
 
 async def test_flush_cloud_spool_corrupt_and_index_error(
@@ -504,7 +519,7 @@ async def _verify_runtime_write_with_quota(
     tmp_path_factory: pytest.TempPathFactory,
     free_bytes: int,
     data: bytes,
-) -> None:
+) -> bool:
     import psutil
 
     mock_usage = MagicMock()
@@ -529,6 +544,7 @@ async def _verify_runtime_write_with_quota(
         mock_usage.side_effect = OSError("Stat failure")
         assert await write_quota_fn(target_file, data) is True
         assert target_file.read_bytes() == data
+    return True
 
 
 def test_runtime_write_with_quota_property(
@@ -536,12 +552,12 @@ def test_runtime_write_with_quota_property(
     free_bytes: int,
     data: bytes,
 ) -> None:
-    asyncio.run(_verify_runtime_write_with_quota(tmp_path_factory, free_bytes, data))
+    assert asyncio.run(_verify_runtime_write_with_quota(tmp_path_factory, free_bytes, data))
 
 
 async def _verify_runtime_terminate_process_escalation(
     tmp_path_factory: pytest.TempPathFactory, pid: int, grace_period: float
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "term_esc") as (svc, _, _):
         mock_handle = AsyncMock()
         mock_handle.returncode = None
@@ -555,6 +571,7 @@ async def _verify_runtime_terminate_process_escalation(
             mock_term.assert_called_once_with(pid, timeout=grace_period)
             assert code == -1
             assert ctx.fsm.current_state_value in {"terminating", "exited"}
+    return True
 
 
 @given(
@@ -564,23 +581,24 @@ async def _verify_runtime_terminate_process_escalation(
 def test_runtime_terminate_process_escalation(
     tmp_path_factory: pytest.TempPathFactory, pid: int, grace_period: float
 ) -> None:
-    asyncio.run(_verify_runtime_terminate_process_escalation(tmp_path_factory, pid, grace_period))
+    assert asyncio.run(_verify_runtime_terminate_process_escalation(tmp_path_factory, pid, grace_period))
 
 
 async def _verify_runtime_flush_console_queue_send_failed(
     tmp_path_factory: pytest.TempPathFactory, payload: bytes
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "con_fail") as (svc, _, mock_serial):
         mock_serial.send_console.return_value = False
         svc.state.console_to_mcu_queue.append(payload)
         flush_console_fn: Callable[[], Awaitable[None]] = svc.flush_console_queue
         await flush_console_fn()
         assert len(svc.state.console_to_mcu_queue) == 1
+    return True
 
 
 @given(payload=st.binary(min_size=1, max_size=64))
 def test_runtime_flush_console_queue_send_failed(tmp_path_factory: pytest.TempPathFactory, payload: bytes) -> None:
-    asyncio.run(_verify_runtime_flush_console_queue_send_failed(tmp_path_factory, payload))
+    assert asyncio.run(_verify_runtime_flush_console_queue_send_failed(tmp_path_factory, payload))
 
 
 async def test_runtime_cloud_spool_trimming_and_drop(mock_bridge_service: BridgeService) -> None:
@@ -666,7 +684,7 @@ async def test_runtime_handle_console_empty_payload(mock_bridge_service: BridgeS
 
 async def _verify_runtime_handle_datastore_branches(
     tmp_path_factory: pytest.TempPathFactory, key: str, overflow_len: int
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "ds_br") as (svc, _, mock_serial):
         put_resp = await svc.execute_rpc(
             "rpc.pb.DataStoreService/Put",
@@ -685,6 +703,7 @@ async def _verify_runtime_handle_datastore_branches(
         with pytest.raises(ValueError, match="Unknown RPC method"):
             await svc.execute_rpc("unknown_act", b"")
         assert not mock_serial.invoke_rpc.called
+    return True
 
 
 @given(
@@ -694,12 +713,12 @@ async def _verify_runtime_handle_datastore_branches(
 def test_runtime_handle_datastore_branches(
     tmp_path_factory: pytest.TempPathFactory, key: str, overflow_len: int
 ) -> None:
-    asyncio.run(_verify_runtime_handle_datastore_branches(tmp_path_factory, key, overflow_len))
+    assert asyncio.run(_verify_runtime_handle_datastore_branches(tmp_path_factory, key, overflow_len))
 
 
 async def _verify_runtime_handle_file_unhandled_action_and_failed_writes(
     tmp_path_factory: pytest.TempPathFactory, payload: bytes
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "file_br") as (svc, root, _):
         res_write = await svc.file_write("valid.txt", payload)
         assert res_write.status == "ok"
@@ -715,16 +734,17 @@ async def _verify_runtime_handle_file_unhandled_action_and_failed_writes(
         res_loc_rm = await svc.file_remove(mcu_wire_pb2.FileRemove(path="real.txt"))
         assert not real_file.exists()
         assert res_loc_rm.status == "ok"
+    return True
 
 
 @given(payload=st.binary(min_size=1, max_size=64))
 def test_runtime_handle_file_unhandled_action_and_failed_writes(
     tmp_path_factory: pytest.TempPathFactory, payload: bytes
 ) -> None:
-    asyncio.run(_verify_runtime_handle_file_unhandled_action_and_failed_writes(tmp_path_factory, payload))
+    assert asyncio.run(_verify_runtime_handle_file_unhandled_action_and_failed_writes(tmp_path_factory, payload))
 
 
-async def _verify_runtime_handle_shell_branches(tmp_path_factory: pytest.TempPathFactory, pid: int, cmd: str) -> None:
+async def _verify_runtime_handle_shell_branches(tmp_path_factory: pytest.TempPathFactory, pid: int, cmd: str) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "shell_br") as (svc, _, _):
         proto_cmd = mcu_wire_pb2.ProcessRunAsync(command=cmd).SerializeToString()
         run_resp = await svc.execute_rpc("rpc.pb.ProcessService/RunAsync", proto_cmd)
@@ -732,6 +752,7 @@ async def _verify_runtime_handle_shell_branches(tmp_path_factory: pytest.TempPat
 
         await svc.process_kill(pid)
         assert pid not in svc.state.running_processes
+    return True
 
 
 @given(
@@ -739,12 +760,12 @@ async def _verify_runtime_handle_shell_branches(tmp_path_factory: pytest.TempPat
     cmd=st.text(alphabet="abcdefghijklmnopqrstuvwxyz ", min_size=1, max_size=24),
 )
 def test_runtime_handle_shell_branches(tmp_path_factory: pytest.TempPathFactory, pid: int, cmd: str) -> None:
-    asyncio.run(_verify_runtime_handle_shell_branches(tmp_path_factory, pid, cmd))
+    assert asyncio.run(_verify_runtime_handle_shell_branches(tmp_path_factory, pid, cmd))
 
 
 async def _verify_runtime_handle_system_free_memory_non_bytes(
     tmp_path_factory: pytest.TempPathFactory, free_mem: int
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "free_mem") as (svc, _, mock_serial):
         mock_serial.invoke_rpc = AsyncMock(return_value=False)
         with pytest.raises(RuntimeError, match="Serial RPC invocation failed"):
@@ -755,11 +776,12 @@ async def _verify_runtime_handle_system_free_memory_non_bytes(
         resp_bytes = await svc.execute_rpc("rpc.pb.SystemService/GetFreeMemory", b"")
         assert mcu_wire_pb2.FreeMemoryResponse.FromString(resp_bytes).value == free_mem
         assert mock_serial.invoke_rpc.called
+    return True
 
 
 @given(free_mem=st.integers(0, 10_000_000))
 def test_runtime_handle_system_free_memory_non_bytes(tmp_path_factory: pytest.TempPathFactory, free_mem: int) -> None:
-    asyncio.run(_verify_runtime_handle_system_free_memory_non_bytes(tmp_path_factory, free_mem))
+    assert asyncio.run(_verify_runtime_handle_system_free_memory_non_bytes(tmp_path_factory, free_mem))
 
 
 async def test_runtime_cloud_spool_locked_limit_errors(
@@ -891,7 +913,7 @@ async def test_runtime_poll_process_eof_and_xoff(
 
 async def _verify_runtime_handle_datastore_empty_key_and_request_miss(
     tmp_path_factory: pytest.TempPathFactory, val: bytes, missing_key: str
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "ds_empty") as (svc, _, _):
         put_resp = await svc.execute_rpc(
             "rpc.pb.DataStoreService/Put",
@@ -904,6 +926,7 @@ async def _verify_runtime_handle_datastore_empty_key_and_request_miss(
             mcu_wire_pb2.DatastoreGet(key=missing_key).SerializeToString(),
         )
         assert mcu_wire_pb2.DatastoreGetResponse.FromString(get_resp).value == b""
+    return True
 
 
 @given(
@@ -913,10 +936,10 @@ async def _verify_runtime_handle_datastore_empty_key_and_request_miss(
 def test_runtime_handle_datastore_empty_key_and_request_miss(
     tmp_path_factory: pytest.TempPathFactory, val: bytes, missing_key: str
 ) -> None:
-    asyncio.run(_verify_runtime_handle_datastore_empty_key_and_request_miss(tmp_path_factory, val, missing_key))
+    assert asyncio.run(_verify_runtime_handle_datastore_empty_key_and_request_miss(tmp_path_factory, val, missing_key))
 
 
-async def _verify_runtime_handle_mailbox_edge_branches(tmp_path_factory: pytest.TempPathFactory, data: bytes) -> None:
+async def _verify_runtime_handle_mailbox_edge_branches(tmp_path_factory: pytest.TempPathFactory, data: bytes) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "mb_edge") as (svc, _, mock_serial):
         svc.serial = None
         await svc.mailbox_push(mcu_wire_pb2.MailboxPush(data=data))
@@ -927,11 +950,12 @@ async def _verify_runtime_handle_mailbox_edge_branches(tmp_path_factory: pytest.
         res = await svc.mailbox_read(mcu_wire_pb2.SubscribeRequest())
         assert res.content == b""
         assert not mock_serial.invoke_rpc.called
+    return True
 
 
 @given(data=st.binary(min_size=1, max_size=32))
 def test_runtime_handle_mailbox_edge_branches(tmp_path_factory: pytest.TempPathFactory, data: bytes) -> None:
-    asyncio.run(_verify_runtime_handle_mailbox_edge_branches(tmp_path_factory, data))
+    assert asyncio.run(_verify_runtime_handle_mailbox_edge_branches(tmp_path_factory, data))
 
 
 async def test_runtime_handle_file_and_shell_edge_branches(
@@ -976,7 +1000,7 @@ async def test_runtime_handle_file_and_shell_edge_branches(
 
 async def _verify_runtime_handle_spi_and_pin_edge_branches(
     tmp_path_factory: pytest.TempPathFactory, pin: int, value: int, spi_data: bytes
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "spi_pin", with_rpc_method=True) as (svc, _, mock_serial):
         svc.serial = None
         with pytest.raises(ConnectionError):
@@ -1027,6 +1051,7 @@ async def _verify_runtime_handle_spi_and_pin_edge_branches(
         )
         assert mock_serial.invoke_rpc.called
         assert res_pin_ok is not None
+    return True
 
 
 @given(
@@ -1037,7 +1062,7 @@ async def _verify_runtime_handle_spi_and_pin_edge_branches(
 def test_runtime_handle_spi_and_pin_edge_branches(
     tmp_path_factory: pytest.TempPathFactory, pin: int, value: int, spi_data: bytes
 ) -> None:
-    asyncio.run(_verify_runtime_handle_spi_and_pin_edge_branches(tmp_path_factory, pin, value, spi_data))
+    assert asyncio.run(_verify_runtime_handle_spi_and_pin_edge_branches(tmp_path_factory, pin, value, spi_data))
 
 
 async def test_runtime_run_cloud_cancelled(mock_bridge_service: BridgeService, mocker: MockerFixture) -> None:
@@ -1066,7 +1091,7 @@ async def test_runtime_cloud_session_connection_failure(
 
 async def _verify_send_cloud_event_branches(
     tmp_path_factory: pytest.TempPathFactory, event: str, level: str, msg: str
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "cloud_evt") as (service, _, _):
         service.cloud_rpc_client = None
         service.cloud_writer = None
@@ -1083,6 +1108,7 @@ async def _verify_send_cloud_event_branches(
             event_topic=f"{service.state.cloud_topic_prefix}/evt/mcubridge/{event}",
             event_blob=f"{event}:{level}:{msg}".encode(),
         )
+    return True
 
 
 @given(
@@ -1091,12 +1117,12 @@ async def _verify_send_cloud_event_branches(
     msg=st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789_", min_size=1, max_size=24),
 )
 def test_send_cloud_event_branches(tmp_path_factory: pytest.TempPathFactory, event: str, level: str, msg: str) -> None:
-    asyncio.run(_verify_send_cloud_event_branches(tmp_path_factory, event, level, msg))
+    assert asyncio.run(_verify_send_cloud_event_branches(tmp_path_factory, event, level, msg))
 
 
 async def _verify_runtime_on_mcu_datastore_get_branches(
     tmp_path_factory: pytest.TempPathFactory, key: str, val: bytes
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "ds_get_br") as (svc, _, _):
         handle_ds_get: Callable[[int, mcu_wire_pb2.DatastoreGet], Awaitable[mcu_wire_pb2.DatastoreGetResponse]] = (
             svc.datastore_get
@@ -1124,6 +1150,7 @@ async def _verify_runtime_on_mcu_datastore_get_branches(
         res_none = await handle_ds_get(2, req)
         assert res_none.value == b""
         assert mock_serial.send_rpc_message.call_args[0][1].value == b""
+    return True
 
 
 @given(
@@ -1131,7 +1158,7 @@ async def _verify_runtime_on_mcu_datastore_get_branches(
     val=st.binary(min_size=1, max_size=32),
 )
 def test_runtime_on_mcu_datastore_get_branches(tmp_path_factory: pytest.TempPathFactory, key: str, val: bytes) -> None:
-    asyncio.run(_verify_runtime_on_mcu_datastore_get_branches(tmp_path_factory, key, val))
+    assert asyncio.run(_verify_runtime_on_mcu_datastore_get_branches(tmp_path_factory, key, val))
 
 
 async def test_runtime_cloud_session_rpc_commands_and_errors(
@@ -1514,7 +1541,7 @@ async def _verify_runtime_console_write_both_directions(
     inbound_data: bytes,
     outbound_data: bytes,
     gw_data: bytes,
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "con_both") as (svc, _, mock_serial):
         # MCU -> Linux: console frames are published on the canonical cloud topic.
         mock_pub = AsyncMock()
@@ -1546,6 +1573,7 @@ async def _verify_runtime_console_write_both_directions(
         )
         assert resp_bytes == mcu_wire_pb2.Empty().SerializeToString()
         mock_serial.send_console.assert_awaited_once_with(gw_data)
+    return True
 
 
 @given(
@@ -1559,7 +1587,9 @@ def test_runtime_console_write_both_directions(
     outbound_data: bytes,
     gw_data: bytes,
 ) -> None:
-    asyncio.run(_verify_runtime_console_write_both_directions(tmp_path_factory, inbound_data, outbound_data, gw_data))
+    assert asyncio.run(
+        _verify_runtime_console_write_both_directions(tmp_path_factory, inbound_data, outbound_data, gw_data)
+    )
 
 
 @given(
@@ -1570,7 +1600,7 @@ async def _verify_cloud_edge_dispatch_authorization(
     tmp_path_factory: pytest.TempPathFactory,
     auth_mode: str,
     operation: str,
-) -> None:
+) -> bool:
     auth_map = {
         "none": None,
         "empty": config_schema_pb2.TopicAuthorization(),
@@ -1609,6 +1639,7 @@ async def _verify_cloud_edge_dispatch_authorization(
             exec_mock.assert_awaited_once()
         else:
             exec_mock.assert_not_awaited()
+    return True
 
 
 def test_cloud_edge_dispatch_enforces_topic_authorization_property(
@@ -1617,12 +1648,12 @@ def test_cloud_edge_dispatch_enforces_topic_authorization_property(
     operation: str,
 ) -> None:
     """ADR-0007: gateway dispatch enforces topic_authorization across all ACL states."""
-    asyncio.run(_verify_cloud_edge_dispatch_authorization(tmp_path_factory, auth_mode, operation))
+    assert asyncio.run(_verify_cloud_edge_dispatch_authorization(tmp_path_factory, auth_mode, operation))
 
 
 async def _verify_write_with_quota_enforces_managed_root_quota(
     tmp_path_factory: pytest.TempPathFactory, first_len: int, extra: int
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "root_quota") as (svc, _, _):
         quota_root = tmp_path_factory.mktemp("quota_root")
         svc.config.file_system_root = str(quota_root)
@@ -1638,6 +1669,7 @@ async def _verify_write_with_quota_enforces_managed_root_quota(
         assert svc.state.file_storage_limit_rejections == rejections + 1
         assert await svc.write_with_quota(quota_root / "a.bin", b"c" * quota) is True
         assert svc.state.file_storage_bytes_used == first_len
+    return True
 
 
 @given(first_len=st.integers(4, 9), extra=st.integers(2, 6))
@@ -1645,7 +1677,7 @@ def test_write_with_quota_enforces_managed_root_quota(
     tmp_path_factory: pytest.TempPathFactory, first_len: int, extra: int
 ) -> None:
     """file_storage_quota_bytes bounds the managed root, counting overwrites only once."""
-    asyncio.run(_verify_write_with_quota_enforces_managed_root_quota(tmp_path_factory, first_len, extra))
+    assert asyncio.run(_verify_write_with_quota_enforces_managed_root_quota(tmp_path_factory, first_len, extra))
 
 
 @given(call_id=st.integers(1, 65535))
@@ -1674,13 +1706,14 @@ def test_retired_mcu_file_write_reports_unimplemented_on_its_call(
 
 async def _verify_unknown_mcu_rpc_reports_unimplemented_on_its_call(
     tmp_path_factory: pytest.TempPathFactory, service_id: int, method_id: int, call_id: int
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "unk_rpc") as (svc, _, mock_serial):
         svc.state.connection_fsm.synchronize()
         await svc.handle_mcu_frame((service_id, method_id), call_id, b"")
         mock_serial.send_rpc_message.assert_awaited_once_with(
             (service_id, method_id), call_id=call_id, status=Status.UNIMPLEMENTED
         )
+    return True
 
 
 @given(
@@ -1691,7 +1724,7 @@ async def _verify_unknown_mcu_rpc_reports_unimplemented_on_its_call(
 def test_unknown_mcu_rpc_reports_unimplemented_on_its_call(
     tmp_path_factory: pytest.TempPathFactory, service_id: int, method_id: int, call_id: int
 ) -> None:
-    asyncio.run(
+    assert asyncio.run(
         _verify_unknown_mcu_rpc_reports_unimplemented_on_its_call(tmp_path_factory, service_id, method_id, call_id)
     )
 
@@ -1830,7 +1863,7 @@ async def _run_upload(svc: BridgeService, request: mcu_wire_pb2.FileUpload) -> N
 
 async def _verify_file_upload_reads_mcu_resource_and_stores_file(
     tmp_path_factory: pytest.TempPathFactory, payload: bytes
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "upload_ok") as (svc, root, mock_serial):
         status = AsyncMock(return_value=True)
         with (
@@ -1841,6 +1874,7 @@ async def _verify_file_upload_reads_mcu_resource_and_stores_file(
             cast(AsyncMock, mock_serial.transfer_read).assert_awaited_once_with(protocol.FILE_UPLOAD_RESOURCE_ID)
             assert (root / "logs" / "today.bin").read_bytes() == payload
             assert _status_args(status)[:2] == (Status.OK, 7)
+    return True
 
 
 @given(payload=st.binary(min_size=1, max_size=64))
@@ -1848,7 +1882,7 @@ def test_file_upload_reads_mcu_resource_and_stores_file(
     tmp_path_factory: pytest.TempPathFactory, payload: bytes
 ) -> None:
     """The daemon pulls announced bytes from the MCU resource and stores them."""
-    asyncio.run(_verify_file_upload_reads_mcu_resource_and_stores_file(tmp_path_factory, payload))
+    assert asyncio.run(_verify_file_upload_reads_mcu_resource_and_stores_file(tmp_path_factory, payload))
 
 
 async def _run_download(svc: BridgeService, request: mcu_wire_pb2.FileDownload) -> None:
@@ -1983,7 +2017,7 @@ async def _verify_file_transfer_sync_round_trip_property(
     tmp_path_factory: pytest.TempPathFactory,
     payload: bytes,
     resource_id: int,
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "ft_sync") as (svc, p, _):
         req = cloud_gateway_pb2.FileTransferSyncRequest(path="sync_file.bin", resource_id=resource_id)
         with patch.object(svc, "cloud_transfer_read", new=AsyncMock(return_value=payload)):
@@ -1998,6 +2032,7 @@ async def _verify_file_transfer_sync_round_trip_property(
         assert fetch_resp.success is True
         assert fetch_resp.bytes_transferred == len(payload)
         mock_write.assert_awaited_once_with(resource_id, payload)
+    return True
 
 
 @given(
@@ -2010,13 +2045,13 @@ def test_file_transfer_sync_round_trip_property(
     resource_id: int,
 ) -> None:
     """Property: push_to_linux and fetch_from_linux preserve arbitrary payloads and byte counts."""
-    asyncio.run(_verify_file_transfer_sync_round_trip_property(tmp_path_factory, payload, resource_id))
+    assert asyncio.run(_verify_file_transfer_sync_round_trip_property(tmp_path_factory, payload, resource_id))
 
 
 async def _verify_file_transfer_sync_rejects_unsafe_paths_property(
     tmp_path_factory: pytest.TempPathFactory,
     bad_path: str,
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "ft_bad_path") as (svc, _, _):
         req = cloud_gateway_pb2.FileTransferSyncRequest(path=bad_path, resource_id=2)
         push_resp = await svc.file_transfer_push_to_linux(req)
@@ -2025,6 +2060,7 @@ async def _verify_file_transfer_sync_rejects_unsafe_paths_property(
         assert push_resp.bytes_transferred == 0
         assert fetch_resp.success is False
         assert fetch_resp.bytes_transferred == 0
+    return True
 
 
 @given(
@@ -2035,12 +2071,12 @@ def test_file_transfer_sync_rejects_unsafe_paths_property(
     bad_path: str,
 ) -> None:
     """Property: unsafe or escaping paths are rejected by both push and fetch."""
-    asyncio.run(_verify_file_transfer_sync_rejects_unsafe_paths_property(tmp_path_factory, bad_path))
+    assert asyncio.run(_verify_file_transfer_sync_rejects_unsafe_paths_property(tmp_path_factory, bad_path))
 
 
 async def _verify_file_transfer_push_to_linux_read_error(
     tmp_path_factory: pytest.TempPathFactory, resource_id: int
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "ft_rerr") as (svc, _, _):
         patcher = patch.object(svc, "cloud_transfer_read", AsyncMock(side_effect=RuntimeError("Transfer timeout")))
         patcher.start()
@@ -2051,16 +2087,17 @@ async def _verify_file_transfer_push_to_linux_read_error(
             assert "Transfer timeout" in resp.message
         finally:
             patcher.stop()
+    return True
 
 
 @given(resource_id=st.integers(1, 16))
 def test_file_transfer_push_to_linux_read_error(tmp_path_factory: pytest.TempPathFactory, resource_id: int) -> None:
-    asyncio.run(_verify_file_transfer_push_to_linux_read_error(tmp_path_factory, resource_id))
+    assert asyncio.run(_verify_file_transfer_push_to_linux_read_error(tmp_path_factory, resource_id))
 
 
 async def _verify_file_transfer_push_to_linux_quota_exceeded(
     tmp_path_factory: pytest.TempPathFactory, resource_id: int, payload: bytes
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "ft_qexc") as (svc, _, _):
         p1 = patch.object(svc, "cloud_transfer_read", AsyncMock(return_value=payload))
         p2 = patch.object(svc, "write_with_quota", AsyncMock(return_value=False))
@@ -2074,23 +2111,25 @@ async def _verify_file_transfer_push_to_linux_quota_exceeded(
         finally:
             p2.stop()
             p1.stop()
+    return True
 
 
 @given(resource_id=st.integers(1, 16), payload=st.binary(min_size=1, max_size=32))
 def test_file_transfer_push_to_linux_quota_exceeded(
     tmp_path_factory: pytest.TempPathFactory, resource_id: int, payload: bytes
 ) -> None:
-    asyncio.run(_verify_file_transfer_push_to_linux_quota_exceeded(tmp_path_factory, resource_id, payload))
+    assert asyncio.run(_verify_file_transfer_push_to_linux_quota_exceeded(tmp_path_factory, resource_id, payload))
 
 
 async def _verify_file_transfer_fetch_from_linux_not_found(
     tmp_path_factory: pytest.TempPathFactory, resource_id: int, filename: str
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "ft_nf") as (svc, _, _):
         req = cloud_gateway_pb2.FileTransferSyncRequest(path=f"{filename}.bin", resource_id=resource_id)
         resp = await svc.file_transfer_fetch_from_linux(req)
         assert resp.success is False
         assert "not found" in resp.message.lower()
+    return True
 
 
 @given(
@@ -2100,12 +2139,12 @@ async def _verify_file_transfer_fetch_from_linux_not_found(
 def test_file_transfer_fetch_from_linux_not_found(
     tmp_path_factory: pytest.TempPathFactory, resource_id: int, filename: str
 ) -> None:
-    asyncio.run(_verify_file_transfer_fetch_from_linux_not_found(tmp_path_factory, resource_id, filename))
+    assert asyncio.run(_verify_file_transfer_fetch_from_linux_not_found(tmp_path_factory, resource_id, filename))
 
 
 async def _verify_file_transfer_fetch_from_linux_write_error(
     tmp_path_factory: pytest.TempPathFactory, resource_id: int, payload: bytes
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "ft_werr") as (svc, root, _):
         test_file = root / "src_file.bin"
         test_file.write_bytes(payload)
@@ -2115,18 +2154,19 @@ async def _verify_file_transfer_fetch_from_linux_write_error(
             resp = await svc.file_transfer_fetch_from_linux(req)
             assert resp.success is False
             assert "write failed" in resp.message
+    return True
 
 
 @given(resource_id=st.integers(1, 16), payload=st.binary(min_size=1, max_size=32))
 def test_file_transfer_fetch_from_linux_write_error(
     tmp_path_factory: pytest.TempPathFactory, resource_id: int, payload: bytes
 ) -> None:
-    asyncio.run(_verify_file_transfer_fetch_from_linux_write_error(tmp_path_factory, resource_id, payload))
+    assert asyncio.run(_verify_file_transfer_fetch_from_linux_write_error(tmp_path_factory, resource_id, payload))
 
 
 async def _verify_cloud_transfer_disconnected_raises_connection_error(
     tmp_path_factory: pytest.TempPathFactory, resource_id: int, payload: bytes
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "ct_disc") as (svc, _, _):
         svc.cloud_rpc_client = None
 
@@ -2135,13 +2175,16 @@ async def _verify_cloud_transfer_disconnected_raises_connection_error(
 
         with pytest.raises(ConnectionError, match="not connected"):
             await svc.cloud_transfer_write(resource_id, payload)
+    return True
 
 
 @given(resource_id=st.integers(1, 16), payload=st.binary(min_size=1, max_size=32))
 def test_cloud_transfer_disconnected_raises_connection_error(
     tmp_path_factory: pytest.TempPathFactory, resource_id: int, payload: bytes
 ) -> None:
-    asyncio.run(_verify_cloud_transfer_disconnected_raises_connection_error(tmp_path_factory, resource_id, payload))
+    assert asyncio.run(
+        _verify_cloud_transfer_disconnected_raises_connection_error(tmp_path_factory, resource_id, payload)
+    )
 
 
 async def test_cloud_transfer_manager_lifecycle_and_operations(mock_bridge_service: BridgeService) -> None:
@@ -2364,10 +2407,11 @@ async def test_write_with_quota_counts_regular_files_without_following_symlinks(
 
 async def _verify_file_write_rejects_blank_path(
     tmp_path_factory: pytest.TempPathFactory, blank: str, payload: bytes
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "blank_path") as (svc, _, _):
         response = await svc.file_write(blank, payload)
         assert response.status == "error"
+    return True
 
 
 @given(
@@ -2375,16 +2419,17 @@ async def _verify_file_write_rejects_blank_path(
     payload=st.binary(min_size=1, max_size=32),
 )
 def test_file_write_rejects_blank_path(tmp_path_factory: pytest.TempPathFactory, blank: str, payload: bytes) -> None:
-    asyncio.run(_verify_file_write_rejects_blank_path(tmp_path_factory, blank, payload))
+    assert asyncio.run(_verify_file_write_rejects_blank_path(tmp_path_factory, blank, payload))
 
 
 async def _verify_send_mcu_status_returns_false_without_serial(
     tmp_path_factory: pytest.TempPathFactory, call_id: int, status: Status
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "no_ser_st") as (svc, _, _):
         svc.serial = None
         spec = protocol.BY_NAME["rpc.pb.SystemService/Xon"]
         assert await svc.send_mcu_status(status, call_id, spec) is False
+    return True
 
 
 @given(
@@ -2394,12 +2439,12 @@ async def _verify_send_mcu_status_returns_false_without_serial(
 def test_send_mcu_status_returns_false_without_serial(
     tmp_path_factory: pytest.TempPathFactory, call_id: int, status: Status
 ) -> None:
-    asyncio.run(_verify_send_mcu_status_returns_false_without_serial(tmp_path_factory, call_id, status))
+    assert asyncio.run(_verify_send_mcu_status_returns_false_without_serial(tmp_path_factory, call_id, status))
 
 
 async def _verify_mcu_mailbox_push_without_serial_keeps_incoming_message(
     tmp_path_factory: pytest.TempPathFactory, call_id: int, payload: bytes
-) -> None:
+) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "mb_noser") as (svc, _, _):
         svc.serial = None
         publish = AsyncMock()
@@ -2410,13 +2455,16 @@ async def _verify_mcu_mailbox_push_without_serial_keeps_incoming_message(
             assert isinstance(response, mcu_wire_pb2.Empty)
             assert await svc.state.mailbox_incoming_queue.popleft() == payload
             publish.assert_awaited_once_with(request, payload)
+    return True
 
 
 @given(call_id=st.integers(1, 65535), payload=st.binary(min_size=1, max_size=64))
 def test_mcu_mailbox_push_without_serial_keeps_incoming_message(
     tmp_path_factory: pytest.TempPathFactory, call_id: int, payload: bytes
 ) -> None:
-    asyncio.run(_verify_mcu_mailbox_push_without_serial_keeps_incoming_message(tmp_path_factory, call_id, payload))
+    assert asyncio.run(
+        _verify_mcu_mailbox_push_without_serial_keeps_incoming_message(tmp_path_factory, call_id, payload)
+    )
 
 
 async def test_file_upload_without_serial_reports_unavailable(

@@ -319,7 +319,11 @@ def test_gateway_connection_raw_socket(monkeypatch: pytest.MonkeyPatch) -> None:
     assert len(sock_srv.recv(1024)) > 0
 
     packet_received = threading.Event()
-    conn.rpc_client.process_packet = MagicMock(side_effect=lambda *_: packet_received.set())
+
+    def _on_packet(*_args: Any) -> None:
+        packet_received.set()
+
+    conn.rpc_client.process_packet = MagicMock(side_effect=_on_packet)
     sock_srv.sendall(pw_hdlc.encode.ui_frame(1, b"\x08\x01"))
     assert packet_received.wait(timeout=1.0)
 

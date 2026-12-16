@@ -24,6 +24,7 @@ from pw_tokenizer.encode import encode_token_and_args
 from pw_tokenizer.tokens import Database as TokenDatabase, TokenizedStringEntry, pw_tokenizer_65599_hash, write_binary
 import tempfile
 from unittest.mock import patch
+from dirty_equals import IsAnything, IsPartialDict
 from hypothesis import given, settings, strategies as st
 import pytest
 
@@ -314,13 +315,12 @@ def test_build_console_embed_and_metrics_roundtrip(tmp_path: Path) -> None:
         assert embed.app_title == f"{pw_bridge_console.APP_TITLE} (/dev/pts/42)"
         embed_any: Any = embed
         embed_loggers: dict[str, list[logging.Logger]] = embed_any.loggers
-        assert isinstance(embed_loggers, dict)
+        assert embed_loggers == IsPartialDict({"MCU Logs": [mcu_logger]})
         assert set(embed_loggers.keys()) == {"MCU Logs", "MCU Console", "Host Logs"}
-        assert embed_loggers["MCU Logs"] == [mcu_logger]
         embed_globals: dict[str, Any] = embed_any.global_vars
-        assert isinstance(embed_globals, dict)
-        for helper_key in ("device", "rpcs", "protos", "detokenizer", "get_metrics", "logs"):
-            assert helper_key in embed_globals
+        assert embed_globals == IsPartialDict(
+            dict.fromkeys(("device", "rpcs", "protos", "detokenizer", "get_metrics", "logs"), IsAnything())
+        )
         completers: list[Any] = embed_any.extra_completers
         assert len(completers) == 1
         assert embed.repl_startup_message is not None

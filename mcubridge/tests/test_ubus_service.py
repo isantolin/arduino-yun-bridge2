@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 import re
 import threading
 from pathlib import Path
@@ -62,6 +64,15 @@ def _create_mock_runtime() -> tuple[MockRuntimeFacade, RuntimeState]:
     state.mcu_version = (2, 8, 8)
     state.mcu_capabilities = pb.Capabilities(watchdog=True, spi=True, sd=True)
     return MockRuntimeFacade(config, state), state
+
+
+@contextmanager
+def _mock_runtime_ctx() -> Iterator[MockRuntimeFacade]:
+    mock_rt, state = _create_mock_runtime()
+    try:
+        yield mock_rt
+    finally:
+        state.cleanup()
 
 
 @pytest.fixture
@@ -278,49 +289,45 @@ def test_ubus_schedule_async_without_running_loop(mock_runtime: MockRuntimeFacad
     assert ran[0] is True
 
 
+async def _verify_ubus_run_pumps_native_loop(iterations: int) -> None:
+    with _mock_runtime_ctx() as mock_rt:
+        mock_ubus: Any = MagicMock()
+        mock_ubus.connect.return_value = True
+        service = UbusService(mock_rt, ubus_module=mock_ubus)
+        assert service.start()
+
+        main_thread_id = threading.get_ident()
+        worker_thread_ids: list[int] = []
+
+        def finish_poll(timeout_ms: int) -> None:
+            assert timeout_ms == 250
+            worker_thread_ids.append(threading.get_ident())
+            if len(worker_thread_ids) >= iterations:
+                service.is_active = False
+
+        mock_ubus.loop.side_effect = finish_poll
+        await service.run()
+
+        assert len(worker_thread_ids) == iterations
+        assert all(tid != main_thread_id for tid in worker_thread_ids)
+        service.stop()
+
+
 @given(iterations=st.integers(1, 3))
 def test_ubus_run_pumps_native_loop_on_worker_thread(iterations: int) -> None:
-    async def _run() -> None:
-        mock_rt, state = _create_mock_runtime()
-        try:
-            mock_ubus: Any = MagicMock()
-            mock_ubus.connect.return_value = True
-            service = UbusService(mock_rt, ubus_module=mock_ubus)
-            assert service.start()
+    asyncio.run(_verify_ubus_run_pumps_native_loop(iterations))
 
-            main_thread_id = threading.get_ident()
-            worker_thread_ids: list[int] = []
 
-            def finish_poll(timeout_ms: int) -> None:
-                assert timeout_ms == 250
-                worker_thread_ids.append(threading.get_ident())
-                if len(worker_thread_ids) >= iterations:
-                    service.is_active = False
-
-            mock_ubus.loop.side_effect = finish_poll
-            await service.run()
-
-            assert len(worker_thread_ids) == iterations
-            assert all(tid != main_thread_id for tid in worker_thread_ids)
-            service.stop()
-        finally:
-            state.cleanup()
-
-    asyncio.run(_run())
+async def _verify_run_sync_bridges_worker_thread(result_val: str) -> None:
+    with _mock_runtime_ctx() as mock_rt:
+        service = UbusService(mock_rt, loop=asyncio.get_running_loop())
+        result = await asyncio.to_thread(service.run_sync, asyncio.sleep(0, result=result_val))
+        assert result == result_val
 
 
 @given(result_val=st.text(min_size=1, max_size=24))
 def test_run_sync_bridges_worker_thread_to_running_loop(result_val: str) -> None:
-    async def _run() -> None:
-        mock_rt, state = _create_mock_runtime()
-        try:
-            service = UbusService(mock_rt, loop=asyncio.get_running_loop())
-            result = await asyncio.to_thread(service.run_sync, asyncio.sleep(0, result=result_val))
-            assert result == result_val
-        finally:
-            state.cleanup()
-
-    asyncio.run(_run())
+    asyncio.run(_verify_run_sync_bridges_worker_thread(result_val))
 
 
 @given(err_msg=st.text(min_size=1, max_size=32))
@@ -589,23 +596,21 @@ def test_ubus_handle_datastore_get_cache_none(key: str) -> None:
         state.cleanup()
 
 
+async def _verify_ubus_run_sync_with_running_loop(result_val: str) -> None:
+    with _mock_runtime_ctx() as mock_rt:
+        service = UbusService(mock_rt)
+
+        async def sample_async() -> str:
+            await asyncio.sleep(0.001)
+            return result_val
+
+        res = await asyncio.to_thread(service.run_sync, sample_async())
+        assert res == result_val
+
+
 @given(result_val=st.text(min_size=1, max_size=24))
 def test_ubus_run_sync_with_running_loop(result_val: str) -> None:
-    async def _run() -> None:
-        mock_rt, state = _create_mock_runtime()
-        try:
-            service = UbusService(mock_rt)
-
-            async def sample_async() -> str:
-                await asyncio.sleep(0.001)
-                return result_val
-
-            res = await asyncio.to_thread(service.run_sync, sample_async())
-            assert res == result_val
-        finally:
-            state.cleanup()
-
-    asyncio.run(_run())
+    asyncio.run(_verify_ubus_run_sync_with_running_loop(result_val))
 
 
 @given(payload=st.binary(max_size=64))
@@ -701,46 +706,40 @@ async def test_ubus_service_run_loop(mock_runtime: MockRuntimeFacade, mocker: Mo
 def test_ubus_service_rpc_callback_execution(synchronized: bool, err_msg: str) -> None:
     import mcubridge.services.ubus as ubus_mod
 
-    mock_rt, state = _create_mock_runtime()
-    try:
+    mock_ubus: Any = MagicMock()
+    mock_ubus.connect.return_value = True
+    mock_req = MagicMock()
+
+    with ExitStack() as stack:
+        mock_rt = stack.enter_context(_mock_runtime_ctx())
         if not synchronized:
             mock_rt.state.connection_fsm.disconnect()
-        mock_ubus: Any = MagicMock()
-        mock_ubus.connect.return_value = True
-        with patch.object(ubus_mod, "ubus", mock_ubus):
-            service = UbusService(mock_rt)
-            assert service.start() is True
+        stack.enter_context(patch.object(ubus_mod, "ubus", mock_ubus))
 
-            methods = mock_ubus.add.call_args[0][1]
-            assert "ping" in methods
-            cb = methods["ping"]["method"]
+        service = UbusService(mock_rt)
+        assert service.start() is True
+        methods = mock_ubus.add.call_args[0][1]
+        assert "ping" in methods
+        cb = methods["ping"]["method"]
 
-            # 1. Successful callback with reply
-            mock_req = MagicMock()
-            cb(mock_req, {})
-            mock_req.reply.assert_called_once_with(
-                {
-                    "status": "ok" if synchronized else "not_synchronized",
-                    "connected": synchronized,
-                    "synchronized": synchronized,
-                }
-            )
+        cb(mock_req, {})
+        mock_req.reply.assert_called_once_with(
+            {
+                "status": "ok" if synchronized else "not_synchronized",
+                "connected": synchronized,
+                "synchronized": synchronized,
+            }
+        )
+        cb(None, {})
+        service.stop()
 
-            # 2. Callback when req is None or does not have reply
-            cb(None, {})
-            service.stop()
-
-            # 3. Callback when handler raises an exception
-            failing_service = UbusService(mock_rt)
-            with patch.object(failing_service, "ubus_handle_ping", side_effect=ValueError(err_msg)):
-                assert failing_service.start() is True
-                fail_methods = mock_ubus.add.call_args[0][1]
-                fail_cb = fail_methods["ping"]["method"]
-                with pytest.raises(ValueError, match=re.escape(err_msg)):
-                    fail_cb(mock_req, {})
-                failing_service.stop()
-    finally:
-        state.cleanup()
+        failing_service = UbusService(mock_rt)
+        stack.enter_context(patch.object(failing_service, "ubus_handle_ping", side_effect=ValueError(err_msg)))
+        assert failing_service.start() is True
+        fail_cb = mock_ubus.add.call_args[0][1]["ping"]["method"]
+        with pytest.raises(ValueError, match=re.escape(err_msg)):
+            fail_cb(mock_req, {})
+        failing_service.stop()
 
 
 def test_ubus_service_connect_returns_none(mock_runtime: MockRuntimeFacade, mocker: MockerFixture) -> None:
@@ -970,41 +969,33 @@ def test_ubus_run_coro_sync_threadsafe(status_val: str) -> None:
         state.cleanup()
 
 
+async def _sample_status(status_val: str) -> dict[str, str]:
+    return {"status": status_val}
+
+
+async def _verify_ubus_run_coro_sync_rejects_nested_loop(status_val: str) -> None:
+    with _mock_runtime_ctx() as mock_rt:
+        service = UbusService(mock_rt)
+        service.loop = None
+        with pytest.raises(RuntimeError, match="cannot start a nested event loop"):
+            service.run_sync(_sample_status(status_val))
+
+
 @given(status_val=st.text(min_size=1, max_size=16))
 def test_ubus_run_coro_sync_rejects_nested_loop_without_target(status_val: str) -> None:
-    async def _run() -> None:
-        mock_rt, state = _create_mock_runtime()
-        try:
-            service = UbusService(mock_rt)
-            service.loop = None
+    asyncio.run(_verify_ubus_run_coro_sync_rejects_nested_loop(status_val))
 
-            async def _sample() -> dict[str, str]:
-                return {"status": status_val}
 
-            with pytest.raises(RuntimeError, match="cannot start a nested event loop"):
-                service.run_sync(_sample())
-        finally:
-            state.cleanup()
-
-    asyncio.run(_run())
+async def _verify_ubus_run_coro_sync_same_loop(status_val: str) -> None:
+    with _mock_runtime_ctx() as mock_rt:
+        service = UbusService(mock_rt, loop=asyncio.get_running_loop())
+        with pytest.raises(RuntimeError, match="cannot block the asyncio loop"):
+            service.run_sync(_sample_status(status_val))
 
 
 @given(status_val=st.text(min_size=1, max_size=16))
 def test_ubus_run_coro_sync_same_loop(status_val: str) -> None:
-    async def _run() -> None:
-        mock_rt, state = _create_mock_runtime()
-        try:
-            service = UbusService(mock_rt, loop=asyncio.get_running_loop())
-
-            async def _sample() -> dict[str, str]:
-                return {"status": status_val}
-
-            with pytest.raises(RuntimeError, match="cannot block the asyncio loop"):
-                service.run_sync(_sample())
-        finally:
-            state.cleanup()
-
-    asyncio.run(_run())
+    asyncio.run(_verify_ubus_run_coro_sync_same_loop(status_val))
 
 
 def test_ubus_register_methods_no_add(mock_runtime: MockRuntimeFacade) -> None:

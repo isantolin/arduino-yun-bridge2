@@ -511,10 +511,6 @@ async def test_flush_cloud_spool_corrupt_and_index_error(
     assert mock_spool.peek.called
 
 
-@given(
-    free_bytes=st.integers(0, 1024),
-    data=st.binary(min_size=1, max_size=2048),
-)
 async def _verify_runtime_write_with_quota(
     tmp_path_factory: pytest.TempPathFactory,
     free_bytes: int,
@@ -547,6 +543,10 @@ async def _verify_runtime_write_with_quota(
     return True
 
 
+@given(
+    free_bytes=st.integers(0, 1024),
+    data=st.binary(min_size=1, max_size=2048),
+)
 def test_runtime_write_with_quota_property(
     tmp_path_factory: pytest.TempPathFactory,
     free_bytes: int,
@@ -1592,10 +1592,6 @@ def test_runtime_console_write_both_directions(
     )
 
 
-@given(
-    auth_mode=st.sampled_from(["none", "empty", "digital_write_only"]),
-    operation=st.sampled_from(["rpc.pb.SystemService/GetVersion", "rpc.pb.GpioService/DigitalWrite"]),
-)
 async def _verify_cloud_edge_dispatch_authorization(
     tmp_path_factory: pytest.TempPathFactory,
     auth_mode: str,
@@ -1642,6 +1638,10 @@ async def _verify_cloud_edge_dispatch_authorization(
     return True
 
 
+@given(
+    auth_mode=st.sampled_from(["none", "empty", "digital_write_only"]),
+    operation=st.sampled_from(["rpc.pb.SystemService/GetVersion", "rpc.pb.GpioService/DigitalWrite"]),
+)
 def test_cloud_edge_dispatch_enforces_topic_authorization_property(
     tmp_path_factory: pytest.TempPathFactory,
     auth_mode: str,

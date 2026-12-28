@@ -1285,6 +1285,8 @@ async def test_runtime_service_edge_branches(
         await svc.connect_cloud_session(mock_tls)
 
     # 4. run() teardown when _cloud_spool.close() raises OSError (lines 1537->1543)
+    if svc.cloud_spool is not None:
+        svc.cloud_spool.close_sync()
     mock_spool = AsyncMock()
     mock_spool.close.side_effect = OSError("spool close failure")
     svc.cloud_spool = mock_spool

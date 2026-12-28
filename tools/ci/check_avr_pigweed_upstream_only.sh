@@ -70,8 +70,8 @@ require_grep 'PB_CONVERT_DOUBLE_FLOAT 1' "${PORT_ROOT}/tools/export_arduino_libr
 PORT_STDLIB_ROOT="${PORT_ROOT}/tools/bazel/avr_libstdcpp_module"
 PORT_STDLIB_MODULE="${PORT_STDLIB_ROOT}/MODULE.bazel"
 for module_file in "${MODULE}" "${PORT_MODULE}" "${PORT_STDLIB_MODULE}"; do
-  require_grep 'bazel_dep(name = "rules_cc", version = "0.2.30")' "${module_file}" \
-    "rules_cc version is not aligned at 0.2.30 in ${module_file}."
+  require_grep 'bazel_dep(name = "rules_cc", version = "0.2.31")' "${module_file}" \
+    "rules_cc version is not aligned at 0.2.31 in ${module_file}."
 done
 for module_file in "${MODULE}" "${PORT_MODULE}"; do
   require_grep 'bazel_dep(name = "avr_libstdcpp", version = "0.1.0")' "${module_file}" \

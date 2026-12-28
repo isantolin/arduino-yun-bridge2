@@ -157,9 +157,7 @@ async def main():
         client = GatewayClient(conn, target_device_id=device_id)
 
         # Invocación directa a través de Pigweed RPC GatewayControl
-        response = await client.DigitalWrite(
-            mcu_wire_pb2.DigitalWrite(pin=13, value=1)
-        )
+        response = await client.DigitalWrite(mcu_wire_pb2.DigitalWrite(pin=13, value=1))
         print("Respuesta:", response)
 
 

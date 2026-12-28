@@ -467,9 +467,9 @@ async def test_gateway_client_all_convenience_methods(monkeypatch: pytest.Monkey
         ).SerializeToString(),
         "rpc.pb.ConsoleService/Write": lambda _req: mcu_wire_pb2.Empty().SerializeToString(),
         "rpc.pb.DataStoreService/Put": lambda _req: mcu_wire_pb2.Empty().SerializeToString(),
-        "rpc.pb.DataStoreService/Get": lambda _req: (
-            mcu_wire_pb2.DatastoreGetResponse(value=b"stored").SerializeToString()
-        ),
+        "rpc.pb.DataStoreService/Get": lambda _req: mcu_wire_pb2.DatastoreGetResponse(
+            value=b"stored"
+        ).SerializeToString(),
         "rpc.pb.MailboxService/Push": lambda _req: mcu_wire_pb2.Empty().SerializeToString(),
         "rpc.pb.MailboxService/Read": lambda _req: mcu_wire_pb2.MailboxReadResponse(content=b"msg").SerializeToString(),
         "rpc.pb.ProcessService/RunAsync": lambda _req: mcu_wire_pb2.ProcessRunAsyncResponse(pid=42).SerializeToString(),
@@ -485,9 +485,9 @@ async def test_gateway_client_all_convenience_methods(monkeypatch: pytest.Monkey
         "rpc.pb.SystemService/GetVersion": lambda _req: mcu_wire_pb2.VersionResponse(
             major=2, minor=8, patch=9
         ).SerializeToString(),
-        "rpc.pb.SystemService/GetFreeMemory": lambda _req: (
-            mcu_wire_pb2.FreeMemoryResponse(value=1155).SerializeToString()
-        ),
+        "rpc.pb.SystemService/GetFreeMemory": lambda _req: mcu_wire_pb2.FreeMemoryResponse(
+            value=1155
+        ).SerializeToString(),
         "rpc.pb.SystemService/EnterBootloader": lambda _req: mcu_wire_pb2.Empty().SerializeToString(),
     }
 

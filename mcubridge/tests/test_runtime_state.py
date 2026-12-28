@@ -7,11 +7,14 @@ from pathlib import Path
 from typing import Any, cast
 from unittest.mock import MagicMock
 
+import pytest
+
 from hypothesis import given, strategies as st
 from dirty_equals import IsFloat, IsPartialDict, IsPositiveInt
 from mcubridge.config.settings import RuntimeConfig
 from mcubridge.protocol import mcu_wire_pb2 as pb
 from mcubridge.state.context import ProcessContext, RuntimeState, create_runtime_state
+from mcubridge.state.storage import LmdbStorageUnavailableError
 from mcubridge.watchdog import WatchdogKeepalive
 from pytest_mock import MockerFixture
 from tests.conftest import make_test_config as _make_config
@@ -298,17 +301,22 @@ def test_context_configure_safe_close_error(runtime_state: RuntimeState) -> None
     assert runtime_state.datastore_cache is not None
 
 
-def test_context_create_spool_fallback(runtime_state: RuntimeState, mocker: MockerFixture) -> None:
-    def mock_deque(*args: Any, **kwargs: Any) -> Any:
-        if kwargs.get("path") != ":memory:":
-            raise OSError("Disk failure")
-        return MagicMock()
+def test_context_configure_rejects_ram_fallback_for_persistent_spool(
+    runtime_state: RuntimeState, mocker: MockerFixture
+) -> None:
+    attempted_paths: list[str] = []
 
-    mocker.patch("mcubridge.state.context.LmdbDeque", side_effect=mock_deque)
-    runtime_state.configure()
-    assert runtime_state.mailbox_queue is not None
-    assert runtime_state.mailbox_incoming_queue is not None
+    def fail_persistent_deque(*args: Any, **kwargs: Any) -> Any:
+        path = str(kwargs.get("path", args[0] if args else ""))
+        attempted_paths.append(path)
+        raise OSError("Disk failure")
 
+    mocker.patch("mcubridge.state.context.LmdbDeque", side_effect=fail_persistent_deque)
+    with pytest.raises(OSError, match="Disk failure"):
+        runtime_state.configure()
+
+    assert len(attempted_paths) == 1
+    assert attempted_paths[0] != ":memory:"
 
 def test_context_metrics_boot_time_error(runtime_state: RuntimeState, mocker: MockerFixture) -> None:
     mocker.patch("psutil.boot_time", side_effect=OSError("Cannot read uptime"))
@@ -336,25 +344,23 @@ def test_context_edge_branches_and_properties(runtime_state: RuntimeState, mocke
     import psutil
     from mcubridge.state.context import terminate_pid_tree
 
-    # 1. terminate_pid_tree with process disappearing (lines 59-61)
     mocker.patch("psutil.pid_exists", return_value=True)
     mocker.patch("psutil.Process", side_effect=psutil.NoSuchProcess(pid=99999999))
     terminate_pid_tree(99999999)
 
-    # 2. properties: allowed_commands
     assert isinstance(runtime_state.allowed_commands, tuple)
 
-    # 3. _get_storage_subdir when non_tmp path not allowed
+    # Verify telemetry while the original storage handles are still valid.
+    mocker.patch("psutil.Process", side_effect=psutil.NoSuchProcess(pid=1234))
+    snap = runtime_state.build_status_snapshot()
+    assert snap.system is not None
+
     runtime_state.allow_non_tmp_paths = False
     runtime_state.file_system_root = "/non_tmp_custom_root"
-    get_storage_subdir: Any = runtime_state.get_storage_subdir
-    assert get_storage_subdir("datastore") is None
+    assert runtime_state.get_storage_subdir("datastore") is None
+    with pytest.raises(LmdbStorageUnavailableError):
+        runtime_state.configure()
 
-    # 4. configure with non_tmp path not allowed covers (lines 593->598, 604->612, 618-619)
-    runtime_state.configure()
-    assert runtime_state.datastore_cache is None
-
-    # 5. configure when LmdbCache raises OSError on datastore (lines 607-609, 615-617)
     runtime_state.allow_non_tmp_paths = True
     runtime_state.file_system_root = "/tmp/mcubridge_test_fs"
 
@@ -364,14 +370,8 @@ def test_context_edge_branches_and_properties(runtime_state: RuntimeState, mocke
         return MagicMock()
 
     mocker.patch("mcubridge.state.context.LmdbCache", side_effect=mock_cache_factory)
-    runtime_state.configure()
-    assert runtime_state.datastore_cache is None
-
-    # 6. build_status_snapshot when daemon telemetry raises NoSuchProcess (lines 723-724)
-
-    mocker.patch("psutil.Process", side_effect=psutil.NoSuchProcess(pid=1234))
-    snap = runtime_state.build_status_snapshot()
-    assert snap.system is not None
+    with pytest.raises(OSError, match="LMDB init failed"):
+        runtime_state.configure()
 
 
 async def test_storage_clear_uncovered_branches() -> None:
@@ -380,13 +380,15 @@ async def test_storage_clear_uncovered_branches() -> None:
     deque = LmdbDeque(":memory:")
     deque.is_mem = False
     deque.env = None
-    await deque.clear()
-    assert deque.env is None
-    assert not deque.is_mem
+    deque.db = None
+    with pytest.raises(LmdbStorageUnavailableError):
+        await deque.clear()
+    await deque.close()
 
     cache = LmdbCache(":memory:")
     cache.is_mem = False
     cache.env = None
+    cache.db = None
     await cache.close()
     assert cache.env is None
     assert not cache.is_mem
@@ -1525,19 +1527,20 @@ def test_wait_for_path_ready_times_out_for_missing_path(missing_name: str) -> No
 # --- Consolidated from test_branch_coverage_regressions.py ---
 
 
-def test_lmdb_cache_survives_persistent_open_failure(
+def test_lmdb_cache_fails_closed_after_persistent_open_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A persistent LMDB open failure must leave the public cache safely unavailable."""
+    """A persistent open failure must abort construction and never yield an empty cache."""
+    from mcubridge.state.storage import LmdbStorageError
+
     open_mock = Mock(side_effect=OSError("storage unavailable"))
     monkeypatch.setattr(storage_mod.lmdb, "open", open_mock)
 
-    cache = LmdbCache(str(tmp_path / "unavailable.db"))
+    with pytest.raises(LmdbStorageError, match="open retry failed"):
+        LmdbCache(str(tmp_path / "unavailable.db"))
 
     assert open_mock.call_count == 2
-    assert cache.env is None
-    assert cache.db is None
 
 
 @given(

@@ -20,7 +20,7 @@ single_version_override(
 # rules_oci, rules_pkg, and their archive/toolchain dependencies.
 single_version_override(
     module_name = "bazel_features",
-    version = "1.58.0",
+    version = "1.59.0",
 )
 single_version_override(
     module_name = "bazel_lib",
@@ -41,11 +41,11 @@ single_version_override(
 )
 single_version_override(
     module_name = "package_metadata",
-    version = "0.0.15",
+    version = "0.0.16",
 )
 single_version_override(
     module_name = "tar.bzl",
-    version = "0.10.9",
+    version = "0.10.10",
 )
 single_version_override(
     module_name = "zlib",
@@ -89,7 +89,7 @@ single_version_override(
 )
 single_version_override(
     module_name = "diff.bzl",
-    version = "0.6.1",
+    version = "0.6.2",
 )
 single_version_override(
     module_name = "jq.bzl",
@@ -137,11 +137,11 @@ bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "protobuf", version = "36.2", repo_name = "com_google_protobuf")
 bazel_dep(name = "nanopb", version = "0.4.9.3")
 bazel_dep(name = "rules_python", version = "2.5.2")
-bazel_dep(name = "rules_cc", version = "0.2.30")
+bazel_dep(name = "rules_cc", version = "0.2.31")
 bazel_dep(name = "cli11", version = "2.7.2")
 bazel_dep(name = "rules_oci", version = "2.3.5")
 bazel_dep(name = "rules_pkg", version = "1.4.0")
-bazel_dep(name = "hermetic_launcher", version = "0.0.18")
+bazel_dep(name = "hermetic_launcher", version = "1.0.0")
 
 # Hermetic Python runtime aligned with avr_pigweed_port (esptool_deps targets 3.14).
 python = use_extension("@rules_python//python/extensions:python.bzl", "python")
@@ -404,7 +404,7 @@ buf.toolchains(
 use_repo(buf, "rules_buf_toolchains")
 register_toolchains("@rules_buf_toolchains//:all", dev_dependency = True)
 
-bazel_dep(name = "toolchains_llvm", version = "1.14.0", dev_dependency = True)
+bazel_dep(name = "toolchains_llvm", version = "1.15.0", dev_dependency = True)
 llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm", dev_dependency = True)
 llvm.toolchain(
     name = "llvm_toolchain",

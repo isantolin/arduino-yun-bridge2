@@ -127,7 +127,7 @@ rationale = "Shell environment detection runtime required by Typer"
 [[dependency]]
 name = "typer"
 openwrt = "python3-typer"
-pip = "typer==0.29.3"
+pip = "typer==0.30.3"
 gateway = true
 rationale = "Declarative CLI application builder for MPU diagnostic utilities and Gateway CLI"
 
@@ -177,7 +177,7 @@ rationale = "SAMD21 persistent boot-epoch storage in independent NVM rows (ADR-0
 
 [[dev_dependency]]
 name = "coverage"
-pip = "coverage==7.18.0"
+pip = "coverage==7.18.1"
 rationale = "Strict code coverage measurement and reporting tool"
 
 [[dev_dependency]]
@@ -245,7 +245,7 @@ rationale = "Style guide enforcement and PEP 8 linter"
 
 [[dev_dependency]]
 name = "semgrep"
-pip = "semgrep==1.189.0"
+pip = "semgrep==1.190.0"
 bazel = false
 rationale = "Static AST analysis engine enforcing SIL-2 zero-suppression and deterministic coding rules"
 
@@ -276,7 +276,7 @@ rationale = "Strongly-typed pytest wrapper for unittest.mock"
 
 [[dev_dependency]]
 name = "hypothesis"
-pip = "hypothesis==6.177.0"
+pip = "hypothesis==6.182.6"
 check_latest = true
 rationale = "Property-based testing and state machine fuzzing engine"
 
@@ -287,7 +287,7 @@ rationale = "HTTP client used by development tooling and retry integration tests
 
 [[dev_dependency]]
 name = "asyncssh"
-pip = "asyncssh==2.24.2"
+pip = "asyncssh==2.25.0"
 rationale = "Asynchronous SSH and SFTP client for QEMU OpenWrt deployment and remote execution"
 
 [[dev_dependency]]
@@ -366,7 +366,7 @@ sdk_build = true
 
 [[dev_dependency]]
 name = "maturin"
-pip = "maturin==1.16.0"
+pip = "maturin==1.17.2"
 rationale = "Pinned Rust extension package builder used by OpenWrt feed builds"
 
 sdk_build = true
@@ -614,7 +614,7 @@ apt = "libreadline-dev"
 groups = ["python-env"]
 
 [toolchain.bazel]
-version = "9.3.3"
+version = "9.4.0"
 
 [toolchain.bazelisk]
 version = "1.31.0"

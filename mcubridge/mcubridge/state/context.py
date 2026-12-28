@@ -6,6 +6,7 @@ import asyncio
 import collections
 import math
 import time
+from contextlib import suppress
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, cast
@@ -798,8 +799,12 @@ class RuntimeState:
         return max(0.0, time.monotonic() - self.handshake_last_started)
 
     def __del__(self) -> None:
-        """Last-resort cleanup to prevent ResourceWarning from unclosed dbm connections."""
-        self.cleanup()
+        """Best-effort close only; destructors must not reconfigure or allocate resources."""
+        for resource_name in ("mailbox_queue", "mailbox_incoming_queue", "datastore_cache"):
+            with suppress(Exception):
+                resource = getattr(self, resource_name, None)
+                if resource is not None:
+                    self._close_storage_resource(resource)
 
     def cleanup(self) -> None:
         for resource in (self.mailbox_queue, self.mailbox_incoming_queue, self.datastore_cache):

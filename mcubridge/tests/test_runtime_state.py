@@ -240,50 +240,69 @@ def test_context_cleanup_none_handle_process(runtime_config: RuntimeConfig) -> N
     assert len(state.running_processes) == 0
 
 
-def test_state_context_uncovered_branch_hardening(runtime_config: RuntimeConfig) -> None:
-    st = create_runtime_state(runtime_config)
-    st.serial_tx_allowed = cast(Any, None)
-    st.link_sync_event = cast(Any, None)
-    st.connection_fsm.connect()
-    assert st.is_connected
-    st.connection_fsm.synchronize()
-    assert st.is_synchronized
-    st.connection_fsm.pause()
-    assert st.mcu_is_paused
-    st.connection_fsm.fail()
-    assert not st.is_connected
-    st.connection_fsm.disconnect()
-    st.connection_fsm.start_negotiating()
-    assert st.state == "negotiating_baud"
+def test_state_context_uncovered_branch_hardening() -> None:
+    temporary_directories: list[tempfile.TemporaryDirectory[str]] = []
+    states: list[RuntimeState] = []
 
-    st_cloud = create_runtime_state(runtime_config)
-    st_cloud.cloud_fsm.start_connecting()
-    st_cloud.cloud_fsm.connect_tls()
-    st_cloud.cloud_spool_degraded = True
-    assert st_cloud.cloud_spool_degraded
-    st_cloud.cloud_spool_degraded = False
-    assert not st_cloud.cloud_spool_degraded
-    assert st_cloud.cloud_fsm.connected_tls.is_active
+    def create_isolated_state() -> RuntimeState:
+        temporary_directory = tempfile.TemporaryDirectory(prefix="mcubridge-state-test-")
+        temporary_directories.append(temporary_directory)
+        config = _make_config(
+            file_system_root=str(Path(temporary_directory.name) / "fs"),
+            cloud_spool_dir=str(Path(temporary_directory.name) / "spool"),
+        )
+        state = create_runtime_state(config)
+        states.append(state)
+        return state
 
-    st2 = create_runtime_state(runtime_config)
-    st2.mailbox_queue = cast(Any, object())
-    st2.configure()
-    assert st2.mailbox_queue is not None
+    try:
+        st = create_isolated_state()
+        st.serial_tx_allowed = cast(Any, None)
+        st.link_sync_event = cast(Any, None)
+        st.connection_fsm.connect()
+        assert st.is_connected
+        st.connection_fsm.synchronize()
+        assert st.is_synchronized
+        st.connection_fsm.pause()
+        assert st.mcu_is_paused
+        st.connection_fsm.fail()
+        assert not st.is_connected
+        st.connection_fsm.disconnect()
+        st.connection_fsm.start_negotiating()
+        assert st.state == "negotiating_baud"
 
-    st3 = create_runtime_state(runtime_config)
-    mock_proc1 = MagicMock(spec=asyncio.subprocess.Process)
-    ctx1 = ProcessContext(mock_proc1)
-    ctx1.handle = cast(Any, None)
-    st3.running_processes[1] = ctx1
+        st_cloud = create_isolated_state()
+        st_cloud.cloud_fsm.start_connecting()
+        st_cloud.cloud_fsm.connect_tls()
+        st_cloud.cloud_spool_degraded = True
+        assert st_cloud.cloud_spool_degraded
+        st_cloud.cloud_spool_degraded = False
+        assert not st_cloud.cloud_spool_degraded
+        assert st_cloud.cloud_fsm.connected_tls.is_active
 
-    mock_proc2 = MagicMock(spec=asyncio.subprocess.Process)
-    mock_proc2.pid = 99999999
-    ctx2 = ProcessContext(mock_proc2)
-    st3.running_processes[2] = ctx2
+        st2 = create_isolated_state()
+        st2.mailbox_queue = cast(Any, object())
+        st2.configure()
+        assert st2.mailbox_queue is not None
 
-    snap3 = st3.build_status_snapshot()
-    assert snap3.process_stats is not None
+        st3 = create_isolated_state()
+        mock_proc1 = MagicMock(spec=asyncio.subprocess.Process)
+        ctx1 = ProcessContext(mock_proc1)
+        ctx1.handle = cast(Any, None)
+        st3.running_processes[1] = ctx1
 
+        mock_proc2 = MagicMock(spec=asyncio.subprocess.Process)
+        mock_proc2.pid = 99999999
+        ctx2 = ProcessContext(mock_proc2)
+        st3.running_processes[2] = ctx2
+
+        snap3 = st3.build_status_snapshot()
+        assert snap3.process_stats is not None
+    finally:
+        for state in states:
+            state.cleanup()
+        for temporary_directory in temporary_directories:
+            temporary_directory.cleanup()
 
 def test_context_storage_subdir_creation_error(runtime_state: RuntimeState, mocker: MockerFixture) -> None:
     mocker.patch.object(Path, "mkdir", side_effect=OSError("Permission denied"))
@@ -889,20 +908,30 @@ async def test_publish_cloud_message_telemetry_failure_does_not_increment_metric
     payload=st.binary(min_size=1, max_size=32),
 )
 def test_publish_cloud_message_failure_preserves_zero_counter_property(prefix: str, payload: bytes) -> None:
-    cfg = _make_config()
-    cfg.topic_prefix = prefix
-    state = create_runtime_state(cfg)
-    svc = BridgeService(cfg, state, MagicMock())
-    svc.cloud_rpc_client = MagicMock()
-    svc.cloud_writer = MagicMock()
-    svc.send_cloud_telemetry = AsyncMock(return_value=False)
-    msg = cloud_gateway_pb2.CloudQueuedPublish(
-        topic_name=f"{state.cloud_topic_prefix}/evt/rpc.pb.SystemService/Metrics",
-        payload=payload,
-    )
-    assert asyncio.run(svc.publish_cloud_message(msg)) is False
-    assert state.metrics.cloud_messages_published == 0
-    state.cleanup()
+    with tempfile.TemporaryDirectory(prefix="mcubridge-cloud-publish-") as temporary_directory:
+        cfg = _make_config(
+            file_system_root=str(Path(temporary_directory) / "fs"),
+            cloud_spool_dir=str(Path(temporary_directory) / "spool"),
+        )
+        cfg.topic_prefix = prefix
+        state = create_runtime_state(cfg)
+        svc: BridgeService | None = None
+        try:
+            svc = BridgeService(cfg, state, MagicMock())
+            svc.cloud_rpc_client = MagicMock()
+            svc.cloud_writer = MagicMock()
+            svc.send_cloud_telemetry = AsyncMock(return_value=False)
+            msg = cloud_gateway_pb2.CloudQueuedPublish(
+                topic_name=f"{state.cloud_topic_prefix}/evt/rpc.pb.SystemService/Metrics",
+                payload=payload,
+            )
+            assert asyncio.run(svc.publish_cloud_message(msg)) is False
+            assert state.metrics.cloud_messages_published == 0
+        finally:
+            if svc is not None:
+                svc.cleanup()
+            else:
+                state.cleanup()
 
 
 # --- Consolidated from test_runtime_assertions.py ---
@@ -1252,15 +1281,26 @@ async def test_on_serial_connected_and_disconnected(
     payload=st.binary(max_size=16),
 )
 def test_handle_mcu_frame_pre_sync_denied(op: str, req_id: int, payload: bytes) -> None:
-    cfg = _make_config()
-    state = create_runtime_state(cfg)
-    serial = AsyncMock(spec=SerialTransport)
-    service = BridgeService(cfg, state, serial)
-    assert not state.is_synchronized
+    with tempfile.TemporaryDirectory(prefix="mcubridge-pre-sync-") as temporary_directory:
+        cfg = _make_config(
+            file_system_root=str(Path(temporary_directory) / "fs"),
+            cloud_spool_dir=str(Path(temporary_directory) / "spool"),
+        )
+        state = create_runtime_state(cfg)
+        service: BridgeService | None = None
+        try:
+            serial = AsyncMock(spec=SerialTransport)
+            service = BridgeService(cfg, state, serial)
+            assert not state.is_synchronized
 
-    asyncio.run(service.handle_mcu_frame(op, req_id, payload))
-    serial.invoke_rpc.assert_not_called()
-    serial.send_rpc_message.assert_not_called()
+            asyncio.run(service.handle_mcu_frame(op, req_id, payload))
+            serial.invoke_rpc.assert_not_called()
+            serial.send_rpc_message.assert_not_called()
+        finally:
+            if service is not None:
+                service.cleanup()
+            else:
+                state.cleanup()
 
 
 async def test_handle_mcu_frame_handshake_routing(

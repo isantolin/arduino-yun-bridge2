@@ -390,9 +390,13 @@ def mock_serial() -> AsyncMock:
 @pytest.fixture
 def mock_bridge_service(
     runtime_config: config_schema_pb2.RuntimeConfig, runtime_state: RuntimeState, mock_serial: AsyncMock
-) -> BridgeService:
+) -> Iterator[BridgeService]:
     """Provide an isolated BridgeService instance with mocked serial transport."""
-    return BridgeService(runtime_config, runtime_state, mock_serial)
+    service = BridgeService(runtime_config, runtime_state, mock_serial)
+    try:
+        yield service
+    finally:
+        service.cleanup()
 
 
 @pytest.fixture

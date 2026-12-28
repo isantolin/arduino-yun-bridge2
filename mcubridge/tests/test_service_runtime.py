@@ -28,7 +28,7 @@ from mcubridge.services.handshake import SerialHandshakeFatal
 from mcubridge.services.runtime import BridgeService
 from mcubridge.state.context import ProcessContext, RuntimeState, create_runtime_state
 
-from mcubridge.state.storage import LmdbDeque
+from mcubridge.state.storage import LmdbDeque, LmdbStorageUnavailableError
 from mcubridge.transport.serial import SerialTransport
 from pytest_mock import MockerFixture
 
@@ -73,7 +73,7 @@ def _isolated_bridge_service(
     try:
         yield svc, root, mock_serial
     finally:
-        state.cleanup()
+        svc.cleanup()
 
 
 def test_runtime_rejects_non_callable_local_rpc_handler(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -791,10 +791,13 @@ async def test_runtime_cloud_spool_locked_limit_errors(
     svc.state.cloud_queue_limit = 1
     spool_locked: Callable[..., Awaitable[bool]] = svc.spool_cloud_message_locked
 
+    # The service fixture's persistent spool is not used by these branch mocks.
+    if svc.cloud_spool is not None:
+        svc.cloud_spool.close_sync()
     mock_spool = MagicMock()
     mock_spool.__len__.side_effect = [2, 0]
     mock_spool.popleft = AsyncMock(side_effect=IndexError("empty"))
-    mock_spool.append = AsyncMock(return_value=None)
+    mock_spool.append = AsyncMock(return_value=0)
     svc.cloud_spool = mock_spool
     msg = cloud_gateway_pb2.CloudQueuedPublish(topic_name="br/test", payload=b"data")
     assert await spool_locked(msg) is True
@@ -802,7 +805,7 @@ async def test_runtime_cloud_spool_locked_limit_errors(
     mock_spool = MagicMock()
     mock_spool.__len__.side_effect = [2, 0]
     mock_spool.popleft = AsyncMock(side_effect=OSError("IO failure"))
-    mock_spool.append = AsyncMock(return_value=None)
+    mock_spool.append = AsyncMock(return_value=0)
     svc.cloud_spool = mock_spool
     assert await spool_locked(msg) is True
 
@@ -1147,9 +1150,9 @@ async def _verify_runtime_on_mcu_datastore_get_branches(
 
         mock_serial.send_rpc_message.reset_mock()
         svc.state.datastore_cache = None
-        res_none = await handle_ds_get(2, req)
-        assert res_none.value == b""
-        assert mock_serial.send_rpc_message.call_args[0][1].value == b""
+        with pytest.raises(LmdbStorageUnavailableError, match="Datastore persistent storage is unavailable"):
+            await handle_ds_get(2, req)
+        mock_serial.send_rpc_message.assert_not_awaited()
     return True
 
 
@@ -1271,8 +1274,8 @@ async def test_runtime_service_edge_branches(
         "rpc.pb.DataStoreService/Put",
         mcu_wire_pb2.DatastorePut(key="k", value=b"val").SerializeToString(),
     )
-    assert cloud_gateway_pb2.GenericResponse.FromString(resp_bytes).status == "ok"
-    assert mock_publisher.await_count == 1
+    assert cloud_gateway_pb2.GenericResponse.FromString(resp_bytes).status == "error"
+    mock_publisher.assert_not_awaited()
 
     # 3. connect_cloud_session stream connection error
     mock_tls = MagicMock()
@@ -1289,6 +1292,7 @@ async def test_runtime_service_edge_branches(
         await mock_spool.close()
     svc.cloud_spool = None
     assert svc.cloud_spool is None
+    svc.cleanup()
 
 
 # --- BridgeService Supervisor and Orchestration Lifecycle Tests ---

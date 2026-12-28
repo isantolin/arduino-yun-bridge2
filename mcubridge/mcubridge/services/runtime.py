@@ -448,9 +448,19 @@ class BridgeService:
             if isinstance(stop_event, asyncio.Event):
                 stop_event.set()
         self.serial = None
-        # [SIL-2] Async spool close is handled by run() finally block.
-        # cleanup() only nullifies the reference to prevent double-close.
+        # run() closes asynchronously; direct cleanup() must also release the
+        # persistent handle when the service was constructed but never started.
+        spool = self.cloud_spool
         self.cloud_spool = None
+        if spool is not None:
+            close_sync = getattr(type(spool), "close_sync", None)
+            if callable(close_sync):
+                try:
+                    close_sync(spool)
+                except (LmdbStorageError, lmdb.Error, OSError) as exc:
+                    self.state.cloud_spool_degraded = True
+                    self.state.cloud_spool_failure_reason = str(exc)
+                    logger.error("Cloud spool close failed during service cleanup", error=str(exc))
         self.state.cleanup()
 
     async def on_serial_connected(self) -> None:
@@ -1168,9 +1178,8 @@ class BridgeService:
                 if self.cloud_spool is not None:
                     try:
                         await self.cloud_spool.close()
-                    except (lmdb.Error, OSError) as exc:
+                    except (LmdbStorageError, lmdb.Error, OSError) as exc:
                         logger.debug("cloud_spool close failed during teardown", error=str(exc))
-                    self.cloud_spool = None
                 await self._drain_background_tasks()
                 self.cleanup()
                 STATUS_FILE.unlink(missing_ok=True)

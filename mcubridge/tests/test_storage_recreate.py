@@ -8,7 +8,6 @@ from unittest.mock import MagicMock
 import lmdb
 import asyncio
 import tempfile
-from unittest.mock import patch
 from hypothesis import given, settings, strategies as st
 import pytest
 from mcubridge.state.storage import (
@@ -61,7 +60,7 @@ async def test_lmdb_cache_unavailable_and_operation_errors_are_explicit() -> Non
     with pytest.raises(LmdbStorageUnavailableError):
         len(cache)
     with pytest.raises(LmdbStorageUnavailableError):
-        "k" in cache
+        assert "k" in cache
     with pytest.raises(LmdbStorageUnavailableError):
         await cache.set("k", b"value")
     with pytest.raises(LmdbStorageUnavailableError):
@@ -75,7 +74,7 @@ async def test_lmdb_cache_unavailable_and_operation_errors_are_explicit() -> Non
     with pytest.raises(LmdbStorageError):
         len(cache)
     with pytest.raises(LmdbStorageError):
-        "k" in cache
+        assert "k" in cache
     with pytest.raises(LmdbStorageError):
         await cache.set("k", b"value")
     with pytest.raises(LmdbStorageError):
@@ -341,7 +340,7 @@ async def test_lmdb_cache_len_contains(tmp_path: Path) -> None:
     with pytest.raises(LmdbStorageUnavailableError):
         len(kv)
     with pytest.raises(LmdbStorageUnavailableError):
-        "key1" in kv
+        assert "key1" in kv
     kv.env, kv.db = saved_env, saved_db
 
     mem_kv = LmdbCache(":memory:")
@@ -441,7 +440,7 @@ async def test_lmdb_closed_resource_operations_fail_explicitly(tmp_path: Path) -
     with pytest.raises(LmdbStorageUnavailableError):
         len(cache)
     with pytest.raises(LmdbStorageUnavailableError):
-        "before-close" in cache
+        assert "before-close" in cache
 
 
 async def test_lmdb_deque_missing_database_handles_all_operations() -> None:
@@ -478,7 +477,7 @@ async def test_lmdb_cache_unavailable_environment_fails_explicitly() -> None:
     with pytest.raises(LmdbStorageUnavailableError):
         len(cache)
     with pytest.raises(LmdbStorageUnavailableError):
-        "key" in cache
+        assert "key" in cache
     await cache.close()
 
 

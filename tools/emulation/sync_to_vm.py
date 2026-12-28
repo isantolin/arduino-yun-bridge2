@@ -75,7 +75,7 @@ def tar_push(src_dir: Path, remote_dest: str, host: str, user: str, excludes: li
     async def _async_tar() -> None:
         async with asyncssh.connect(host, username=user, known_hosts=None) as conn:
             await conn.run(f"mkdir -p '{remote_dest}'", check=True)
-            proc = await conn.create_process(f"tar -xzf - -C '{remote_dest}'")
+            proc = await conn.create_process(f"tar -xzf - -C '{remote_dest}'", encoding=None)
             proc.stdin.write(tar_bytes)
             await proc.stdin.drain()
             proc.stdin.write_eof()

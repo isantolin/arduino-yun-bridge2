@@ -813,8 +813,9 @@ class RuntimeState:
             except (lmdb.Error, OSError, RuntimeError, AttributeError) as exc:
                 logger.debug("Storage resource closure notice during cleanup", error=str(exc))
 
-        self.mailbox_queue = LmdbDeque(path=":memory:")
-        self.mailbox_incoming_queue = LmdbDeque(path=":memory:")
+        # Keep the now-closed queue objects in place. Recreating memory-backed
+        # queues here would hide accidental post-cleanup use and can fail while
+        # the storage constructor itself is the source of the failure.
         self.console_to_mcu_queue = collections.deque()
         self.datastore_cache = None
 

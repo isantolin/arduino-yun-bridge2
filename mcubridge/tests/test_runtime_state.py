@@ -24,7 +24,6 @@ from unittest.mock import AsyncMock
 from google.protobuf.message import EncodeError as ProtobufSerializationError
 from mcubridge.protocol import cloud_gateway_pb2, mcu_wire_pb2
 from hypothesis import settings
-import pytest
 from mcubridge.protocol import protocol
 from mcubridge.protocol.protocol import Status
 from mcubridge.services.runtime import BridgeService
@@ -303,6 +302,7 @@ def test_state_context_uncovered_branch_hardening() -> None:
             state.cleanup()
         for temporary_directory in temporary_directories:
             temporary_directory.cleanup()
+
 
 def test_context_storage_subdir_creation_error(runtime_state: RuntimeState, mocker: MockerFixture) -> None:
     mocker.patch.object(Path, "mkdir", side_effect=OSError("Permission denied"))

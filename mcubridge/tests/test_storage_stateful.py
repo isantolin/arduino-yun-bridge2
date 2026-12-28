@@ -110,14 +110,15 @@ def test_lmdb_deque_memory_state_machine() -> None:
     run_state_machine_as_test(LmdbDequeMemoryStateMachine)
 
 
-def test_lmdb_deque_keeps_zero_length_when_environment_cannot_open(
+def test_lmdb_deque_fails_closed_when_environment_cannot_open(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def unavailable_environment(*_args: Any, **_kwargs: Any) -> tuple[None, None]:
-        return None, None
+    from mcubridge.state.storage import LmdbStorageUnavailableError
+
+    def unavailable_environment(*_args: Any, **_kwargs: Any) -> None:
+        raise LmdbStorageUnavailableError("storage unavailable")
 
     monkeypatch.setattr("mcubridge.state.storage._open_lmdb_env", unavailable_environment)
-    deque = LmdbDeque(str(tmp_path / "unavailable.db"))
-
-    assert len(deque) == 0
+    with pytest.raises(LmdbStorageUnavailableError):
+        LmdbDeque(str(tmp_path / "unavailable.db"))

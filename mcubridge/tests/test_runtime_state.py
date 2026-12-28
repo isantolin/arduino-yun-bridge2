@@ -7,11 +7,14 @@ from pathlib import Path
 from typing import Any, cast
 from unittest.mock import MagicMock
 
+import pytest
+
 from hypothesis import given, strategies as st
 from dirty_equals import IsFloat, IsPartialDict, IsPositiveInt
 from mcubridge.config.settings import RuntimeConfig
 from mcubridge.protocol import mcu_wire_pb2 as pb
 from mcubridge.state.context import ProcessContext, RuntimeState, create_runtime_state
+from mcubridge.state.storage import LmdbStorageUnavailableError
 from mcubridge.watchdog import WatchdogKeepalive
 from pytest_mock import MockerFixture
 from tests.conftest import make_test_config as _make_config
@@ -21,7 +24,6 @@ from unittest.mock import AsyncMock
 from google.protobuf.message import EncodeError as ProtobufSerializationError
 from mcubridge.protocol import cloud_gateway_pb2, mcu_wire_pb2
 from hypothesis import settings
-import pytest
 from mcubridge.protocol import protocol
 from mcubridge.protocol.protocol import Status
 from mcubridge.services.runtime import BridgeService
@@ -237,49 +239,69 @@ def test_context_cleanup_none_handle_process(runtime_config: RuntimeConfig) -> N
     assert len(state.running_processes) == 0
 
 
-def test_state_context_uncovered_branch_hardening(runtime_config: RuntimeConfig) -> None:
-    st = create_runtime_state(runtime_config)
-    st.serial_tx_allowed = cast(Any, None)
-    st.link_sync_event = cast(Any, None)
-    st.connection_fsm.connect()
-    assert st.is_connected
-    st.connection_fsm.synchronize()
-    assert st.is_synchronized
-    st.connection_fsm.pause()
-    assert st.mcu_is_paused
-    st.connection_fsm.fail()
-    assert not st.is_connected
-    st.connection_fsm.disconnect()
-    st.connection_fsm.start_negotiating()
-    assert st.state == "negotiating_baud"
+def test_state_context_uncovered_branch_hardening() -> None:
+    temporary_directories: list[tempfile.TemporaryDirectory[str]] = []
+    states: list[RuntimeState] = []
 
-    st_cloud = create_runtime_state(runtime_config)
-    st_cloud.cloud_fsm.start_connecting()
-    st_cloud.cloud_fsm.connect_tls()
-    st_cloud.cloud_spool_degraded = True
-    assert st_cloud.cloud_spool_degraded
-    st_cloud.cloud_spool_degraded = False
-    assert not st_cloud.cloud_spool_degraded
-    assert st_cloud.cloud_fsm.connected_tls.is_active
+    def create_isolated_state() -> RuntimeState:
+        temporary_directory = tempfile.TemporaryDirectory(prefix="mcubridge-state-test-")
+        temporary_directories.append(temporary_directory)
+        config = _make_config(
+            file_system_root=str(Path(temporary_directory.name) / "fs"),
+            cloud_spool_dir=str(Path(temporary_directory.name) / "spool"),
+        )
+        state = create_runtime_state(config)
+        states.append(state)
+        return state
 
-    st2 = create_runtime_state(runtime_config)
-    st2.mailbox_queue = cast(Any, object())
-    st2.configure()
-    assert st2.mailbox_queue is not None
+    try:
+        st = create_isolated_state()
+        st.serial_tx_allowed = cast(Any, None)
+        st.link_sync_event = cast(Any, None)
+        st.connection_fsm.connect()
+        assert st.is_connected
+        st.connection_fsm.synchronize()
+        assert st.is_synchronized
+        st.connection_fsm.pause()
+        assert st.mcu_is_paused
+        st.connection_fsm.fail()
+        assert not st.is_connected
+        st.connection_fsm.disconnect()
+        st.connection_fsm.start_negotiating()
+        assert st.state == "negotiating_baud"
 
-    st3 = create_runtime_state(runtime_config)
-    mock_proc1 = MagicMock(spec=asyncio.subprocess.Process)
-    ctx1 = ProcessContext(mock_proc1)
-    ctx1.handle = cast(Any, None)
-    st3.running_processes[1] = ctx1
+        st_cloud = create_isolated_state()
+        st_cloud.cloud_fsm.start_connecting()
+        st_cloud.cloud_fsm.connect_tls()
+        st_cloud.cloud_spool_degraded = True
+        assert st_cloud.cloud_spool_degraded
+        st_cloud.cloud_spool_degraded = False
+        assert not st_cloud.cloud_spool_degraded
+        assert st_cloud.cloud_fsm.connected_tls.is_active
 
-    mock_proc2 = MagicMock(spec=asyncio.subprocess.Process)
-    mock_proc2.pid = 99999999
-    ctx2 = ProcessContext(mock_proc2)
-    st3.running_processes[2] = ctx2
+        st2 = create_isolated_state()
+        st2.mailbox_queue = cast(Any, object())
+        st2.configure()
+        assert st2.mailbox_queue is not None
 
-    snap3 = st3.build_status_snapshot()
-    assert snap3.process_stats is not None
+        st3 = create_isolated_state()
+        mock_proc1 = MagicMock(spec=asyncio.subprocess.Process)
+        ctx1 = ProcessContext(mock_proc1)
+        ctx1.handle = cast(Any, None)
+        st3.running_processes[1] = ctx1
+
+        mock_proc2 = MagicMock(spec=asyncio.subprocess.Process)
+        mock_proc2.pid = 99999999
+        ctx2 = ProcessContext(mock_proc2)
+        st3.running_processes[2] = ctx2
+
+        snap3 = st3.build_status_snapshot()
+        assert snap3.process_stats is not None
+    finally:
+        for state in states:
+            state.cleanup()
+        for temporary_directory in temporary_directories:
+            temporary_directory.cleanup()
 
 
 def test_context_storage_subdir_creation_error(runtime_state: RuntimeState, mocker: MockerFixture) -> None:
@@ -298,16 +320,22 @@ def test_context_configure_safe_close_error(runtime_state: RuntimeState) -> None
     assert runtime_state.datastore_cache is not None
 
 
-def test_context_create_spool_fallback(runtime_state: RuntimeState, mocker: MockerFixture) -> None:
-    def mock_deque(*args: Any, **kwargs: Any) -> Any:
-        if kwargs.get("path") != ":memory:":
-            raise OSError("Disk failure")
-        return MagicMock()
+def test_context_configure_rejects_ram_fallback_for_persistent_spool(
+    runtime_state: RuntimeState, mocker: MockerFixture
+) -> None:
+    attempted_paths: list[str] = []
 
-    mocker.patch("mcubridge.state.context.LmdbDeque", side_effect=mock_deque)
-    runtime_state.configure()
-    assert runtime_state.mailbox_queue is not None
-    assert runtime_state.mailbox_incoming_queue is not None
+    def fail_persistent_deque(*args: Any, **kwargs: Any) -> Any:
+        path = str(kwargs.get("path", args[0] if args else ""))
+        attempted_paths.append(path)
+        raise OSError("Disk failure")
+
+    mocker.patch("mcubridge.state.context.LmdbDeque", side_effect=fail_persistent_deque)
+    with pytest.raises(OSError, match="Disk failure"):
+        runtime_state.configure()
+
+    assert len(attempted_paths) == 1
+    assert attempted_paths[0] != ":memory:"
 
 
 def test_context_metrics_boot_time_error(runtime_state: RuntimeState, mocker: MockerFixture) -> None:
@@ -336,25 +364,23 @@ def test_context_edge_branches_and_properties(runtime_state: RuntimeState, mocke
     import psutil
     from mcubridge.state.context import terminate_pid_tree
 
-    # 1. terminate_pid_tree with process disappearing (lines 59-61)
     mocker.patch("psutil.pid_exists", return_value=True)
     mocker.patch("psutil.Process", side_effect=psutil.NoSuchProcess(pid=99999999))
     terminate_pid_tree(99999999)
 
-    # 2. properties: allowed_commands
     assert isinstance(runtime_state.allowed_commands, tuple)
 
-    # 3. _get_storage_subdir when non_tmp path not allowed
+    # Verify telemetry while the original storage handles are still valid.
+    mocker.patch("psutil.Process", side_effect=psutil.NoSuchProcess(pid=1234))
+    snap = runtime_state.build_status_snapshot()
+    assert snap.system is not None
+
     runtime_state.allow_non_tmp_paths = False
     runtime_state.file_system_root = "/non_tmp_custom_root"
-    get_storage_subdir: Any = runtime_state.get_storage_subdir
-    assert get_storage_subdir("datastore") is None
+    assert runtime_state.get_storage_subdir("datastore") is None
+    with pytest.raises(LmdbStorageUnavailableError):
+        runtime_state.configure()
 
-    # 4. configure with non_tmp path not allowed covers (lines 593->598, 604->612, 618-619)
-    runtime_state.configure()
-    assert runtime_state.datastore_cache is None
-
-    # 5. configure when LmdbCache raises OSError on datastore (lines 607-609, 615-617)
     runtime_state.allow_non_tmp_paths = True
     runtime_state.file_system_root = "/tmp/mcubridge_test_fs"
 
@@ -364,14 +390,8 @@ def test_context_edge_branches_and_properties(runtime_state: RuntimeState, mocke
         return MagicMock()
 
     mocker.patch("mcubridge.state.context.LmdbCache", side_effect=mock_cache_factory)
-    runtime_state.configure()
-    assert runtime_state.datastore_cache is None
-
-    # 6. build_status_snapshot when daemon telemetry raises NoSuchProcess (lines 723-724)
-
-    mocker.patch("psutil.Process", side_effect=psutil.NoSuchProcess(pid=1234))
-    snap = runtime_state.build_status_snapshot()
-    assert snap.system is not None
+    with pytest.raises(OSError, match="LMDB init failed"):
+        runtime_state.configure()
 
 
 async def test_storage_clear_uncovered_branches() -> None:
@@ -380,13 +400,15 @@ async def test_storage_clear_uncovered_branches() -> None:
     deque = LmdbDeque(":memory:")
     deque.is_mem = False
     deque.env = None
-    await deque.clear()
-    assert deque.env is None
-    assert not deque.is_mem
+    deque.db = None
+    with pytest.raises(LmdbStorageUnavailableError):
+        await deque.clear()
+    await deque.close()
 
     cache = LmdbCache(":memory:")
     cache.is_mem = False
     cache.env = None
+    cache.db = None
     await cache.close()
     assert cache.env is None
     assert not cache.is_mem
@@ -886,20 +908,30 @@ async def test_publish_cloud_message_telemetry_failure_does_not_increment_metric
     payload=st.binary(min_size=1, max_size=32),
 )
 def test_publish_cloud_message_failure_preserves_zero_counter_property(prefix: str, payload: bytes) -> None:
-    cfg = _make_config()
-    cfg.topic_prefix = prefix
-    state = create_runtime_state(cfg)
-    svc = BridgeService(cfg, state, MagicMock())
-    svc.cloud_rpc_client = MagicMock()
-    svc.cloud_writer = MagicMock()
-    svc.send_cloud_telemetry = AsyncMock(return_value=False)
-    msg = cloud_gateway_pb2.CloudQueuedPublish(
-        topic_name=f"{state.cloud_topic_prefix}/evt/rpc.pb.SystemService/Metrics",
-        payload=payload,
-    )
-    assert asyncio.run(svc.publish_cloud_message(msg)) is False
-    assert state.metrics.cloud_messages_published == 0
-    state.cleanup()
+    with tempfile.TemporaryDirectory(prefix="mcubridge-cloud-publish-") as temporary_directory:
+        cfg = _make_config(
+            file_system_root=str(Path(temporary_directory) / "fs"),
+            cloud_spool_dir=str(Path(temporary_directory) / "spool"),
+        )
+        cfg.topic_prefix = prefix
+        state = create_runtime_state(cfg)
+        svc: BridgeService | None = None
+        try:
+            svc = BridgeService(cfg, state, MagicMock())
+            svc.cloud_rpc_client = MagicMock()
+            svc.cloud_writer = MagicMock()
+            svc.send_cloud_telemetry = AsyncMock(return_value=False)
+            msg = cloud_gateway_pb2.CloudQueuedPublish(
+                topic_name=f"{state.cloud_topic_prefix}/evt/rpc.pb.SystemService/Metrics",
+                payload=payload,
+            )
+            assert asyncio.run(svc.publish_cloud_message(msg)) is False
+            assert state.metrics.cloud_messages_published == 0
+        finally:
+            if svc is not None:
+                svc.cleanup()
+            else:
+                state.cleanup()
 
 
 # --- Consolidated from test_runtime_assertions.py ---
@@ -1249,15 +1281,26 @@ async def test_on_serial_connected_and_disconnected(
     payload=st.binary(max_size=16),
 )
 def test_handle_mcu_frame_pre_sync_denied(op: str, req_id: int, payload: bytes) -> None:
-    cfg = _make_config()
-    state = create_runtime_state(cfg)
-    serial = AsyncMock(spec=SerialTransport)
-    service = BridgeService(cfg, state, serial)
-    assert not state.is_synchronized
+    with tempfile.TemporaryDirectory(prefix="mcubridge-pre-sync-") as temporary_directory:
+        cfg = _make_config(
+            file_system_root=str(Path(temporary_directory) / "fs"),
+            cloud_spool_dir=str(Path(temporary_directory) / "spool"),
+        )
+        state = create_runtime_state(cfg)
+        service: BridgeService | None = None
+        try:
+            serial = AsyncMock(spec=SerialTransport)
+            service = BridgeService(cfg, state, serial)
+            assert not state.is_synchronized
 
-    asyncio.run(service.handle_mcu_frame(op, req_id, payload))
-    serial.invoke_rpc.assert_not_called()
-    serial.send_rpc_message.assert_not_called()
+            asyncio.run(service.handle_mcu_frame(op, req_id, payload))
+            serial.invoke_rpc.assert_not_called()
+            serial.send_rpc_message.assert_not_called()
+        finally:
+            if service is not None:
+                service.cleanup()
+            else:
+                state.cleanup()
 
 
 async def test_handle_mcu_frame_handshake_routing(
@@ -1525,19 +1568,20 @@ def test_wait_for_path_ready_times_out_for_missing_path(missing_name: str) -> No
 # --- Consolidated from test_branch_coverage_regressions.py ---
 
 
-def test_lmdb_cache_survives_persistent_open_failure(
+def test_lmdb_cache_fails_closed_after_persistent_open_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A persistent LMDB open failure must leave the public cache safely unavailable."""
+    """A persistent open failure must abort construction and never yield an empty cache."""
+    from mcubridge.state.storage import LmdbStorageError
+
     open_mock = Mock(side_effect=OSError("storage unavailable"))
     monkeypatch.setattr(storage_mod.lmdb, "open", open_mock)
 
-    cache = LmdbCache(str(tmp_path / "unavailable.db"))
+    with pytest.raises(LmdbStorageError, match="open retry failed"):
+        LmdbCache(str(tmp_path / "unavailable.db"))
 
     assert open_mock.call_count == 2
-    assert cache.env is None
-    assert cache.db is None
 
 
 @given(

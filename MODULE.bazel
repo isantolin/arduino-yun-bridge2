@@ -109,7 +109,7 @@ single_version_override(
 )
 single_version_override(
     module_name = "apple_support",
-    version = "2.13.0",
+    version = "2.14.0",
 )
 # rules_java 10.0.0 drops compatibility_level=1 and breaks bazel mod deps with
 # protobuf 36.2 / aspect_rules_lint. Keep the latest compatibility_level=1 pin.
@@ -183,7 +183,7 @@ git_override(
 git_override(
     module_name = "avr_pigweed_port",
     remote = "https://github.com/isantolin/avr_pigweed_port.git",
-    commit = "4a31530676019818d46e3d7dc434447bf37964a7",
+    commit = "b71cdd36ca58ade914493777a07dcccfbecee50c",
     patch_cmds = [
         # Expose arduino_library_export to downstream Bzlmod consumers
         # (//mcubridge-library-arduino:arduino_library_bundle).

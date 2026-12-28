@@ -233,7 +233,7 @@ def test_handle_cloud_pin_overflow_reports_error(tmp_path_factory: pytest.TempPa
 async def _verify_process_poll_stream_timeout(tmp_path_factory: pytest.TempPathFactory) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "poll_to") as (svc, _, _):
         mock_proc = MagicMock()
-        mock_proc.pid = 1234
+        mock_proc.pid = 99999999
         mock_proc.returncode = None
 
         async def wait_for_stream_data(_max_bytes: int) -> bytes:
@@ -251,9 +251,9 @@ async def _verify_process_poll_stream_timeout(tmp_path_factory: pytest.TempPathF
         ctx.exit_code = 0
         ctx.io_lock = asyncio.Lock()
 
-        svc.state.running_processes[1234] = ctx
+        svc.state.running_processes[99999999] = ctx
 
-        res = await svc.process_poll(1234)
+        res = await svc.process_poll(99999999)
         assert res.finished is False
         assert res.stdout_data == b""
         assert res.stdout_truncated is True

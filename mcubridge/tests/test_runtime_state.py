@@ -231,18 +231,25 @@ def test_context_configure_safe_close_sync_resource(runtime_config: RuntimeConfi
     assert res.closed is True
 
 
-def test_context_destructor_ignores_known_storage_close_errors(
-    runtime_config: RuntimeConfig, mocker: MockerFixture
-) -> None:
-    state = create_runtime_state(runtime_config)
-    try:
-        with mocker.patch.object(
-            RuntimeState, "_close_storage_resource", side_effect=RuntimeError("storage already closed")
-        ) as close_resource:
-            state.__del__()
-        assert close_resource.call_count == 3
-    finally:
-        state.cleanup()
+def test_context_destructor_ignores_known_storage_close_errors() -> None:
+    class FailingCloseResource:
+        def __init__(self) -> None:
+            self.close_calls = 0
+
+        def close(self) -> None:
+            self.close_calls += 1
+            raise RuntimeError("storage already closed")
+
+    resources = [FailingCloseResource() for _ in range(3)]
+    state = RuntimeState(
+        mailbox_queue=resources[0],
+        mailbox_incoming_queue=resources[1],
+        datastore_cache=resources[2],
+    )
+
+    state.__del__()
+
+    assert [resource.close_calls for resource in resources] == [1, 1, 1]
 
 
 def test_context_cleanup_none_handle_process(runtime_config: RuntimeConfig) -> None:

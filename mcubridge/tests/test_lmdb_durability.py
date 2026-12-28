@@ -154,7 +154,7 @@ async def test_closed_cache_operations_raise_instead_of_returning_defaults(tmp_p
     with pytest.raises(LmdbStorageUnavailableError):
         len(cache)
     with pytest.raises(LmdbStorageUnavailableError):
-        "before-close" in cache
+        assert "before-close" in cache
 
     await cache.close()
 

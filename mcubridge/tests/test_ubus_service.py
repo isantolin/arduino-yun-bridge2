@@ -1295,6 +1295,7 @@ async def test_ubus_service_run_cancelled_stops_service(mock_runtime: MockRuntim
 
     assert not service.is_active
 
+
 def test_ubus_mailbox_push_does_not_acknowledge_persistence_failure(
     mock_runtime: MockRuntimeFacade,
 ) -> None:
@@ -1304,6 +1305,7 @@ def test_ubus_mailbox_push_does_not_acknowledge_persistence_failure(
     with pytest.raises(LmdbStorageError, match="disk full"):
         service.ubus_handle_mailbox_push(None, {"message": "must-persist"})
     mock_runtime.mailbox_push.assert_awaited_once_with(b"must-persist")
+
 
 def test_ubus_datastore_get_storage_failure_is_not_not_found(
     mock_runtime: MockRuntimeFacade,

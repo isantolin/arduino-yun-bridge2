@@ -31,9 +31,7 @@ from mcubridge.state.context import RuntimeState, create_runtime_state
 from mcubridge.state.status import status_writer, write_status_file
 
 
-async def test_lmdb_cache_retries_ambiguous_error_without_deleting_files(
-    tmp_path: Path, mocker: MockerFixture
-) -> None:
+async def test_lmdb_cache_retries_ambiguous_error_without_deleting_files(tmp_path: Path, mocker: MockerFixture) -> None:
     db_path = tmp_path / "cache_test.db"
     original = b"existing database bytes"
     db_path.write_bytes(original)
@@ -52,6 +50,7 @@ async def test_lmdb_cache_retries_ambiguous_error_without_deleting_files(
         error="resource busy",
     )
     cache.close_sync()
+
 
 async def test_lmdb_cache_unavailable_and_operation_errors_are_explicit() -> None:
     cache = LmdbCache(":memory:")
@@ -82,9 +81,8 @@ async def test_lmdb_cache_unavailable_and_operation_errors_are_explicit() -> Non
     with pytest.raises(LmdbStorageError):
         await cache.get("k", b"default")
 
-def test_invalid_lmdb_and_lock_files_are_preserved(
-    tmp_path: Path, mocker: MockerFixture
-) -> None:
+
+def test_invalid_lmdb_and_lock_files_are_preserved(tmp_path: Path, mocker: MockerFixture) -> None:
     """Invalid/incompatible files must not be deleted or replaced during open."""
     db_file = tmp_path / "invalid_with_lock.db"
     lock_file = Path(f"{db_file}-lock")
@@ -100,6 +98,8 @@ def test_invalid_lmdb_and_lock_files_are_preserved(
     assert db_file.read_bytes() == original_db
     assert lock_file.read_bytes() == original_lock
     assert list(tmp_path.glob("*.corrupt.*")) == []
+
+
 async def test_vacuum_reopens_environment_when_replace_fails_after_close(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -148,6 +148,8 @@ def test_vacuum_reopen_failure_is_propagated(tmp_path: Path, mocker: MockerFixtu
 
     mock_env.close.assert_called_once()
     mock_logger.error.assert_called_once()
+
+
 # --- Consolidated from test_mailbox.py ---
 
 
@@ -238,6 +240,8 @@ async def test_invalid_deque_database_is_preserved(tmp_path: Path) -> None:
         LmdbDeque(str(db_path), maxlen=10)
 
     assert db_path.read_bytes() == original
+
+
 async def test_lmdb_deque_concurrent_worker_mutations_preserve_length(tmp_path: Path) -> None:
     deque = LmdbDeque(str(tmp_path / "concurrent_deque.db"))
     expected = [f"entry-{index}".encode("ascii") for index in range(24)]
@@ -269,6 +273,8 @@ async def test_invalid_cache_database_is_preserved(tmp_path: Path) -> None:
         LmdbCache(str(db_path))
 
     assert db_path.read_bytes() == original
+
+
 @given(
     maxlen=st.integers(min_value=1, max_value=8),
     items=st.lists(st.binary(min_size=1, max_size=32), min_size=1, max_size=20),
@@ -315,6 +321,7 @@ async def test_lmdb_cache_and_vacuum_edge_branches(tmp_path: Path) -> None:
     finally:
         compact_dir.rmdir()
 
+
 async def test_lmdb_cache_len_contains(tmp_path: Path) -> None:
     """Verify normal persistent/memory behavior and explicit unavailable errors."""
     db_path = str(tmp_path / "cache_ext.db")
@@ -346,6 +353,8 @@ async def test_lmdb_cache_len_contains(tmp_path: Path) -> None:
     assert "mkey" in mem_kv
     await mem_kv.close()
     await kv.close()
+
+
 async def test_open_lmdb_env_dir_branch(tmp_path: Path) -> None:
     cache = LmdbCache(str(tmp_path))
     try:
@@ -367,6 +376,8 @@ def test_open_lmdb_env_raises_after_retry_exhaustion(tmp_path: Path, monkeypatch
     with pytest.raises(LmdbStorageError):
         LmdbCache(str(tmp_path / "unavailable.db"))
     assert attempts == 2
+
+
 async def test_lmdb_deque_popleft_none_val(tmp_path: Path) -> None:
     db_path = str(tmp_path / "deque.db")
     q = LmdbDeque(db_path)
@@ -406,6 +417,7 @@ async def test_lmdb_deque_no_env_safety() -> None:
         len(deque)
     await deque.close()
 
+
 async def test_lmdb_closed_resource_operations_fail_explicitly(tmp_path: Path) -> None:
     deque = LmdbDeque(str(tmp_path / "closed_deque.db"))
     await deque.append(b"entry")
@@ -431,6 +443,7 @@ async def test_lmdb_closed_resource_operations_fail_explicitly(tmp_path: Path) -
     with pytest.raises(LmdbStorageUnavailableError):
         "before-close" in cache
 
+
 async def test_lmdb_deque_missing_database_handles_all_operations() -> None:
     deque = LmdbDeque(":memory:")
     deque.is_mem = False
@@ -451,6 +464,7 @@ async def test_lmdb_deque_missing_database_handles_all_operations() -> None:
         await deque.peek()
     await deque.close()
 
+
 async def test_lmdb_cache_unavailable_environment_fails_explicitly() -> None:
     cache = LmdbCache(":memory:")
     cache.is_mem = False
@@ -466,6 +480,7 @@ async def test_lmdb_cache_unavailable_environment_fails_explicitly() -> None:
     with pytest.raises(LmdbStorageUnavailableError):
         "key" in cache
     await cache.close()
+
 
 async def test_lmdb_worker_callbacks_raise_when_environment_closes_during_operation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -488,6 +503,7 @@ async def test_lmdb_worker_callbacks_raise_when_environment_closes_during_operat
 
     original_run_sync = anyio.to_thread.run_sync
     try:
+
         async def deque_worker(func: Callable[..., object], *args: object, **kwargs: object) -> object:
             return await run_with_missing_environment(deque, func, *args, **kwargs)
 

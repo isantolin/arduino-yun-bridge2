@@ -274,9 +274,7 @@ async def test_pin_telemetry_and_spi(svc: tuple[BridgeService, RuntimeState, Asy
         10,
         mcu_wire_pb2.DatastorePut(key="k", value=b"v").SerializeToString(),
     )
-    mock_serial.send_rpc_message.assert_awaited_once_with(
-        put_spec, call_id=10, status=Status.INTERNAL
-    )
+    mock_serial.send_rpc_message.assert_awaited_once_with(put_spec, call_id=10, status=Status.INTERNAL)
     assert len(captured) == 1
 
     # A persistent-store failure on an MCU-initiated DataStore read gets an explicit RPC status.
@@ -287,9 +285,7 @@ async def test_pin_telemetry_and_spi(svc: tuple[BridgeService, RuntimeState, Asy
         11,
         mcu_wire_pb2.DatastoreGet(key="missing").SerializeToString(),
     )
-    mock_serial.send_rpc_message.assert_awaited_once_with(
-        get_spec, call_id=11, status=Status.INTERNAL
-    )
+    mock_serial.send_rpc_message.assert_awaited_once_with(get_spec, call_id=11, status=Status.INTERNAL)
 
     # Corrupt Protobuf payload
     state.state = "synchronized"

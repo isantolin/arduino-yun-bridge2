@@ -318,6 +318,7 @@ def test_context_configure_rejects_ram_fallback_for_persistent_spool(
     assert len(attempted_paths) == 1
     assert attempted_paths[0] != ":memory:"
 
+
 def test_context_metrics_boot_time_error(runtime_state: RuntimeState, mocker: MockerFixture) -> None:
     mocker.patch("psutil.boot_time", side_effect=OSError("Cannot read uptime"))
     metrics = runtime_state.build_metrics_snapshot()

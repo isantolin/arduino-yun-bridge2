@@ -40,8 +40,7 @@ def _exception_types(*names: str) -> tuple[type[BaseException], ...]:
     return tuple(
         error_type
         for name in names
-        if isinstance(error_type := getattr(lmdb, name, None), type)
-        and issubclass(error_type, BaseException)
+        if isinstance(error_type := getattr(lmdb, name, None), type) and issubclass(error_type, BaseException)
     )
 
 
@@ -420,6 +419,7 @@ class LmdbDeque(_LmdbBase):
             env, _db = _require_environment(self.env, self.db, self.path)
             vacuum_lmdb_env(self.path, "deque.db", env, self._open_env)
 
+
 class LmdbCache(_LmdbBase):
     """Key/value cache backed by LMDB, with an explicit in-memory mode for tests."""
 
@@ -483,4 +483,3 @@ class LmdbCache(_LmdbBase):
                     return txn.get(key.encode("utf-8"), db=db) is not None
             except (lmdb.Error, OSError) as exc:
                 raise _storage_failure(self.path, "contains", exc) from exc
-

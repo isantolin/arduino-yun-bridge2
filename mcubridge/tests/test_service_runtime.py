@@ -230,44 +230,38 @@ def test_handle_cloud_pin_overflow_reports_error(tmp_path_factory: pytest.TempPa
     assert asyncio.run(_verify_handle_cloud_pin_overflow_reports_error(tmp_path_factory, pin))
 
 
-async def _verify_process_poll_stream_timeout(
-    tmp_path_factory: pytest.TempPathFactory, pid: int, exit_code: int, partial: bytes
-) -> bool:
+async def _verify_process_poll_stream_timeout(tmp_path_factory: pytest.TempPathFactory) -> bool:
     with _isolated_bridge_service(tmp_path_factory, "poll_to") as (svc, _, _):
         mock_proc = MagicMock()
-        mock_proc.pid = pid
+        mock_proc.pid = 1234
         mock_proc.returncode = None
+
+        async def wait_for_stream_data(_max_bytes: int) -> bytes:
+            await asyncio.Event().wait()
+            return b""
 
         mock_stdout = MagicMock()
         mock_stdout.at_eof.return_value = False
-        mock_stdout.read = AsyncMock(return_value=partial)
+        mock_stdout.read = AsyncMock(side_effect=wait_for_stream_data)
         mock_proc.stdout = mock_stdout
         mock_proc.stderr = None
 
         ctx = MagicMock()
         ctx.handle = mock_proc
-        ctx.exit_code = exit_code
+        ctx.exit_code = 0
         ctx.io_lock = asyncio.Lock()
 
-        svc.state.running_processes[pid] = ctx
+        svc.state.running_processes[1234] = ctx
 
-        res = await svc.process_poll(pid)
+        res = await svc.process_poll(1234)
         assert res.finished is False
+        assert res.stdout_data == b""
         assert res.stdout_truncated is True
     return True
 
 
-@settings(max_examples=10, deadline=None)
-@given(
-    pid=st.integers(1, 65535),
-    exit_code=st.integers(0, 255),
-    partial=st.binary(min_size=1, max_size=32),
-)
-def test_process_poll_stream_timeout(
-    tmp_path_factory: pytest.TempPathFactory, pid: int, exit_code: int, partial: bytes
-) -> None:
-    assert asyncio.run(_verify_process_poll_stream_timeout(tmp_path_factory, pid, exit_code, partial))
-
+def test_process_poll_stream_timeout(tmp_path_factory: pytest.TempPathFactory) -> None:
+    assert asyncio.run(_verify_process_poll_stream_timeout(tmp_path_factory))
 
 async def test_connect_cloud_session(mock_bridge_service: BridgeService, mocker: MockerFixture) -> None:
     svc = mock_bridge_service

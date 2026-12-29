@@ -366,7 +366,7 @@ sdk_build = true
 
 [[dev_dependency]]
 name = "maturin"
-pip = "maturin==1.17.2"
+pip = "maturin==1.17.3"
 rationale = "Pinned Rust extension package builder used by OpenWrt feed builds"
 
 sdk_build = true

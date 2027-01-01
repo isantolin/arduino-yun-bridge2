@@ -73,26 +73,12 @@ class HandshakeMachine(StateMachine):
     synchronized = State(value="synchronized")
     fault = State(value="fault")
 
-    start_sync = unsynchronized.to(resetting) | synchronized.to(resetting) | fault.to(resetting)
+    start_sync = resetting.from_(unsynchronized, synchronized, fault)
     reset_sent = resetting.to(syncing)
     sync_sent = syncing.to(confirming)
-    sync_confirmed = confirming.to(synchronized) | syncing.to(synchronized)
-    failure = (
-        unsynchronized.to(fault)
-        | resetting.to(fault)
-        | syncing.to(fault)
-        | confirming.to(fault)
-        | synchronized.to(fault)
-        | fault.to(fault)
-    )
-    reset = (
-        unsynchronized.to(unsynchronized)
-        | resetting.to(unsynchronized)
-        | syncing.to(unsynchronized)
-        | confirming.to(unsynchronized)
-        | synchronized.to(unsynchronized)
-        | fault.to(unsynchronized)
-    )
+    sync_confirmed = synchronized.from_(confirming, syncing)
+    failure = fault.from_(unsynchronized, resetting, syncing, confirming, synchronized, fault)
+    reset = unsynchronized.from_(unsynchronized, resetting, syncing, confirming, synchronized, fault)
 
 
 class RateLimiter:

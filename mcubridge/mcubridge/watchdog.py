@@ -42,16 +42,10 @@ class WatchdogSupervisorMachine(StateMachine):
     shutdown = State(value="shutdown")
 
     start_healthy = initializing.to(healthy)
-    degrade = healthy.to(degraded) | initializing.to(degraded)
+    degrade = degraded.from_(healthy, initializing)
     recover = degraded.to(healthy)
-    trip_inhibit = healthy.to(critical_inhibit) | degraded.to(critical_inhibit) | initializing.to(critical_inhibit)
-    stop = (
-        healthy.to(shutdown)
-        | degraded.to(shutdown)
-        | critical_inhibit.to(shutdown)
-        | initializing.to(shutdown)
-        | shutdown.to(shutdown)
-    )
+    trip_inhibit = critical_inhibit.from_(healthy, degraded, initializing)
+    stop = shutdown.from_(healthy, degraded, critical_inhibit, initializing, shutdown)
 
 
 class WatchdogKeepalive:

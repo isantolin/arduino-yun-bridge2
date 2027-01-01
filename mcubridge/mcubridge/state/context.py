@@ -125,52 +125,14 @@ class SerialLinkMachine(StateMachine):
     paused = State(value="paused")
     fault = State(value="fault")
 
-    open_port = disconnected.to(opening) | opening.to(opening) | fault.to(opening)
-    start_negotiating = (
-        opening.to(negotiating_baud)
-        | disconnected.to(negotiating_baud)
-        | connected.to(negotiating_baud)
-        | synchronized.to(negotiating_baud)
-        | negotiating_baud.to(negotiating_baud)
-    )
-    connect = (
-        disconnected.to(connected)
-        | opening.to(connected)
-        | negotiating_baud.to(connected)
-        | synchronized.to(connected)
-        | paused.to(connected)
-        | fault.to(connected)
-        | connected.to(connected)
-    )
-    synchronize = (
-        disconnected.to(synchronized)
-        | opening.to(synchronized)
-        | negotiating_baud.to(synchronized)
-        | connected.to(synchronized)
-        | paused.to(synchronized)
-        | fault.to(synchronized)
-        | synchronized.to(synchronized)
-    )
-    pause = synchronized.to(paused) | connected.to(paused) | paused.to(paused)
+    open_port = opening.from_(disconnected, opening, fault)
+    start_negotiating = negotiating_baud.from_(opening, disconnected, connected, synchronized, negotiating_baud)
+    connect = connected.from_(disconnected, opening, negotiating_baud, synchronized, paused, fault, connected)
+    synchronize = synchronized.from_(disconnected, opening, negotiating_baud, connected, paused, fault, synchronized)
+    pause = paused.from_(synchronized, connected, paused)
     resume = paused.to(synchronized) | synchronized.to(synchronized) | paused.to(connected) | connected.to(connected)
-    fail = (
-        disconnected.to(fault)
-        | opening.to(fault)
-        | negotiating_baud.to(fault)
-        | connected.to(fault)
-        | synchronized.to(fault)
-        | paused.to(fault)
-        | fault.to(fault)
-    )
-    disconnect = (
-        connected.to(disconnected)
-        | synchronized.to(disconnected)
-        | opening.to(disconnected)
-        | negotiating_baud.to(disconnected)
-        | paused.to(disconnected)
-        | fault.to(disconnected)
-        | disconnected.to(disconnected)
-    )
+    fail = fault.from_(disconnected, opening, negotiating_baud, connected, synchronized, paused, fault)
+    disconnect = disconnected.from_(connected, synchronized, opening, negotiating_baud, paused, fault, disconnected)
 
 
 class DaemonLifecycleMachine(StateMachine):
@@ -184,16 +146,10 @@ class DaemonLifecycleMachine(StateMachine):
     draining = State(value="draining")
     stopped = State(value="stopped")
 
-    start = uninitialized.to(starting) | stopped.to(starting)
-    run = starting.to(running) | running.to(running)
-    drain = running.to(draining) | starting.to(draining) | draining.to(draining)
-    stop = (
-        draining.to(stopped)
-        | running.to(stopped)
-        | starting.to(stopped)
-        | uninitialized.to(stopped)
-        | stopped.to(stopped)
-    )
+    start = starting.from_(uninitialized, stopped)
+    run = running.from_(starting, running)
+    drain = draining.from_(running, starting, draining)
+    stop = stopped.from_(draining, running, starting, uninitialized, stopped)
 
 
 class CloudLinkState(StrEnum):
@@ -217,32 +173,11 @@ class CloudLinkMachine(StateMachine):
     spooling_degraded = State(value="spooling_degraded")
     reconnecting = State(value="reconnecting")
 
-    start_connecting = (
-        disabled.to(connecting)
-        | reconnecting.to(connecting)
-        | spooling_degraded.to(connecting)
-        | connecting.to(connecting)
-    )
-    connect_tls = (
-        connecting.to(connected_tls)
-        | reconnecting.to(connected_tls)
-        | spooling_degraded.to(connected_tls)
-        | connected_tls.to(connected_tls)
-    )
-    degrade = (
-        connected_tls.to(spooling_degraded)
-        | connecting.to(spooling_degraded)
-        | reconnecting.to(spooling_degraded)
-        | spooling_degraded.to(spooling_degraded)
-    )
-    start_reconnect = spooling_degraded.to(reconnecting) | connecting.to(reconnecting) | reconnecting.to(reconnecting)
-    disable = (
-        connecting.to(disabled)
-        | connected_tls.to(disabled)
-        | spooling_degraded.to(disabled)
-        | reconnecting.to(disabled)
-        | disabled.to(disabled)
-    )
+    start_connecting = connecting.from_(disabled, reconnecting, spooling_degraded, connecting)
+    connect_tls = connected_tls.from_(connecting, reconnecting, spooling_degraded, connected_tls)
+    degrade = spooling_degraded.from_(connected_tls, connecting, reconnecting, spooling_degraded)
+    start_reconnect = reconnecting.from_(spooling_degraded, connecting, reconnecting)
+    disable = disabled.from_(connecting, connected_tls, spooling_degraded, reconnecting, disabled)
 
 
 class RuntimeState:

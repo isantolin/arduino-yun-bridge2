@@ -38,21 +38,9 @@ class ClockSyncMachine(StateMachine):
     synchronized = State(value="synchronized")
     degraded = State(value="degraded")
 
-    mark_unsupported = (
-        idle.to(unsupported)
-        | probing.to(unsupported)
-        | degraded.to(unsupported)
-        | synchronized.to(unsupported)
-        | unsupported.to(unsupported)
-    )
-    start_probe = idle.to(probing) | unsupported.to(probing) | probing.to(probing)
-    sync_success = (
-        probing.to(synchronized)
-        | idle.to(synchronized)
-        | degraded.to(synchronized)
-        | synchronized.to(synchronized)
-        | unsupported.to(synchronized)
-    )
+    mark_unsupported = unsupported.from_(idle, probing, degraded, synchronized, unsupported)
+    start_probe = probing.from_(idle, unsupported, probing)
+    sync_success = synchronized.from_(probing, idle, degraded, synchronized, unsupported)
     mark_degraded = (
         idle.to(unsupported)
         | probing.to(unsupported)
@@ -60,7 +48,7 @@ class ClockSyncMachine(StateMachine):
         | synchronized.to(degraded)
         | degraded.to(degraded)
     )
-    disconnect = probing.to(idle) | synchronized.to(idle) | degraded.to(idle) | unsupported.to(idle) | idle.to(idle)
+    disconnect = idle.from_(probing, synchronized, degraded, unsupported, idle)
 
 
 class ClockSyncService:

@@ -640,7 +640,7 @@ async def test_read_loop_keeps_reading_while_a_handler_is_blocked(mocker: Mocker
 
 async def test_dispatch_worker_reports_handler_failure_and_survives(mocker: MockerFixture) -> None:
     """A failing handler answers INTERNAL, a full queue RESOURCE_EXHAUSTED, and the link stays up."""
-    mocker.patch("mcubridge.transport.serial._DISPATCH_QUEUE_MAX", 2)
+    mocker.patch("mcubridge.transport.serial.MCU_DISPATCH_QUEUE_LIMIT", 2)
     third_handled = asyncio.Event()
 
     async def handle(_key: Any, call_id: int, _payload: Any) -> None:
@@ -726,19 +726,35 @@ async def test_queued_baudrate_fallback_is_skipped_once_the_link_is_at_the_safe_
 
 
 async def test_full_dispatch_queue_drops_frames_without_a_pending_call(mocker: MockerFixture) -> None:
-    """Console data has no RPC to reject: it is dropped without blocking or answering."""
+    """Console data has no RPC to reject: the excess is dropped without blocking or answering."""
+    mocker.patch("mcubridge.transport.serial.MCU_DISPATCH_QUEUE_LIMIT", 2)
+    handled: list[bytes] = []
+    queue_drained = asyncio.Event()
+
+    async def handle(_key: Any, _call_id: int, payload: Any) -> None:
+        handled.append(payload.data)
+        if len(handled) == 2:
+            queue_drained.set()
+
     service = AsyncMock()
+    service.handle_mcu_frame = AsyncMock(side_effect=handle)
     with _dispatch_session(mocker, service, _make_config()) as (transport, mcu_cipher):
-        full_queue: asyncio.Queue[Any] = asyncio.Queue(maxsize=1)
-        full_queue.put_nowait((AsyncMock(), None))
-        mocker.patch.object(transport, "_dispatch_queue", full_queue)
-        async with asyncio.timeout(2):
-            await transport.feed_data(
-                ui_frame(protocol.HDLC_ADDRESS_CONSOLE, mcu_cipher.encrypt(protocol.HDLC_ADDRESS_CONSOLE, b"overflow"))
-            )
-        assert full_queue.qsize() == 1
-        service.handle_mcu_frame.assert_not_awaited()
+
+        async def read_loop(_ser: Any) -> None:
+            # feed_data never suspends here, so the worker cannot drain between frames.
+            for data in (b"first", b"second", b"overflow"):
+                await transport.feed_data(
+                    ui_frame(protocol.HDLC_ADDRESS_CONSOLE, mcu_cipher.encrypt(protocol.HDLC_ADDRESS_CONSOLE, data))
+                )
+            await queue_drained.wait()
+            await asyncio.sleep(0.01)
+            transport.stop_event.set()
+
+        mocker.patch.object(transport, "read_loop", new=read_loop)
+        async with asyncio.timeout(5):
+            await transport.connect_and_run()
         cast(AsyncMock, _private_attribute(transport, "_rpc_packet_writer")).assert_not_awaited()
+    assert handled == [b"first", b"second"]
 
 
 async def test_serial_read_loop_branches(runtime_config: RuntimeConfig, runtime_state: RuntimeState) -> None:

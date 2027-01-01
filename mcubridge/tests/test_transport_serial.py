@@ -651,6 +651,9 @@ async def test_dispatch_worker_reports_handler_failure_and_survives(mocker: Mock
     service = AsyncMock()
     service.handle_mcu_frame = AsyncMock(side_effect=handle)
     spec = protocol.BY_NAME["rpc.pb.MailboxService/Push"]
+    assert spec.service_id is not None
+    assert spec.method_id is not None
+    service_id, method_id = spec.service_id, spec.method_id
     with _dispatch_session(mocker, service, _make_config()) as (transport, mcu_cipher):
 
         async def read_loop(_ser: Any) -> None:
@@ -659,8 +662,8 @@ async def test_dispatch_worker_reports_handler_failure_and_survives(mocker: Mock
                 request = RpcPacket(
                     type=PacketType.REQUEST,
                     channel_id=protocol.HDLC_ADDRESS_RPC,
-                    service_id=spec.service_id,
-                    method_id=spec.method_id,
+                    service_id=service_id,
+                    method_id=method_id,
                     call_id=call_id,
                     payload=pb.MailboxPush(data=b"x").SerializeToString(),
                 )

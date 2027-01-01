@@ -8,7 +8,7 @@
 - **Authenticated encrypted MCU link**: Pigweed provides HDLC/RPC transport; wolfCrypt provides SHA-256/HMAC, HKDF, and ChaCha20-Poly1305 across MCU targets. Per-session counters reject replay within the live session; cross-restart replay freshness remains a limitation.
 - **Zero-Wrapper Architecture**: Total flattening of the Python daemon; eradicated 8 redundant component classes for a lean, direct `BridgeService`.
 - **Integrated Flow Control**: Merged `SerialFlowController` into `SerialTransport` with native `tenacity` retry support.
-- **OpenWrt 25.12.6 Support**: Hardened for the latest APK-based OpenWrt release.
+- **OpenWrt 25.12.7 Support**: Hardened for the latest APK-based OpenWrt release.
 - **100% E2E Coverage**: Restored and expanded end-to-end testing to cover all example clients.
 
 ### 2. OpenWrt 25.12 & Safety-Oriented Modernization (C++17)

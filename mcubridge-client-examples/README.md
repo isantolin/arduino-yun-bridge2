@@ -3,7 +3,7 @@
 [![Python](https://img.shields.io/badge/Python-3.13+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Pigweed](https://img.shields.io/badge/Pigweed-RPC-orange)](https://pigweed.dev/)
 [![Protobuf](https://img.shields.io/badge/Serialization-Protobuf_v3-green?logo=protobuf)](https://protobuf.dev/)
-[![OpenWrt](https://img.shields.io/badge/OpenWrt-25.12.6-00B5E2?logo=openwrt)](https://openwrt.org/)
+[![OpenWrt](https://img.shields.io/badge/OpenWrt-25.12.7-00B5E2?logo=openwrt)](https://openwrt.org/)
 
 Este componente proporciona el SDK y la suite de herramientas CLI para que aplicaciones, dashboards y servicios de automatización interactúen con microcontroladores Arduino a través del **Pigweed Cloud Gateway** C++ (`mcubridge-gateway-cpp`).
 

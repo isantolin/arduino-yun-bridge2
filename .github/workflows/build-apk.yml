@@ -54,7 +54,7 @@ env:
 
 jobs:
   build-apk:
-    name: Compile APKs for OpenWrt 25.12.6
+    name: Compile APKs for OpenWrt 25.12.7
     runs-on: ubuntu-26.04
     timeout-minutes: 330
     steps:
@@ -83,7 +83,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: dl
-          key: ${{ runner.os }}-openwrt-dl-25.12.6
+          key: ${{ runner.os }}-openwrt-dl-25.12.7
           restore-keys: |
             ${{ runner.os }}-openwrt-dl-
 
@@ -93,9 +93,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: openwrt-sdk
-          key: ${{ runner.os }}-openwrt-sdk-25.12.6-${{ hashFiles('1_compile.sh', 'mcubridge/Makefile', 'feeds/**/Makefile') }}
+          key: ${{ runner.os }}-openwrt-sdk-25.12.7-${{ hashFiles('1_compile.sh', 'mcubridge/Makefile', 'feeds/**/Makefile') }}
           restore-keys: |
-            ${{ runner.os }}-openwrt-sdk-25.12.6-
+            ${{ runner.os }}-openwrt-sdk-25.12.7-
 
       # [FIX CRÍTICO] Instalar la rama Nightly con el componente de código fuente "rust-src".
       # Esto nos permite compilar la biblioteca estándar de Rust ("std") al vuelo para la arquitectura MIPS
@@ -154,10 +154,10 @@ jobs:
         uses: actions/cache@v6
         with:
           path: |
-            openwrt-25.12.6-malta-be-vmlinux.elf
+            openwrt-25.12.7-malta-be-vmlinux.elf
             openwrt-malta-rootfs.img
             sys-apks
-          key: ${{ runner.os }}-openwrt-qemu-images-25.12.6
+          key: ${{ runner.os }}-openwrt-qemu-images-25.12.7
 
       - name: Set up centralized runtime and development dependencies
         uses: ./.github/actions/setup-runtime-dependencies
@@ -217,7 +217,7 @@ jobs:
           images: ghcr.io/${{ github.repository_owner }}/mcubridge-openwrt-apk-feed
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.description=OpenWrt 25.12.6 APK Package Feed for Arduino Yun Bridge 2
+            org.opencontainers.image.description=OpenWrt 25.12.7 APK Package Feed for Arduino Yun Bridge 2
           tags: |
             type=ref,event=branch
             type=ref,event=tag

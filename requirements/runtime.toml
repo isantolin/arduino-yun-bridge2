@@ -78,14 +78,14 @@ rationale = "Cross-platform process supervision and resource tracking [SIL-2 com
 [[dependency]]
 name = "python-statemachine"
 openwrt = "python3-statemachine"
-pip = "python-statemachine==3.2.2"
+pip = "python-statemachine==3.2.3"
 gateway = true
 rationale = "Deterministic finite state machine (FSM) implementation matching SIL-2 MCU architecture"
 
 [[dependency]]
 name = "anyio"
 openwrt = "python3-anyio"
-pip = "anyio==4.16.0"
+pip = "anyio==4.17.0"
 gateway = true
 rationale = "Asynchronous file I/O (anyio.Path), structured concurrency, and typed memory streams"
 
@@ -127,7 +127,7 @@ rationale = "Shell environment detection runtime required by Typer"
 [[dependency]]
 name = "typer"
 openwrt = "python3-typer"
-pip = "typer==0.30.3"
+pip = "typer==0.35.0"
 gateway = true
 rationale = "Declarative CLI application builder for MPU diagnostic utilities and Gateway CLI"
 
@@ -141,7 +141,7 @@ rationale = "PEP 8 canonical code formatter required for generated code and deve
 [[dependency]]
 name = "lmdb"
 openwrt = "python3-lmdb"
-pip = "lmdb==3.0.0"
+pip = "lmdb==3.1.0"
 rationale = "Ultra-fast memory-mapped C storage engine for persistent queues and key-value datastores"
 
 
@@ -199,7 +199,7 @@ rationale = "Terminal interaction library for QEMU automation tools"
 
 [[dev_dependency]]
 name = "vulture"
-pip = "vulture==2.16"
+pip = "vulture==2.17"
 rationale = "Static dead code scanner detecting unused functions, classes, and properties"
 
 [[dev_dependency]]
@@ -287,7 +287,7 @@ rationale = "HTTP client used by development tooling and retry integration tests
 
 [[dev_dependency]]
 name = "asyncssh"
-pip = "asyncssh==2.25.0"
+pip = "asyncssh==2.26.0"
 rationale = "Asynchronous SSH and SFTP client for QEMU OpenWrt deployment and remote execution"
 
 [[dev_dependency]]

@@ -1,11 +1,11 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=python3-statemachine
-PKG_VERSION:=3.2.2
+PKG_VERSION:=3.2.3
 PKG_RELEASE:=1
 
 PYPI_NAME:=python_statemachine
-PKG_HASH:=5968c5e07a537f7531b8b1d0a0d5067a3452c88941fa0ac6c244870d48f78325
+PKG_HASH:=78a2a8ecb10a00015dd5f0ebc953505404ec25d899f13f473738aa5b104555ad
 
 PKG_MAINTAINER:=Ignacio Santolin <ignacio.santolin@gmail.com>
 PKG_LICENSE:=MIT

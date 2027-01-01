@@ -16,6 +16,8 @@ import lmdb
 import pw_hdlc.decode
 import pw_rpc.packets
 import pytest
+from pw_hdlc.encode import ui_frame
+from pw_rpc.internal.packet_pb2 import PacketType, RpcPacket
 from hypothesis import given
 from hypothesis import strategies as st
 from mcubridge.config.settings import RuntimeConfig
@@ -28,7 +30,7 @@ from mcubridge.services.handshake import SerialHandshakeFatal
 from mcubridge.services.runtime import BridgeService
 from mcubridge.state.context import ProcessContext, RuntimeState, create_runtime_state
 
-from mcubridge.state.storage import LmdbDeque, LmdbStorageUnavailableError
+from mcubridge.state.storage import LmdbDeque, LmdbStorageError, LmdbStorageUnavailableError
 from mcubridge.transport.serial import SerialTransport
 from pytest_mock import MockerFixture
 
@@ -263,6 +265,7 @@ async def _verify_process_poll_stream_timeout(tmp_path_factory: pytest.TempPathF
 def test_process_poll_stream_timeout(tmp_path_factory: pytest.TempPathFactory) -> None:
     assert asyncio.run(_verify_process_poll_stream_timeout(tmp_path_factory))
 
+
 async def test_connect_cloud_session(mock_bridge_service: BridgeService, mocker: MockerFixture) -> None:
     svc = mock_bridge_service
     connect_tls = mocker.spy(svc.state.cloud_fsm, "connect_tls")
@@ -283,6 +286,76 @@ async def test_connect_cloud_session(mock_bridge_service: BridgeService, mocker:
 
     connect_tls.assert_called_once()
     assert svc.state.cloud_fsm.spooling_degraded.is_active
+
+
+async def test_cloud_session_skips_malformed_frames_and_dispatches_requests(
+    mock_bridge_service: BridgeService, mocker: MockerFixture
+) -> None:
+    """Garbage from the Gateway must not end the session or hide later requests."""
+    svc = mock_bridge_service
+
+    def rpc_frame(packet_type: int, call_id: int) -> bytes:
+        packet = RpcPacket(type=cast(Any, packet_type), channel_id=1, service_id=1, method_id=1, call_id=call_id)
+        return ui_frame(1, packet.SerializeToString())
+
+    request = rpc_frame(PacketType.REQUEST, 42)
+    chunks = [
+        b"\x7e\x01\x03corrupted-frame\x12\x34\x56\x78\x7e",
+        ui_frame(2, b"other address"),
+        ui_frame(1, b"\xff\xff\xff\xff"),
+        rpc_frame(PacketType.RESPONSE, 7),
+        rpc_frame(PacketType.CLIENT_STREAM, 8),
+        request[:5],
+        request[5:],
+    ]
+
+    async def read(_size: int) -> bytes:
+        await asyncio.sleep(0.01)  # Let the dispatched request run before the stream ends.
+        return chunks.pop(0) if chunks else b""
+
+    reader = MagicMock()
+    reader.read = read
+    writer = MagicMock(drain=AsyncMock(), wait_closed=AsyncMock())
+    mocker.patch("asyncio.open_connection", return_value=(reader, writer))
+    mocker.patch.object(svc, "send_cloud_event", AsyncMock())
+    dispatch = mocker.patch.object(svc, "handle_cloud_edge_dispatch", AsyncMock())
+
+    with pytest.raises(ConnectionError, match="closed by peer"):
+        await svc.connect_cloud_session(None)
+
+    assert chunks == []
+    dispatch.assert_awaited_once()
+    assert dispatch.await_args is not None
+    assert dispatch.await_args.args[0].call_id == 42
+
+
+async def test_run_propagates_fatal_task_errors_after_cleanup(
+    mock_bridge_service: BridgeService, mocker: MockerFixture, tmp_path: Path
+) -> None:
+    svc = mock_bridge_service
+    mocker.patch("mcubridge.services.runtime.STATUS_FILE", tmp_path / "status.json")
+    mocker.patch(
+        "mcubridge.services.runtime.protocol.build_supervised_tasks", return_value=[("failing", AsyncMock(), ())]
+    )
+    mocker.patch.object(svc, "supervise", AsyncMock(side_effect=RuntimeError("fatal task")))
+
+    with pytest.raises(ExceptionGroup) as raised:
+        await svc.run()
+
+    assert [str(exc) for exc in raised.value.exceptions] == ["fatal task"]
+    assert svc.lifecycle_fsm.stopped.is_active
+
+
+async def test_datastore_put_reports_storage_failure(mock_bridge_service: BridgeService, mocker: MockerFixture) -> None:
+    """A failed write is an error for both cloud and MCU callers, never a silent success."""
+    svc = mock_bridge_service
+    cache = MagicMock(set=AsyncMock(side_effect=OSError("disk full")))
+    mocker.patch.object(svc.state, "datastore_cache", cache)
+    request = mcu_wire_pb2.DatastorePut(key="k", value=b"v")
+
+    assert (await svc.datastore_put(request)).status == "error"
+    with pytest.raises(LmdbStorageError, match="not persisted"):
+        await svc.datastore_put(5, request)
 
 
 async def _verify_process_terminate_sigkill_escalation(pid: int, grace_period: float) -> bool:
@@ -2011,6 +2084,48 @@ def test_file_upload_is_dispatched_from_the_mcu(mock_bridge_service: BridgeServi
     assert spec.auth_field == "file_write"
     handler = mock_bridge_service.mcu_registry[spec.name]
     assert getattr(handler, "__name__", "") == "file_upload"
+
+
+@pytest.mark.parametrize("path", ["plain/child.bin", "plain/deep/child.bin", "folder", "x" * 300])
+async def test_file_operations_report_filesystem_errors_without_raising(
+    tmp_path_factory: pytest.TempPathFactory, path: str
+) -> None:
+    """Regression: an OSError escaping an upload/download task stopped the daemon TaskGroup."""
+    with _isolated_bridge_service(tmp_path_factory, "fs_errors") as (svc, root, mock_serial):
+        (root / "plain").write_bytes(b"file, not a directory")
+        (root / "folder").mkdir()
+        status = AsyncMock(return_value=True)
+        with (
+            patch.object(mock_serial, "transfer_read", AsyncMock(return_value=b"data")),
+            patch.object(mock_serial, "transfer_write", AsyncMock()) as transfer_write,
+            patch.object(svc, "cloud_transfer_read", AsyncMock(return_value=b"data")),
+            patch.object(svc, "send_mcu_status", status),
+        ):
+            async with asyncio.TaskGroup() as tg:
+                svc._tg = tg  # pyright: ignore[reportPrivateUsage]
+                await svc.file_upload(7, mcu_wire_pb2.FileUpload(path=path, size=4))
+            assert _status_args(status)[:2] == (Status.INTERNAL, 7)
+
+            async with asyncio.TaskGroup() as tg:
+                svc._tg = tg  # pyright: ignore[reportPrivateUsage]
+                await svc.file_download(8, mcu_wire_pb2.FileDownload(path=path))
+            assert _status_args(status)[:2] == (Status.NOT_FOUND, 8)
+            transfer_write.assert_not_awaited()
+            svc._tg = None  # pyright: ignore[reportPrivateUsage]
+
+            pushed = await svc.file_transfer_push_to_linux(
+                cloud_gateway_pb2.FileTransferSyncRequest(path=path, resource_id=2)
+            )
+            assert pushed.success is False
+        assert (await svc.file_write(path, b"data")).status == "error"
+        assert (await svc.file_remove(path)).status == "error"
+        assert (root / "plain").read_bytes() == b"file, not a directory"
+        assert (root / "folder").is_dir()
+
+
+async def test_file_operations_reject_nul_in_path(mock_bridge_service: BridgeService) -> None:
+    assert (await mock_bridge_service.file_write("bad\0name", b"data")).status == "error"
+    assert (await mock_bridge_service.file_remove("bad\0name")).status == "error"
 
 
 async def _verify_file_transfer_sync_round_trip_property(

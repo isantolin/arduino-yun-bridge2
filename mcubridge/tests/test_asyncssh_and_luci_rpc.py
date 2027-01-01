@@ -144,7 +144,7 @@ def test_tar_push_asyncssh(tmp_path: Path, mocker: MockerFixture) -> None:
     mocker.patch("asyncssh.connect", return_value=mock_connect)
     sync_to_vm.tar_push(source_dir, "/tmp/target", "192.168.122.200", "root")
     mock_conn.run.assert_awaited_once_with("mkdir -p '/tmp/target'", check=True)
-    mock_conn.create_process.assert_awaited_once_with("tar -xzf - -C '/tmp/target'")
+    mock_conn.create_process.assert_awaited_once_with("tar -xzf - -C '/tmp/target'", encoding=None)
     assert mock_proc.stdin.write.called
     mock_proc.stdin.drain.assert_awaited_once()
     mock_proc.stdin.write_eof.assert_called_once()

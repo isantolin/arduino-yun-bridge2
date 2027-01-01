@@ -330,7 +330,7 @@ async def test_cloud_session_skips_malformed_frames_and_dispatches_requests(
 
 
 async def test_handshake_events_do_not_wait_for_the_gateway(
-    mock_bridge_service: BridgeService, mocker: MockerFixture
+    mock_bridge_service: BridgeService, mocker: MockerFixture, tmp_path: Path
 ) -> None:
     """LinkSync runs in the read loop, so publishing its event must return at once and never raise."""
     svc = mock_bridge_service
@@ -345,13 +345,19 @@ async def test_handshake_events_do_not_wait_for_the_gateway(
 
     mocker.patch.object(svc, "enqueue_cloud", enqueue)
     publish = svc._enqueue_handshake_event  # pyright: ignore[reportPrivateUsage]
-    async with asyncio.timeout(2):
-        async with asyncio.TaskGroup() as tg:
-            mocker.patch.object(svc, "_tg", tg)
-            await publish(cloud_gateway_pb2.CloudQueuedPublish(topic_name="fails"))
-            await publish(cloud_gateway_pb2.CloudQueuedPublish(topic_name="ok"))
-            assert published == []
-            gateway_answers.set()
+
+    async def handshake() -> None:
+        await publish(cloud_gateway_pb2.CloudQueuedPublish(topic_name="fails"))
+        await publish(cloud_gateway_pb2.CloudQueuedPublish(topic_name="ok"))
+        assert published == []
+        gateway_answers.set()
+
+    mocker.patch("mcubridge.services.runtime.STATUS_FILE", tmp_path / "status.json")
+    mocker.patch(
+        "mcubridge.services.runtime.protocol.build_supervised_tasks", return_value=[("handshake", handshake, ())]
+    )
+    async with asyncio.timeout(5):
+        await svc.run()
     assert sorted(published) == ["fails", "ok"]
 
 
@@ -2132,17 +2138,13 @@ async def test_file_operations_report_filesystem_errors_without_raising(
             patch.object(svc, "cloud_transfer_read", AsyncMock(return_value=b"data")),
             patch.object(svc, "send_mcu_status", status),
         ):
-            async with asyncio.TaskGroup() as tg:
-                svc._tg = tg  # pyright: ignore[reportPrivateUsage]
-                await svc.file_upload(7, mcu_wire_pb2.FileUpload(path=path, size=4))
+            # Both helpers re-raise whatever escapes the background task.
+            await _run_upload(svc, mcu_wire_pb2.FileUpload(path=path, size=4))
             assert _status_args(status)[:2] == (Status.INTERNAL, 7)
 
-            async with asyncio.TaskGroup() as tg:
-                svc._tg = tg  # pyright: ignore[reportPrivateUsage]
-                await svc.file_download(8, mcu_wire_pb2.FileDownload(path=path))
+            await _run_download(svc, mcu_wire_pb2.FileDownload(path=path))
             assert _status_args(status)[:2] == (Status.NOT_FOUND, 8)
             transfer_write.assert_not_awaited()
-            svc._tg = None  # pyright: ignore[reportPrivateUsage]
 
             pushed = await svc.file_transfer_push_to_linux(
                 cloud_gateway_pb2.FileTransferSyncRequest(path=path, resource_id=2)

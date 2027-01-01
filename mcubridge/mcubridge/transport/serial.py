@@ -76,7 +76,7 @@ _HANDSHAKE_RAW_NAMES: Final[frozenset[str]] = frozenset(
 _SERIAL_STATUS_CODES: Final[frozenset[int]] = SERIAL_FAILURE_STATUS_CODES | SERIAL_SUCCESS_STATUS_CODES
 _STREAM_EVENT_QUEUE_MAX: Final[int] = 64
 _TRANSFER_CHUNK_SIZE_BYTES: Final[int] = 64
-_DISPATCH_QUEUE_MAX: Final[int] = 256
+MCU_DISPATCH_QUEUE_LIMIT: Final[int] = 256
 # Handled inside the read loop: LinkSync installs the cipher that the next frame
 # needs, and flow control must take effect even while the worker is busy.
 _INLINE_OPERATIONS: Final[frozenset[str]] = frozenset(
@@ -437,7 +437,7 @@ class SerialTransport:
         try:
             queue.put_nowait((work, request))
         except asyncio.QueueFull:
-            logger.error("MCU dispatch queue is full; frame rejected", limit=_DISPATCH_QUEUE_MAX)
+            logger.error("MCU dispatch queue is full; frame rejected", limit=MCU_DISPATCH_QUEUE_LIMIT)
             self._reject_mcu_request(request, Status.RESOURCE_EXHAUSTED)
             return False
         return True
@@ -521,7 +521,7 @@ class SerialTransport:
                     if serial_dev is None:
                         raise RuntimeError("Serial port was not initialized")
                     queue = asyncio.Queue[tuple[Callable[[], Awaitable[Any]], RpcPacket | None]](
-                        maxsize=_DISPATCH_QUEUE_MAX
+                        maxsize=MCU_DISPATCH_QUEUE_LIMIT
                     )
                     self._dispatch_queue = queue
                     self._stream_drain_queued = False

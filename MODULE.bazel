@@ -183,7 +183,7 @@ git_override(
 git_override(
     module_name = "avr_pigweed_port",
     remote = "https://github.com/isantolin/avr_pigweed_port.git",
-    commit = "b71cdd36ca58ade914493777a07dcccfbecee50c",
+    commit = "09a8a6c495c2e54e1f0bebd71a2a546b06c97bd6",
     patch_cmds = [
         # Expose arduino_library_export to downstream Bzlmod consumers
         # (//mcubridge-library-arduino:arduino_library_bundle).

@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
+import functools
 import logging
 import os
 import socket
 from pathlib import Path
 import time
-from collections.abc import Callable, Coroutine, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from typing import Any, Final, Protocol, cast
 
 import anyio
@@ -75,6 +76,16 @@ _HANDSHAKE_RAW_NAMES: Final[frozenset[str]] = frozenset(
 _SERIAL_STATUS_CODES: Final[frozenset[int]] = SERIAL_FAILURE_STATUS_CODES | SERIAL_SUCCESS_STATUS_CODES
 _STREAM_EVENT_QUEUE_MAX: Final[int] = 64
 _TRANSFER_CHUNK_SIZE_BYTES: Final[int] = 64
+MCU_DISPATCH_QUEUE_LIMIT: Final[int] = 256
+# Handled inside the read loop: LinkSync installs the cipher that the next frame
+# needs, and flow control must take effect even while the worker is busy.
+_INLINE_OPERATIONS: Final[frozenset[str]] = frozenset(
+    {
+        "rpc.pb.SystemService/LinkSync",
+        "rpc.pb.SystemService/Xoff",
+        "rpc.pb.SystemService/Xon",
+    }
+)
 
 DEFAULT_TOKEN_DATABASE_CANDIDATES: Final[tuple[Path, ...]] = (
     Path("/etc/mcubridge/token_databases"),
@@ -97,6 +108,10 @@ class SerialBridgeService(Protocol):
     async def handle_mcu_frame(
         self, operation_key: int | str | tuple[int, int], seq_id: int, payload: bytes | ProtobufMessage, /
     ) -> Any: ...
+
+
+class BaudrateFallbackError(ConnectionError):
+    """The safe-baudrate fallback failed; the serial session must be rebuilt."""
 
 
 def resolve_serial_url(port_str: str) -> str:
@@ -293,6 +308,9 @@ class SerialTransport:
         self._active_stream_calls: set[Any] = set()
         self._stream_event_queue: deque[ProtobufMessage] = deque(maxlen=_STREAM_EVENT_QUEUE_MAX)
         self._stream_backpressure_drops: int = 0
+        self._stream_drain_queued = False
+        # Present only while connect_and_run() owns a dispatch worker.
+        self._dispatch_queue: asyncio.Queue[tuple[Callable[[], Awaitable[Any]], RpcPacket | None]] | None = None
         self._transfer_manager: PwTransferManager | None = None
         self._transfer_lock = asyncio.Lock()
         self._metric_read_lock = asyncio.Lock()
@@ -396,11 +414,49 @@ class SerialTransport:
 
     async def _drain_stream_events(self) -> None:
         """Dispatch buffered Pigweed server-streaming events to the application service."""
+        self._stream_drain_queued = False
         gpio = getattr(self.service, "gpio", None) if self.service is not None else None
         while self._stream_event_queue:
             event = self._stream_event_queue.popleft()
             if gpio is not None and isinstance(event, pb.PinUpdateEvent):
                 await gpio.handle_pin_update_event(event)
+
+    async def _dispatch(self, work: Callable[[], Awaitable[Any]], request: RpcPacket | None = None) -> bool:
+        """Hand work to the dispatch worker so the read loop never waits for a handler.
+
+        Handlers may wait for the cloud, storage, or an MCU response that only the
+        read loop can deliver. Without a running worker the work is awaited inline.
+        """
+        queue = self._dispatch_queue
+        if queue is None:
+            await work()
+            return True
+        try:
+            queue.put_nowait((work, request))
+        except asyncio.QueueFull:
+            logger.error("MCU dispatch queue is full; frame rejected", limit=MCU_DISPATCH_QUEUE_LIMIT)
+            self._reject_mcu_request(request, Status.RESOURCE_EXHAUSTED)
+            return False
+        return True
+
+    def _reject_mcu_request(self, request: RpcPacket | None, status: Status) -> None:
+        """Complete an MCU-initiated call with an error without blocking the caller."""
+        if request is None:
+            return
+        rpc_ids = RpcIds(request.channel_id, request.service_id, request.method_id, request.call_id)
+        self._queue_rpc_packet_on_loop(pw_packets.encode_server_error(rpc_ids, status), None)
+
+    async def _dispatch_loop(self, queue: asyncio.Queue[tuple[Callable[[], Awaitable[Any]], RpcPacket | None]]) -> None:
+        """Run queued handlers in arrival order; one failing handler must not drop the link."""
+        while True:
+            work, request = await queue.get()
+            try:
+                await work()
+            except BaudrateFallbackError:
+                raise
+            except (OSError, RuntimeError, ValueError, TypeError, asyncio.QueueFull) as exc:
+                logger.error("MCU frame handler failed", error=str(exc), error_type=type(exc).__name__)
+                self._reject_mcu_request(request, Status.INTERNAL)
 
     async def run(self) -> None:
         """Main lifecycle loop of the serial transport."""
@@ -461,6 +517,12 @@ class SerialTransport:
                     serial_dev = self.serial
                     if serial_dev is None:
                         raise RuntimeError("Serial port was not initialized")
+                    queue = asyncio.Queue[tuple[Callable[[], Awaitable[Any]], RpcPacket | None]](
+                        maxsize=MCU_DISPATCH_QUEUE_LIMIT
+                    )
+                    self._dispatch_queue = queue
+                    self._stream_drain_queued = False
+                    dispatch_task = tg.create_task(self._dispatch_loop(queue), name="mcubridge-serial-dispatch")
                     read_task = tg.create_task(self.read_loop(serial_dev), name="mcubridge-serial-read")
                     stop_task = tg.create_task(self.stop_event.wait(), name="mcubridge-serial-stop")
 
@@ -480,6 +542,7 @@ class SerialTransport:
                     )
                     read_task.cancel()
                     stop_task.cancel()
+                    dispatch_task.cancel()
 
                 if not self.stop_event.is_set():
                     if is_network:
@@ -490,6 +553,7 @@ class SerialTransport:
                     raise eg.exceptions[0] from None
                 raise
             finally:
+                self._dispatch_queue = None
                 if self.service:
                     with anyio.CancelScope(shield=True):
                         try:
@@ -629,7 +693,11 @@ class SerialTransport:
         if pkt.type != PacketType.SERVER_STREAM:
             self._active_client_route_keys.discard(packet_key)
         self.rpc_client.process_packet(frame_data)
-        await self._drain_stream_events()
+        if self._stream_event_queue and not self._stream_drain_queued:
+            self._stream_drain_queued = True
+            if not await self._dispatch(self._drain_stream_events):
+                # Events stay in their bounded buffer until the next one arrives.
+                self._stream_drain_queued = False
         return True
 
     async def _process_rpc_packet(self, frame_data: bytes) -> None:
@@ -705,7 +773,11 @@ class SerialTransport:
             pkt.type != PacketType.RESPONSE
             or (is_response_handler and dispatch_key in getattr(self.service, "mcu_registry", {}))
         ):
-            await self.service.handle_mcu_frame(dispatch_key, seq_id, payload)
+            handler = functools.partial(self.service.handle_mcu_frame, dispatch_key, seq_id, payload)
+            if spec is not None and spec.name in _INLINE_OPERATIONS and not is_error_pkt:
+                await handler()
+            else:
+                await self._dispatch(handler, pkt if pw_packets.for_server(pkt) else None)
 
     async def process_hdlc_frame(self, frame: Frame) -> None:
         """Processes a validated HDLC frame received from the serial link. [SIL-2]"""
@@ -741,7 +813,14 @@ class SerialTransport:
 
         if frame.address == protocol.HDLC_ADDRESS_CONSOLE:
             if self.service:
-                await self.service.handle_mcu_frame(_CONSOLE_WRITE_SPEC.name, 0, pb.ConsoleWrite(data=frame_data))
+                await self._dispatch(
+                    functools.partial(
+                        self.service.handle_mcu_frame,
+                        _CONSOLE_WRITE_SPEC.name,
+                        0,
+                        pb.ConsoleWrite(data=frame_data),
+                    )
+                )
             return
 
         if frame.address == protocol.HDLC_ADDRESS_RPC:
@@ -750,10 +829,22 @@ class SerialTransport:
     async def check_baudrate_fallback(self) -> None:
         self.consecutive_crc_errors += 1
         if self.consecutive_crc_errors >= self.config.serial_fallback_threshold:
-            logger.error("Fallback to safe baudrate", baud=self.config.serial_safe_baud)
             self.consecutive_crc_errors = 0
-            if self.config.serial_baud != self.config.serial_safe_baud:
-                await self.negotiate_baudrate(self.config.serial_safe_baud)
+            safe_baud = self.config.serial_safe_baud
+            at_safe_baud = self.serial is not None and self.serial.baudrate == safe_baud
+            if self.config.serial_baud != safe_baud and not at_safe_baud:
+                logger.error("Fallback to safe baudrate", baud=safe_baud)
+                await self._dispatch(self._fall_back_to_safe_baudrate)
+
+    async def _fall_back_to_safe_baudrate(self) -> None:
+        """Negotiate the safe baudrate; on failure rebuild the session from a known state."""
+        safe_baud = self.config.serial_safe_baud
+        if self.serial is not None and self.serial.baudrate == safe_baud:
+            return  # An earlier queued fallback already completed.
+        if await self.negotiate_baudrate(safe_baud):
+            return
+        if self._dispatch_queue is not None:
+            raise BaudrateFallbackError(f"Unable to fall back to {safe_baud} baud; reconnecting")
 
     @property
     def rpc_channel(self) -> Any:

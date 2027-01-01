@@ -1,6 +1,7 @@
 import asyncio
 from collections import deque
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Generator
+from contextlib import contextmanager
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
@@ -584,6 +585,176 @@ async def test_serial_transport_methods_with_none_serial(
     transport.consecutive_crc_errors = runtime_config.serial_fallback_threshold - 1
     fallback_fn: Callable[[], Awaitable[None]] = transport.check_baudrate_fallback
     await fallback_fn()
+
+
+@contextmanager
+def _dispatch_session(
+    mocker: MockerFixture, service: Any, config: RuntimeConfig
+) -> Generator[tuple[SerialTransport, LinkCipher]]:
+    """Yield a transport whose connect_and_run() uses a mocked port and a test-provided read loop."""
+    state = create_runtime_state(config)
+    state.connection_fsm.connect()
+    state.connection_fsm.synchronize()
+    transport = SerialTransport(config, state, service, rpc_packet_writer=AsyncMock(return_value=True))
+    mock_serial = MagicMock(spec=serial.Serial)
+    mock_serial.is_open = True
+    mock_serial.baudrate = config.serial_baud
+    mocker.patch("serial.serial_for_url", return_value=mock_serial)
+    mocker.patch.object(transport, "toggle_dtr", new=AsyncMock())
+    try:
+        yield transport, _install_link_cipher(config, state)
+    finally:
+        state.cleanup()
+
+
+async def test_read_loop_keeps_reading_while_a_handler_is_blocked(mocker: MockerFixture) -> None:
+    """Regression: a handler waiting for a later frame used to deadlock the serial link."""
+    later_frame_read = asyncio.Event()
+    all_handled = asyncio.Event()
+    handled: list[bytes] = []
+
+    async def handle(_key: Any, _call_id: int, payload: Any) -> None:
+        await later_frame_read.wait()
+        handled.append(payload.data)
+        if len(handled) == 2:
+            all_handled.set()
+
+    service = AsyncMock()
+    service.handle_mcu_frame = AsyncMock(side_effect=handle)
+    with _dispatch_session(mocker, service, _make_config()) as (transport, mcu_cipher):
+
+        async def read_loop(_ser: Any) -> None:
+            for data in (b"first", b"second"):
+                await transport.feed_data(
+                    ui_frame(protocol.HDLC_ADDRESS_CONSOLE, mcu_cipher.encrypt(protocol.HDLC_ADDRESS_CONSOLE, data))
+                )
+            later_frame_read.set()
+            await all_handled.wait()
+            transport.stop_event.set()
+
+        mocker.patch.object(transport, "read_loop", new=read_loop)
+        async with asyncio.timeout(5):
+            await transport.connect_and_run()
+    assert handled == [b"first", b"second"]
+
+
+async def test_dispatch_worker_reports_handler_failure_and_survives(mocker: MockerFixture) -> None:
+    """A failing handler answers INTERNAL, a full queue RESOURCE_EXHAUSTED, and the link stays up."""
+    mocker.patch("mcubridge.transport.serial.MCU_DISPATCH_QUEUE_LIMIT", 2)
+    third_handled = asyncio.Event()
+
+    async def handle(_key: Any, call_id: int, _payload: Any) -> None:
+        if call_id == 1:
+            raise ValueError("handler failure")
+        third_handled.set()
+
+    service = AsyncMock()
+    service.handle_mcu_frame = AsyncMock(side_effect=handle)
+    spec = protocol.BY_NAME["rpc.pb.MailboxService/Push"]
+    assert spec.service_id is not None
+    assert spec.method_id is not None
+    service_id, method_id = spec.service_id, spec.method_id
+    with _dispatch_session(mocker, service, _make_config()) as (transport, mcu_cipher):
+
+        async def read_loop(_ser: Any) -> None:
+            # feed_data never suspends here, so the worker cannot drain between frames.
+            for call_id in (1, 2, 3):
+                request = RpcPacket(
+                    type=PacketType.REQUEST,
+                    channel_id=protocol.HDLC_ADDRESS_RPC,
+                    service_id=service_id,
+                    method_id=method_id,
+                    call_id=call_id,
+                    payload=pb.MailboxPush(data=b"x").SerializeToString(),
+                )
+                await transport.feed_data(
+                    ui_frame(
+                        protocol.HDLC_ADDRESS_RPC,
+                        mcu_cipher.encrypt(protocol.HDLC_ADDRESS_RPC, request.SerializeToString()),
+                    )
+                )
+            await third_handled.wait()
+            await asyncio.sleep(0.01)
+            transport.stop_event.set()
+
+        mocker.patch.object(transport, "read_loop", new=read_loop)
+        async with asyncio.timeout(5):
+            await transport.connect_and_run()
+        writer = cast(AsyncMock, _private_attribute(transport, "_rpc_packet_writer"))
+        replies = [pw_packets.decode(call.args[0]) for call in writer.await_args_list]
+    assert [(reply.type, reply.call_id, reply.status) for reply in replies] == [
+        (PacketType.SERVER_ERROR, 3, Status.RESOURCE_EXHAUSTED.value),
+        (PacketType.SERVER_ERROR, 1, Status.INTERNAL.value),
+    ]
+
+
+async def test_baudrate_fallback_runs_outside_the_read_loop_and_reconnects_on_failure(mocker: MockerFixture) -> None:
+    """Regression: the fallback awaited a reply that only its own read loop could deliver."""
+    config = _make_config()
+    config.serial_baud = 230400
+    config.serial_safe_baud = 115200
+    config.serial_fallback_threshold = 1
+    still_reading = asyncio.Event()
+
+    with _dispatch_session(mocker, AsyncMock(), config) as (transport, _):
+
+        async def negotiate(target_baud: int) -> bool:
+            if target_baud == config.serial_baud:
+                return True
+            await still_reading.wait()
+            return False
+
+        async def read_loop(_ser: Any) -> None:
+            await transport.feed_data(b"\x7e\x01\x03" + b"x" * 20 + b"\x12\x34\x56\x78\x7e")
+            still_reading.set()
+            await asyncio.Event().wait()
+
+        mocker.patch.object(transport, "negotiate_baudrate", new=negotiate)
+        mocker.patch.object(transport, "read_loop", new=read_loop)
+        async with asyncio.timeout(5):
+            with pytest.raises(ConnectionError, match="Unable to fall back"):
+                await transport.connect_and_run()
+
+
+async def test_queued_baudrate_fallback_is_skipped_once_the_link_is_at_the_safe_rate(mocker: MockerFixture) -> None:
+    config = _make_config()
+    with _dispatch_session(mocker, AsyncMock(), config) as (transport, _):
+        transport.serial = MagicMock(spec=serial.Serial, baudrate=config.serial_safe_baud)
+        negotiate = mocker.patch.object(transport, "negotiate_baudrate", AsyncMock())
+        await _private_attribute(transport, "_fall_back_to_safe_baudrate")()
+        negotiate.assert_not_awaited()
+
+
+async def test_full_dispatch_queue_drops_frames_without_a_pending_call(mocker: MockerFixture) -> None:
+    """Console data has no RPC to reject: the excess is dropped without blocking or answering."""
+    mocker.patch("mcubridge.transport.serial.MCU_DISPATCH_QUEUE_LIMIT", 2)
+    handled: list[bytes] = []
+    queue_drained = asyncio.Event()
+
+    async def handle(_key: Any, _call_id: int, payload: Any) -> None:
+        handled.append(payload.data)
+        if len(handled) == 2:
+            queue_drained.set()
+
+    service = AsyncMock()
+    service.handle_mcu_frame = AsyncMock(side_effect=handle)
+    with _dispatch_session(mocker, service, _make_config()) as (transport, mcu_cipher):
+
+        async def read_loop(_ser: Any) -> None:
+            # feed_data never suspends here, so the worker cannot drain between frames.
+            for data in (b"first", b"second", b"overflow"):
+                await transport.feed_data(
+                    ui_frame(protocol.HDLC_ADDRESS_CONSOLE, mcu_cipher.encrypt(protocol.HDLC_ADDRESS_CONSOLE, data))
+                )
+            await queue_drained.wait()
+            await asyncio.sleep(0.01)
+            transport.stop_event.set()
+
+        mocker.patch.object(transport, "read_loop", new=read_loop)
+        async with asyncio.timeout(5):
+            await transport.connect_and_run()
+        cast(AsyncMock, _private_attribute(transport, "_rpc_packet_writer")).assert_not_awaited()
+    assert handled == [b"first", b"second"]
 
 
 async def test_serial_read_loop_branches(runtime_config: RuntimeConfig, runtime_state: RuntimeState) -> None:

@@ -813,6 +813,8 @@ async def test_spool_cloud_message_serialization_error(
     mock_serial = AsyncMock(spec=SerialTransport)
     svc = BridgeService(test_config, mock_bridge_state, mock_serial)
     bad_msg = MagicMock(spec=cloud_gateway_pb2.CloudQueuedPublish)
+    bad_msg.topic_name = "br/evt/bad"
+    bad_msg.payload = b""
     bad_msg.SerializeToString.side_effect = ProtobufSerializationError("serialization_fail")
     res = await svc.spool_cloud_message_locked(bad_msg)
     assert res is False

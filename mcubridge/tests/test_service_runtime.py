@@ -1464,14 +1464,19 @@ async def test_runtime_canonical_rpc_dispatch(mock_bridge_service: BridgeService
 async def test_runtime_cloud_spool_and_subscribe_branches(mock_bridge_service: BridgeService) -> None:
     svc = mock_bridge_service
 
-    # 1. flush_cloud_spool exception
+    # 1. Compaction failure after draining the spool
     svc.cloud_rpc_client = MagicMock()
     svc.cloud_writer = MagicMock()
     mock_spool = MagicMock()
-    mock_spool.__len__.return_value = 0
+    queued = cloud_gateway_pb2.CloudQueuedPublish(topic_name="br/evt/test", payload=b"p")
+    mock_spool.__len__.side_effect = [1, 0, 0]
+    mock_spool.peek = AsyncMock(return_value=queued.SerializeToString())
+    mock_spool.popleft = AsyncMock()
     mock_spool.vacuum = AsyncMock(side_effect=lmdb.Error("disk full"))
     svc.cloud_spool = mock_spool
-    await svc.flush_cloud_spool_locked()
+    with patch.object(svc, "send_cloud_telemetry", new=AsyncMock(return_value=True)):
+        await svc.flush_cloud_spool_locked()
+    mock_spool.popleft.assert_awaited_once()
     assert svc.state.cloud_spool_degraded is True
     assert "disk full" in (svc.state.cloud_spool_failure_reason or "")
 

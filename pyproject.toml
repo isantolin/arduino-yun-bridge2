@@ -9,19 +9,19 @@ description = "Arduino MCU Bridge Protocol for OpenWrt (Python 3.14 tooling; Ope
 requires-python = ">=3.13"
 dependencies = [
     "annotated-doc==0.0.7",
-    "anyio==4.16.0",
+    "anyio==4.17.0",
     "cryptography==51.0.1",
-    "lmdb==3.0.0",
+    "lmdb==3.1.0",
     "parse==1.22.4",
     "pigweed==0.0.24",
     "protobuf==5.28.3",
     "psutil==7.2.2",
     "pyserial==3.5",
-    "python-statemachine==3.2.2",
+    "python-statemachine==3.2.3",
     "shellingham==1.5.4",
     "structlog==26.1.0",
     "tenacity==9.2.1",
-    "typer==0.30.3",
+    "typer==0.35.0",
     "uvloop==0.24.0",
 ]
 

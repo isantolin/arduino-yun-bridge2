@@ -716,6 +716,31 @@ async def test_baudrate_fallback_runs_outside_the_read_loop_and_reconnects_on_fa
                 await transport.connect_and_run()
 
 
+async def test_queued_baudrate_fallback_is_skipped_once_the_link_is_at_the_safe_rate(mocker: MockerFixture) -> None:
+    config = _make_config()
+    with _dispatch_session(mocker, AsyncMock(), config) as (transport, _):
+        transport.serial = MagicMock(spec=serial.Serial, baudrate=config.serial_safe_baud)
+        negotiate = mocker.patch.object(transport, "negotiate_baudrate", AsyncMock())
+        await _private_attribute(transport, "_fall_back_to_safe_baudrate")()
+        negotiate.assert_not_awaited()
+
+
+async def test_full_dispatch_queue_drops_frames_without_a_pending_call(mocker: MockerFixture) -> None:
+    """Console data has no RPC to reject: it is dropped without blocking or answering."""
+    service = AsyncMock()
+    with _dispatch_session(mocker, service, _make_config()) as (transport, mcu_cipher):
+        full_queue: asyncio.Queue[Any] = asyncio.Queue(maxsize=1)
+        full_queue.put_nowait((AsyncMock(), None))
+        mocker.patch.object(transport, "_dispatch_queue", full_queue)
+        async with asyncio.timeout(2):
+            await transport.feed_data(
+                ui_frame(protocol.HDLC_ADDRESS_CONSOLE, mcu_cipher.encrypt(protocol.HDLC_ADDRESS_CONSOLE, b"overflow"))
+            )
+        assert full_queue.qsize() == 1
+        service.handle_mcu_frame.assert_not_awaited()
+        cast(AsyncMock, _private_attribute(transport, "_rpc_packet_writer")).assert_not_awaited()
+
+
 async def test_serial_read_loop_branches(runtime_config: RuntimeConfig, runtime_state: RuntimeState) -> None:
     transport = SerialTransport(runtime_config, runtime_state, AsyncMock())
     _install_link_cipher(runtime_config, runtime_state)

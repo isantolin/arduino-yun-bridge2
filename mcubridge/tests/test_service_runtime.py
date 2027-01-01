@@ -329,6 +329,34 @@ async def test_cloud_session_skips_malformed_frames_and_dispatches_requests(
     assert dispatch.await_args.args[0].call_id == 42
 
 
+async def test_handshake_events_do_not_wait_for_the_gateway(
+    mock_bridge_service: BridgeService, mocker: MockerFixture
+) -> None:
+    """LinkSync runs in the read loop, so publishing its event must return at once and never raise."""
+    svc = mock_bridge_service
+    gateway_answers = asyncio.Event()
+    published: list[str] = []
+
+    async def enqueue(message: cloud_gateway_pb2.CloudQueuedPublish) -> None:
+        await gateway_answers.wait()
+        published.append(message.topic_name)
+        if message.topic_name == "fails":
+            raise OSError("gateway lost")
+
+    mocker.patch.object(svc, "enqueue_cloud", enqueue)
+    publish = cast(
+        Callable[[Any], Awaitable[None]], svc._enqueue_handshake_event
+    )  # pyright: ignore[reportPrivateUsage]
+    async with asyncio.timeout(2):
+        async with asyncio.TaskGroup() as tg:
+            mocker.patch.object(svc, "_tg", tg)
+            await publish(cloud_gateway_pb2.CloudQueuedPublish(topic_name="fails"))
+            await publish(cloud_gateway_pb2.CloudQueuedPublish(topic_name="ok"))
+            assert published == []
+            gateway_answers.set()
+    assert sorted(published) == ["fails", "ok"]
+
+
 async def test_run_propagates_fatal_task_errors_after_cleanup(
     mock_bridge_service: BridgeService, mocker: MockerFixture, tmp_path: Path
 ) -> None:

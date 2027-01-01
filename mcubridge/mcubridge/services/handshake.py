@@ -131,10 +131,6 @@ def derive_serial_timing(config: RuntimeConfig) -> SerialTiming:
     )
 
 
-class SerialHandshakeFatal(RuntimeError):
-    """Raised when MCU rejects the serial shared secret permanently."""
-
-
 _IMMEDIATE_FATAL_HANDSHAKE_REASONS: frozenset[str] = frozenset(
     {
         protocol.STATUS_REASON_SYNC_AUTH_MISMATCH,
@@ -179,20 +175,6 @@ class SerialHandshakeManager:
     @property
     def fsm_state(self) -> HandshakeState:
         return HandshakeState(self.fsm.current_state_value)
-
-    @fsm_state.setter
-    def fsm_state(self, new_state: HandshakeState) -> None:
-        """Explicit state override and metric alignment."""
-        old_state = self.fsm_state
-        if old_state == new_state:
-            return
-
-        self.fsm.current_state_value = new_state.value
-        self._state.metrics.handshake_state = new_state.value
-        if new_state == HandshakeState.SYNCHRONIZED:
-            self.on_enter_synchronized()
-        elif old_state == HandshakeState.SYNCHRONIZED:
-            self.on_exit_synchronized()
 
     def on_enter_synchronized(self) -> None:
         """[SIL-2] Native hook executed on entering synchronized state."""

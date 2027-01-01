@@ -196,7 +196,8 @@ def test_handshake_rejects_response_without_valid_mcu_nonce(mcu_nonce: bytes) ->
                 cfg.serial_shared_secret, nonce, protocol.HANDSHAKE_HKDF_INFO_RESPONSE
             )
             state.link_handshake_nonce = nonce
-            hs.fsm_state = HandshakeState.CONFIRMING
+            for event in (HandshakeEvent.START_SYNC, HandshakeEvent.RESET_SENT, HandshakeEvent.SYNC_SENT):
+                hs.transition(event)
             assert not await hs.handle_link_sync_resp(1, pb.LinkSync(nonce=nonce, tag=v1_tag, mcu_nonce=mcu_nonce))
             assert state.last_handshake_error == protocol.STATUS_REASON_SYNC_AUTH_MISMATCH
             assert state.link_cipher is None

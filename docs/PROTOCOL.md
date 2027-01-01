@@ -260,7 +260,7 @@ Rastrea el ciclo de vida de cada sesión Pigweed RPC autenticada por mTLS en el 
 ### 5. Motor Declarativo de Resiliencia y Reintentos (`tenacity`)
 
 El protocolo erradica bucles de reintento manuales mediante el uso exclusivo de `tenacity.AsyncRetrying` y `tenacity.Retrying`:
-- **Handshake serie**: `wait_exponential_jitter()` con umbral fatal de reintentos (`_fatal_threshold`) y transición inmediata a `SerialHandshakeFatal`.
+- **Handshake serie**: `wait_exponential_jitter()` con umbral fatal de reintentos (`_fatal_threshold`): al superarlo el fallo se registra como fatal (`handshake_fatal_count`) y el watchdog deja de emitir pulsos.
 - **Transporte serie**: `wait_exponential(multiplier=1, min=1, max=10)` ante errores de E/S transitorios.
 - **Reconexión Cloud Gateway**: `wait_exponential(multiplier=reconnect_delay, max=60) + wait_random(0, 2)` para mitigar el efecto *thundering herd*.
 - **Supervisión de Tareas (`_run_supervised_task`)**: Reintentos automáticos con backoff exponencial y jitter determinista ante fallos no cancelados.
@@ -322,7 +322,7 @@ El **Estado Seguro** es la configuración a la que el sistema transiciona autom�
 | Frame Malformed | Reset parser, emit `STATUS_MALFORMED` | Log + descarte | Link operativo |
 | Buffer Overflow | Reset parser, descarte silencioso | Log + descarte | Link operativo |
 | Handshake Timeout | `enterSafeState()` | Backoff exponencial | Link no sincronizado |
-| Handshake Auth Fail | `enterSafeState()` | `SerialHandshakeFatal` si > N fallos | Link rechazado |
+| Handshake Auth Fail | `enterSafeState()` | `handshake_fatal_count++` si > N fallos | Link rechazado |
 | Serial Disconnect | N/A (hardware) | Clear queues, `serial_tx_allowed.set()` | Reconexión pendiente |
 | ACK Timeout (max retries) | `_awaiting_ack = false` | Log + siguiente frame | Frame perdido |
 | Watchdog Timeout | Reset MCU (AVR `wdt_reset()`) | Depende de procd | Reinicio completo |
@@ -573,7 +573,7 @@ sequenceDiagram
         D->>D: handshake_failure_streak++
         D->>D: Exponential backoff
         alt Streak > threshold
-            D->>D: SerialHandshakeFatal
+            D->>D: handshake_fatal_count++
             Note over D,M: ✗ Fatal: Check secrets
         else Retry
             D->>M: LinkSync (retry)

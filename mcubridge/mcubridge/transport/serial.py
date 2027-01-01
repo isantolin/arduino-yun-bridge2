@@ -54,7 +54,6 @@ from mcubridge.protocol.protocol import (
     Status,
     get_operation,
 )
-from mcubridge.services.handshake import SerialHandshakeFatal
 from mcubridge.state.context import RuntimeState
 
 logger = structlog.get_logger("mcubridge.serial")
@@ -465,7 +464,7 @@ class SerialTransport:
         """Main lifecycle loop of the serial transport."""
         retryer = tenacity.AsyncRetrying(
             wait=tenacity.wait_exponential(multiplier=1, min=1, max=10),
-            retry=tenacity.retry_if_not_exception_type((asyncio.CancelledError, SystemExit, SerialHandshakeFatal)),
+            retry=tenacity.retry_if_not_exception_type((asyncio.CancelledError, SystemExit)),
             before_sleep=tenacity.before_sleep_log(logger, logging.WARNING),
             reraise=True,
         )
@@ -473,8 +472,6 @@ class SerialTransport:
             await retryer(self.connect_and_run)
         except (asyncio.CancelledError, SystemExit) as exc:
             logger.info("Serial transport lifecycle terminated", reason=type(exc).__name__)
-        except SerialHandshakeFatal:
-            raise
 
     async def connect_and_run(self) -> None:
         self._event_loop = asyncio.get_running_loop()

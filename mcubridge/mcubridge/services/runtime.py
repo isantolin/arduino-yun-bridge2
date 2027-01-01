@@ -71,7 +71,7 @@ from ..state.storage import LmdbDeque, LmdbStorageError, LmdbStorageUnavailableE
 from ..watchdog import WatchdogKeepalive
 from .clock_sync import ClockSyncService
 from .gpio import GpioService
-from .handshake import SerialHandshakeFatal, SerialHandshakeManager, derive_serial_timing
+from .handshake import SerialHandshakeManager, derive_serial_timing
 from .ubus import UbusService, format_ubus_bytes
 
 __all__ = [
@@ -1221,10 +1221,8 @@ class BridgeService:
             async with asyncio.TaskGroup() as tg:
                 self._tg = tg
                 self.lifecycle_fsm.run()
-                for name, fn, fatals in protocol.build_supervised_tasks(
-                    self, fatal_exception_map={"SerialHandshakeFatal": SerialHandshakeFatal}
-                ):
-                    tg.create_task(self.supervise(name, fn, fatals))
+                for name, fn in protocol.build_supervised_tasks(self):
+                    tg.create_task(self.supervise(name, fn))
         except BaseExceptionGroup as eg:
             cancelled_group, rest = eg.split(asyncio.CancelledError)
             if cancelled_group is not None:
@@ -1519,7 +1517,6 @@ class BridgeService:
         self,
         name: str,
         factory: Callable[[], Awaitable[None]],
-        fatal_exceptions: tuple[type[BaseException], ...] = (),
         retry_exceptions: tuple[type[BaseException], ...] | None = None,
         max_restarts: int | None = None,
         min_backoff: float = SUPERVISOR_DEFAULT_MIN_BACKOFF,
@@ -1533,7 +1530,7 @@ class BridgeService:
         retry_policy: tenacity.retry_base = (
             tenacity.retry_if_exception_type(retry_exceptions)
             if retry_exceptions is not None
-            else tenacity.retry_if_not_exception_type((asyncio.CancelledError, *fatal_exceptions))
+            else tenacity.retry_if_not_exception_type(asyncio.CancelledError)
         )
 
         def _default_before_sleep(rs: tenacity.RetryCallState) -> None:
@@ -1572,9 +1569,6 @@ class BridgeService:
             await retryer(_task_runner)
         except asyncio.CancelledError:
             log.debug("Supervisor task cancelled")
-            raise
-        except fatal_exceptions as exc:
-            log.critical("Supervisor task failed with fatal exception", error=str(exc))
             raise
         except (RuntimeError, ValueError, OSError, tenacity.RetryError) as exc:
             log.critical("Supervisor task failed unexpectedly", error=str(exc))

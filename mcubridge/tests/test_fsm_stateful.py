@@ -50,6 +50,21 @@ run_state_machine_as_test: Callable[[type[RuleBasedStateMachine]], None] = cast(
 ).run_state_machine_as_test
 
 
+def _drive_to(hs: SerialHandshakeManager, target: HandshakeState) -> None:
+    """Walk the handshake FSM from a reset to ``target`` through its real transitions."""
+    hs.transition(HandshakeEvent.RESET)
+    for event in (
+        HandshakeEvent.START_SYNC,
+        HandshakeEvent.RESET_SENT,
+        HandshakeEvent.SYNC_SENT,
+        HandshakeEvent.SYNC_CONFIRMED,
+    ):
+        if hs.fsm_state == target:
+            return
+        hs.transition(event)
+    assert hs.fsm_state == target
+
+
 class LinkConnectionStateMachine(RuleBasedStateMachine):
     """Formal model verification for serial LinkConnectionMachine invariants."""
 
@@ -573,23 +588,23 @@ async def test_handshake_sync_state_permutations(runtime_config: RuntimeConfig, 
         seq_id: int | None = None,
     ) -> bool:
         if command_id == "rpc.pb.SystemService/LinkSync":
-            hs.fsm_state = HandshakeState.FAULT
+            hs.transition(HandshakeEvent.FAILURE)
         return True
 
     hs.send_frame = _send_and_fault
     assert await sync_attempt() is False
 
-    hs.fsm_state = HandshakeState.SYNCING
+    _drive_to(hs, HandshakeState.SYNCING)
 
     async def _mock_wait_fault(nonce: bytes) -> bool:
-        hs.fsm_state = HandshakeState.FAULT
+        hs.transition(HandshakeEvent.FAILURE)
         return False
 
     hs.sync_waiter = _mock_wait_fault
     assert await sync_attempt() is False
 
     hs.sync_waiter = AsyncMock(return_value=False)
-    hs.fsm_state = HandshakeState.SYNCING
+    _drive_to(hs, HandshakeState.SYNCING)
     runtime_state.link_handshake_nonce = b"different_nonce"
     assert await sync_attempt() is False
 
@@ -667,10 +682,9 @@ async def test_handshake_fsm_state_override_and_unexpected_resp(
         enqueue_cloud=mock_cloud,
     )
 
-    hs.fsm_state = HandshakeState.SYNCHRONIZED
+    _drive_to(hs, HandshakeState.SYNCHRONIZED)
     assert hs.fsm_state == HandshakeState.SYNCHRONIZED
-    hs.fsm_state = HandshakeState.SYNCHRONIZED  # no-op same state
-    hs.fsm_state = HandshakeState.UNSYNCHRONIZED
+    hs.transition(HandshakeEvent.RESET)
     assert hs.fsm_state == HandshakeState.UNSYNCHRONIZED
 
     runtime_state.link_handshake_nonce = None
@@ -713,7 +727,7 @@ async def test_handshake_rate_limit_and_sync_fault_branches(
         return False
 
     hs.sync_waiter = _mock_wait_fault
-    hs.fsm_state = HandshakeState.UNSYNCHRONIZED
+    hs.transition(HandshakeEvent.RESET)
     res_fault = await sync_fn()
     assert res_fault is False
 
@@ -723,7 +737,7 @@ async def test_handshake_rate_limit_and_sync_fault_branches(
         return False
 
     hs.sync_waiter = _mock_wait_mismatch
-    hs.fsm_state = HandshakeState.UNSYNCHRONIZED
+    hs.transition(HandshakeEvent.RESET)
     res_mismatch = await sync_fn()
     assert res_mismatch is False
 
@@ -744,13 +758,13 @@ async def test_handshake_send_failures_and_capabilities_branches(
     hs.retry_backoff_max = 0.002
 
     # 1. synchronize_attempt fails when LinkReset send fails
-    hs.fsm_state = HandshakeState.UNSYNCHRONIZED
+    hs.transition(HandshakeEvent.RESET)
     assert not await hs.synchronize_attempt()
     assert runtime_state.last_handshake_error == "link_reset_send_failed"
 
     # 2. synchronize_attempt fails when LinkSync send fails
     send_mock.side_effect = [True, False]
-    hs.fsm_state = HandshakeState.UNSYNCHRONIZED
+    hs.transition(HandshakeEvent.RESET)
     assert not await hs.synchronize_attempt()
     assert runtime_state.last_handshake_error == "link_sync_send_failed"
 
@@ -764,7 +778,7 @@ async def test_handshake_send_failures_and_capabilities_branches(
     mcu_nonce = bytes(range(16, 32))
     tag = hs.calculate_handshake_response_tag(runtime_config.serial_shared_secret, nonce, mcu_nonce)
     hs.capabilities_delay = 0.0
-    hs.fsm_state = HandshakeState.CONFIRMING
+    _drive_to(hs, HandshakeState.CONFIRMING)
     assert await hs.handle_link_sync_resp(1, pb.LinkSync(nonce=nonce, tag=tag, mcu_nonce=mcu_nonce))
     assert runtime_state.handshake_rate_until > 0.0
 

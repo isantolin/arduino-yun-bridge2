@@ -220,7 +220,6 @@ def _extract_payloads_and_actions(pb_module: Any, _all_descs: list[Any], opts: A
                 "name": t.name,
                 "handler": t.handler,
                 "critical": t.critical,
-                "fatal_exception": t.fatal_exception,
                 "condition_property": t.condition_property,
                 "description": t.description,
             }

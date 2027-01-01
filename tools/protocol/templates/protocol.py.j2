@@ -123,7 +123,6 @@ class DaemonTaskSpec:
     name: str
     handler: str
     critical: bool = False
-    fatal_exception: str = ""
     condition_property: str = ""
     description: str = ""
 
@@ -186,7 +185,6 @@ DAEMON_TASKS: Final[tuple[DaemonTaskSpec, ...]] = (
         name={{ t.name|tojson }},
         handler={{ t.handler|tojson }},
         critical={{ t.critical }},
-        fatal_exception={{ t.fatal_exception|tojson }},
         condition_property={{ t.condition_property|tojson }},
         description={{ t.description|tojson }},
     ),
@@ -309,24 +307,14 @@ def build_ubus_methods(
     }
 
 
-def build_supervised_tasks(
-    service: Any,
-    *,
-    fatal_exception_map: dict[str, type[BaseException]] | None = None,
-) -> list[tuple[str, Callable[[], Any], tuple[type[BaseException], ...]]]:
+def build_supervised_tasks(service: Any) -> list[tuple[str, Callable[[], Any]]]:
     """Build supervised daemon tasks list from Protocol SSOT. [SIL-2]"""
-    fatals_map = fatal_exception_map or {}
-    tasks: list[tuple[str, Callable[[], Any], tuple[type[BaseException], ...]]] = []
+    tasks: list[tuple[str, Callable[[], Any]]] = []
     for task in DAEMON_TASKS:
         if task.condition_property and not operator.attrgetter(task.condition_property)(service):
             continue
         worker: Callable[[], Any] = operator.attrgetter(task.handler)(service)
-        fatals: tuple[type[BaseException], ...] = (
-            (fatals_map[task.fatal_exception],)
-            if task.fatal_exception and task.fatal_exception in fatals_map
-            else ()
-        )
-        tasks.append((task.name, worker, fatals))
+        tasks.append((task.name, worker))
     return tasks
 
 

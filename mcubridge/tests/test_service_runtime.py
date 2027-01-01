@@ -26,7 +26,6 @@ from mcubridge.protocol import protocol
 from mcubridge.protocol.gateway import gateway_control_pb2
 from mcubridge.protocol.protocol import Status
 
-from mcubridge.services.handshake import SerialHandshakeFatal
 from mcubridge.services.runtime import BridgeService
 from mcubridge.state.context import ProcessContext, RuntimeState, create_runtime_state
 
@@ -354,7 +353,7 @@ async def test_handshake_events_do_not_wait_for_the_gateway(
 
     mocker.patch("mcubridge.services.runtime.STATUS_FILE", tmp_path / "status.json")
     mocker.patch(
-        "mcubridge.services.runtime.protocol.build_supervised_tasks", return_value=[("handshake", handshake, ())]
+        "mcubridge.services.runtime.protocol.build_supervised_tasks", return_value=[("handshake", handshake)]
     )
     async with asyncio.timeout(5):
         await svc.run()
@@ -367,7 +366,7 @@ async def test_run_propagates_fatal_task_errors_after_cleanup(
     svc = mock_bridge_service
     mocker.patch("mcubridge.services.runtime.STATUS_FILE", tmp_path / "status.json")
     mocker.patch(
-        "mcubridge.services.runtime.protocol.build_supervised_tasks", return_value=[("failing", AsyncMock(), ())]
+        "mcubridge.services.runtime.protocol.build_supervised_tasks", return_value=[("failing", AsyncMock())]
     )
     mocker.patch.object(svc, "supervise", AsyncMock(side_effect=RuntimeError("fatal task")))
 
@@ -1404,16 +1403,6 @@ async def test_service_supervise_retries_on_failure(service_stack: tuple[BridgeS
     mock_factory = AsyncMock(side_effect=[ValueError("fail"), None])
     await service.supervise("test-task", mock_factory, min_backoff=0.01, max_backoff=0.01)
     assert mock_factory.call_count == 2
-
-
-async def test_service_supervise_fatal_exception(service_stack: tuple[BridgeService, Any, Any]) -> None:
-    service, _, _ = service_stack
-
-    async def fatal_task() -> None:
-        raise SerialHandshakeFatal("fatal")
-
-    with pytest.raises(SerialHandshakeFatal):
-        await service.supervise("test-fatal", fatal_task, fatal_exceptions=(SerialHandshakeFatal,))
 
 
 async def test_service_supervise_restarts_and_recovers(
@@ -2658,12 +2647,7 @@ async def test_shutdown_drains_fallback_background_tasks(
     task.add_done_callback(background_tasks.discard)
     await started.wait()
 
-    def no_supervised_tasks(
-        _service: Any,
-        *,
-        fatal_exception_map: dict[str, type[BaseException]] | None = None,
-    ) -> list[tuple[str, Callable[[], Any], tuple[type[BaseException], ...]]]:
-        del fatal_exception_map
+    def no_supervised_tasks(_service: Any) -> list[tuple[str, Callable[[], Any]]]:
         return []
 
     monkeypatch.setattr(protocol, "build_supervised_tasks", no_supervised_tasks)

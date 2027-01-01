@@ -25,7 +25,7 @@ from mcubridge.security.security import LinkCipher, derive_link_keys
 from mcubridge.services.handshake import SerialHandshakeManager
 from mcubridge.services.runtime import BridgeService
 from mcubridge.state.context import RuntimeState, create_runtime_state
-from mcubridge.transport.serial import SerialHandshakeFatal, SerialTransport, resolve_serial_url
+from mcubridge.transport.serial import SerialTransport, resolve_serial_url
 from pytest_mock import MockerFixture
 
 
@@ -793,14 +793,6 @@ async def test_serial_transport_connect_exceptions(runtime_config: RuntimeConfig
     transport_cancel = SerialTransport(runtime_config, runtime_state, AsyncMock())
     transport_cancel.connect_and_run = _cancel_run
     await transport_cancel.run()
-
-    async def _fatal_run() -> None:
-        raise SerialHandshakeFatal("Fatal")
-
-    transport_fatal = SerialTransport(runtime_config, runtime_state, AsyncMock())
-    transport_fatal.connect_and_run = _fatal_run
-    with pytest.raises(SerialHandshakeFatal):
-        await transport_fatal.run()
 
 
 async def test_serial_transport_edge_branches(

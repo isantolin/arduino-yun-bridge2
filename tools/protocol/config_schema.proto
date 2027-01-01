@@ -84,7 +84,6 @@ option (rpc.pb.daemon_tasks) = {
   handler: "serial.run"
   condition_property: "serial"
   critical: true
-  fatal_exception: "SerialHandshakeFatal"
   description: "Serial UART transport link supervisor"
 };
 option (rpc.pb.daemon_tasks) = {
@@ -660,10 +659,11 @@ extend google.protobuf.MethodOptions {
 }
 
 message DaemonTaskConfig {
+  reserved 4;
+  reserved "fatal_exception";
   string name = 1;
   string handler = 2;
   bool critical = 3;
-  string fatal_exception = 4;
   string condition_property = 5;
   string description = 6;
 }

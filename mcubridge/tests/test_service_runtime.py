@@ -352,9 +352,7 @@ async def test_handshake_events_do_not_wait_for_the_gateway(
         gateway_answers.set()
 
     mocker.patch("mcubridge.services.runtime.STATUS_FILE", tmp_path / "status.json")
-    mocker.patch(
-        "mcubridge.services.runtime.protocol.build_supervised_tasks", return_value=[("handshake", handshake)]
-    )
+    mocker.patch("mcubridge.services.runtime.protocol.build_supervised_tasks", return_value=[("handshake", handshake)])
     async with asyncio.timeout(5):
         await svc.run()
     assert sorted(published) == ["fails", "ok"]
@@ -365,9 +363,7 @@ async def test_run_propagates_fatal_task_errors_after_cleanup(
 ) -> None:
     svc = mock_bridge_service
     mocker.patch("mcubridge.services.runtime.STATUS_FILE", tmp_path / "status.json")
-    mocker.patch(
-        "mcubridge.services.runtime.protocol.build_supervised_tasks", return_value=[("failing", AsyncMock())]
-    )
+    mocker.patch("mcubridge.services.runtime.protocol.build_supervised_tasks", return_value=[("failing", AsyncMock())])
     mocker.patch.object(svc, "supervise", AsyncMock(side_effect=RuntimeError("fatal task")))
 
     with pytest.raises(ExceptionGroup) as raised:

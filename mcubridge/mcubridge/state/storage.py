@@ -168,7 +168,8 @@ def _open_lmdb_env(
         if isinstance(failure, LmdbCorruptionError):
             quarantined_data, quarantined_lock = _quarantine_corrupt_environment(env_path)
             logger.critical(
-                "Confirmed LMDB corruption; original files were quarantined and startup was stopped to prevent silent data loss",
+                "Confirmed LMDB corruption; original files were quarantined and startup was stopped "
+                "to prevent silent data loss",
                 path=env_path,
                 quarantined_data=str(quarantined_data) if quarantined_data else None,
                 quarantined_lock=str(quarantined_lock) if quarantined_lock else None,
@@ -299,7 +300,8 @@ class LmdbDeque(_LmdbBase):
                 env_path = str(requested_path / "deque.db") if requested_path.is_dir() else self.path
                 quarantined_data, quarantined_lock = _quarantine_corrupt_environment(env_path)
                 logger.critical(
-                    "LMDB corruption detected while checking queue metadata; files were quarantined and initialization stopped",
+                    "LMDB corruption detected while checking queue metadata; files were quarantined "
+                    "and initialization stopped",
                     path=env_path,
                     quarantined_data=str(quarantined_data) if quarantined_data else None,
                     quarantined_lock=str(quarantined_lock) if quarantined_lock else None,

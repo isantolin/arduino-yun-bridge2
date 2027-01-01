@@ -344,9 +344,7 @@ async def test_handshake_events_do_not_wait_for_the_gateway(
             raise OSError("gateway lost")
 
     mocker.patch.object(svc, "enqueue_cloud", enqueue)
-    publish = cast(
-        Callable[[Any], Awaitable[None]], svc._enqueue_handshake_event
-    )  # pyright: ignore[reportPrivateUsage]
+    publish = svc._enqueue_handshake_event  # pyright: ignore[reportPrivateUsage]
     async with asyncio.timeout(2):
         async with asyncio.TaskGroup() as tg:
             mocker.patch.object(svc, "_tg", tg)

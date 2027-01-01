@@ -1135,6 +1135,29 @@ async def test_process_run_malformed_quoting_does_not_leak_slots(
     await service.process_kill(accepted.pid)
 
 
+async def test_process_run_rejects_immediately_when_slots_are_exhausted(
+    service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    """Regression: waiting for a slot blocked the Poll/Kill frames that would free one."""
+    service, state, serial = service_setup
+    running = [(await service.process_run_async("sleep 10")).pid for _ in range(state.process_max_concurrent)]
+    try:
+        assert all(running)
+        payload = pb.ProcessRunAsync(command="echo late").SerializeToString()
+        async with asyncio.timeout(2):
+            await service.handle_mcu_frame("rpc.pb.ProcessService/RunAsync", 9, payload)
+        assert serial.send_rpc_message.await_args.kwargs == {"call_id": 9, "status": Status.RESOURCE_EXHAUSTED}
+        assert set(state.running_processes) == set(running)
+
+        await service.process_kill(running.pop())
+        accepted = await service.process_run_async("sleep 10")
+        assert accepted.pid > 0
+        running.append(accepted.pid)
+    finally:
+        for pid in running:
+            await service.process_kill(pid)
+
+
 async def test_process_run_rejects_commands_outside_exact_policy(
     service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
 ) -> None:

@@ -211,7 +211,7 @@ class BridgeService:
             state=state,
             serial_timing=derive_serial_timing(config),
             send_frame=_send_handshake_frame,
-            enqueue_cloud=self.enqueue_cloud,
+            enqueue_cloud=self._enqueue_handshake_event,
             logger_=logger,
         )
 
@@ -277,6 +277,24 @@ class BridgeService:
                 self.state.cloud_publish_queue.get_nowait()
             except asyncio.QueueEmpty:
                 logger.debug("CLOUD publish queue already empty during pop")
+
+    async def _enqueue_handshake_event(self, message: CloudQueuedPublish) -> None:
+        """Publish handshake telemetry without holding the serial read loop.
+
+        LinkSync is handled inside the read loop, which must not wait for the Gateway.
+        """
+        tg = self._tg
+        if tg is None:
+            await self.enqueue_cloud(message)
+            return
+
+        async def _publish() -> None:
+            try:
+                await self.enqueue_cloud(message)
+            except (OSError, RuntimeError, asyncio.QueueFull) as exc:
+                logger.error("Handshake event could not be published", error=str(exc))
+
+        tg.create_task(_publish(), name="mcubridge-handshake-event")
 
     async def enqueue_cloud_publish(
         self,
@@ -930,8 +948,14 @@ class BridgeService:
         # Parse once: the argv checked against the policy is the argv executed.
         # Malformed quoting is rejected here, before a process slot is taken.
         argv = parse_allowed_command(self.state.allowed_policy, command)
-        allowed = argv is not None
-        if argv is not None:
+        rejection = Status.PERMISSION_DENIED if argv is None else Status.INTERNAL
+        if argv is not None and self._process_slots.locked():
+            # Never wait for a slot: the Poll or Kill that frees one may be queued
+            # behind this request, and a caller that timed out must not start a
+            # command later.
+            logger.warning("Process rejected: concurrency limit reached", limit=self.state.process_max_concurrent)
+            rejection = Status.RESOURCE_EXHAUSTED
+        elif argv is not None:
             with structlog.contextvars.bound_contextvars(command=command):
                 await self._process_slots.acquire()
                 try:
@@ -945,8 +969,9 @@ class BridgeService:
                     # the firmware stores int32, so truncating it could collide
                     # with a running process or produce 0 (= failure).
                     pid = proc.pid
-                    async with self.state.process_lock:
-                        self.state.running_processes[pid] = ProcessContext(proc)
+                    # No await between spawn and registration: a cancellation
+                    # here would orphan the process and leak its slot.
+                    self.state.running_processes[pid] = ProcessContext(proc)
                     tg = self._tg
                     (tg.create_task if tg else asyncio.create_task)(self._monitor_process(pid))
                 except (OSError, ValueError) as exc:
@@ -954,6 +979,9 @@ class BridgeService:
                     # embedded NUL byte. Either way the slot must be returned.
                     logger.warning("Process spawn failed", error=str(exc))
                     self._process_slots.release()
+                except asyncio.CancelledError:
+                    self._process_slots.release()
+                    raise
         resp = mcu_wire_pb2.ProcessRunAsyncResponse(pid=pid)
         if p is not None and self.serial:
             if pid:
@@ -961,9 +989,7 @@ class BridgeService:
                     "rpc.pb.ProcessService/RunAsync", resp, call_id=cast(int, req_or_cmd)
                 )
             else:
-                await self.send_mcu_status(
-                    Status.INTERNAL if allowed else Status.PERMISSION_DENIED, cast(int, req_or_cmd), src
-                )
+                await self.send_mcu_status(rejection, cast(int, req_or_cmd), src)
         return resp
 
     async def process_poll(

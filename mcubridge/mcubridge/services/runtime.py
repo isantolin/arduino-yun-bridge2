@@ -673,7 +673,11 @@ class BridgeService:
     async def file_write(self, path: str, data: bytes) -> cloud_gateway_pb2.GenericResponse:
         """Write content directly to the local MPU file_system_root (OpenWrt UBUS IPC)."""
         safe_path = self._get_safe_path(path)
-        ok = bool(safe_path and await self.write_with_quota(safe_path, data))
+        try:
+            ok = bool(safe_path and await self.write_with_quota(safe_path, data))
+        except OSError as exc:
+            logger.error("File write failed", path=path, error=str(exc))
+            ok = False
         return cloud_gateway_pb2.GenericResponse(status="ok" if ok else "error")
 
     async def file_upload(self, seq_id: int, p: mcu_wire_pb2.FileUpload) -> None:
@@ -714,10 +718,19 @@ class BridgeService:
                     if len(data) != p.size:
                         logger.error("MCU upload size mismatch", path=p.path, announced=p.size, received=len(data))
                         status = Status.DATA_LOSS
-                    elif not await self.write_with_quota(safe_path, data):
-                        status = Status.RESOURCE_EXHAUSTED
                     else:
-                        logger.info("MCU upload stored", path=p.path, size=len(data))
+                        # This runs in the daemon TaskGroup: an escaping OSError
+                        # (bad parent, full disk) would stop the whole daemon.
+                        try:
+                            stored = await self.write_with_quota(safe_path, data)
+                        except OSError as exc:
+                            logger.error("MCU upload write failed", path=p.path, error=str(exc))
+                            status = Status.INTERNAL
+                        else:
+                            if stored:
+                                logger.info("MCU upload stored", path=p.path, size=len(data))
+                            else:
+                                status = Status.RESOURCE_EXHAUSTED
             await self.send_mcu_status(status, seq_id, p)
 
     async def file_download(self, seq_id: int, p: mcu_wire_pb2.FileDownload) -> None:
@@ -764,7 +777,7 @@ class BridgeService:
             try:
                 await anyio.Path(safe_path).unlink()
                 ok = True
-            except (FileNotFoundError, IsADirectoryError, PermissionError) as exc:
+            except OSError as exc:
                 logger.debug("Safe file remove failed", path=str(safe_path), error=str(exc))
                 ok = False
         if p is not None:
@@ -772,7 +785,7 @@ class BridgeService:
         return cloud_gateway_pb2.GenericResponse(status="ok" if ok else "error")
 
     def _get_safe_path(self, p_str: str) -> Path | None:
-        if not p_str or not p_str.strip():
+        if not p_str or not p_str.strip() or "\0" in p_str:
             return None
         root = Path(self.config.file_system_root).resolve()
         path = root.joinpath(p_str.lstrip("/")).resolve()
@@ -783,7 +796,7 @@ class BridgeService:
             return None
         try:
             return await anyio.Path(path).read_bytes()
-        except (FileNotFoundError, IsADirectoryError, PermissionError) as exc:
+        except OSError as exc:
             logger.debug("Safe file read failed", path=str(path), error=str(exc))
             return None
 
@@ -870,7 +883,13 @@ class BridgeService:
             return cloud_gateway_pb2.FileTransferSyncResponse(
                 success=False, bytes_transferred=0, message=f"Transfer read failed: {exc}"
             )
-        ok = await self.write_with_quota(safe_path, data)
+        try:
+            ok = await self.write_with_quota(safe_path, data)
+        except OSError as exc:
+            logger.error("File transfer write failed", path=req.path, error=str(exc))
+            return cloud_gateway_pb2.FileTransferSyncResponse(
+                success=False, bytes_transferred=0, message="File write failed"
+            )
         if not ok:
             return cloud_gateway_pb2.FileTransferSyncResponse(
                 success=False, bytes_transferred=0, message="File write quota exceeded or rejected"

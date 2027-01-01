@@ -263,6 +263,7 @@ async def _verify_process_poll_stream_timeout(tmp_path_factory: pytest.TempPathF
 def test_process_poll_stream_timeout(tmp_path_factory: pytest.TempPathFactory) -> None:
     assert asyncio.run(_verify_process_poll_stream_timeout(tmp_path_factory))
 
+
 async def test_connect_cloud_session(mock_bridge_service: BridgeService, mocker: MockerFixture) -> None:
     svc = mock_bridge_service
     connect_tls = mocker.spy(svc.state.cloud_fsm, "connect_tls")
@@ -2011,6 +2012,48 @@ def test_file_upload_is_dispatched_from_the_mcu(mock_bridge_service: BridgeServi
     assert spec.auth_field == "file_write"
     handler = mock_bridge_service.mcu_registry[spec.name]
     assert getattr(handler, "__name__", "") == "file_upload"
+
+
+@pytest.mark.parametrize("path", ["plain/child.bin", "plain/deep/child.bin", "folder", "x" * 300])
+async def test_file_operations_report_filesystem_errors_without_raising(
+    tmp_path_factory: pytest.TempPathFactory, path: str
+) -> None:
+    """Regression: an OSError escaping an upload/download task stopped the daemon TaskGroup."""
+    with _isolated_bridge_service(tmp_path_factory, "fs_errors") as (svc, root, mock_serial):
+        (root / "plain").write_bytes(b"file, not a directory")
+        (root / "folder").mkdir()
+        status = AsyncMock(return_value=True)
+        with (
+            patch.object(mock_serial, "transfer_read", AsyncMock(return_value=b"data")),
+            patch.object(mock_serial, "transfer_write", AsyncMock()) as transfer_write,
+            patch.object(svc, "cloud_transfer_read", AsyncMock(return_value=b"data")),
+            patch.object(svc, "send_mcu_status", status),
+        ):
+            async with asyncio.TaskGroup() as tg:
+                svc._tg = tg  # pyright: ignore[reportPrivateUsage]
+                await svc.file_upload(7, mcu_wire_pb2.FileUpload(path=path, size=4))
+            assert _status_args(status)[:2] == (Status.INTERNAL, 7)
+
+            async with asyncio.TaskGroup() as tg:
+                svc._tg = tg  # pyright: ignore[reportPrivateUsage]
+                await svc.file_download(8, mcu_wire_pb2.FileDownload(path=path))
+            assert _status_args(status)[:2] == (Status.NOT_FOUND, 8)
+            transfer_write.assert_not_awaited()
+            svc._tg = None  # pyright: ignore[reportPrivateUsage]
+
+            pushed = await svc.file_transfer_push_to_linux(
+                cloud_gateway_pb2.FileTransferSyncRequest(path=path, resource_id=2)
+            )
+            assert pushed.success is False
+        assert (await svc.file_write(path, b"data")).status == "error"
+        assert (await svc.file_remove(path)).status == "error"
+        assert (root / "plain").read_bytes() == b"file, not a directory"
+        assert (root / "folder").is_dir()
+
+
+async def test_file_operations_reject_nul_in_path(mock_bridge_service: BridgeService) -> None:
+    assert (await mock_bridge_service.file_write("bad\0name", b"data")).status == "error"
+    assert (await mock_bridge_service.file_remove("bad\0name")).status == "error"
 
 
 async def _verify_file_transfer_sync_round_trip_property(

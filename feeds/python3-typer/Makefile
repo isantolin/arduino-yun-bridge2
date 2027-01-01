@@ -1,11 +1,11 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=python3-typer
-PKG_VERSION:=0.30.3
+PKG_VERSION:=0.35.0
 PKG_RELEASE:=1
 
 PYPI_NAME:=typer
-PKG_HASH:=fff2bdd2c6e32764c61227ce9c3a631a94af0d049e8a4f01fef528ab5314b9b4
+PKG_HASH:=05d30e1894cb77b5df7f29c62daa427e9135d4e926e836eac1a50fca8cb915d1
 
 PKG_MAINTAINER:=Ignacio Santolin <isantolin@gmail.com>
 PKG_LICENSE:=MIT

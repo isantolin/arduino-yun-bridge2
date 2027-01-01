@@ -1605,7 +1605,11 @@ class BridgeService:
 
             rpc_method = self.serial.rpc_channel.method(spec.name)
             if timeout_ms > 0:
-                res = await self.serial.invoke_rpc(rpc_method, req, timeout=float(timeout_ms) / 1000.0)
+                # Total budget: the Gateway stops waiting at this deadline, so a
+                # later retry would act on the MCU after an error was reported.
+                timeout_s = timeout_ms / 1000.0
+                async with asyncio.timeout(timeout_s):
+                    res = await self.serial.invoke_rpc(rpc_method, req, timeout=timeout_s)
             else:
                 res = await self.serial.invoke_rpc(rpc_method, req)
             if isinstance(res, mcu_wire_pb2.VersionResponse):

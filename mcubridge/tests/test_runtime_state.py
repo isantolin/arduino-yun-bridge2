@@ -1234,6 +1234,22 @@ async def test_cloud_spi_transfer_asserts_serial(
     assert serial.invoke_rpc.call_args[0][1].data == b"\x01\x02\x03"
 
 
+async def test_cloud_timeout_bounds_the_whole_call_including_retries(
+    service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
+) -> None:
+    """Regression: timeout_ms applied per attempt, so retries outlived the Gateway deadline."""
+    service, _state, serial = service_setup
+
+    async def never_answers(*_args: Any, **_kwargs: Any) -> bool:
+        await asyncio.Event().wait()
+        return True
+
+    serial.invoke_rpc.side_effect = never_answers
+    async with asyncio.timeout(2):
+        with pytest.raises(TimeoutError):
+            await service.execute_rpc("rpc.pb.SystemService/GetVersion", b"", timeout_ms=20)
+
+
 async def test_cloud_retired_file_write_is_rejected_and_remove_works(
     service_setup: tuple[BridgeService, RuntimeState, AsyncMock],
 ) -> None:

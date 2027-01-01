@@ -86,6 +86,9 @@ _INLINE_OPERATIONS: Final[frozenset[str]] = frozenset(
         "rpc.pb.SystemService/Xon",
     }
 )
+# A lost reply does not prove the MCU skipped the request, and repeating these
+# calls repeats their effect on external hardware.
+_SINGLE_ATTEMPT_OPERATIONS: Final[frozenset[str]] = frozenset({"rpc.pb.SpiService/Transfer"})
 
 DEFAULT_TOKEN_DATABASE_CANDIDATES: Final[tuple[Path, ...]] = (
     Path("/etc/mcubridge/token_databases"),
@@ -867,7 +870,9 @@ class SerialTransport:
         if not self.serial or not self.serial.is_open:
             return False
         method_desc = rpc_method.method
-        method_name = str(method_desc.full_name)
+        # Pigweed's full_name separates the method with a dot; use the canonical name.
+        spec = protocol.BY_RPC.get((method_desc.service.id, method_desc.id))
+        method_name = spec.name if spec is not None else str(method_desc.full_name)
         if method_desc.type is PwRpcMethod.Type.SERVER_STREAMING:
             return await self._invoke_server_stream_rpc(rpc_method, request, method_name)
         effective_timeout = timeout if timeout is not None else self._response_timeout
@@ -1163,8 +1168,9 @@ class SerialTransport:
         def _before_sleep(_retry_state: tenacity.RetryCallState) -> None:
             self.state.metrics.serial_retries += 1
 
+        attempts = 1 if method_name in _SINGLE_ATTEMPT_OPERATIONS else self.max_attempts
         retryer = tenacity.AsyncRetrying(
-            stop=tenacity.stop_after_attempt(self.max_attempts),
+            stop=tenacity.stop_after_attempt(attempts),
             wait=tenacity.wait_exponential(
                 multiplier=SERIAL_HANDSHAKE_BACKOFF_BASE,
                 max=SERIAL_HANDSHAKE_BACKOFF_MAX,
@@ -1181,7 +1187,7 @@ class SerialTransport:
             return await retryer(_attempt)
         except tenacity.RetryError:
             self.state.metrics.serial_failures += 1
-            logger.warning("Pigweed unary RPC timed out", method=method_name, attempts=self.max_attempts)
+            logger.warning("Pigweed unary RPC timed out", method=method_name, attempts=attempts)
             return False
 
     async def _invoke_server_stream_rpc(

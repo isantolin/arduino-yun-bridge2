@@ -491,7 +491,9 @@ class GatewaySession final
     mcubridge::gateway::pwpb::EdgeDispatchRequest::Message edge_req{};
     edge_req.operation = request.operation;
     edge_req.request_payload = request.request_payload;
-    edge_req.timeout_ms = request.timeout_ms;
+    const uint32_t timeout = ResolveDispatchTimeoutMs(request.timeout_ms);
+    // Zero stays zero: it tells the device to use its own timeout and retries.
+    edge_req.timeout_ms = request.timeout_ms == 0U ? 0U : timeout;
 
     struct DispatchContext {
       explicit DispatchContext(pw::sync::TimedThreadNotification& notification)
@@ -503,8 +505,6 @@ class GatewaySession final
       std::vector<std::byte> response_payload;
     } ctx(dispatch_done_);
 
-    const uint32_t timeout =
-        request.timeout_ms > 0 ? request.timeout_ms : 30000U;
     const auto deadline = pw::chrono::SystemClock::TimePointAfterAtLeast(
         pw::chrono::SystemClock::for_at_least(
             std::chrono::milliseconds(timeout)));

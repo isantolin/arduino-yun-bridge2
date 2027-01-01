@@ -1575,6 +1575,39 @@ async def test_invoke_rpc_completion_without_response_and_error_callback(
     call.cancel.assert_called_once()
 
 
+@pytest.mark.parametrize(
+    ("operation", "request_message", "expected_attempts"),
+    [
+        ("rpc.pb.SpiService/Transfer", pb.SpiTransfer(data=b"\x01"), 1),
+        ("rpc.pb.SystemService/GetVersion", pb.SubscribeRequest(), 3),
+    ],
+)
+async def test_lost_reply_is_retried_only_for_repeatable_operations(
+    operation: str, request_message: Any, expected_attempts: int, mocker: MockerFixture
+) -> None:
+    """Regression: a lost reply repeated SPI transactions on external hardware."""
+    mocker.patch("mcubridge.transport.serial.SERIAL_HANDSHAKE_BACKOFF_BASE", 0.0)
+    config = _make_config()
+    state = create_runtime_state(config)
+    sent: list[bytes] = []
+
+    async def silent_mcu(packet: bytes) -> bool:
+        sent.append(packet)
+        return True
+
+    try:
+        transport = SerialTransport(config, state, None, rpc_packet_writer=silent_mcu)
+        transport.max_attempts = 3
+        transport.serial = MagicMock(spec=serial.Serial, is_open=True)
+        method = transport.rpc_channel.method(operation)
+        assert await transport.invoke_rpc(method, request_message, timeout=0.01) is False
+        await asyncio.sleep(0)
+        requests = [pkt for pkt in map(pw_packets.decode, sent) if pkt.type == PacketType.REQUEST]
+        assert len(requests) == expected_attempts
+    finally:
+        state.cleanup()
+
+
 async def test_pigweed_gpio_server_stream_lifecycle_backpressure_and_rejection() -> None:
     config = _make_config()
     state = create_runtime_state(config)

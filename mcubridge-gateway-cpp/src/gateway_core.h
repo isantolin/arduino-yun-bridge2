@@ -290,6 +290,22 @@ class GatewayAcl {
 constexpr size_t kMaxTelemetryDevices = 128U;
 constexpr size_t kMaxTelemetryBlobBytes = 2048U;
 constexpr size_t kMaxTelemetryTopicBytes = 128U;
+
+constexpr uint32_t kDefaultDispatchTimeoutMs = 30'000U;
+constexpr uint32_t kMaxDispatchTimeoutMs = 300'000U;
+
+// A dispatch holds the device's dispatch mutex, so a client must not be able
+// to keep it for an arbitrary time.
+constexpr uint32_t ResolveDispatchTimeoutMs(uint32_t requested_ms) {
+  if (requested_ms == 0U) {
+    return kDefaultDispatchTimeoutMs;
+  }
+  return requested_ms < kMaxDispatchTimeoutMs ? requested_ms
+                                              : kMaxDispatchTimeoutMs;
+}
+static_assert(ResolveDispatchTimeoutMs(0U) == kDefaultDispatchTimeoutMs);
+static_assert(ResolveDispatchTimeoutMs(250U) == 250U);
+static_assert(ResolveDispatchTimeoutMs(UINT32_MAX) == kMaxDispatchTimeoutMs);
 constexpr auto kTelemetrySnapshotTtl = std::chrono::minutes(10);
 
 struct TelemetrySnapshot {

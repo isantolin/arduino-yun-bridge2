@@ -870,7 +870,9 @@ class SerialTransport:
         if not self.serial or not self.serial.is_open:
             return False
         method_desc = rpc_method.method
-        method_name = str(method_desc.full_name)
+        # Pigweed's full_name separates the method with a dot; use the canonical name.
+        spec = protocol.BY_RPC.get((method_desc.service.id, method_desc.id))
+        method_name = spec.name if spec is not None else str(method_desc.full_name)
         if method_desc.type is PwRpcMethod.Type.SERVER_STREAMING:
             return await self._invoke_server_stream_rpc(rpc_method, request, method_name)
         effective_timeout = timeout if timeout is not None else self._response_timeout

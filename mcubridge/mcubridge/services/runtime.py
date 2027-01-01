@@ -312,7 +312,25 @@ class BridgeService:
         self.state.cloud_drop_counts[topic_name] = self.state.cloud_drop_counts.get(topic_name, 0) + 1
         self.state.cloud_dropped_messages += 1
 
+    @staticmethod
+    def _exceeds_gateway_limits(message: CloudQueuedPublish) -> bool:
+        """Return whether the Gateway can never accept this message, so retrying it is useless."""
+        if len(message.payload) > MAX_CLOUD_TELEMETRY_BLOB_BYTES:
+            return True
+        # Telemetry snapshots travel in their own field and do not send the topic.
+        if any(match in message.topic_name for match in protocol.TELEMETRY_TOPIC_FIELD_MAP):
+            return False
+        return len(message.topic_name.encode("utf-8")) > MAX_CLOUD_TELEMETRY_TOPIC_BYTES
+
     async def spool_cloud_message_locked(self, message: CloudQueuedPublish) -> bool:
+        if self._exceeds_gateway_limits(message):
+            # Spooling it would block every later message behind an undeliverable head.
+            logger.error(
+                "Cloud message exceeds the Gateway limit and was not spooled",
+                topic=message.topic_name,
+                payload_bytes=len(message.payload),
+            )
+            return False
         spool = self.cloud_spool
         if spool is None:
             self.state.cloud_spool_degraded = True
@@ -370,6 +388,7 @@ class BridgeService:
                 logger.error("Cloud spool head could not be removed after publish", error=str(exc))
                 return False
 
+        removed_any = False
         try:
             while len(spool) > 0:
                 try:
@@ -382,6 +401,7 @@ class BridgeService:
                     logger.error("Dropping corrupt CLOUD spool entry", error=str(exc))
                     if not await _pop_spool():
                         break
+                    removed_any = True
                     self.state.cloud_spool_corrupt_dropped += 1
                     continue
                 except (LmdbStorageError, lmdb.Error, OSError) as exc:
@@ -390,11 +410,17 @@ class BridgeService:
                     logger.error("Cloud spool could not be read", error=str(exc))
                     break
 
-                if not await self.publish_cloud_message(queued):
+                # Entries spooled by older versions may still exceed the limits.
+                undeliverable = self._exceeds_gateway_limits(queued)
+                if not undeliverable and not await self.publish_cloud_message(queued):
                     break
 
                 if not await _pop_spool():
                     break
+                removed_any = True
+                if undeliverable:
+                    logger.error("Dropping undeliverable CLOUD spool entry", topic=queued.topic_name)
+                    self.record_cloud_drop(queued.topic_name)
         except (LmdbStorageError, lmdb.Error, OSError) as exc:
             self.state.cloud_spool_degraded = True
             self.state.cloud_spool_failure_reason = str(exc)
@@ -407,7 +433,8 @@ class BridgeService:
                 self.state.cloud_spool_failure_reason = None
             self.state.cloud_spool_pending_messages = pending_count
 
-            if pending_count == 0:
+            # Compaction copies and reopens the database: only worth it after a drain.
+            if removed_any and pending_count == 0:
                 await spool.vacuum()
         except (LmdbStorageError, lmdb.Error, OSError) as exc:
             self.state.cloud_spool_degraded = True

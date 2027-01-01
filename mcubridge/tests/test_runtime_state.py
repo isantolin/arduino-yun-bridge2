@@ -5,7 +5,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -27,6 +27,7 @@ from hypothesis import settings
 from mcubridge.protocol import protocol
 from mcubridge.protocol.protocol import Status
 from mcubridge.services.runtime import BridgeService
+from mcubridge.state.storage import LmdbDeque
 from mcubridge.transport.serial import SerialTransport
 import socket
 import threading
@@ -572,6 +573,42 @@ async def test_flush_cloud_spool_corrupt_entry(test_config: RuntimeConfig, mock_
     mock_spool.vacuum.assert_awaited_once()
 
 
+async def test_flush_cloud_spool_skips_undeliverable_head_and_vacuums_once(
+    test_config: RuntimeConfig, mock_bridge_state: RuntimeState, tmp_path: Path
+) -> None:
+    """Regression: an oversized head blocked the spool, and every publish compacted an empty one."""
+    svc = BridgeService(test_config, mock_bridge_state, MagicMock())
+    spool = LmdbDeque(path=str(tmp_path / "spool_lmdb"), maxlen=10)
+    oversized = cloud_gateway_pb2.CloudQueuedPublish(topic_name="br/evt/big", payload=b"x" * 2049)
+    long_topic = cloud_gateway_pb2.CloudQueuedPublish(topic_name="br/" + "t" * 128, payload=b"x")
+    deliverable = cloud_gateway_pb2.CloudQueuedPublish(topic_name="br/evt/ok", payload=b"ok")
+    try:
+        for message in (oversized, long_topic, deliverable):
+            await spool.append(message.SerializeToString())
+        svc.cloud_spool = spool
+        svc.cloud_rpc_client = MagicMock()
+        svc.cloud_writer = MagicMock()
+        dropped_before = mock_bridge_state.cloud_dropped_messages
+
+        with (
+            patch.object(svc, "send_cloud_telemetry", AsyncMock(return_value=True)) as send,
+            patch.object(spool, "vacuum", AsyncMock(wraps=spool.vacuum)) as vacuum,
+        ):
+            await svc.flush_cloud_spool_locked()
+            send.assert_awaited_once_with(event_topic="br/evt/ok", event_blob=b"ok")
+            assert len(spool) == 0
+            assert mock_bridge_state.cloud_dropped_messages == dropped_before + 2
+            vacuum.assert_awaited_once()
+
+            await svc.flush_cloud_spool_locked()
+            vacuum.assert_awaited_once()
+
+        assert await svc.spool_cloud_message_locked(oversized) is False
+        assert len(spool) == 0
+    finally:
+        await spool.close()
+
+
 async def test_handle_mcu_status_formatting(test_config: RuntimeConfig, mock_bridge_state: RuntimeState) -> None:
     svc = BridgeService(test_config, mock_bridge_state, MagicMock())
     mock_enqueue = AsyncMock()
@@ -776,6 +813,8 @@ async def test_spool_cloud_message_serialization_error(
     mock_serial = AsyncMock(spec=SerialTransport)
     svc = BridgeService(test_config, mock_bridge_state, mock_serial)
     bad_msg = MagicMock(spec=cloud_gateway_pb2.CloudQueuedPublish)
+    bad_msg.topic_name = "br/evt/bad"
+    bad_msg.payload = b""
     bad_msg.SerializeToString.side_effect = ProtobufSerializationError("serialization_fail")
     res = await svc.spool_cloud_message_locked(bad_msg)
     assert res is False

@@ -12,7 +12,7 @@ from typing import Annotated
 import typer
 
 app = typer.Typer(
-    help="Consolidate simavr and Renode hardware emulation summaries into a single matrix.",
+    description="Consolidate simavr and Renode hardware emulation summaries into a single matrix.",
     add_completion=False,
 )
 
@@ -104,19 +104,19 @@ def generate_consolidated_markdown(simavr_dir: Path, renode_dir: Path, qemu_dir:
 @app.command()
 def main(
     simavr_dir: Annotated[
-        Path, typer.Option("--simavr-dir", help="Directory containing simavr logs and summaries")
+        Path, typer.Option("--simavr-dir", description="Directory containing simavr logs and summaries")
     ] = Path("simavr-logs"),
     renode_dir: Annotated[
-        Path, typer.Option("--renode-dir", help="Directory containing renode logs and summaries")
+        Path, typer.Option("--renode-dir", description="Directory containing renode logs and summaries")
     ] = Path("renode-logs"),
     qemu_dir: Annotated[
-        Path | None, typer.Option("--qemu-dir", help="Directory containing qemu logs and summaries")
+        Path | None, typer.Option("--qemu-dir", description="Directory containing qemu logs and summaries")
     ] = Path("qemu-logs"),
     output: Annotated[
-        Path | None, typer.Option("--output", "-o", help="Optional output path for consolidated markdown")
+        Path | None, typer.Option("--output", "-o", description="Optional output path for consolidated markdown")
     ] = None,
     step_summary: Annotated[
-        bool, typer.Option("--step-summary/--no-step-summary", help="Append report to GITHUB_STEP_SUMMARY")
+        bool, typer.Option("--step-summary/--no-step-summary", description="Append report to GITHUB_STEP_SUMMARY")
     ] = True,
 ) -> None:
     """Consolidate hardware emulation results into single matrix markdown."""

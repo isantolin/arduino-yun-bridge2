@@ -537,7 +537,7 @@ def sync_generated_files() -> list[str]:
 
 
 app = typer.Typer(
-    help=(
+    description=(
         "Validate and synchronize cross-platform agent profiles, shared Skills, "
         "Gemini workflow commands, and model configuration."
     ),
@@ -552,7 +552,7 @@ def main(
         typer.Option(
             "--fix",
             "-f",
-            help=(
+            description=(
                 "Regenerate Antigravity/Copilot agent profiles, agent.json instructions, "
                 "Copilot Skill mirrors, and command TOML files"
             ),

@@ -158,7 +158,7 @@ app = typer.Typer(add_completion=False)
 
 @app.command()
 def main(
-    rpc_host: str | None = typer.Option(None, "--rpc-host", help="Optional RPC host to validate"),
+    rpc_host: str | None = typer.Option(None, "--rpc-host", description="Optional RPC host to validate"),
 ) -> None:
     exit_code = validate_luci_app()
     if rpc_host:

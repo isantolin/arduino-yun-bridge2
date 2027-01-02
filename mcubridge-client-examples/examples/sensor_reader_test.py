@@ -67,13 +67,13 @@ def main(
     asyncio.run(run_test(pin, interval, host, port, device_id))
 
 
-cli = typer.Typer(help="Poll sensor values via direct GatewayClient through Gateway.", add_completion=False)
+cli = typer.Typer(description="Poll sensor values via direct GatewayClient through Gateway.", add_completion=False)
 
 
 @cli.command()
 def cli_main(
-    pin: Annotated[str, typer.Option("--pin", help="Pin to read (e.g. A0, A1, D13, 13)")] = "A0",
-    interval: Annotated[float, typer.Option("--interval", help="Poll interval in seconds")] = 1.0,
+    pin: Annotated[str, typer.Option("--pin", description="Pin to read (e.g. A0, A1, D13, 13)")] = "A0",
+    interval: Annotated[float, typer.Option("--interval", description="Poll interval in seconds")] = 1.0,
     host: Annotated[str | None, HOST_OPTION] = None,
     port: Annotated[int | None, PORT_OPTION] = None,
     device_id: Annotated[str | None, DEVICE_ID_OPTION] = None,

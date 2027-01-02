@@ -123,12 +123,12 @@ def get_official_fqbns() -> tuple[str, ...]:
     return tuple(b.fqbn for b in OFFICIAL_BOARDS)
 
 
-cli = typer.Typer(help="Hardware board specification metadata CLI")
+cli = typer.Typer(description="Hardware board specification metadata CLI")
 
 
 @cli.command("fqbns")
 def cli_fqbns(
-    delimiter: Annotated[str, typer.Option("--delimiter", "-d", help="Delimiter between FQBNs")] = " ",
+    delimiter: Annotated[str, typer.Option("--delimiter", "-d", description="Delimiter between FQBNs")] = " ",
 ) -> None:
     """Print official FQBNs separated by delimiter."""
     typer.echo(delimiter.join(get_official_fqbns()))
@@ -136,7 +136,7 @@ def cli_fqbns(
 
 @cli.command("slugs")
 def cli_slugs(
-    delimiter: Annotated[str, typer.Option("--delimiter", "-d", help="Delimiter between slugs")] = " ",
+    delimiter: Annotated[str, typer.Option("--delimiter", "-d", description="Delimiter between slugs")] = " ",
 ) -> None:
     """Print official board slugs separated by delimiter."""
     typer.echo(delimiter.join(b.slug for b in OFFICIAL_BOARDS))

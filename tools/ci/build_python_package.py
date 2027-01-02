@@ -13,17 +13,18 @@ import typer
 from tools import workspace_root
 
 ROOT = workspace_root(__file__)
-app = typer.Typer(help="Build mcubridge sdist and wheel distributions via Bazel Python.", add_completion=False)
+app = typer.Typer(description="Build mcubridge sdist and wheel distributions via Bazel Python.", add_completion=False)
 
 
 @app.command()
 def main(
-    outdir: Annotated[Path, typer.Option("--outdir", "-o", help="Output directory for built distributions.")] = Path(
-        "dist"
-    ),
+    outdir: Annotated[
+        Path,
+        typer.Option("--outdir", "-o", description="Output directory for built distributions."),
+    ] = Path("dist"),
     no_isolation: Annotated[
         bool,
-        typer.Option("--no-isolation/--isolation", help="Reuse Bazel-supplied build dependencies."),
+        typer.Option("--no-isolation/--isolation", description="Reuse Bazel-supplied build dependencies."),
     ] = True,
 ) -> None:
     """Invoke python -m build to emit sdist and wheel artifacts."""

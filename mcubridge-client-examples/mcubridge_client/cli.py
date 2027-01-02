@@ -16,10 +16,10 @@ from .client import GatewayClient, GatewayConnection
 from .definitions import build_bridge_args
 from .env import dump_client_env
 
-HOST_OPTION: Final[Any] = typer.Option("--host", help="Cloud Gateway host")
-PORT_OPTION: Final[Any] = typer.Option("--port", help="Cloud Gateway port")
+HOST_OPTION: Final[Any] = typer.Option("--host", description="Cloud Gateway host")
+PORT_OPTION: Final[Any] = typer.Option("--port", description="Cloud Gateway port")
 DEVICE_ID_OPTION: Final[Any] = typer.Option(
-    "--device-id", help="Explicit target device ID", envvar="MCUBRIDGE_DEVICE_ID"
+    "--device-id", description="Explicit target device ID", envvar="MCUBRIDGE_DEVICE_ID"
 )
 
 __all__ = [

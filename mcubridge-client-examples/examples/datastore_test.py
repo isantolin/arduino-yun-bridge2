@@ -49,7 +49,7 @@ def main(
 
 
 cli = typer.Typer(
-    help="Exercise datastore interactions using direct GatewayClient through Gateway.", add_completion=False
+    description="Exercise datastore interactions using direct GatewayClient through Gateway.", add_completion=False
 )
 
 

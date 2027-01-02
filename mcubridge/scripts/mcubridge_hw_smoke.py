@@ -17,7 +17,7 @@ import typer
 from mcubridge.transport.ubus_client import load_ubus_module, ubus_call as _ubus_call
 
 logger = structlog.get_logger("mcubridge.hw-smoke")
-app = typer.Typer(help="Execute hardware smoke tests for McuBridge.", add_completion=False)
+app = typer.Typer(description="Execute hardware smoke tests for McuBridge.", add_completion=False)
 ubus: Any = load_ubus_module(logger)
 
 
@@ -43,8 +43,8 @@ def ubus_call(
 
 @app.command()
 def smoke_test(
-    verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Verbose JSON output")] = False,
-    timeout: Annotated[float, typer.Option("--timeout", "-t", help="Timeout per check in seconds")] = 5.0,
+    verbose: Annotated[bool, typer.Option("--verbose", "-v", description="Verbose JSON output")] = False,
+    timeout: Annotated[float, typer.Option("--timeout", "-t", description="Timeout per check in seconds")] = 5.0,
 ) -> None:
     """Run comprehensive hardware smoke test suite across UBUS and MCU link."""
     print(

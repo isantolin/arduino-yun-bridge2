@@ -299,23 +299,26 @@ def read_metadata_json(path: Path) -> ArduinoCoreMetadata:
     )
 
 
-app = typer.Typer(help=__doc__, add_completion=False)
+app = typer.Typer(description=__doc__, add_completion=False)
 
 
 @app.command()
 def main_cmd(
-    fqbn: Annotated[str | None, typer.Option("--fqbn", help="Target Arduino board FQBN")] = None,
-    host_test: Annotated[bool, typer.Option("--host-test", help="Use host test FQBN (arduino:avr:uno)")] = False,
+    fqbn: Annotated[str | None, typer.Option("--fqbn", description="Target Arduino board FQBN")] = None,
+    host_test: Annotated[bool, typer.Option("--host-test", description="Use host test FQBN (arduino:avr:uno)")] = False,
     core_root: Annotated[
         Path | None,
-        typer.Option("--core-root", help="Resolve metadata from a local Arduino core directory instead of arduino-cli"),
+        typer.Option(
+            "--core-root",
+            description="Resolve metadata from a local Arduino core directory instead of arduino-cli",
+        ),
     ] = None,
     if_missing: Annotated[
         bool,
-        typer.Option("--if-missing", help="Skip resolution if all requested output files already exist"),
+        typer.Option("--if-missing", description="Skip resolution if all requested output files already exist"),
     ] = False,
-    header_path: Annotated[Path | None, typer.Option("--write-header", help="Write C++ header to path")] = None,
-    json_path: Annotated[Path | None, typer.Option("--json-output", help="Write JSON metadata to path")] = None,
+    header_path: Annotated[Path | None, typer.Option("--write-header", description="Write C++ header to path")] = None,
+    json_path: Annotated[Path | None, typer.Option("--json-output", description="Write JSON metadata to path")] = None,
 ) -> None:
     if workspace := os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
         os.chdir(workspace)

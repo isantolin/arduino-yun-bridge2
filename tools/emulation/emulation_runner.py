@@ -356,7 +356,9 @@ def run_client_scripts(
 ) -> bool:
     """Execute a sequence of client test scripts with MCUBRIDGE_NON_INTERACTIVE=1 (Rule 19)."""
     old = os.environ.get("MCUBRIDGE_NON_INTERACTIVE")
+    old_log_stream = os.environ.get("MCUBRIDGE_LOG_STREAM")
     os.environ["MCUBRIDGE_NON_INTERACTIVE"] = "1"
+    os.environ["MCUBRIDGE_LOG_STREAM"] = "1"
     try:
         for test_path in test_scripts:
             if not test_path.exists():
@@ -370,6 +372,10 @@ def run_client_scripts(
             os.environ.pop("MCUBRIDGE_NON_INTERACTIVE", None)
         else:
             os.environ["MCUBRIDGE_NON_INTERACTIVE"] = old
+        if old_log_stream is None:
+            os.environ.pop("MCUBRIDGE_LOG_STREAM", None)
+        else:
+            os.environ["MCUBRIDGE_LOG_STREAM"] = old_log_stream
 
 
 def audit_post_execution_status(status_file: Path = Path("/tmp/mcubridge_status.json")) -> bool:
@@ -563,14 +569,14 @@ def run_emulation(
     logger.info("Emulation SUCCESS.")
 
 
-cli = typer.Typer(help="Hardware Emulation Runner", add_completion=False)
+cli = typer.Typer(description="Hardware Emulation Runner", add_completion=False)
 
 
 @cli.command()
 def main(
-    firmware: Annotated[Path, typer.Option("--firmware", help="Path to MCU firmware binary")],
-    package_root: Annotated[Path, typer.Option("--package-root", help="Root of mcubridge package")] = Path(),
-    run_scripts: Annotated[list[str] | None, typer.Argument(help="Client scripts to run")] = None,
+    firmware: Annotated[Path, typer.Option("--firmware", description="Path to MCU firmware binary")],
+    package_root: Annotated[Path, typer.Option("--package-root", description="Root of mcubridge package")] = Path(),
+    run_scripts: Annotated[list[str] | None, typer.Argument(description="Client scripts to run")] = None,
 ) -> None:
     if os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
         os.chdir(repo_root)

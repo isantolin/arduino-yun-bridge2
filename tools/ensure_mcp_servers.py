@@ -18,7 +18,7 @@ from typing import Annotated, cast
 import typer
 
 app = typer.Typer(
-    help="Verify, install, and activate Semgrep MCP, Buf CLI, and Serial MCP Server.",
+    description="Verify, install, and activate Semgrep MCP, Buf CLI, and Serial MCP Server.",
     add_completion=False,
 )
 
@@ -256,8 +256,14 @@ def sync_mcp_configs(semgrep_path: Path, serial_mcp_path: Path) -> None:
 
 @app.command()
 def main(
-    start_gateway: Annotated[bool, typer.Option("--start-gateway", help="Start local McuBridge gRPC Gateway")] = False,
-    stop_gateway: Annotated[bool, typer.Option("--stop-gateway", help="Stop local McuBridge gRPC Gateway")] = False,
+    start_gateway: Annotated[
+        bool,
+        typer.Option("--start-gateway", description="Start local McuBridge gRPC Gateway"),
+    ] = False,
+    stop_gateway: Annotated[
+        bool,
+        typer.Option("--stop-gateway", description="Stop local McuBridge gRPC Gateway"),
+    ] = False,
 ) -> None:
     if stop_gateway:
         terminate_gateway()

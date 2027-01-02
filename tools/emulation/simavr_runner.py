@@ -230,6 +230,7 @@ def run_simavr_emulation(
         if emu is not None:
             report_simavr_diagnostics(firmware_path, wdir)
 
+    log_dir = Path(metrics_dir) if (metrics_dir := os.environ.get("SIMAVR_METRICS_DIR")) else None
     return run_pw_emu_session(
         SIMAVR_PROFILE,
         firmware_path,
@@ -239,6 +240,7 @@ def run_simavr_emulation(
         led_builtin_pin=led_builtin_pin,
         test_scripts=test_scripts,
         timeout_seconds=timeout_seconds,
+        log_dir=log_dir,
         on_started=lambda _pty: time.sleep(SIMAVR_STARTUP_SETTLE_SECONDS),
         on_teardown=_after_teardown,
         verify_reset=verify_reset,
@@ -282,7 +284,10 @@ def run_matrix(sketch_path: Path, timeout_seconds: float = 90.0, test_scripts: l
     )
 
 
-app = typer.Typer(help="Cycle-accurate AVR hardware emulation using Pigweed pw_emu + simavr.", add_completion=False)
+app = typer.Typer(
+    description="Cycle-accurate AVR hardware emulation using Pigweed pw_emu + simavr.",
+    add_completion=False,
+)
 
 
 def _resolve_board_target(
@@ -307,20 +312,35 @@ def _resolve_board_target(
 
 @app.command()
 def main(
-    firmware: Annotated[Path | None, typer.Option("--firmware", "-f", help="Path to AVR ELF firmware binary")] = None,
-    board: Annotated[str, typer.Option("--board", "-b", help="AVR board FQBN or MCU name")] = "arduino:avr:mega",
-    frequency: Annotated[int | None, typer.Option("--frequency", "-F", help="Explicit AVR CPU clock override")] = None,
-    led_builtin_pin: Annotated[int | None, typer.Option("--led-builtin-pin", help="Explicit LED_BUILTIN pin")] = None,
-    sketch: Annotated[
-        Path | None, typer.Option("--sketch", "-s", help="Arduino sketch (.ino) to compile and emulate")
+    firmware: Annotated[
+        Path | None,
+        typer.Option("--firmware", "-f", description="Path to AVR ELF firmware binary"),
     ] = None,
-    scripts: Annotated[list[str] | None, typer.Argument(help="Test scripts to run")] = None,
-    timeout: Annotated[float, typer.Option("--timeout", "-t", help="Timeout per client script in seconds")] = 90.0,
-    uart: Annotated[str | None, typer.Option("--uart", "-u", help="UART peripheral ID (e.g. 0, 1)")] = None,
-    gdb_port: Annotated[int | None, typer.Option("--gdb-port", help="Enable simavr GDB server on TCP port")] = None,
-    pause: Annotated[bool, typer.Option("--pause", help="Start CPU paused for GDB attachment")] = False,
+    board: Annotated[str, typer.Option("--board", "-b", description="AVR board FQBN or MCU name")] = "arduino:avr:mega",
+    frequency: Annotated[
+        int | None,
+        typer.Option("--frequency", "-F", description="Explicit AVR CPU clock override"),
+    ] = None,
+    led_builtin_pin: Annotated[
+        int | None,
+        typer.Option("--led-builtin-pin", description="Explicit LED_BUILTIN pin"),
+    ] = None,
+    sketch: Annotated[
+        Path | None, typer.Option("--sketch", "-s", description="Arduino sketch (.ino) to compile and emulate")
+    ] = None,
+    scripts: Annotated[list[str] | None, typer.Argument(description="Test scripts to run")] = None,
+    timeout: Annotated[
+        float,
+        typer.Option("--timeout", "-t", description="Timeout per client script in seconds"),
+    ] = 90.0,
+    uart: Annotated[str | None, typer.Option("--uart", "-u", description="UART peripheral ID (e.g. 0, 1)")] = None,
+    gdb_port: Annotated[
+        int | None,
+        typer.Option("--gdb-port", description="Enable simavr GDB server on TCP port"),
+    ] = None,
+    pause: Annotated[bool, typer.Option("--pause", description="Start CPU paused for GDB attachment")] = False,
     verify_reset: Annotated[
-        bool, typer.Option("--verify-reset", help="Verify live pw_emu reset recovery after scripts")
+        bool, typer.Option("--verify-reset", description="Verify live pw_emu reset recovery after scripts")
     ] = False,
 ) -> None:
     """Entrypoint for the simavr hardware emulation runner."""

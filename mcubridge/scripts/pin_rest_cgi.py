@@ -38,7 +38,7 @@ def extract_pin_from_path(path: str) -> int | None:
     return None
 
 
-app = typer.Typer(help="Pin REST CGI and CLI interface for MCU Bridge.", add_completion=False)
+app = typer.Typer(description="Pin REST CGI and CLI interface for MCU Bridge.", add_completion=False)
 
 
 def set_pin_digital_sync(pin: int, value: int) -> None:
@@ -110,8 +110,8 @@ def application(environ: dict[str, Any], start_response: Any) -> list[bytes]:
 
 @app.command()
 def control(
-    pin: Annotated[int, typer.Option("--pin", "-p", help="Pin number to set")] = 13,
-    state: Annotated[str, typer.Option("--state", "-s", help="State (ON/OFF)")] = "ON",
+    pin: Annotated[int, typer.Option("--pin", "-p", description="Pin number to set")] = 13,
+    state: Annotated[str, typer.Option("--state", "-s", description="State (ON/OFF)")] = "ON",
 ) -> None:
     """CLI entry point for direct pin control."""
     configure_logging(load_runtime_config())

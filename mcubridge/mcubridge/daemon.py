@@ -43,7 +43,7 @@ from mcubridge.state.context import RuntimeState, create_runtime_state
 from mcubridge.transport.serial import SerialTransport
 
 logger = structlog.get_logger("mcubridge")
-cli = typer.Typer(help="Arduino MCU Bridge v2 Daemon", add_completion=False)
+cli = typer.Typer(description="Arduino MCU Bridge v2 Daemon", add_completion=False)
 
 
 def run_daemon() -> None:

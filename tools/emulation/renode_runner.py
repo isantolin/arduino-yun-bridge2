@@ -192,19 +192,25 @@ def run_matrix(sketch_path: Path, timeout_seconds: float = 90.0, test_scripts: l
 
 
 app = typer.Typer(
-    help="Instruction-accurate ARM hardware emulation using Pigweed pw_emu + Renode.", add_completion=False
+    description="Instruction-accurate ARM hardware emulation using Pigweed pw_emu + Renode.", add_completion=False
 )
 
 
 @app.command()
 def main(
-    firmware: Annotated[Path | None, typer.Option("--firmware", "-f", help="Path to ARM ELF firmware binary")] = None,
-    board: Annotated[str, typer.Option("--board", "-b", help="Target board FQBN")] = "arduino:samd:mkrwifi1010",
-    sketch: Annotated[
-        Path | None, typer.Option("--sketch", "-s", help="Arduino sketch (.ino) to compile and emulate")
+    firmware: Annotated[
+        Path | None,
+        typer.Option("--firmware", "-f", description="Path to ARM ELF firmware binary"),
     ] = None,
-    scripts: Annotated[list[str] | None, typer.Argument(help="Test scripts to run")] = None,
-    timeout: Annotated[float, typer.Option("--timeout", "-t", help="Timeout per client script in seconds")] = 90.0,
+    board: Annotated[str, typer.Option("--board", "-b", description="Target board FQBN")] = "arduino:samd:mkrwifi1010",
+    sketch: Annotated[
+        Path | None, typer.Option("--sketch", "-s", description="Arduino sketch (.ino) to compile and emulate")
+    ] = None,
+    scripts: Annotated[list[str] | None, typer.Argument(description="Test scripts to run")] = None,
+    timeout: Annotated[
+        float,
+        typer.Option("--timeout", "-t", description="Timeout per client script in seconds"),
+    ] = 90.0,
 ) -> None:
     """Entrypoint for the Renode ARM hardware emulation runner."""
     if os.environ.get("BUILD_WORKSPACE_DIRECTORY"):

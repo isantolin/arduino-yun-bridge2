@@ -526,15 +526,15 @@ def render_bundle(bundle_dir: Path, pb2_dir: Path, proto_file: Path, version: st
         )
 
 
-cli = typer.Typer(help="Protocol binding generator for MCU Bridge v2.", add_completion=False)
+cli = typer.Typer(description="Protocol binding generator for MCU Bridge v2.", add_completion=False)
 
 
 @cli.command()
 def main(
-    spec_file: Annotated[Path, typer.Option("--spec", help="Protocol specification file (.proto)")],
-    bundle_dir: Annotated[Path, typer.Option("--bundle-dir", help="Bazel bundle output directory")],
-    pb2_dir: Annotated[Path, typer.Option("--pb2-dir", help="Directory with pre-built raw *_pb2 files")],
-    version_file: Annotated[Path | None, typer.Option("--version-file", help="Path to VERSION file")] = None,
+    spec_file: Annotated[Path, typer.Option("--spec", description="Protocol specification file (.proto)")],
+    bundle_dir: Annotated[Path, typer.Option("--bundle-dir", description="Bazel bundle output directory")],
+    pb2_dir: Annotated[Path, typer.Option("--pb2-dir", description="Directory with pre-built raw *_pb2 files")],
+    version_file: Annotated[Path | None, typer.Option("--version-file", description="Path to VERSION file")] = None,
 ) -> None:
     resolved_ver = version_file or VERSION_PATH
     version = resolved_ver.read_text(encoding="utf-8").strip() if resolved_ver.exists() else "0.0.0"

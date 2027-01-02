@@ -42,7 +42,7 @@ def main(
 
 
 cli = typer.Typer(
-    help="Bootloader trigger test script using direct GatewayClient through Gateway.", add_completion=False
+    description="Bootloader trigger test script using direct GatewayClient through Gateway.", add_completion=False
 )
 
 

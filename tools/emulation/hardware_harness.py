@@ -74,7 +74,7 @@ async def run_ssh_command(
         return res.exit_status or 0, str(res.stdout or ""), str(res.stderr or "")
 
 
-app = typer.Typer(help="Hardware test target harness runner.", add_completion=False)
+app = typer.Typer(description="Hardware test target harness runner.", add_completion=False)
 
 
 def _resolve_tests_to_run(examples_dir: Path, test_name: str | None) -> list[str]:
@@ -226,20 +226,20 @@ def _report_results_and_exit(
 
 @app.command()
 def run(
-    host: Annotated[str | None, typer.Option("--host", "-H", help="Target host IP or hostname")] = None,
-    user: Annotated[str, typer.Option("--user", "-u", help="SSH user")] = "root",
-    local: Annotated[bool, typer.Option("--local", "-l", help="Run tests locally")] = False,
-    gateway_host: Annotated[str, typer.Option("--gateway-host", help="Gateway host")] = "127.0.0.1",
-    gateway_port: Annotated[int, typer.Option("--gateway-port", help="Gateway port")] = 8443,
-    device_id: Annotated[str, typer.Option("--device-id", help="Explicit target device ID")] = "yun-01",
+    host: Annotated[str | None, typer.Option("--host", "-H", description="Target host IP or hostname")] = None,
+    user: Annotated[str, typer.Option("--user", "-u", description="SSH user")] = "root",
+    local: Annotated[bool, typer.Option("--local", "-l", description="Run tests locally")] = False,
+    gateway_host: Annotated[str, typer.Option("--gateway-host", description="Gateway host")] = "127.0.0.1",
+    gateway_port: Annotated[int, typer.Option("--gateway-port", description="Gateway port")] = 8443,
+    device_id: Annotated[str, typer.Option("--device-id", description="Explicit target device ID")] = "yun-01",
     led_builtin_pin: Annotated[
         int | None,
-        typer.Option("--led-builtin-pin", help="LED_BUILTIN from the target Arduino core"),
+        typer.Option("--led-builtin-pin", description="LED_BUILTIN from the target Arduino core"),
     ] = None,
     test_name: Annotated[
-        str | None, typer.Option("--test", help="Specific test name to run (e.g. led13_test.py)")
+        str | None, typer.Option("--test", description="Specific test name to run (e.g. led13_test.py)")
     ] = None,
-    timeout: Annotated[float, typer.Option("--timeout", help="Timeout per test in seconds")] = 60.0,
+    timeout: Annotated[float, typer.Option("--timeout", description="Timeout per test in seconds")] = 60.0,
 ) -> None:
     """Execute the suite of _test.py client tests locally or on remote physical hardware."""
     examples_parent = REPO_ROOT / "mcubridge-client-examples"
@@ -372,20 +372,20 @@ def rotate(
 
 @app.command("rotate")
 def rotate_cmd(
-    host: Annotated[str | None, typer.Option("--host", help="Target McuBridge host (IP or DNS)")] = None,
-    user: Annotated[str, typer.Option("--user", help="SSH username")] = "root",
+    host: Annotated[str | None, typer.Option("--host", description="Target McuBridge host (IP or DNS)")] = None,
+    user: Annotated[str, typer.Option("--user", description="SSH username")] = "root",
     local: Annotated[
         Path | None,
-        typer.Option("--local", help="Rotate credentials inside local UCI config directory without SSH"),
+        typer.Option("--local", description="Rotate credentials inside local UCI config directory without SSH"),
     ] = None,
     emit_sketch_snippet: Annotated[
         Path | None,
-        typer.Option("--emit-sketch-snippet", help="Write BRIDGE_SERIAL_SHARED_SECRET snippet to file"),
+        typer.Option("--emit-sketch-snippet", description="Write BRIDGE_SERIAL_SHARED_SECRET snippet to file"),
     ] = None,
-    length: Annotated[int, typer.Option("--length", help="Length of the random secret in bytes")] = 32,
-    force: Annotated[bool, typer.Option("--force", "-f", help="Force rotation without confirmation")] = False,
-    no_restart: Annotated[bool, typer.Option("--no-restart", help="Skip service restart")] = False,
-    ssh_args: Annotated[list[str] | None, typer.Option("--ssh", help="Extra SSH options")] = None,
+    length: Annotated[int, typer.Option("--length", description="Length of the random secret in bytes")] = 32,
+    force: Annotated[bool, typer.Option("--force", "-f", description="Force rotation without confirmation")] = False,
+    no_restart: Annotated[bool, typer.Option("--no-restart", description="Skip service restart")] = False,
+    ssh_args: Annotated[list[str] | None, typer.Option("--ssh", description="Extra SSH options")] = None,
 ) -> None:
     """Rotate MCU Bridge shared credentials on remote hardware or local rootfs."""
     rotate(

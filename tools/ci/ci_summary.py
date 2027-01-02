@@ -16,7 +16,7 @@ import typer
 from tools import workspace_root
 
 ROOT = workspace_root(__file__)
-app = typer.Typer(help="Validate CI JSON artifacts and emit GitHub Step Summary tables.", add_completion=False)
+app = typer.Typer(description="Validate CI JSON artifacts and emit GitHub Step Summary tables.", add_completion=False)
 
 
 def _append_summary(text: str, summary_file: Path | None) -> None:
@@ -33,7 +33,9 @@ def _resolve(path: Path) -> Path:
 
 
 @app.command("validate-json")
-def validate_json(paths: Annotated[list[Path], typer.Argument(help="JSON files to parse and validate.")]) -> None:
+def validate_json(
+    paths: Annotated[list[Path], typer.Argument(description="JSON files to parse and validate.")],
+) -> None:
     """Validate that every given file exists, is non-empty, and parses as JSON."""
     for raw_path in paths:
         path = _resolve(raw_path)

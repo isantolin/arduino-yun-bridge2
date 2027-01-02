@@ -14,7 +14,7 @@ import typer
 from mcubridge.transport.ubus_client import ubus_call
 
 logger = structlog.get_logger("mcubridge.file-push")
-app = typer.Typer(help="Push files to MCU or Linux storage.", add_completion=False)
+app = typer.Typer(description="Push files to MCU or Linux storage.", add_completion=False)
 
 
 def push_file_ubus(target_path: str, data: bytes, *, ubus_module: Any = None) -> bool:
@@ -50,9 +50,9 @@ push_file_handler: Callable[..., None] = push_file
 
 @app.command()
 def main(
-    source: Annotated[Path, typer.Argument(help="Source file to push")],
-    target: Annotated[str, typer.Argument(help="Target path on the bridge")],
-    mcu: Annotated[bool, typer.Option(help="Target MCU storage")] = False,
+    source: Annotated[Path, typer.Argument(description="Source file to push")],
+    target: Annotated[str, typer.Argument(description="Target path on the bridge")],
+    mcu: Annotated[bool, typer.Option(description="Target MCU storage")] = False,
 ) -> None:
     """Push file data to the bridge via UBUS or local gRPC IPC."""
     if not source.exists() or source.is_dir():

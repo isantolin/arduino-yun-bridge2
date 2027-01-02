@@ -423,7 +423,7 @@ def audit_proto_usage(root: Path | None = None) -> list[str]:
     return findings + audit_proto_descriptors_reachability(descriptors, collect_production_proto_identifiers(root))
 
 
-app = typer.Typer(help="Audit codebase for SIL-2/MIL-SPEC violations and shims.", add_completion=False)
+app = typer.Typer(description="Audit codebase for SIL-2/MIL-SPEC violations and shims.", add_completion=False)
 
 
 @app.command()

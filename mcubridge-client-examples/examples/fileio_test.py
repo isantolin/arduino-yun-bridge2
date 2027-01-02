@@ -67,7 +67,7 @@ def main(
     asyncio.run(run_test(host, port, device_id))
 
 
-cli = typer.Typer(help="Test file I/O using direct GatewayClient through Gateway.", add_completion=False)
+cli = typer.Typer(description="Test file I/O using direct GatewayClient through Gateway.", add_completion=False)
 
 
 @cli.command()

@@ -16,7 +16,10 @@ import typer
 from tools import workspace_root
 
 ROOT = workspace_root(__file__)
-app = typer.Typer(help="Run repository typecheck, lint, formatting, and secret-scan gates.", add_completion=False)
+app = typer.Typer(
+    description="Run repository typecheck, lint, formatting, and secret-scan gates.",
+    add_completion=False,
+)
 
 _SECRET_PATTERN = re.compile(r"serial_shared_secret.*=.*['\"][^'\"]{8,}['\"]")
 _ALLOWED_SECRET_MARKERS = ("6368616e67656d65313233", '""', "''")
@@ -89,7 +92,7 @@ def typecheck() -> None:
 def lint(
     fix_cpp: Annotated[
         bool,
-        typer.Option("--fix-cpp/--check-cpp", help="Run clang-format in-place or check-only."),
+        typer.Option("--fix-cpp/--check-cpp", description="Run clang-format in-place or check-only."),
     ] = True,
 ) -> None:
     """Run buf format, clang-format, black, ruff, flake8, and vulture checks."""

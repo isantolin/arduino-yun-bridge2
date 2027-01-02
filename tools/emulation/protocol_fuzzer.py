@@ -75,7 +75,7 @@ def resolve_emulator_binary() -> Path:
 
 run_state_machine_as_test: Callable[..., None] = cast(Any, h_stateful).run_state_machine_as_test
 
-cli = typer.Typer(help="[MIL-SPEC/SIL-2] McuBridge Protocol Stateful Fuzzer", add_completion=False)
+cli = typer.Typer(description="[MIL-SPEC/SIL-2] McuBridge Protocol Stateful Fuzzer", add_completion=False)
 logger = structlog.get_logger("protocol_fuzzer")
 
 
@@ -213,12 +213,12 @@ class ProtocolFuzzerStateMachine(RuleBasedStateMachine):
 
 @cli.command()
 def main(
-    port: Annotated[str, typer.Option("--port", help="Serial port URL or device node")] = "/dev/ttyUSB0",
-    baud: Annotated[int, typer.Option("--baud", help="Serial baudrate")] = protocol.DEFAULT_BAUDRATE,
-    count: Annotated[int, typer.Option("--count", help="Number of stateful steps to execute")] = 1000,
+    port: Annotated[str, typer.Option("--port", description="Serial port URL or device node")] = "/dev/ttyUSB0",
+    baud: Annotated[int, typer.Option("--baud", description="Serial baudrate")] = protocol.DEFAULT_BAUDRATE,
+    count: Annotated[int, typer.Option("--count", description="Number of stateful steps to execute")] = 1000,
     emulator: Annotated[
         bool,
-        typer.Option("--emulator", help="Launch local bridge_control_emulator over a temporary socat PTY"),
+        typer.Option("--emulator", description="Launch local bridge_control_emulator over a temporary socat PTY"),
     ] = False,
 ) -> None:
     """Run Hypothesis-driven stateful protocol fuzzing against a target serial endpoint."""

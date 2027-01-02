@@ -65,6 +65,36 @@ def test_validate_luci_app_syntax_error(tmp_path: Path) -> None:
     assert validate_luci.validate_luci_app(root_dir=tmp_path) == 1
 
 
+def test_validate_luci_app_rejects_file_exec_and_acl_drift(tmp_path: Path) -> None:
+    fake_luci = tmp_path / "luci-app-mcubridge"
+    fake_js_dir = fake_luci / "htdocs" / "luci-static" / "resources" / "view" / "mcubridge"
+    fake_js_dir.mkdir(parents=True)
+    fake_acl_dir = fake_luci / "root" / "usr" / "share" / "rpcd" / "acl.d"
+    fake_acl_dir.mkdir(parents=True)
+    proto_dir = tmp_path / "tools" / "protocol"
+    proto_dir.mkdir(parents=True)
+
+    (fake_acl_dir / "luci-app-mcubridge.json").write_text(
+        '{"luci-app-mcubridge": {"write": {"file-exec": {"/usr/bin/foo": ["exec"]}}}}\n',
+        encoding="utf-8",
+    )
+    (proto_dir / "config_schema.proto").write_text(
+        "message TopicAuthorization {\n  bool file_read = 1;\n  bool spi_begin = 2;\n}\n",
+        encoding="utf-8",
+    )
+    (fake_js_dir / "config_schema.json").write_text(
+        '{"properties": {"debug": {"type": "boolean", "default": false}}}\n',
+        encoding="utf-8",
+    )
+    (fake_js_dir / "config.js").write_text(
+        "applySchemaDefault(o, 'debug', true);\n"
+        "var opts = [['cloud_allow_file_read'], ['cloud_allow_shell_run']];\n",
+        encoding="utf-8",
+    )
+
+    assert validate_luci.validate_luci_app(root_dir=tmp_path) == 1
+
+
 def test_run_remote_ssh_success(mocker: MockerFixture) -> None:
     mock_conn = AsyncMock()
     mock_res = MagicMock()

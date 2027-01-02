@@ -13,6 +13,56 @@ import esprima
 import typer
 
 
+def _validate_rpcd_acls(luci_dir: Path, repo_root: Path) -> int:
+    errors = 0
+    acl_dir = luci_dir / "root/usr/share/rpcd/acl.d"
+    if not acl_dir.is_dir():
+        return 0
+    for acl_file in sorted(acl_dir.glob("*.json")):
+        try:
+            acl_data = json.loads(acl_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            sys.stderr.write(f"  ✖ Failed to verify rpcd ACL {acl_file.relative_to(repo_root)}: {exc}\n")
+            errors += 1
+            continue
+        for scope_name, scope_body in acl_data.items():
+            if not isinstance(scope_body, dict):
+                continue
+            for perm_section in ("read", "write"):
+                section = scope_body.get(perm_section)
+                if isinstance(section, dict) and "file-exec" in section:
+                    sys.stderr.write(
+                        f"  ✖ {acl_file.relative_to(repo_root)} ({scope_name}.{perm_section}) "
+                        'uses unsupported rpcd key "file-exec"; use "file" with ["exec"]\n'
+                    )
+                    errors += 1
+    return errors
+
+
+def _validate_topic_auth_parity(repo_root: Path, config_js: Path) -> int:
+    proto_file = repo_root / "tools/protocol/config_schema.proto"
+    if not (proto_file.exists() and config_js.exists()):
+        return 0
+    proto_text = proto_file.read_text(encoding="utf-8")
+    match = re.search(r"message\s+TopicAuthorization\s*\{([^}]*)\}", proto_text, re.DOTALL)
+    if not match:
+        return 0
+    expected_acl = {f"cloud_allow_{name}" for name in re.findall(r"\bbool\s+([a-z0-9_]+)\s*=", match.group(1))}
+    actual_acl = set(re.findall(r"['\"](cloud_allow_[a-z0-9_]+)['\"]", config_js.read_text(encoding="utf-8")))
+    missing_acl = sorted(expected_acl - actual_acl)
+    extra_acl = sorted(actual_acl - expected_acl)
+    errors = 0
+    if missing_acl:
+        sys.stderr.write(f"  ✖ config.js is missing TopicAuthorization options: {', '.join(missing_acl)}\n")
+        errors += 1
+    if extra_acl:
+        sys.stderr.write(f"  ✖ config.js defines unknown TopicAuthorization options: {', '.join(extra_acl)}\n")
+        errors += 1
+    if errors == 0:
+        sys.stdout.write(f"  ✔ config.js TopicAuthorization parity verified ({len(actual_acl)} ACL options)\n")
+    return errors
+
+
 def validate_luci_app(root_dir: Path | None = None) -> int:
     if root_dir is not None:
         repo_root = root_dir
@@ -108,6 +158,12 @@ def validate_luci_app(root_dir: Path | None = None) -> int:
         except (OSError, json.JSONDecodeError) as exc:
             sys.stderr.write(f"  ✖ Failed to verify config.js schema bindings: {exc}\n")
             errors += 1
+
+    # 5. Validate rpcd ACL files do not use invalid "file-exec" key
+    errors += _validate_rpcd_acls(luci_dir, repo_root)
+
+    # 6. Validate TopicAuthorization cloud_allow_* parity in config.js against config_schema.proto
+    errors += _validate_topic_auth_parity(repo_root, config_js)
 
     if errors == 0:
         sys.stdout.write("[LuCI-JS] All LuCI JS components valid and ready.\n")

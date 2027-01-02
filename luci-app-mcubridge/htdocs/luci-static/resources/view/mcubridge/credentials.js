@@ -15,17 +15,44 @@ return view.extend({
 		var snippetPre = E('pre', { 'style': 'font-family:monospace;' });
 		var smokeOutput = E('pre', { 'style': 'font-family:monospace; min-height:50px;' });
 
+		function copyTextFallback(text) {
+			var area = document.createElement('textarea');
+			area.value = text;
+			area.setAttribute('readonly', 'readonly');
+			area.style.position = 'fixed';
+			area.style.opacity = '0';
+			document.body.appendChild(area);
+			area.select();
+			var ok = false;
+			try {
+				ok = document.execCommand('copy');
+			} catch (e) {
+				ok = false;
+			}
+			document.body.removeChild(area);
+			return ok;
+		}
+
 		var copyBtn = E('button', {
 			'type': 'button',
 			'class': 'cbi-button cbi-button-action',
 			'click': function () {
 				var text = snippetPre.textContent;
-				if (text && navigator.clipboard) {
+				if (!text) return;
+				if (navigator.clipboard && navigator.clipboard.writeText) {
 					navigator.clipboard.writeText(text).then(function () {
 						ui.addNotification(null, E('p', {}, [_('Snippet copied to clipboard!')]), 'info');
 					}).catch(function (err) {
-						ui.addNotification(null, E('p', {}, [_('Failed to copy to clipboard: ') + err]), 'warning');
+						if (copyTextFallback(text)) {
+							ui.addNotification(null, E('p', {}, [_('Snippet copied to clipboard!')]), 'info');
+						} else {
+							ui.addNotification(null, E('p', {}, [_('Failed to copy to clipboard: ') + err]), 'warning');
+						}
 					});
+				} else if (copyTextFallback(text)) {
+					ui.addNotification(null, E('p', {}, [_('Snippet copied to clipboard!')]), 'info');
+				} else {
+					ui.addNotification(null, E('p', {}, [_('Clipboard API unavailable over HTTP; copy the snippet manually.')]), 'warning');
 				}
 			}
 		}, [_('Copy snippet')]);

@@ -30,6 +30,10 @@ define Package/$(PKG_NAME)/description
  Web UI and LuCI JS integration for McuBridge services on OpenWrt.
 endef
 
+define Package/$(PKG_NAME)/conffiles
+/etc/config/mcubridge
+endef
+
 define Package/$(PKG_NAME)/install
 	$(INSTALL_DIR) $(1)/usr/share/luci/menu.d
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/acl.d

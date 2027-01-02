@@ -8,6 +8,7 @@
 #include <wolfssl/wolfcrypt/asn.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -475,24 +476,40 @@ class BufferTransferHandler final : public pw::transfer::Handler {
 
 inline pw::Result<std::vector<std::byte>> ReadBoundedFile(
     const std::filesystem::path& target_path, size_t max_bytes) {
-  std::error_code ec;
-  if (!std::filesystem::is_regular_file(target_path, ec)) {
+  int fd = -1;
+  do {
+    fd = open(target_path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+  } while (fd < 0 && errno == EINTR);
+  if (fd < 0) {
+    return errno == ENOENT ? pw::Status::NotFound() : pw::Status::Internal();
+  }
+  struct stat info{};
+  if (fstat(fd, &info) != 0) {
+    close(fd);
+    return pw::Status::Internal();
+  }
+  if (!S_ISREG(info.st_mode)) {
+    close(fd);
     return pw::Status::NotFound();
   }
-  const auto file_size = std::filesystem::file_size(target_path, ec);
-  if (ec || file_size > max_bytes) {
+  if (info.st_size < 0 || static_cast<uint64_t>(info.st_size) > max_bytes) {
+    close(fd);
     return pw::Status::ResourceExhausted();
   }
+  const size_t file_size = static_cast<size_t>(info.st_size);
   std::vector<std::byte> bytes(file_size);
-  const int fd = open(target_path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
-  if (fd < 0) return pw::Status::Internal();
   size_t total_read = 0;
   while (total_read < file_size) {
     const ssize_t rc =
         read(fd, bytes.data() + total_read, file_size - total_read);
-    if (rc <= 0) {
+    if (rc < 0) {
+      if (errno == EINTR) continue;
       close(fd);
       return pw::Status::Internal();
+    }
+    if (rc == 0) {
+      close(fd);
+      return pw::Status::DataLoss();
     }
     total_read += static_cast<size_t>(rc);
   }
@@ -505,9 +522,11 @@ inline pw::Status WriteAtomicFile(const std::filesystem::path& root_dir,
                                   pw::ConstByteSpan data) {
   const auto tmp_path = root_dir / ("." + filename + ".tmp");
   const auto target_path = root_dir / filename;
-  const int fd =
-      open(tmp_path.c_str(),
-           O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
+  int fd = -1;
+  do {
+    fd = open(tmp_path.c_str(),
+              O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
+  } while (fd < 0 && errno == EINTR);
   if (fd < 0) {
     return pw::Status::Internal();
   }
@@ -515,7 +534,13 @@ inline pw::Status WriteAtomicFile(const std::filesystem::path& root_dir,
   while (total_written < data.size()) {
     const ssize_t rc =
         write(fd, data.data() + total_written, data.size() - total_written);
-    if (rc <= 0) {
+    if (rc < 0) {
+      if (errno == EINTR) continue;
+      close(fd);
+      unlink(tmp_path.c_str());
+      return pw::Status::Internal();
+    }
+    if (rc == 0) {
       close(fd);
       unlink(tmp_path.c_str());
       return pw::Status::Internal();

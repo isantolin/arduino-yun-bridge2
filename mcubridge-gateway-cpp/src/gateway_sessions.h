@@ -573,11 +573,13 @@ class GatewaySession final
 
  private:
   void RegisterRpcServices() override {
-    rpc_client_server_.server().RegisterService(telemetry_service_, transfer_service_);
+    rpc_client_server_.server().RegisterService(telemetry_service_,
+                                                transfer_service_);
   }
 
   void UnregisterRpcServices() override {
-    rpc_client_server_.server().UnregisterService(telemetry_service_, transfer_service_);
+    rpc_client_server_.server().UnregisterService(telemetry_service_,
+                                                  transfer_service_);
   }
 
   void OnStopSignal() override { dispatch_done_.release(); }
@@ -772,6 +774,9 @@ class GatewayControlService final
     const auto device_file = DeviceStagingDir(target_id) / staged->filename;
     if (staged->to_device) {
       PW_TRY(StageClientFileToDevice(target, client_file, device_file));
+    } else {
+      std::error_code ec;
+      std::filesystem::remove(device_file, ec);
     }
 
     const pw::Status status = dispatch_and_log();
@@ -779,8 +784,12 @@ class GatewayControlService final
     if (staged->to_device) {
       std::error_code ec;
       std::filesystem::remove(device_file, ec);
-    } else if (status.ok()) {
+    } else if (status.ok() &&
+               (response.status_code == 0U || response.status_code == 200U)) {
       PW_TRY(StageDeviceFileToClient(target, device_file, client_file));
+    } else {
+      std::error_code ec;
+      std::filesystem::remove(device_file, ec);
     }
 
     return status;
@@ -841,13 +850,13 @@ class GatewayClientSession final : public GatewayTransportSession {
 
  private:
   void RegisterRpcServices() override {
-    rpc_client_server_.server().RegisterService(control_service_, transfer_service_,
-                                metric_service_);
+    rpc_client_server_.server().RegisterService(
+        control_service_, transfer_service_, metric_service_);
   }
 
   void UnregisterRpcServices() override {
-    rpc_client_server_.server().UnregisterService(control_service_, transfer_service_,
-                                  metric_service_);
+    rpc_client_server_.server().UnregisterService(
+        control_service_, transfer_service_, metric_service_);
   }
 
   ClientSessionRegistry& clients_;
@@ -908,6 +917,7 @@ struct SessionTask {
       return;
     }
     wolfSSL_set_fd(ssl, client_fd);
+    ConfigureKeepalive(client_fd);
     timeval handshake_timeout{5, 0};
     setsockopt(client_fd, SOL_SOCKET, SO_RCVTIMEO, &handshake_timeout,
                sizeof(handshake_timeout));

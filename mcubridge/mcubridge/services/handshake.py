@@ -170,6 +170,7 @@ class SerialHandshakeManager:
         self.capabilities_delay: float = float(protocol.CAPABILITIES_DISCOVERY_DELAY_SECONDS)
         self.retry_backoff_base: float = SERIAL_HANDSHAKE_BACKOFF_BASE
         self.retry_backoff_max: float = SERIAL_HANDSHAKE_BACKOFF_MAX
+        self._capabilities_task: asyncio.Task[None] | None = None
         self.fsm = HandshakeMachine(listeners=[self])
 
     @property
@@ -313,17 +314,17 @@ class SerialHandshakeManager:
             return False
 
         rate_limit = self._config.serial_handshake_min_interval
+        now = time.monotonic()
         if rate_limit > 0:
-            now = time.monotonic()
             allowed, remaining = RateLimiter.check_rate_limit(now, self._state.handshake_rate_until)
             if not allowed:
                 self._logger.error(
                     ("LINK_SYNC_RESP throttled due to rate limit (remaining=%.2fs)"),
                     remaining,
                 )
+                self.clear_handshake_expectations()
                 await self.handle_handshake_failure("sync_rate_limited")
                 return False
-            self._state.handshake_rate_until = now + rate_limit
 
         try:
             # [SIL-2] Decode LINK_SYNC_RESP as protobuf.
@@ -390,12 +391,21 @@ class SerialHandshakeManager:
             await self.handle_handshake_failure("sync_state_transition_failed")
             return False
 
+        if rate_limit > 0:
+            self._state.handshake_rate_until = now + rate_limit
+
         self._state.link_cipher = session_cipher
         self.clear_handshake_expectations()
         await self._handle_handshake_success()
         self._logger.info("MCU link synchronised", nonce=nonce.hex())
-        asyncio.create_task(self.fetch_capabilities_with_delay())
+        cap_task = asyncio.create_task(self.fetch_capabilities_with_delay())
+        self._capabilities_task = cap_task
+        cap_task.add_done_callback(self._clear_capabilities_task)
         return True
+
+    def _clear_capabilities_task(self, task: asyncio.Task[None]) -> None:
+        if self._capabilities_task is task:
+            self._capabilities_task = None
 
     async def fetch_capabilities_with_delay(self) -> None:
         if self.capabilities_delay > 0:
@@ -504,6 +514,9 @@ class SerialHandshakeManager:
         does not scrub the original immutable bytes in memory; we drop references explicitly
         by setting them to None to allow prompt garbage collection.
         """
+        if self._capabilities_task is not None:
+            self._capabilities_task.cancel()
+            self._capabilities_task = None
         self._state.link_handshake_nonce = None
         self._state.link_nonce_length = 0
 

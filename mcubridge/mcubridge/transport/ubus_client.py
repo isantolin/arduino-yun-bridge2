@@ -27,7 +27,12 @@ def ubus_connection(ubus_module: Any) -> Generator[Any]:
         raise RuntimeError("Native OpenWrt UBUS module unavailable")
     if ubus_module.connect() is not True:
         raise OSError("ubus.connect() did not return True")
-    yield ubus_module
+    try:
+        yield ubus_module
+    finally:
+        disconnect = getattr(ubus_module, "disconnect", None)
+        if callable(disconnect):
+            disconnect()
 
 
 def unwrap_ubus_response(response: Any) -> object:

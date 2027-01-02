@@ -9,6 +9,7 @@ import logging
 import os
 import operator
 import stat
+import threading
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -86,13 +87,17 @@ MAX_CLOUD_TELEMETRY_BLOB_BYTES = 2048
 MAX_CLOUD_TELEMETRY_TOPIC_BYTES = 128
 
 _STATUS_VALUES: Final = {s.value for s in Status}
+_RESERVED_STORAGE_DIRS: Final[frozenset[str]] = frozenset({"datastore", "mailbox_in", "mailbox_out"})
 CLOUD_TELEMETRY_TIMEOUT_SECONDS = 5.0
 
 
 def _directory_usage_bytes(root: str) -> int:
     """Sum regular-file sizes under the managed storage root without following symlinks. [SIL-2]"""
     total = 0
-    for dirpath, _dirnames, filenames in Path(root).walk(follow_symlinks=False):
+    root_path = Path(root)
+    for dirpath, dirnames, filenames in root_path.walk(follow_symlinks=False):
+        if dirpath == root_path:
+            dirnames[:] = [d for d in dirnames if d not in _RESERVED_STORAGE_DIRS]
         for name in filenames:
             try:
                 st = (dirpath / name).lstat()
@@ -119,6 +124,7 @@ class BridgeService:
     _background_tasks: set[asyncio.Task[None]]
     _process_slots: asyncio.Semaphore
     _cloud_publish_lock: asyncio.Lock
+    _cloud_write_lock: asyncio.Lock
     cloud_spool: LmdbDeque | None
     mcu_registry: protocol.McuDispatchTable
     local_rpc_handlers: dict[str, Callable[..., Any]]
@@ -228,6 +234,7 @@ class BridgeService:
         self._background_tasks = set()
         self._process_slots = asyncio.Semaphore(state.process_max_concurrent)
         self._cloud_publish_lock = asyncio.Lock()
+        self._cloud_write_lock = asyncio.Lock()
         self.cloud_spool = None
         if self.config.cloud_spool_dir:
             self.cloud_spool = LmdbDeque(
@@ -258,7 +265,12 @@ class BridgeService:
         if not self.config.cloud_enabled or self.lifecycle_fsm.draining.is_active:
             return
 
-        self.state.cloud_publish_queue.put_nowait(message)
+        try:
+            self.state.cloud_publish_queue.put_nowait(message)
+        except asyncio.QueueFull:
+            self.record_cloud_drop(message.topic_name)
+            logger.warning("Cloud publish queue full; dropping message", topic=message.topic_name)
+            return
         try:
             async with self._cloud_publish_lock:
                 await self.flush_cloud_spool_locked()
@@ -524,6 +536,7 @@ class BridgeService:
         self.state.connection_fsm.disconnect()
         self.ubus_service.notify("connection_state", {"connected": False, "synchronized": False})
         self.state.mcu_is_paused = False
+        self.state.link_cipher = None
         self.state.serial_tx_allowed.set()
         self.handshake.clear_handshake_expectations()
         serial = self.serial
@@ -623,15 +636,17 @@ class BridgeService:
             if isinstance(src, mcu_wire_pb2.DatastorePut)
             else (str(req_or_key), cast(bytes, value))
         )
+        is_mcu_request = isinstance(req_or_key, int)
         if (
             not k
             or len(k.encode("utf-8")) > protocol.MAX_DATASTORE_KEY_LENGTH
             or len(v) > protocol.MAX_DATASTORE_VALUE_SIZE
         ):
+            if isinstance(req_or_key, int):
+                await self.send_mcu_status(Status.INVALID_ARGUMENT, req_or_key, src)
             return cloud_gateway_pb2.GenericResponse(status="error")
 
         cache = self.state.datastore_cache
-        is_mcu_request = isinstance(req_or_key, int)
         if cache is None:
             logger.error("Datastore write rejected because persistent storage is unavailable", key=k)
             if is_mcu_request:
@@ -834,7 +849,12 @@ class BridgeService:
             return None
         root = Path(self.config.file_system_root).resolve()
         path = root.joinpath(p_str.lstrip("/")).resolve()
-        return path if path != root and path.is_relative_to(root) else None
+        if path == root or not path.is_relative_to(root):
+            return None
+        rel_parts = path.relative_to(root).parts
+        if rel_parts and rel_parts[0] in _RESERVED_STORAGE_DIRS:
+            return None
+        return path
 
     async def _safe_file_read(self, p_str: str) -> bytes | None:
         if not (path := self._get_safe_path(p_str)):
@@ -863,7 +883,9 @@ class BridgeService:
                     self.state.file_storage_limit_rejections += 1
                     return False
             except OSError as exc:
-                logger.error("Disk usage check failed", error=str(exc))
+                logger.error("Disk usage check failed; rejecting write (fail-closed)", error=str(exc))
+                self.state.file_storage_limit_rejections += 1
+                return False
             ap = anyio.Path(path)
             await ap.parent.mkdir(parents=True, exist_ok=True)
             # Publish complete files atomically: readers never observe a
@@ -1000,7 +1022,12 @@ class BridgeService:
                     # here would orphan the process and leak its slot.
                     self.state.running_processes[pid] = ProcessContext(proc)
                     tg = self._tg
-                    (tg.create_task if tg else asyncio.create_task)(self._monitor_process(pid))
+                    if tg is not None:
+                        tg.create_task(self._monitor_process(pid))
+                    else:
+                        monitor_task = asyncio.create_task(self._monitor_process(pid))
+                        self._background_tasks.add(monitor_task)
+                        monitor_task.add_done_callback(self._background_tasks.discard)
                 except (OSError, ValueError) as exc:
                     # OSError: missing/unexecutable program; ValueError: e.g. an
                     # embedded NUL byte. Either way the slot must be returned.
@@ -1052,18 +1079,21 @@ class BridgeService:
 
                     o, to = await _rd(ctx.handle.stdout)
                     e, te = await _rd(ctx.handle.stderr)
-                    fin = ctx.handle.returncode is not None
-                    if fin:
+                    raw_rc = ctx.handle.returncode
+                    fin = raw_rc is not None
+                    if raw_rc is not None:
                         ctx.fsm.finish()
+                        ctx.exit_code = (128 + abs(raw_rc)) if raw_rc < 0 else raw_rc
                     if (
                         fin
                         and (ctx.handle.stdout is None or ctx.handle.stdout.at_eof())
                         and (ctx.handle.stderr is None or ctx.handle.stderr.at_eof())
                     ):
                         self.release_process(pid)
+                    safe_exit_code = (128 + abs(ctx.exit_code)) if ctx.exit_code < 0 else ctx.exit_code
                     resp = mcu_wire_pb2.ProcessPollResponse(
                         status=Status.OK.value,
-                        exit_code=ctx.exit_code,
+                        exit_code=safe_exit_code,
                         stdout_data=o,
                         stderr_data=e,
                         finished=fin,
@@ -1312,11 +1342,19 @@ class BridgeService:
             raise ConnectionError(f"Cloud Gateway connection failed: {exc}") from exc
 
         self.cloud_writer = writer
+        session_loop = asyncio.get_running_loop()
+        session_thread_id = threading.get_ident()
+
+        def _write_frame_on_loop(frame: bytes) -> None:
+            if self.cloud_writer is writer and not writer.is_closing():
+                writer.write(frame)
 
         def _send_channel_packet(packet: bytes) -> None:
-            if self.cloud_writer and not self.cloud_writer.is_closing():
-                frame = pw_hdlc.encode.ui_frame(1, packet)
-                self.cloud_writer.write(frame)
+            frame = pw_hdlc.encode.ui_frame(1, packet)
+            if threading.get_ident() == session_thread_id:
+                _write_frame_on_loop(frame)
+            else:
+                session_loop.call_soon_threadsafe(_write_frame_on_loop, frame)
 
         rpc_client = PwRpcClient(
             PwCallbackClientImpl(),
@@ -1429,8 +1467,9 @@ class BridgeService:
         resp_pkt = pw_rpc.packets.encode_response(pkt, response=edge_resp, status=pw_status.Status.OK)
         frame = pw_hdlc.encode.ui_frame(1, resp_pkt)
         try:
-            writer.write(frame)
-            await writer.drain()
+            async with self._cloud_write_lock:
+                writer.write(frame)
+                await writer.drain()
         except OSError as exc:
             logger.warning("Failed to send edge dispatch response to cloud", error=str(exc))
             return
@@ -1487,8 +1526,9 @@ class BridgeService:
                 if not fut.done():
                     fut.set_result(error)
 
-            call = report_method.invoke(req, on_completed=_on_completed, on_error=_on_error)
-            await self.cloud_writer.drain()
+            async with self._cloud_write_lock:
+                call = report_method.invoke(req, on_completed=_on_completed, on_error=_on_error)
+                await self.cloud_writer.drain()
             async with asyncio.timeout(CLOUD_TELEMETRY_TIMEOUT_SECONDS):
                 status = await fut
                 return bool(status.ok())

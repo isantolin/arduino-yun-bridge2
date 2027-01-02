@@ -1333,3 +1333,74 @@ def test_ubus_mailbox_read_storage_failure_is_not_reported_as_empty(
 
     assert result == {"status": "error", "message": "Mailbox read failed"}
     queue.popleft.assert_awaited_once_with()
+
+
+async def test_ubus_status_and_clock_marshal_off_thread_calls() -> None:
+    with _mock_runtime_ctx() as mock_rt:
+        loop = asyncio.get_running_loop()
+        loop_tid = threading.get_ident()
+        observed_threads: list[int] = []
+
+        mock_clock = MagicMock()
+
+        def _clock_status() -> dict[str, Any]:
+            observed_threads.append(threading.get_ident())
+            return {"status": "ok", "is_synchronized": True, "offset_us": 250}
+
+        mock_clock.get_status.side_effect = _clock_status
+        mock_rt.clock_sync = mock_clock
+
+        service = UbusService(mock_rt, loop=loop)
+
+        # Calling on the event loop thread itself executes directly without deadlocking
+        same_thread_res = service.ubus_handle_clock_status(None, {})
+        assert same_thread_res["offset_us"] == 250
+
+        # Calling from a worker thread marshals onto the asyncio loop thread
+        off_thread_clock = await asyncio.to_thread(service.ubus_handle_clock_status, None, {})
+        off_thread_status = await asyncio.to_thread(service.ubus_handle_status, None, {})
+        assert off_thread_clock["offset_us"] == 250
+        assert off_thread_status["connected"] is True
+        assert observed_threads == [loop_tid, loop_tid]
+
+
+def test_ubus_pin_subscribe_normalizes_enum_and_default_modes(mock_runtime: MockRuntimeFacade) -> None:
+    service = UbusService(mock_runtime)
+    mock_gpio = MagicMock()
+    mock_gpio.subscribe_pin = AsyncMock(return_value={"status": "ok"})
+    mock_runtime.gpio = mock_gpio
+
+    res_prefixed = service.ubus_handle_pin_subscribe(None, {"pin": 4, "mode": "pin_output", "interval_ms": 50})
+    assert res_prefixed["status"] == "ok"
+    mock_gpio.subscribe_pin.assert_awaited_with(4, "OUTPUT", 50, 1, True)
+
+    res_enum_int = service.ubus_handle_pin_subscribe(None, {"pin": 5, "mode": 2, "interval_ms": 50})
+    assert res_enum_int["status"] == "ok"
+    mock_gpio.subscribe_pin.assert_awaited_with(5, "INPUT_PULLUP", 50, 1, True)
+
+    res_default = service.ubus_handle_pin_subscribe(None, {"pin": 6})
+    assert res_default["status"] == "ok"
+    mock_gpio.subscribe_pin.assert_awaited_with(6, "INPUT", 500, 1, True)
+
+
+def test_ubus_connection_always_disconnects_on_exit_and_error() -> None:
+    from mcubridge.transport.ubus_client import ubus_connection
+
+    mock_ubus = MagicMock()
+    mock_ubus.connect.return_value = True
+
+    with ubus_connection(mock_ubus) as conn:
+        assert conn is mock_ubus
+    mock_ubus.disconnect.assert_called_once_with()
+
+    mock_ubus.disconnect.reset_mock()
+    with pytest.raises(RuntimeError, match="boom"):
+        with ubus_connection(mock_ubus):
+            raise RuntimeError("boom")
+    mock_ubus.disconnect.assert_called_once_with()
+
+    # Backend without disconnect() still exits cleanly
+    mock_minimal = MagicMock(spec=["connect"])
+    mock_minimal.connect.return_value = True
+    with ubus_connection(mock_minimal) as conn2:
+        assert conn2 is mock_minimal

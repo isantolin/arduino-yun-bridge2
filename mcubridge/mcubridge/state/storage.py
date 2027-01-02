@@ -16,7 +16,7 @@ import structlog
 logger = structlog.get_logger(__name__)
 
 T = TypeVar("T")
-_U64 = struct.Struct("=Q")
+_U64 = struct.Struct(">Q")
 
 
 class LmdbStorageError(RuntimeError):
@@ -140,7 +140,6 @@ def _open_lmdb_env(
                 map_size=map_size,
                 readahead=False,
                 meminit=False,
-                map_async=True,
                 subdir=False,
             )
             db = env.open_db(db_name, integerkey=integerkey)
@@ -196,7 +195,13 @@ def _open_lmdb_env(
             raise _storage_failure(env_path, "open retry", retry_exc) from retry_exc
 
 
-def vacuum_lmdb_env(path: str, default_file: str, env: lmdb.Environment | None, reopen_cb: Any) -> None:
+def vacuum_lmdb_env(
+    path: str,
+    default_file: str,
+    env: lmdb.Environment | None,
+    reopen_cb: Any,
+    on_close_cb: Any = None,
+) -> None:
     """Compact LMDB without deleting source data or suppressing a failed reopen."""
     if env is None:
         raise LmdbStorageUnavailableError(f"Cannot compact unavailable LMDB environment: {path}")
@@ -208,6 +213,8 @@ def vacuum_lmdb_env(path: str, default_file: str, env: lmdb.Environment | None, 
         env.copy(str(compact_path), compact=True)
         env.close()
         closed = True
+        if on_close_cb is not None:
+            on_close_cb()
         compact_path.replace(env_path)
     except (lmdb.Error, OSError) as exc:
         logger.warning(
@@ -284,7 +291,7 @@ class LmdbDeque(_LmdbBase):
         self._length = 0
 
     def _open_env(self) -> None:
-        env, db = _open_lmdb_env(self.path, b"deque", "deque.db", integerkey=True)
+        env, db = _open_lmdb_env(self.path, b"deque", "deque.db", integerkey=False)
         try:
             with env.begin(db=db) as txn:
                 length = txn.stat(db)["entries"]
@@ -416,10 +423,15 @@ class LmdbDeque(_LmdbBase):
         if not self.is_mem:
             await anyio.to_thread.run_sync(self._vacuum_sync)
 
+    def _clear_handle(self) -> None:
+        self.env = None
+        self.db = None
+        self._on_closed()
+
     def _vacuum_sync(self) -> None:
         with self._mutation_lock:
             env, _db = _require_environment(self.env, self.db, self.path)
-            vacuum_lmdb_env(self.path, "deque.db", env, self._open_env)
+            vacuum_lmdb_env(self.path, "deque.db", env, self._open_env, on_close_cb=self._clear_handle)
 
 
 class LmdbCache(_LmdbBase):

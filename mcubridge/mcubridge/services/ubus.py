@@ -11,6 +11,8 @@ import functools
 import importlib
 import select
 import socket
+import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +56,7 @@ class UbusService:
         self.connection: bool | None = None
         self.is_active = False
         self.loop: asyncio.AbstractEventLoop | None = loop
+        self._io_lock = threading.Lock()
 
     def start(
         self,
@@ -214,8 +217,23 @@ class UbusService:
                 except (OSError, RuntimeError) as exc:
                     logger.debug("Error in ubus dispatch loop", error=str(exc))
 
-    def ubus_handle_status(self, _req: Any, _msg: dict[str, Any]) -> dict[str, Any]:
-        """UBUS RPC handler for 'mcubridge.status' returning holistic SIL-2 snapshot."""
+    def _call_on_loop(self, fn: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        """Execute a state-reading callable on the asyncio loop when invoked from another thread."""
+        target_loop = self.loop
+        if target_loop is not None and target_loop.is_running():
+            try:
+                current_loop = asyncio.get_running_loop()
+            except RuntimeError:
+                current_loop = None
+            if current_loop is not target_loop:
+
+                async def _run() -> dict[str, Any]:
+                    return fn()
+
+                return self.run_sync(_run())
+        return fn()
+
+    def _build_status_payload(self) -> dict[str, Any]:
         state = self.runtime.state
         snapshot = state.build_status_snapshot()
         data = MessageToDict(snapshot, preserving_proto_field_name=True)
@@ -237,10 +255,16 @@ class UbusService:
 
         return data
 
+    def ubus_handle_status(self, _req: Any, _msg: dict[str, Any]) -> dict[str, Any]:
+        """UBUS RPC handler for 'mcubridge.status' returning holistic SIL-2 snapshot."""
+        return self._call_on_loop(self._build_status_payload)
+
     def _handle_clock_op(self, sync: bool, _req: Any, _msg: dict[str, Any]) -> dict[str, Any]:
         if not self.runtime.clock_sync:
             return {"status": "error", "message": "Clock service unavailable"}
-        return self.run_sync(self.runtime.clock_sync.sync_now()) if sync else self.runtime.clock_sync.get_status()
+        if sync:
+            return self.run_sync(self.runtime.clock_sync.sync_now())
+        return self._call_on_loop(self.runtime.clock_sync.get_status)
 
     ubus_handle_clock_status = functools.partialmethod(_handle_clock_op, False)
     ubus_handle_clock_sync = functools.partialmethod(_handle_clock_op, True)
@@ -255,11 +279,13 @@ class UbusService:
         proto = mcu_wire_pb2.PinSubscribeRequest()
         ParseDict(norm_msg, proto, ignore_unknown_fields=True)
         pin = proto.pin
-        mode = proto.mode or str(
-            msg.get(
-                "mode", config_schema_pb2.PinModeType.Name(config_schema_pb2.PinModeType.PIN_INPUT).removeprefix("PIN_")
-            )
-        )
+        raw_mode = msg.get("mode")
+        if isinstance(raw_mode, str) and raw_mode.strip():
+            mode = raw_mode.strip().upper().removeprefix("PIN_")
+        elif proto.mode:
+            mode = config_schema_pb2.PinModeType.Name(proto.mode).removeprefix("PIN_")
+        else:
+            mode = config_schema_pb2.PinModeType.Name(config_schema_pb2.PinModeType.PIN_INPUT).removeprefix("PIN_")
         interval_ms = proto.interval_ms or int(msg.get("interval_ms", protocol.DEFAULT_PIN_INTERVAL_MS))
         hysteresis = proto.hysteresis or int(msg.get("hysteresis", protocol.DEFAULT_PIN_HYSTERESIS))
         enabled = proto.enabled if "enabled" in msg else True
@@ -408,16 +434,17 @@ class UbusService:
 
     def notify(self, event_type: str, data: dict[str, Any]) -> bool:
         """Broadcast a native UBUS event notification (e.g. 'mcubridge.sync')."""
-        if self.connection is not True or not self.is_active or self.ubus_backend is None:
-            return False
-        send = getattr(self.ubus_backend, "send", None)
-        if not callable(send):
-            return False
-        try:
-            return bool(send(f"mcubridge.{event_type}", data))
-        except (OSError, RuntimeError) as exc:
-            logger.debug("Failed to send UBUS notification", event_name=event_type, error=str(exc))
-            return False
+        with self._io_lock:
+            if self.connection is not True or not self.is_active or self.ubus_backend is None:
+                return False
+            send = getattr(self.ubus_backend, "send", None)
+            if not callable(send):
+                return False
+            try:
+                return bool(send(f"mcubridge.{event_type}", data))
+            except (OSError, RuntimeError) as exc:
+                logger.debug("Failed to send UBUS notification", event_name=event_type, error=str(exc))
+                return False
 
     def schedule_async(self, coro: Any) -> None:
         """Schedule a coroutine on the active running asyncio loop."""
@@ -433,12 +460,13 @@ class UbusService:
 
     def stop(self) -> None:
         """Disconnect from ubusd."""
-        self.is_active = False
-        try:
-            if self.connection is True and self.ubus_backend is not None:
-                self.ubus_backend.disconnect()
-        except (OSError, RuntimeError) as exc:
-            logger.debug("Error during UBUS disconnect", error=str(exc))
-        finally:
-            self.connection = None
-            self.loop = None
+        with self._io_lock:
+            self.is_active = False
+            try:
+                if self.connection is True and self.ubus_backend is not None:
+                    self.ubus_backend.disconnect()
+            except (OSError, RuntimeError) as exc:
+                logger.debug("Error during UBUS disconnect", error=str(exc))
+            finally:
+                self.connection = None
+                self.loop = None

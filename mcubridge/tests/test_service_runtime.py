@@ -632,9 +632,26 @@ async def _verify_runtime_write_with_quota(
 
         mock_usage.return_value = None
         mock_usage.side_effect = OSError("Stat failure")
-        assert await write_quota_fn(target_file, data) is True
-        assert target_file.read_bytes() == data
+        rejections_before = svc.state.file_storage_limit_rejections
+        assert await write_quota_fn(target_file, data) is False
+        assert svc.state.file_storage_limit_rejections == rejections_before + 1
     return True
+
+
+async def test_runtime_isolates_reserved_lmdb_dirs_from_file_storage(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    from mcubridge.services.runtime import _directory_usage_bytes
+
+    with _isolated_bridge_service(tmp_path_factory, "lmdb_iso") as (svc, tmp_dir, _):
+        for reserved in ("datastore", "mailbox_in", "mailbox_out"):
+            reserved_dir = tmp_dir / reserved
+            reserved_dir.mkdir(parents=True, exist_ok=True)
+            (reserved_dir / "data.mdb").write_bytes(b"x" * 1024)
+            assert (await svc.file_write(f"{reserved}/data.mdb", b"pwn")).status == "error"
+            assert (await svc.file_remove(f"{reserved}/data.mdb")).status == "error"
+        (tmp_dir / "user.txt").write_bytes(b"hello")
+        assert _directory_usage_bytes(str(tmp_dir)) == 5
 
 
 @given(
@@ -2653,3 +2670,95 @@ async def test_shutdown_drains_fallback_background_tasks(
     assert finalized.is_set()
     assert not background_tasks
     assert service_state["_tg"] is None
+
+
+async def test_runtime_p1_queue_full_disconnect_datastore_and_signal_exit(
+    mock_bridge_service: BridgeService,
+    mock_serial: AsyncMock,
+) -> None:
+    svc = mock_bridge_service
+    svc.config.cloud_enabled = True
+
+    # 1. QueueFull in enqueue_cloud records drop instead of raising
+    svc.state.cloud_publish_queue = asyncio.Queue(maxsize=1)
+    first = cloud_gateway_pb2.CloudQueuedPublish(topic_name="br/first", payload=b"1")
+    second = cloud_gateway_pb2.CloudQueuedPublish(topic_name="br/full", payload=b"2")
+    svc.state.cloud_publish_queue.put_nowait(first)
+    await svc.enqueue_cloud(second)
+    assert svc.state.cloud_drop_counts["br/full"] == 1
+
+    # 2. on_serial_disconnected clears active AEAD link cipher
+    svc.state.link_cipher = cast(Any, MagicMock())
+    await svc.on_serial_disconnected()
+    assert svc.state.link_cipher is None
+
+    # 3. datastore_put sends INVALID_ARGUMENT status to MCU on invalid request
+    svc.serial = mock_serial
+    mock_serial.send_rpc_message.reset_mock()
+    bad_put = mcu_wire_pb2.DatastorePut(key="", value=b"v")
+    put_res = await svc.datastore_put(77, bad_put)
+    assert put_res.status == "error"
+    mock_serial.send_rpc_message.assert_awaited_once()
+    call_kwargs = mock_serial.send_rpc_message.call_args.kwargs
+    assert call_kwargs["call_id"] == 77
+    assert call_kwargs["status"] == Status.INVALID_ARGUMENT
+
+    # 4. process_poll normalizes negative signal return codes into uint32 POSIX exit codes
+    mock_handle = MagicMock()
+    mock_handle.returncode = -15
+    mock_handle.stdout = None
+    mock_handle.stderr = None
+    svc.state.running_processes[888] = ProcessContext(mock_handle)
+    poll_resp = await svc.process_poll(888)
+    assert poll_resp.finished is True
+    assert poll_resp.exit_code == 143
+    assert 888 not in svc.state.running_processes
+    assert len(poll_resp.SerializeToString()) > 0
+
+
+async def test_runtime_cloud_channel_packet_marshals_off_thread_writes(
+    mock_bridge_service: BridgeService,
+    mocker: MockerFixture,
+) -> None:
+    import threading
+
+    svc = mock_bridge_service
+    main_tid = threading.get_ident()
+    write_threads: list[int] = []
+    closing = False
+
+    def _record_write(_data: bytes) -> None:
+        write_threads.append(threading.get_ident())
+
+    mock_writer = MagicMock()
+    mock_writer.is_closing = MagicMock(side_effect=lambda: closing)
+    mock_writer.write = MagicMock(side_effect=_record_write)
+    mock_writer.drain = AsyncMock()
+    mock_writer.close = MagicMock()
+    mock_writer.wait_closed = AsyncMock()
+
+    step = 0
+
+    async def _read(_size: int) -> bytes:
+        nonlocal step, closing
+        step += 1
+        if step == 1 and svc.cloud_rpc_client is not None:
+            output = svc.cloud_rpc_client.channel(1).channel.output
+            output(b"same-thread")
+            await asyncio.to_thread(output, b"worker-thread")
+            await asyncio.sleep(0.01)
+            closing = True
+            output(b"ignored-when-closing")
+            return b""
+        return b""
+
+    mock_reader = MagicMock()
+    mock_reader.read = _read
+    mocker.patch("asyncio.open_connection", return_value=(mock_reader, mock_writer))
+    mocker.patch.object(svc, "send_cloud_event", AsyncMock())
+
+    with pytest.raises(ConnectionError, match="closed by peer"):
+        await svc.connect_cloud_session(None)
+
+    assert len(write_threads) == 2
+    assert write_threads == [main_tid, main_tid]

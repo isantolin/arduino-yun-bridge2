@@ -144,15 +144,6 @@ inline constexpr bool ENABLE_SPI = BRIDGE_ENABLE_SPI;
 #endif
 
 }  // namespace config
-
-namespace scheduler {
-enum TimerId : uint8_t {
-  TIMER_BAUDRATE_CHANGE = 0,
-  TIMER_BOOTLOADER_DELAY = 1,
-  TIMER_HANDSHAKE_TIMEOUT = 2,
-  NUMBER_OF_TIMERS = 3
-};
-}  // namespace scheduler
 }  // namespace bridge
 
 #endif

@@ -20,6 +20,7 @@
 namespace {
 
 bool g_upload_handler_destroyed = false;
+bool g_download_handler_destroyed = false;
 
 // Read-only view over the sketch buffer of the upload in progress. The
 // daemon may retry reads; the resource stays armed until the Upload call
@@ -77,7 +78,10 @@ class DownloadTransferHandler final : public pw::transfer::WriteOnlyHandler {
     set_writer(*writer_);
   }
 
-  ~DownloadTransferHandler() override { registration_.Detach(*this); }
+  ~DownloadTransferHandler() override {
+    registration_.Detach(*this);
+    g_download_handler_destroyed = true;
+  }
 
   bool attach(pw::transfer::TransferService& service,
               pw::transfer::TransferThread& thread) {
@@ -216,7 +220,7 @@ bool FileSystemClass::registerDownloadHandler(
 
 void FileSystemClass::unregisterDownloadHandler(
     const pw::transfer::TransferService& service) {
-  if (g_upload_handler_destroyed) return;
+  if (g_download_handler_destroyed) return;
   if (g_download_handler.detachFrom(service)) {
     _resetDownload();
   }

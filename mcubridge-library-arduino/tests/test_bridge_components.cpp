@@ -443,14 +443,37 @@ TEST(BridgeComponents, ComponentExtendedOperations) {
 }
 
 static int32_t s_captured_pid = 0;
+static pw::Status s_captured_poll_status = pw::OkStatus();
 static void capture_async_handler(int32_t pid) { s_captured_pid = pid; }
-static void capture_poll_handler(pw::Status, uint16_t, pw::span<const uint8_t>,
-                                 pw::span<const uint8_t>) {}
+static void capture_poll_handler(pw::Status status, uint16_t,
+                                 pw::span<const uint8_t>,
+                                 pw::span<const uint8_t>) {
+  s_captured_poll_status = status;
+}
 
 TEST(BridgeComponents, ProcessEdges) {
   BiStream stream;
   reset_bridge_comp(stream);
   auto& ba = TestAccessor::create(Bridge);
+
+  // 0. Invalid PIDs (<= 0) are rejected before sending RPCs.
+  s_captured_poll_status = pw::OkStatus();
+  Process.poll(0, ProcessType::ProcessPollHandler(&capture_poll_handler));
+  EXPECT_EQ(pw::Status::InvalidArgument(), s_captured_poll_status);
+  s_captured_poll_status = pw::OkStatus();
+  Process.poll(-5, ProcessType::ProcessPollHandler(&capture_poll_handler));
+  EXPECT_EQ(pw::Status::InvalidArgument(), s_captured_poll_status);
+  Process.poll(-1, ProcessType::ProcessPollHandler{});
+  Process.kill(0);
+  Process.kill(-1);
+
+  // Out-of-range status code in Poll response maps to Unknown.
+  Process.poll(123, ProcessType::ProcessPollHandler(&capture_poll_handler));
+  rpc_pb_ProcessPollResponse bad_status_resp =
+      rpc_pb_ProcessPollResponse_init_default;
+  bad_status_resp.status = 99U;
+  Process._onPollResponse(bad_status_resp);
+  EXPECT_EQ(pw::Status::Unknown(), s_captured_poll_status);
 
   // 1. Process poll and kill API
   Process.poll(123, ProcessType::ProcessPollHandler(&capture_poll_handler));

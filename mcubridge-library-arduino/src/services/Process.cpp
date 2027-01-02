@@ -78,6 +78,13 @@ void ProcessClass::runAsync(
 
 void ProcessClass::poll(int32_t pid,
                         typename ProcessClass::ProcessPollHandler&& handler) {
+  if (pid <= 0) {
+    Bridge.emitStatus(pw::Status::InvalidArgument());
+    if (handler != nullptr) {
+      handler(pw::Status::InvalidArgument(), 0U, {}, {});
+    }
+    return;
+  }
   if (_poll_call.active()) {
     Bridge.emitStatus(pw::Status::ResourceExhausted());
     if (handler != nullptr) {
@@ -107,6 +114,10 @@ void ProcessClass::poll(int32_t pid,
 }
 
 void ProcessClass::kill(int32_t pid) {
+  if (pid <= 0) {
+    Bridge.emitStatus(pw::Status::InvalidArgument());
+    return;
+  }
   if (!Bridge.isRpcTxReady()) {
     Bridge.emitStatus(pw::Status::Unavailable());
     return;
@@ -152,8 +163,13 @@ void ProcessClass::_onPollResponse(const rpc_pb_ProcessPollResponse& msg,
     ProcessPollHandler handler =
         static_cast<decltype(_pending_poll_handler)&&>(_pending_poll_handler);
     _pending_poll_handler = {};
+    constexpr uint32_t kMaxPwStatusCode = 16U;
+    const pw::Status poll_status =
+        msg.status <= kMaxPwStatusCode
+            ? pw::Status(static_cast<pw::Status::Code>(msg.status))
+            : pw::Status::Unknown();
     handler(
-        pw::Status(static_cast<pw::Status::Code>(msg.status)), msg.exit_code,
+        poll_status, msg.exit_code,
         pw::span<const uint8_t>(msg.stdout_data.bytes, msg.stdout_data.size),
         pw::span<const uint8_t>(msg.stderr_data.bytes, msg.stderr_data.size));
   }

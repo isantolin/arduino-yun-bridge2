@@ -2115,3 +2115,113 @@ TEST_F(BridgeEdgePathsFixture, AbortedEncryptedHdlcWritePreservesNextFrame) {
   }
   EXPECT_EQ(1U, decoded_console_frames);
 }
+
+TEST_F(BridgeEdgePathsFixture, InitFatalLatchBlocksLinkResetAndPlaintextSync) {
+  BiStream stream;
+  reset_bridge_core(Bridge, stream);
+  constexpr uint32_t kSysSvc = pw::tokenizer::Hash("rpc.pb.SystemService");
+
+  // 1. POST failure latches fatal state and rejects HDLC + direct link ops.
+  bridge::test::fault::enable(
+      bridge::test::fault::FaultPoint::BRIDGE_FORCE_POST_FAIL);
+  Bridge.begin(115200, "secret");
+  bridge::test::fault::reset();
+  auto& ba = TestAccessor::create(Bridge);
+  EXPECT_FALSE(Bridge.isPostPassed());
+  EXPECT_TRUE(ba.isFault());
+  EXPECT_FALSE(ba.isTxEnabled());
+
+  feed_rpc_request(ba, kSysSvc, pw::tokenizer::Hash("LinkReset"));
+  EXPECT_TRUE(ba.isFault());
+  EXPECT_FALSE(ba.isTxEnabled());
+
+  Bridge._handleLinkReset();
+  EXPECT_TRUE(ba.isFault());
+  EXPECT_FALSE(ba.isTxEnabled());
+
+  rpc_pb_LinkSync sync = rpc_pb_LinkSync_init_default;
+  memset(sync.nonce.bytes, 0x55, rpc::RPC_HANDSHAKE_NONCE_LENGTH);
+  sync.nonce.size = rpc::RPC_HANDSHAKE_NONCE_LENGTH;
+  rpc_pb_LinkSync sync_resp = rpc_pb_LinkSync_init_default;
+  Bridge._handleLinkSync(sync, sync_resp);
+  EXPECT_FALSE(Bridge.isSynchronized());
+  EXPECT_TRUE(ba.isFault());
+
+  // 2. Overlong secret must not downgrade to plaintext LinkSync.
+  std::array<char, 72> long_secret{};
+  long_secret.fill('A');
+  long_secret.back() = '\0';
+  Bridge.begin(115200, long_secret.data());
+  EXPECT_TRUE(ba.isFault());
+  EXPECT_FALSE(ba.isTxEnabled());
+
+  feed_rpc_request_msg(ba, kSysSvc, pw::tokenizer::Hash("LinkSync"),
+                       rpc_pb_LinkSync_fields, sync);
+  EXPECT_FALSE(Bridge.isSynchronized());
+  EXPECT_TRUE(ba.isFault());
+}
+
+TEST_F(BridgeEdgePathsFixture,
+       BaudrateBootloaderSubscriptionAndMailboxStatusValidation) {
+  BiStream stream;
+  reset_bridge_core(Bridge, stream);
+  auto& ba = TestAccessor::create(Bridge);
+  ba.setSynchronized();
+
+  // Zero baudrate returns InvalidArgument.
+  rpc_pb_SetBaudratePacket zero_baud = rpc_pb_SetBaudratePacket_init_default;
+  zero_baud.baudrate = 0U;
+  EXPECT_EQ(pw::Status::InvalidArgument(),
+            Bridge._handleSetBaudrate(zero_baud));
+
+  // Invalid bootloader magic returns InvalidArgument; valid magic while
+  // synchronized enters ENTERING_BOOTLOADER, and LinkReset cancels timer.
+  rpc_pb_EnterBootloader bad_boot = rpc_pb_EnterBootloader_init_default;
+  bad_boot.magic = 0U;
+  EXPECT_EQ(pw::Status::InvalidArgument(),
+            Bridge._handleEnterBootloader(bad_boot));
+
+  rpc_pb_EnterBootloader good_boot = rpc_pb_EnterBootloader_init_default;
+  good_boot.magic = rpc::RPC_BOOTLOADER_MAGIC;
+  EXPECT_EQ(pw::OkStatus(), Bridge._handleEnterBootloader(good_boot));
+  EXPECT_EQ(bridge::fsm::StateId::ENTERING_BOOTLOADER, ba.get_state_id());
+
+  // Clear link session cancels pending bootloader timer cleanly.
+  Bridge._handleLinkReset();
+  EXPECT_FALSE(Bridge.isSynchronized());
+  EXPECT_EQ(pw::Status::FailedPrecondition(),
+            Bridge._handleEnterBootloader(good_boot));
+
+  // Oversized PinSubscribe interval_ms or hysteresis is rejected.
+  ba.setSynchronized();
+  constexpr uint32_t kGpioSvc = pw::tokenizer::Hash("rpc.pb.GpioService");
+  rpc_pb_PinSubscribeRequest bad_sub = rpc_pb_PinSubscribeRequest_init_default;
+  bad_sub.pin = 13U;
+  bad_sub.mode = rpc_pb_PinModeType_PIN_INPUT;
+  bad_sub.interval_ms = static_cast<uint32_t>(UINT16_MAX) + 1U;
+  bad_sub.hysteresis = 0U;
+  bad_sub.enabled = true;
+  feed_rpc_request_msg(ba, kGpioSvc, pw::tokenizer::Hash("SubscribePins"),
+                       rpc_pb_PinSubscribeRequest_fields, bad_sub);
+  EXPECT_EQ(-1, ba.subscriptionLastValueForPin(13U));
+
+  bad_sub.interval_ms = 10U;
+  bad_sub.hysteresis = static_cast<uint32_t>(UINT16_MAX) + 1U;
+  feed_rpc_request_msg(ba, kGpioSvc, pw::tokenizer::Hash("SubscribePins"),
+                       rpc_pb_PinSubscribeRequest_fields, bad_sub);
+  EXPECT_EQ(-1, ba.subscriptionLastValueForPin(13U));
+
+  // MailboxRpcService::Push returns ResourceExhausted when queue is full.
+  Mailbox.onLost();
+  constexpr uint32_t kMboxSvc = pw::tokenizer::Hash("rpc.pb.MailboxService");
+  rpc_pb_MailboxPush push_msg = rpc_pb_MailboxPush_init_default;
+  push_msg.data.bytes[0] = 0x42U;
+  push_msg.data.size = 1U;
+  for (size_t i = 0U; i < MAILBOX_QUEUE_CAPACITY + 1U; ++i) {
+    feed_rpc_request_msg(ba, kMboxSvc, pw::tokenizer::Hash("Push"),
+                         rpc_pb_MailboxPush_fields, push_msg);
+  }
+  EXPECT_FALSE(Mailbox._enqueue(
+      pw::span<const uint8_t>(push_msg.data.bytes, push_msg.data.size)));
+  Mailbox.onLost();
+}

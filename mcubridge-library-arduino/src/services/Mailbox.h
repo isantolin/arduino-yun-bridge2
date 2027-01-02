@@ -41,7 +41,7 @@ class MailboxClass : public bridge::BridgeObserver {
   static void _onAvailableResponse(const rpc_pb_MailboxAvailableResponse& msg,
                                    pw::Status status = pw::OkStatus());
 
-  static void _enqueue(pw::span<const uint8_t> data);
+  static bool _enqueue(pw::span<const uint8_t> data);
 
   static void process();
   void onLost() override;

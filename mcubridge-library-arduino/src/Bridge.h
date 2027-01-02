@@ -251,8 +251,8 @@ class BridgeClass {
   void _handleLinkSync(const rpc_pb_LinkSync& request,
                        rpc_pb_LinkSync& response);
   void _handleLinkReset();
-  void _handleSetBaudrate(const rpc_pb_SetBaudratePacket& msg);
-  void _handleEnterBootloader(const rpc_pb_EnterBootloader& msg);
+  pw::Status _handleSetBaudrate(const rpc_pb_SetBaudratePacket& msg);
+  pw::Status _handleEnterBootloader(const rpc_pb_EnterBootloader& msg);
 
   static void _fillVersion(rpc_pb_VersionResponse& resp);
   static void _fillFreeMemory(rpc_pb_FreeMemoryResponse& resp);
@@ -345,7 +345,8 @@ class BridgeClass {
     FLAG_POST_PASSED = 0,
     FLAG_TX_ENABLED = 1,
     FLAG_SERIAL_XOFF = 2,
-    FLAG_COUNT = 3
+    FLAG_INIT_FATAL = 3,
+    FLAG_COUNT = 4
   };
 
   bool _hasFlag(StateFlags flag) const {

@@ -80,14 +80,14 @@ void MailboxClass::signalProcessed(uint32_t message_id) {
       p, nullptr, [](pw::Status status) { Bridge.emitStatus(status); });
 }
 
-void MailboxClass::_enqueue(pw::span<const uint8_t> data) {
-  if (data.empty()) return;
-  if (!_queue.full()) {
-    _queue.emplace();
-    MailboxBuffer& m = _queue.back();
-    const size_t sz = std::min(data.size(), m.max_size());
-    m.assign(data.data(), data.data() + sz);
-  }
+bool MailboxClass::_enqueue(pw::span<const uint8_t> data) {
+  if (data.empty()) return true;
+  if (_queue.full()) return false;
+  _queue.emplace();
+  MailboxBuffer& m = _queue.back();
+  const size_t sz = std::min(data.size(), m.max_size());
+  m.assign(data.data(), data.data() + sz);
+  return true;
 }
 
 void MailboxClass::_onReadResponse(const rpc_pb_MailboxReadResponse& msg,
@@ -96,7 +96,7 @@ void MailboxClass::_onReadResponse(const rpc_pb_MailboxReadResponse& msg,
     Bridge.emitStatus(status);
     return;
   }
-  _enqueue(pw::span<const uint8_t>(msg.content.bytes, msg.content.size));
+  (void)_enqueue(pw::span<const uint8_t>(msg.content.bytes, msg.content.size));
 }
 
 void MailboxClass::_onAvailableResponse(

@@ -51,7 +51,7 @@ flowchart TD
 At system startup (`Bridge.begin()`), the HAL executes `bridge::hal::run_power_on_self_tests()`:
 1. **Stack sentinel and initial margin check**: Initializes the stack boundary canary (`0x55AA55AA`) and rejects startup if the sentinel or free-stack margin is already invalid.
 2. **Bounded SRAM scratch probe**: Volatile, address-varying and complementary patterns are written/read from a 32-byte stack region. This is a non-destructive startup smoke test, not a full-SRAM March test; the heap and application data are not swept.
-3. **Cryptographic Self-Tests**: MCU KATs cover SHA-256, HMAC-SHA256, and ChaCha20-Poly1305 when `BRIDGE_ENABLE_POST_TESTS=1`. The daemon also checks its ChaCha20-Poly1305 library and exercises encrypted transport frames.
+3. **Cryptographic Self-Tests**: MCU KATs cover SHA-256, HMAC-SHA256, HKDF-SHA256 session key derivation (`session-key-v2`), and single-shot + chunked ChaCha20-Poly1305 when `BRIDGE_ENABLE_POST_TESTS=1`. The daemon also checks its ChaCha20-Poly1305 library and exercises encrypted transport frames.
 4. **Final stack check**: Rechecks the stack sentinel and free-stack margin after the largest diagnostic frames return.
 5. **Safety Action**: If any POST or stack check fails, `enterSafeState()` is invoked immediately, disabling transmitters and driving I/O pins to a safe state.
 
@@ -74,11 +74,11 @@ At system startup (`Bridge.begin()`), the HAL executes `bridge::hal::run_power_o
 * **Deterministic Bounds**: All variable-length fields are statically constrained via `.options` file definitions.
 
 ### 2.8 Link Authentication and Disconnect Handling
-* With a configured shared secret, `LinkSync` verifies host and MCU HMAC proofs over a 16-byte host nonce. An empty secret explicitly disables authentication.
-* With a shared secret, RPC, console, and log frames are protected by ChaCha20-Poly1305 and monotonic per-direction counters within a session. CRC-32 remains error detection, not authentication.
-* Counter state is not persistent across MCU restarts; replay of a previously captured authenticated handshake and its frames is not ruled out.
+* With a configured shared secret, `LinkSync` v2 (ADR-0005) verifies host and MCU HMAC proofs over a 16-byte host nonce and a 16-byte MCU nonce (`esp_fill_random()` on ESP32; persistent dual-slot EEPROM `boot_epoch` on AVR). An empty secret explicitly disables authentication (requires `allow_insecure_link=1` on the daemon).
+* With a shared secret, RPC, console, and log frames are protected by ChaCha20-Poly1305 and monotonic per-direction counters derived from `session-key-v2` over `host_nonce || mcu_nonce`. CRC-32 remains error detection, not authentication.
+* Because each handshake mixes a non-repeating MCU nonce, replaying a captured `LinkSync` after `LinkReset` or MCU restart produces distinct session keys and fails authentication (unless the AVR EEPROM holding the boot epoch is erased, in which case the shared secret must be rotated).
 * The explicit `LinkReset` control request is plaintext and can force a new handshake; this is not a plaintext data-frame fallback.
-* Disconnects transition the link to `UNSYNCHRONIZED`, clear pending handshake expectations, and require a new synchronization.
+* Disconnects transition the link to `UNSYNCHRONIZED`, clear active AEAD session keys and pending handshake expectations, and require a new synchronization.
 
 ### 2.9 State Machines in Linux MPU (`python-statemachine`)
 * **Explicit Lifecycle States**: Handshake (`HandshakeMachine`), physical link (`LinkConnectionMachine`), subprocesses (`ProcessMachine`), and cloud sessions (`GatewaySessionMachine`) use discrete state machines. Their presence alone does not establish SIL-2 determinism or certification.

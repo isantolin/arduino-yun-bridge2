@@ -33,4 +33,4 @@ Create ADRs for significant decisions, not routine implementation details.
 | [ADR-0007](0007-cloud-eeprom-access-and-persistent-storage.md) | Cloud Access to the AVR EEPROM and Persistent Linux Storage | Accepted for ACL/Linux storage; EEPROM access superseded by ADR-0009 |
 | [ADR-0008](0008-retire-unary-filesystem-write.md) | Retire Unary FileSystemService.Write in Favor of pw_transfer | Accepted |
 | [ADR-0009](0009-retire-eeprom-transfer-resource.md) | Retire the AVR EEPROM Application Transfer Resource | Accepted |
-| [ADR-0010](0010-serial-dispatch-worker.md) | Dispatch MCU Frames Outside the Serial Read Loop | Proposed |
+| [ADR-0010](0010-serial-dispatch-worker.md) | Dispatch MCU Frames Outside the Serial Read Loop | Accepted |

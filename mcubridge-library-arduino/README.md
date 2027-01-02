@@ -1,9 +1,9 @@
 # McuBridge Arduino Library
 
 [![C++ Standard](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus)](https://isocpp.org/)
-[![SIL-2](https://img.shields.io/badge/IEC%2061508-SIL--2-brightgreen)](https://en.wikipedia.org/wiki/IEC_61508)
-[![FIPS 140-3](https://img.shields.io/badge/MIL--SPEC-FIPS%20140--3-critical)](https://csrc.nist.gov/publications/detail/fips/140/3/final)
 [![Arduino](https://img.shields.io/badge/Arduino-AVR%20|%20ESP32-00979D?logo=arduino)](https://www.arduino.cc/)
+
+> **Certification status:** References to SIL-2 or FIPS describe project design goals and self-tests, not IEC 61508 certification or FIPS 140-3 module validation.
 
 This library provides the MCU-side runtime for the Arduino MCU Bridge v2 project. It complements the OpenWrt daemon by handling RPC frames, pin control, datastore access, mailbox messaging, filesystem helpers, and process control from the Arduino sketch.
 
@@ -44,10 +44,10 @@ This library describes safety- and security-oriented design goals; it does not c
 - **Multi-Channel HDLC Framing (`pw_hdlc`):** Multiplexes `pw_rpc` packets (`HDLC_ADDRESS_RPC = 1`), tokenized logs (`HDLC_ADDRESS_LOG = 2`), and console streams (`HDLC_ADDRESS_CONSOLE = 3`) with IEEE 802.3 CRC-32 FCS integrity.
 - **MCU data transfer:** The legacy Nanopb `FileSystemService.Read` stream and transitional unary `FileSystemService.Write` RPC have been removed (ADR-0008). Upstream `pw_transfer` is active across AVR and ESP32-S3; SAMD21 firmware support is paused pending upstream Pigweed hardware APIs. Sketches upload files to the Linux MPU via `FileSystem.upload()` (`FileSystemService.Upload` + resource `0x55504C44`), while `FileSystemService.Remove` unlinks files inside `file_system_root`. The AVR EEPROM is not exposed as a transfer resource; its boot epoch remains private to the link-security implementation (ADR-0005).
 - **Deterministic FSM:** Communication state is managed by `bridge::fsm::BridgeFsm`, an explicit state/event transition function with typed `StateId` and `Event` enums. Entering `FAULT` or `ENTERING_BOOTLOADER` invokes `bridge::hal::forceSafeState()`.
-- **Cryptographic Self-Tests (POST):** MCU Known-Answer Tests cover SHA-256, HMAC-SHA256, and ChaCha20-Poly1305. The daemon tests its AEAD library and encrypted transport behavior.
-- **Encrypted link:** With a configured shared secret, RPC, console, and log HDLC payloads are encrypted after `LinkSync`. Empty-secret mode is explicitly unauthenticated and unencrypted. Per-session counters reject replay within a session; replay across MCU restarts is not ruled out.
-- **Fail-Secure:** Initialization aborts and the system enters a safe state (`FAULT`) if cryptographic, bounded SRAM scratch-probe, or stack checks fail.
-- **Handshake and Session Key Separation:** Uses distinct HKDF info strings for host and MCU HMAC proofs, then derives independent directional ChaCha20-Poly1305 session keys using the handshake nonce and the `session-key` context.
+- **Cryptographic Self-Tests (POST):** MCU Known-Answer Tests cover SHA-256, HMAC-SHA256, HKDF-SHA256 (`session-key-v2`), and single-shot + chunked ChaCha20-Poly1305. The daemon tests its AEAD library and encrypted transport behavior.
+- **Encrypted link:** With a configured shared secret, RPC, console, and log HDLC payloads are encrypted after `LinkSync` v2 (ADR-0005). Empty-secret mode is explicitly unauthenticated and unencrypted. Per-session monotonic counters reject in-session replay, and the MCU-contributed nonce (`esp_fill_random` on ESP32; persistent dual-slot EEPROM boot epoch on AVR) prevents cross-restart replay unless AVR EEPROM is erased.
+- **Fail-Secure:** Initialization aborts and latches a fatal fault (`FLAG_INIT_FATAL` / `FAULT` safe state) if secret configuration, transfer registration, cryptographic KATs, bounded SRAM scratch-probe, or stack checks fail.
+- **Handshake and Session Key Separation:** Uses distinct HKDF info strings (`handshake-auth`, `handshake-response-v2`) for host and MCU HMAC proofs, then derives independent directional ChaCha20-Poly1305 session keys using `host_nonce || mcu_nonce` and the `session-key-v2` context.
 - **Atomic Timekeeping (`pw::chrono::SystemClock`):** Uses `pw::chrono::SystemClock::now()` (backed by `pw_chrono` with 1 ms tick resolution) for deterministic timeout and interval tracking.
 - **Zero-Copy Deserialization**: Uses Nanopb (`0.4.9.3` runtime) directly on static memory structures.
 - **Hardware Abstraction:** Automatic detection of MCU capabilities including GPIO limits, Big Buffer, EEPROM, DAC, FPU, I2C, SPI, WiFi, and Bluetooth.

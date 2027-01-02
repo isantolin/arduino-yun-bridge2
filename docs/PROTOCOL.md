@@ -10,8 +10,8 @@ Este documento unifica y reemplaza documentación histórica y dispersa.
                  ┌─────────────────────────────────────────────────────────────┐
                  │    Pigweed Standalone C++ Cloud Gateway (ADR-0003)          │
                  │  - Hub-and-Spoke (N:1) multiplexing via pw_rpc + pw_hdlc    │
-                 │  - Central Prometheus /metrics (port 9100, FleetMetrics)    │
-                 │  - TSDB Sink (InfluxDB / VictoriaMetrics Line Protocol)     │
+                 │  - Fleet Metrics via pw.metric.proto.MetricService          │
+                 │  - Telemetry Snapshot Store (GatewayControl.GetTelemetry)   │
                  │  - Northbound GatewayControl RPC (Dispatch, Health)         │
                  │  - Explicit device routing via target_device_id in payload  │
                  │  - Northbound Command Orchestration -> EdgeControl.Dispatch │
@@ -164,8 +164,8 @@ El enlace serial usa handshake v2 (ADR-0005): el host aporta `nonce_h`, el MCU r
 - **Logging estructurado**: logs JSON (`ts`, `level`, `logger`, `message`, `extra`) enviados a syslog.
 - **Destino de logs**: Por defecto OpenWrt usa `logread` (ring buffer en RAM), NO escribe a `/var/log/` en flash.
 - **Métricas locales**: snapshots periódicos escritos en `/tmp/mcubridge_status.json` para LuCI y UBUS.
-- **Pure Telemetry Push**: el daemon de borde opera sin servidor HTTP local (eliminando puertos de escucha y superficie de ataque en el MPU). Toda la telemetría y las métricas se envían al `mcubridge-gateway` mediante Pigweed RPC sobre HDLC/TLS.
-- **Fleet-Wide Prometheus & TSDB**: el servidor central `mcubridge-gateway` consolida las métricas de todos los dispositivos en `/metrics` (puerto 9100) y las ingiere hacia bases de datos industriales (InfluxDB/VictoriaMetrics).
+- **Pure Telemetry Push**: el daemon de borde opera sin servidor HTTP local (eliminando puertos de escucha y superficie de ataque en el MPU). Toda la telemetría y las métricas se envían al `mcubridge-gateway-cpp` mediante Pigweed RPC sobre HDLC/TLS 1.3.
+- **Fleet Metrics & Telemetry Snapshots**: el servidor central `mcubridge-gateway-cpp` expone métricas de la flota mediante `pw.metric.proto.MetricService` y snapshots por dispositivo mediante `GatewayControl.GetTelemetry` (con ACL dedicada por cliente/dispositivo y TTL de 10 minutos).
 - **Status Writer**: `/tmp/mcubridge_status.json` como snapshot local (JSON para compatibilidad LuCI).
 
 ## Máquinas de Estados (FSM)
@@ -182,6 +182,7 @@ Gestiona la autenticación mutua y el ciclo de vida del enlace criptográfico se
 | `unsynchronized` | Estado inicial. Sin enlace establecido. Tráfico RPC bloqueado. |
 | `resetting` | Enviando `rpc.pb.SystemService/LinkReset` para inicializar parámetros de sesión. |
 | `syncing` | Enviando `rpc.pb.SystemService/LinkSync` con nonce y tag de desafío. |
+| `confirming` | Esperando respuesta autenticada `LinkSync` del MCU dentro de la ventana de timeout. |
 | `synchronized` | Enlace establecido y autenticado. Tráfico RPC habilitado. |
 | `fault` | Error crítico o de autenticación detectado. |
 
@@ -238,22 +239,9 @@ Rastrea formalmente el ciclo de vida de cada subproceso asíncrono ejecutado en 
 
 ---
 
-### 4. Cloud Gateway Session FSM (`GatewaySessionMachine` — Cloud Gateway)
+### 4. Cloud Gateway Session Lifecycle (C++ Standalone Gateway)
 
-Rastrea el ciclo de vida de cada sesión Pigweed RPC autenticada por mTLS en el Gateway C++ standalone, garantizando aislamiento de dispositivos y auditoría de identidad.
-
-#### Estados
-| Estado | Descripción |
-|--------|-------------|
-| `connected` | Stream TCP/TLS aceptado. Certificado pendiente de validación. |
-| `authenticated` | Identidad mTLS (`commonName`) validada exitosamente. |
-| `active` | Primer frame/envelope válido recibido; sesión bidireccional en curso. |
-| `closed` | Estado final (`final=True`). Conexión cerrada y removida de `gateway.sessions`. |
-
-#### Transiciones
-- `authenticate`: `connected` → `authenticated`
-- `activate`: `authenticated | connected` → `active`
-- `close`: `*` → `closed` (Cierre controlado o error de red)
+El Gateway C++ (`mcubridge-gateway-cpp`) valida la identidad mTLS 1.3 (`SPIFFE URI SAN`) durante el handshake TLS, registra cada dispositivo o cliente autenticado en `DeviceSessionRegistry` / `ClientSessionRegistry`, aplica autorización ACL por operación y libera la sesión al cerrar el transporte.
 
 ---
 
@@ -348,15 +336,15 @@ Cloud spool retry: base=5s, max=60s
 ### Monitoreo de Estado Seguro
 
 El estado de salud del enlace se expone en:
-- `/tmp/mcubridge_status.json` → campo `is_synchronized`
-- Métricas transmitidas mediante Pigweed RPC al Gateway → Prometheus gauge `mcubridge_device_link_synchronized` en el Gateway central.
+- `/tmp/mcubridge_status.json` → campo `bridge.is_synchronized` (y `synchronized` vía UBUS `mcubridge.status`)
+- Métricas transmitidas mediante Pigweed RPC al Gateway → consultables vía `GatewayControl.GetTelemetry` y `pw.metric.proto.MetricService`.
 
 ## Configuración relevante
 
 | Clave | Descripción | Valor por defecto |
 | --- | --- | --- |
-| `status_interval` | Intervalo de emisión periódica de telemetría y snapshots. | `1.0` |
-| `debug_logging` | Fuerza logs `DEBUG`. | `0` |
+| `status_interval` | Intervalo de emisión periódica de telemetría y snapshots (segundos). | `5` |
+| `debug` | Fuerza logs `DEBUG`. | `0` |
 | `allowed_commands` | Lista blanca de comandos shell. | `""` |
 | `file_write_max_bytes` | Máximo por escritura de archivo (`FileTransferService/PushToLinux`, `FileSystemService/Upload` y UBUS `file_write`). | `262144` |
 | `file_storage_quota_bytes` | Cuota global dentro de `file_system_root`. | `2097152` |
@@ -384,12 +372,7 @@ Aunque los baud rates difieren, los mensajes `printk` del kernel pueden corrompe
 HDLC frame error on link: FrameStatus.FCS_MISMATCH
 ```
 
-**Solución automática**: El paquete `mcubridge` incluye el script UCI-defaults `95-mcubridge-silence-kernel-console` que:
-
-1. Crea `/etc/sysctl.d/99-mcubridge-no-console.conf` con `kernel.printk = 0 0 0 0`
-2. Añade un respaldo en `/etc/rc.local`
-
-Esto silencia los mensajes del kernel en la consola serial sin recompilar el kernel ni modificar U-Boot.
+**Mitigación en arranque**: El script de servicio `/etc/init.d/mcubridge` elimina entradas `askfirst`/`askconsole` del puerto serie configurado en `/etc/inittab` y termina consolas interactivas huérfanas. Para silenciar además `printk` del kernel en consola serie, configura `/etc/sysctl.d/` con `kernel.printk = 0 0 0 0`.
 
 **Verificación manual**:
 ```bash

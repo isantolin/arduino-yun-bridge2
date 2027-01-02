@@ -81,7 +81,7 @@ The **Services → McuBridge → Credentials & TLS** page now shows an "Arduino 
 ## Operational checklist
 
 - Track which devices have been rotated by tagging them in your asset inventory or by storing the `SERIAL_SECRET=...` line that `python3 tools/emulation/hardware_harness.py rotate` prints during automation runs.
-- If you mirror secrets into another system (e.g., provisioning service), parse the `SERIAL_SECRET=...` line that the CLI prints or call the LuCI endpoint (`/admin/services/mcubridge/rotate_credentials`) and use the `serial_secret` field in its JSON response.
+- If you mirror secrets into another system (e.g., provisioning service), parse the `SERIAL_SECRET=...` line printed by `/usr/bin/mcubridge-rotate-credentials` (invoked by the LuCI Credentials view via `fs.exec` or remotely via `hardware_harness.py rotate`).
 - Keep any snippet/header file with `BRIDGE_SERIAL_SHARED_SECRET` out of version control (or encrypt it) so each device preserves its unique material.
 - Store TLS assets separately from the credential file. If you use mutual TLS (mTLS), manage client certificates explicitly and keep them out of version control.
 
@@ -96,7 +96,7 @@ Following this workflow keeps the MCU and daemon secrets aligned and makes rotat
 | `serial handshake rejected` | MCU secret differs from daemon | Re-upload sketch with correct `BRIDGE_SERIAL_SHARED_SECRET` |
 | `HMAC verification failed` | Secret mismatch or corrupted frame | Verify hex string has no typos; check serial baud rate (115200) |
 | `Handshake timeout` | MCU not responding | Confirm MCU is powered and serial link connected |
-| `LinkSync` authentication mismatch | Different secrets, a v1/v2 mismatch, or erased MCU boot-epoch storage | Confirm the shared secret; rotate it after AVR EEPROM erase or SAMD21 reprogramming |
+| `LinkSync` authentication mismatch | Different secrets, a v1/v2 mismatch, or erased MCU boot-epoch storage | Confirm the shared secret; rotate it after AVR EEPROM erase |
 | `Key derivation error` | Invalid secret length | Ensure secret is exactly 64 hex chars (32 bytes) |
 
 ### Manual Verification with local status
@@ -108,12 +108,12 @@ After rotation, verify end-to-end connectivity by checking `/tmp/mcubridge_statu
 cat /tmp/mcubridge_status.json
 ```
 
-Expected JSON output containing status:
+Expected JSON output containing status (e.g. via `ubus call mcubridge status` or `/tmp/mcubridge_status.json`):
 ```json
-{"synchronised":true,"mcu_version":{"major":1,"minor":0},...}
+{"bridge":{"is_synchronized":true,"mcu_version":{"major":2,"minor":8,"patch":9}},...}
 ```
 
-If `synchronised` is `false`, the handshake failed—check the errors above.
+If `is_synchronized` is `false`, the handshake failed—check the errors above.
 
 ### Log Analysis
 
@@ -128,4 +128,4 @@ logread | grep mcubridge | grep -i handshake | tail -50
 Key log fields to inspect:
 - `handshake_state`: Progresses through the daemon FSM (`unsynchronized`, `resetting`, `syncing`, `confirming`, `synchronized`).
 - `LINK_SYNC_RESP auth mismatch` or nonce-mismatch messages indicate failed response verification.
-- Handshake v2 verifies the MCU proof over both nonces and derives fresh session keys. Protected-frame counters reject repeated or older frames. The MCU boot epoch must remain intact: rotate the secret after AVR EEPROM erase or SAMD21 flash reprogramming. The plaintext `LinkReset` control remains a denial-of-service risk because transport access can force a new handshake.
+- Handshake v2 verifies the MCU proof over both nonces and derives fresh session keys. Protected-frame counters reject repeated or older frames. The MCU boot epoch must remain intact: rotate the secret after an AVR EEPROM chip erase. The plaintext `LinkReset` control remains a denial-of-service risk because transport access can force a new handshake.

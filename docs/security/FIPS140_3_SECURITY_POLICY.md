@@ -56,7 +56,7 @@ graph LR
 | **ChaCha20-Poly1305** | RFC 8439 | 256-bit key, 96-bit nonce | Authenticated encryption of protected HDLC payloads |
 
 ### 3.2 Startup Known-Answer Tests (KATs)
-The MCU POST runs project KATs for SHA-256, HMAC-SHA256, and ChaCha20-Poly1305. The Python daemon's integrity check tests a ChaCha20-Poly1305 vector, and transport tests exercise protected frames.
+The MCU POST runs project KATs for SHA-256, HMAC-SHA256, HKDF-SHA256 (`session-key-v2`), and single-shot + chunked ChaCha20-Poly1305. The Python daemon's integrity check tests a ChaCha20-Poly1305 vector, and transport tests exercise protected frames.
 
 These functional regression checks are not CAVP testing or FIPS 140-3 module validation.
 
@@ -81,4 +81,4 @@ Limitation: re-flashing a SAMD21 sketch rewrites the `FlashStorage` rows, and an
 * **Python MPU**: `secure_zero()` overwrites the supplied mutable `bytearray` or writable `memoryview`. It cannot guarantee removal of immutable copies or every copy retained by the interpreter, allocator, or native libraries; it is not a process-wide zeroization guarantee.
 
 ### 4.4 Cloud Transport
-The cloud gateway's TLS behavior is configured separately through its gRPC/TLS stack. This profile makes no project-specific 0-RTT, single-use-ticket, or anti-replay claim.
+The cloud gateway (`mcubridge-gateway-cpp`) uses Pigweed RPC over HDLC/mTLS 1.3 (wolfSSL `wolfTLSv1_3_server_method()` with `WOLFSSL_OP_NO_TICKET`), and the Linux daemon enforces `TLSVersion.TLSv1_3` minimum via Python `ssl`. This profile makes no project-specific 0-RTT or CMVP claim.

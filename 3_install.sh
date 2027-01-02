@@ -99,8 +99,7 @@ install_dependency() {
 
     if [ -n "$local_apk" ]; then
         echo "[INFO] Installing $pkg from bundled APK ($local_apk)..."
-        # [FIX] removed --force-reinstall
-        if apk add $LOCAL_APK_INSTALL_FLAGS "./$local_apk" bin/*.apk; then
+        if apk add $LOCAL_APK_INSTALL_FLAGS "./$local_apk"; then
             return 0
         fi
         echo "[WARN] Failed to install $pkg from bundled APK; trying configured feeds." >&2
@@ -141,7 +140,7 @@ ensure_uci_config() {
     if [ ! -f /etc/config/mcubridge ]; then
         echo "[WARN] /etc/config/mcubridge not found (package not installed?). Creating default..."
         touch /etc/config/mcubridge
-        uci set mcubridge.general=settings
+        uci set mcubridge.general=general
         uci set mcubridge.general.enabled='1'
         UCI_GENERAL_DIRTY=1
     fi
@@ -189,21 +188,6 @@ PY
     fi
     if [ -z "$value" ]; then
         value=$(head -c "$length" /dev/urandom | hexdump -v -e '/1 "%02x"')
-    fi
-    printf '%s\n' "$value"
-}
-
-generate_random_b64() {
-    local length="$1" value=""
-    if command -v python3 >/dev/null 2>&1; then
-        value=$(python3 - "$length" <<'PY'
-import base64, os, sys
-print(base64.b64encode(os.urandom(int(sys.argv[1]))).decode("utf-8").rstrip('='), end="")
-PY
-        )
-    fi
-    if [ -z "$value" ]; then
-        value=$(generate_random_hex "$length")
     fi
     printf '%s\n' "$value"
 }
@@ -311,21 +295,12 @@ fi
 stop_daemon
 
 echo "[STEP 3/6] Updating system packages..."
-# [FIX] Convert repository URLs to HTTP to bypass SSL verification issues in unprovisioned systems
-for f in /etc/apk/repositories /etc/apk/repositories.d/*.list; do
-    if [ -f "$f" ]; then
-        echo "[INFO] Patching $f to use HTTP..."
-        sed -i 's/https:/http:/g' "$f" || true
-    fi
-done
-
 apk update || echo "[WARN] Failed to update package feeds. Continuing with local packages..."
 
 # [FIX] Removed 'apk upgrade' option entirely to prevent SELinux breakage on RCs
 echo "[INFO] Skipping system upgrade to maintain stability."
 
 echo "[STEP 4/6] Installing essential dependencies..."
-# Note: python3-pyserial removed - replaced by built-in termios
 ESSENTIAL_PACKAGES="\
 python3 \
 python3-asyncio \
@@ -394,12 +369,6 @@ echo "[STEP 6/6] Finalizing system configuration..."
 /etc/init.d/system reload || true
 
 echo "[FINAL] Finalizing setup..."
-
-# The daemon is configured via UCI (environment variables are ignored).
-if command -v uci >/dev/null 2>&1; then
-    uci set mcubridge.general.debug='1' >/dev/null 2>&1 || true
-    uci commit mcubridge >/dev/null 2>&1 || true
-fi
 
 if [ -f "$INIT_SCRIPT" ]; then
     echo "[INFO] Enabling and starting mcubridge daemon..."

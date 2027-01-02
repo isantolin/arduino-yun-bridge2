@@ -787,12 +787,17 @@ async def test_serial_read_loop_branches(runtime_config: RuntimeConfig, runtime_
 
 
 async def test_serial_transport_connect_exceptions(runtime_config: RuntimeConfig, runtime_state: RuntimeState) -> None:
+    attempts = 0
+
     async def _cancel_run() -> None:
+        nonlocal attempts
+        attempts += 1
         raise asyncio.CancelledError()
 
     transport_cancel = SerialTransport(runtime_config, runtime_state, AsyncMock())
     transport_cancel.connect_and_run = _cancel_run
     await transport_cancel.run()
+    assert attempts == 1
 
 
 async def test_serial_transport_edge_branches(

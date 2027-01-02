@@ -26,7 +26,7 @@ except (ImportError, TypeError) as exc:
     UciException = RuntimeError
 
 ubus: Any = load_ubus_module(logger)
-app = typer.Typer(help="Rotate MCU Bridge shared secret.", add_completion=False)
+app = typer.Typer(description="Rotate MCU Bridge shared secret.", add_completion=False)
 
 
 def update_uci_credentials(new_secret: str) -> None:
@@ -69,9 +69,9 @@ def generate_and_apply_credentials(length: int = 32, no_restart: bool = False) -
 
 @app.command()
 def main(
-    length: Annotated[int, typer.Option("--length", help="Length of the random secret in bytes")] = 32,
-    force: Annotated[bool, typer.Option("--force", "-f", help="Force rotation without confirmation")] = False,
-    no_restart: Annotated[bool, typer.Option("--no-restart", help="Skip service restart")] = False,
+    length: Annotated[int, typer.Option("--length", description="Length of the random secret in bytes")] = 32,
+    force: Annotated[bool, typer.Option("--force", "-f", description="Force rotation without confirmation")] = False,
+    no_restart: Annotated[bool, typer.Option("--no-restart", description="Skip service restart")] = False,
 ) -> None:
     """Generate and apply a new shared secret for the MCU Bridge."""
     if not force:

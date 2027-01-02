@@ -137,6 +137,7 @@ pw::metric::MetricService g_metric_service(pw::metric::global_metrics,
                                            pw::metric::global_groups);
 
 constexpr uint32_t kMetricValueUnavailable = static_cast<uint32_t>(-1);
+constexpr uint8_t kSubReportedBit = 0x80U;
 
 enum class PinRuntimeMode : uint8_t {
   kInput,
@@ -324,14 +325,12 @@ class SystemRpcService final
   pw::Status SetBaudrate(const rpc_pb_SetBaudratePacket& request,
                          rpc_pb_SetBaudratePacket& response) {
     response = rpc_pb_SetBaudratePacket_init_default;
-    Bridge._handleSetBaudrate(request);
-    return pw::OkStatus();
+    return Bridge._handleSetBaudrate(request);
   }
 
   pw::Status EnterBootloader(const rpc_pb_EnterBootloader& request,
                              rpc_pb_Empty&) {
-    Bridge._handleEnterBootloader(request);
-    return pw::OkStatus();
+    return Bridge._handleEnterBootloader(request);
   }
 
   pw::Status Xoff(const rpc_pb_SubscribeRequest&, rpc_pb_Empty&) {
@@ -415,9 +414,10 @@ class MailboxRpcService final
           MailboxRpcService> {
  public:
   pw::Status Push(const rpc_pb_MailboxPush& request, rpc_pb_Empty&) {
-    Mailbox._enqueue(
-        pw::span<const uint8_t>(request.data.bytes, request.data.size));
-    return pw::OkStatus();
+    return Mailbox._enqueue(
+               pw::span<const uint8_t>(request.data.bytes, request.data.size))
+               ? pw::OkStatus()
+               : pw::Status::ResourceExhausted();
   }
 
   pw::Status Read(const rpc_pb_SubscribeRequest&, rpc_pb_MailboxReadResponse&) {
@@ -565,6 +565,11 @@ BridgeClass::~BridgeClass() {
   _pin_stream_writer.reset();
   _clearObservers();
   _unregisterRpcServices();
+  rpc::security::secure_zero(
+      pw::span<uint8_t>(_shared_secret.data(), _shared_secret.size()));
+  _shared_secret.clear();
+  rpc::security::secure_zero(
+      pw::span<uint8_t>(_session_aead_keys.data(), _session_aead_keys.size()));
 }
 
 pw::Status BridgeClass::AeadRpcChannelOutput::Send(pw::ConstByteSpan packet) {
@@ -659,6 +664,14 @@ void BridgeClass::begin(uint32_t baudrate, const char* secret) {
   g_metric_rx_frames.Set(0U);
   g_metric_safe_state_entries.Set(0U);
   g_metric_wcet_max_us.Set(0U);
+  g_metric_pw_transfer_server_starts.Set(0U);
+  g_metric_pw_transfer_server_completions.Set(0U);
+  g_metric_pw_transfer_server_failures.Set(0U);
+  g_metric_pw_transfer_server_aborts.Set(0U);
+  g_metric_pw_transfer_server_duration_ms.Set(0U);
+  g_active_transfer_session_id = 0U;
+  g_pw_transfer_server_duration_ms = 0U;
+  g_pw_transfer_server_active = false;
   refreshMemoryMetrics();
 
   rpc::security::secure_zero(
@@ -680,8 +693,10 @@ void BridgeClass::begin(uint32_t baudrate, const char* secret) {
   _fsm.receive(bridge::fsm::Event::kReset);
 
   if (secret_too_long) {
+    _setFlag(FLAG_INIT_FATAL, true);
     emitStatus(pw::Status::InvalidArgument());
     enterSafeState();
+    _fsm.receive(bridge::fsm::Event::kTimeout);
     return;
   }
 
@@ -690,15 +705,19 @@ void BridgeClass::begin(uint32_t baudrate, const char* secret) {
                                               _transfer_thread) ||
       !FileSystemClass::registerDownloadHandler(_transfer_service,
                                                 _transfer_thread)) {
+    _setFlag(FLAG_INIT_FATAL, true);
     emitStatus(pw::Status::Unavailable());
     enterSafeState();
+    _fsm.receive(bridge::fsm::Event::kTimeout);
     return;
   }
 #endif
 
   _setFlag(FLAG_POST_PASSED, bridge::hal::run_power_on_self_tests());
   if (!_hasFlag(FLAG_POST_PASSED)) {
+    _setFlag(FLAG_INIT_FATAL, true);
     enterSafeState();
+    _fsm.receive(bridge::fsm::Event::kTimeout);
     return;
   }
 
@@ -812,6 +831,10 @@ void zeroReceivedPlaintext(pw::span<uint8_t> plaintext) {
 }  // namespace
 
 void BridgeClass::_handleReceivedHdlcFrame(const pw::hdlc::Frame& frame) {
+  if (_hasFlag(FLAG_INIT_FATAL)) {
+    emitStatus(pw::Status::FailedPrecondition());
+    return;
+  }
   const pw::ConstByteSpan frame_data = frame.data();
   const pw::ByteSpan mutable_frame_data = _mutableHdlcFrameData(frame);
 
@@ -893,9 +916,13 @@ void BridgeClass::_handleReceivedHdlcFrame(const pw::hdlc::Frame& frame) {
       if (isMetricServiceRequest(meta)) {
         refreshMemoryMetrics();
       }
-      _rpc_plaintext_response = isLinkSyncRequest(meta);
+      const bool was_link_sync = isLinkSyncRequest(meta);
+      _rpc_plaintext_response = was_link_sync;
       const auto status = _rpc_server.ProcessPacket(pw::as_bytes(data));
       _rpc_plaintext_response = false;
+      if (was_link_sync && isSynchronized()) {
+        PW_LOG_INFO("BRIDGE_HANDSHAKE_OK");
+      }
       if (!status.ok()) emitStatus(status);
       _emitStackWatermarkLog();
     } else {
@@ -962,7 +989,8 @@ bool BridgeClass::_writeEncryptedHdlcFrame(uint64_t address,
                  data, rpc::security::AeadOutputSink(write_chunk));
   if (ok) {
     ok = encoder.FinishFrame().ok();
-  } else if (frame_started) {
+  }
+  if (frame_started && !ok) {
     // Emit a raw terminating HDLC flag without a valid FCS so the next
     // frame's leading flag is not absorbed into this failed transmission.
     constexpr std::byte kAbortFlag = std::byte{0x7E};
@@ -1023,6 +1051,10 @@ bool BridgeClass::_decryptHdlcFrame(uint64_t address,
 }
 
 void BridgeClass::_clearLinkSession() {
+  _baudrate_timer.Cancel();
+  _bootloader_timer.Cancel();
+  _pending_baudrate = 0U;
+  _pin_subscriptions.clear();
 #if BRIDGE_ENABLE_FILESYSTEM
   FileSystemClass::_resetUpload();
   FileSystemClass::_resetDownload();
@@ -1129,8 +1161,8 @@ void BridgeClass::_sendFlowControl(bool xoff) {
 
 void BridgeClass::_onHandshakeTimeout() {
   if (_fsm.isSynchronized()) return;
+  enterSafeState();
   _fsm.receive(bridge::fsm::Event::kTimeout);
-  _setFlag(FLAG_TX_ENABLED, false);
 }
 
 void BridgeClass::_onBaudrateChange() {
@@ -1141,20 +1173,29 @@ void BridgeClass::_onBaudrateChange() {
   }
 }
 
-void BridgeClass::_handleSetBaudrate(const rpc_pb_SetBaudratePacket& msg) {
-  if (msg.baudrate == 0 || msg.baudrate == _pending_baudrate) return;
+pw::Status BridgeClass::_handleSetBaudrate(
+    const rpc_pb_SetBaudratePacket& msg) {
+  if (msg.baudrate == 0U) return pw::Status::InvalidArgument();
+  if (msg.baudrate == _pending_baudrate) return pw::OkStatus();
   _pending_baudrate = msg.baudrate;
   _fsm.receive(bridge::fsm::Event::kBaudrateChange);
   _baudrate_timer.InvokeAfter(MillisecondsToSystemClockDuration(
       bridge::config::BAUDRATE_CHANGE_DELAY_MS));
+  return pw::OkStatus();
 }
 
-void BridgeClass::_handleEnterBootloader(const rpc_pb_EnterBootloader& msg) {
-  if (msg.magic == rpc::RPC_BOOTLOADER_MAGIC) {
-    _fsm.receive(bridge::fsm::Event::kEnterBootloader);
-    _bootloader_timer.InvokeAfter(
-        MillisecondsToSystemClockDuration(bridge::config::BOOTLOADER_DELAY_MS));
+pw::Status BridgeClass::_handleEnterBootloader(
+    const rpc_pb_EnterBootloader& msg) {
+  if (msg.magic != rpc::RPC_BOOTLOADER_MAGIC) {
+    return pw::Status::InvalidArgument();
   }
+  _fsm.receive(bridge::fsm::Event::kEnterBootloader);
+  if (_fsm.state() != bridge::fsm::StateId::ENTERING_BOOTLOADER) {
+    return pw::Status::FailedPrecondition();
+  }
+  _bootloader_timer.InvokeAfter(
+      MillisecondsToSystemClockDuration(bridge::config::BOOTLOADER_DELAY_MS));
+  return pw::OkStatus();
 }
 
 pw::Status BridgeClass::_handleSetPinMode(const rpc_pb_PinMode& m) {
@@ -1222,9 +1263,13 @@ void BridgeClass::_handlePinSubscribe(
     (void)writer.Finish(pw::Status::InvalidArgument());
     return;
   }
-  if (m.enabled && m.mode != rpc_pb_PinModeType_PIN_INPUT &&
-      m.mode != rpc_pb_PinModeType_PIN_INPUT_PULLUP &&
-      m.mode != rpc_pb_PinModeType_PIN_OUTPUT) {
+  if (m.enabled && (m.mode != rpc_pb_PinModeType_PIN_INPUT &&
+                    m.mode != rpc_pb_PinModeType_PIN_INPUT_PULLUP &&
+                    m.mode != rpc_pb_PinModeType_PIN_OUTPUT)) {
+    (void)writer.Finish(pw::Status::InvalidArgument());
+    return;
+  }
+  if (m.enabled && (m.interval_ms > UINT16_MAX || m.hysteresis > UINT16_MAX)) {
     (void)writer.Finish(pw::Status::InvalidArgument());
     return;
   }
@@ -1272,6 +1317,10 @@ void BridgeClass::_handlePinSubscribe(
 void BridgeClass::_handleLinkSync(const rpc_pb_LinkSync& request,
                                   rpc_pb_LinkSync& response) {
   response = rpc_pb_LinkSync_init_default;
+  if (_hasFlag(FLAG_INIT_FATAL)) {
+    emitStatus(pw::Status::FailedPrecondition());
+    return;
+  }
   const bool nonce_valid =
       request.nonce.size == rpc::RPC_HANDSHAKE_NONCE_LENGTH;
   const bool tag_shape_valid =
@@ -1334,7 +1383,6 @@ void BridgeClass::_handleLinkSync(const rpc_pb_LinkSync& request,
   } else {
     _clearLinkSession();
   }
-  PW_LOG_INFO("BRIDGE_HANDSHAKE_OK");
   _fsm.receive(bridge::fsm::Event::kHandshakeStart);
   _fsm.receive(bridge::fsm::Event::kHandshakeComplete);
   _setFlag(FLAG_TX_ENABLED, true);
@@ -1342,6 +1390,10 @@ void BridgeClass::_handleLinkSync(const rpc_pb_LinkSync& request,
 }
 
 void BridgeClass::_handleLinkReset() {
+  if (_hasFlag(FLAG_INIT_FATAL)) {
+    emitStatus(pw::Status::FailedPrecondition());
+    return;
+  }
   _clearLinkSession();
   _setFlag(FLAG_TX_ENABLED, true);
   _fsm.receive(bridge::fsm::Event::kReset);
@@ -1355,11 +1407,13 @@ void BridgeClass::_subscriptionTask() {
   const uint32_t now = bridge::hal::nowMillis();
   for (PinSubscription& sub : _pin_subscriptions) {
     if (now - sub.last_report_ms < sub.interval_ms) continue;
+    const uint8_t raw_mode = static_cast<uint8_t>(sub.mode & ~kSubReportedBit);
+    const bool reported = (sub.mode & kSubReportedBit) != 0U;
     uint16_t val = 0U;
-    if (sub.mode == rpc_pb_PinModeType_PIN_INPUT ||
-        sub.mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP) {
+    if (raw_mode == rpc_pb_PinModeType_PIN_INPUT ||
+        raw_mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP) {
       pw::digital_io::ArduinoDigitalIn input(
-          sub.pin, sub.mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP, false);
+          sub.pin, raw_mode == rpc_pb_PinModeType_PIN_INPUT_PULLUP, false);
       (void)input.Enable();
       const auto state = input.GetState();
       val = (state.ok() && state.value() == pw::digital_io::State::kActive)
@@ -1375,7 +1429,8 @@ void BridgeClass::_subscriptionTask() {
     const uint16_t diff = (val > sub.last_value)
                               ? static_cast<uint16_t>(val - sub.last_value)
                               : static_cast<uint16_t>(sub.last_value - val);
-    if (diff >= sub.hysteresis || sub.last_report_ms == 0) {
+    if (diff >= sub.hysteresis || !reported) {
+      sub.mode = static_cast<uint8_t>(raw_mode | kSubReportedBit);
       sub.last_value = val;
       sub.last_report_ms = now;
       (void)sendPinEvent(sub.pin, val);

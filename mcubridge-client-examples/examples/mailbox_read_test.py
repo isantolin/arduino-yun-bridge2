@@ -67,7 +67,7 @@ def main(
 
 
 cli = typer.Typer(
-    help="Send a mailbox message and read back responses using direct GatewayClient through Gateway.",
+    description="Send a mailbox message and read back responses using direct GatewayClient through Gateway.",
     add_completion=False,
 )
 
@@ -77,7 +77,7 @@ def cli_main(
     host: Annotated[str | None, HOST_OPTION] = None,
     port: Annotated[int | None, PORT_OPTION] = None,
     device_id: Annotated[str | None, DEVICE_ID_OPTION] = None,
-    max_polls: Annotated[int, typer.Option("--max-polls", help="Max read attempts (0=infinite)")] = 1,
+    max_polls: Annotated[int, typer.Option("--max-polls", description="Max read attempts (0=infinite)")] = 1,
 ) -> None:
     main(host, port, device_id, max_polls)
 

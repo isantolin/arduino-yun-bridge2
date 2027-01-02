@@ -9,7 +9,7 @@ from typing import Annotated
 import typer
 
 app = typer.Typer(
-    help="Populate destination feed directory with symlinks to canonical packages.",
+    description="Populate destination feed directory with symlinks to canonical packages.",
     add_completion=False,
 )
 
@@ -20,9 +20,9 @@ MANAGED_PACKAGES = ("luci-app-mcubridge", "mcubridge")
 
 @app.command()
 def main(
-    dest: Annotated[Path, typer.Option("--dest", help="Destination feed directory")] = DEFAULT_DEST,
+    dest: Annotated[Path, typer.Option("--dest", description="Destination feed directory")] = DEFAULT_DEST,
     clean: Annotated[
-        bool, typer.Option("--clean", help="Remove existing managed package entries before linking")
+        bool, typer.Option("--clean", description="Remove existing managed package entries before linking")
     ] = False,
 ) -> None:
     dest.mkdir(parents=True, exist_ok=True)

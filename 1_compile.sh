@@ -22,8 +22,8 @@ Options:
 EOF
 }
 
-# Default to installing host deps unless explicitly disabled
-INSTALL_HOST_DEPS=1
+# Default to skipping host deps unless explicitly requested (matches --help)
+INSTALL_HOST_DEPS=0
 VERBOSE=1
 
 POSITIONAL=()
@@ -347,38 +347,53 @@ if [ ! -d "$SDK_DIR" ]; then
         # Ensure a clean start by removing any partial/corrupt file
         rm -f sdk.tar.zst
 
-        # Use wget with extreme persistence to overcome network truncation/flakiness
-        # --tries=0 (infinite), --timeout=15, --waitretry=5
+        # Cap wget attempts per outer retry loop so unreachable mirrors cannot hang indefinitely
         if command -v wget >/dev/null 2>&1; then
-            echo "[INFO] Using wget with infinite retries for maximum resilience..."
-            wget --tries=0 --timeout=15 --waitretry=5 --retry-connrefused -O sdk.tar.zst "$OPENWRT_URL"
-        else
-            CURL_H3=""
-            if curl --version 2>&1 | grep -qi "HTTP3"; then
-                CURL_H3="--http3"
+            echo "[INFO] Downloading SDK with wget..."
+            if ! wget --tries=5 --timeout=15 --waitretry=5 --retry-connrefused -O sdk.tar.zst "$OPENWRT_URL"; then
+                echo "[ERROR] Failed to download SDK archive."
+                rm -f sdk.tar.zst
+                RETRY=$((RETRY+1)); sleep 5; continue
             fi
-            curl -L $CURL_H3 --retry 10 --retry-delay 5 -o sdk.tar.zst "$OPENWRT_URL"
+        else
+            CURL_ARGS=(-L --fail --retry 5 --retry-delay 5)
+            if curl --version 2>&1 | grep -qi "HTTP3"; then
+                CURL_ARGS+=(--http3)
+            fi
+            if ! curl "${CURL_ARGS[@]}" -o sdk.tar.zst "$OPENWRT_URL"; then
+                echo "[ERROR] Failed to download SDK archive."
+                rm -f sdk.tar.zst
+                RETRY=$((RETRY+1)); sleep 5; continue
+            fi
         fi
 
-        # [SECURITY] SHA256 integrity verification of downloaded SDK
-        if wget -qO sha256sums "$OPENWRT_SHA256_URL"; then
-            EXPECTED_SHA=$(grep "$SDK_FILENAME" sha256sums | awk '{print $1}')
-            rm -f sha256sums
-            if [ -n "$EXPECTED_SHA" ]; then
-                ACTUAL_SHA=$(sha256sum sdk.tar.zst | awk '{print $1}')
-                if [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
-                    echo "[ERROR] SHA256 mismatch! Expected: $EXPECTED_SHA Got: $ACTUAL_SHA"
-                    rm -f sdk.tar.zst
-                    RETRY=$((RETRY+1)); sleep 5; continue
-                fi
-                echo "[INFO] SHA256 verified: $ACTUAL_SHA"
-            else
-                echo "[WARN] SDK filename not found in sha256sums, skipping verification."
-            fi
+        # [SECURITY] Fail-closed SHA256 integrity verification of downloaded SDK
+        if command -v wget >/dev/null 2>&1; then
+            SHA_DL_OK=0
+            wget --tries=5 --timeout=15 -qO sha256sums "$OPENWRT_SHA256_URL" && SHA_DL_OK=1
         else
-            echo "[WARN] Could not download sha256sums, skipping verification."
-            rm -f sha256sums 2>/dev/null
+            SHA_DL_OK=0
+            curl -fsSL --retry 5 --retry-delay 5 -o sha256sums "$OPENWRT_SHA256_URL" && SHA_DL_OK=1
         fi
+        if [ "$SHA_DL_OK" -ne 1 ]; then
+            echo "[ERROR] Could not download sha256sums; refusing unverified SDK archive."
+            rm -f sha256sums sdk.tar.zst
+            RETRY=$((RETRY+1)); sleep 5; continue
+        fi
+        EXPECTED_SHA=$(awk -v fname="$SDK_FILENAME" '$2 == "*"fname || $2 == fname {print $1; exit}' sha256sums)
+        rm -f sha256sums
+        if [ -z "$EXPECTED_SHA" ]; then
+            echo "[ERROR] SDK filename '$SDK_FILENAME' not found in sha256sums; refusing unverified archive."
+            rm -f sdk.tar.zst
+            RETRY=$((RETRY+1)); sleep 5; continue
+        fi
+        ACTUAL_SHA=$(sha256sum sdk.tar.zst | awk '{print $1}')
+        if [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
+            echo "[ERROR] SHA256 mismatch! Expected: $EXPECTED_SHA Got: $ACTUAL_SHA"
+            rm -f sdk.tar.zst
+            RETRY=$((RETRY+1)); sleep 5; continue
+        fi
+        echo "[INFO] SHA256 verified: $ACTUAL_SHA"
         
         echo "[INFO] Extracting SDK..."
         if tar --use-compress-program="${ZSTD_DECOMPRESSOR}" -xf sdk.tar.zst; then
@@ -492,9 +507,9 @@ rm -rf tmp/ feeds/*.index .config*
 # Remove ONLY the problematic symlinks in package/feeds to force fresh install
 rm -rf package/feeds/*
 
-# 3. Re-install only the essential feeds to minimize Kconfig surface
-echo "[INFO] Re-installing essential feeds..."
-./scripts/feeds update -a
+# 3. Re-index local feeds without duplicating full remote updates
+echo "[INFO] Re-indexing essential feeds..."
+./scripts/feeds update -i
 
 # [FIX] Remove duplicate/problematic upstream packages to avoid recursion
 echo "[FIX] Removing duplicate upstream packages (etc)..."
@@ -518,19 +533,6 @@ else
 fi
 
 # ==============================================================================
-# [FIX CRITICO] Patch python-cryptography para Cross-Compilation
-# ==============================================================================
-PYTHON_CRYPTO_MAKEFILE="package/feeds/packages/python-cryptography/Makefile"
-if [ -f "$PYTHON_CRYPTO_MAKEFILE" ]; then
-    echo "[FIX] Patching python-cryptography build flags in $PYTHON_CRYPTO_MAKEFILE..."
-    if ! grep -q "TARGET_CFLAGS += -I\$(STAGING_DIR)" "$PYTHON_CRYPTO_MAKEFILE"; then
-        sed -i '/include .*python3-package.mk/a TARGET_CFLAGS += -I$(STAGING_DIR)/usr/include/python$(PYTHON3_VERSION)' "$PYTHON_CRYPTO_MAKEFILE"
-    fi
-else
-    echo "[WARN] python-cryptography Makefile not found at $PYTHON_CRYPTO_MAKEFILE"
-fi
-
-# ==============================================================================
 # [FIX CRITICO] Patch python-pyopenssl para Wheel Name Mismatch
 # ==============================================================================
 # PyOpenSSL genera un wheel en minúsculas (pyopenssl-*.whl), pero OpenWrt
@@ -546,17 +548,8 @@ if [ -f "$PYTHON_OPENSSL_MAKEFILE" ]; then
 else
     echo "[WARN] python-pyopenssl Makefile not found at $PYTHON_OPENSSL_MAKEFILE"
 fi
-# ==============================================================================
-# [FIX CRITICO] Patch python-setuptools para soportar paquetes con setuptools>=82
-# ==============================================================================
-for st_mk in "feeds/packages/lang/python/python-setuptools/Makefile" "package/feeds/packages/python-setuptools/Makefile"; do
-    if [ -f "$st_mk" ]; then
-        echo "[FIX] Upgrading setuptools recipe to 84.0.0 in $st_mk..."
-        sed -i 's/PKG_VERSION:=.*/PKG_VERSION:=84.0.0/' "$st_mk"
-        sed -i 's/PKG_HASH:=.*/PKG_HASH:=f4695c21257f0d9b537ec2692c941d02ee143b7cc1276941349a546573b2ef73/' "$st_mk"
-    fi
-done
-# ==============================================================================
+# NOTE: Pinned setuptools/wheel/build backends are injected into SDK hostpkg
+# Python from requirements/sdk-build.txt below.
 
 
 if [ $LOCAL_FEED_ENABLED -eq 1 ]; then

@@ -774,9 +774,9 @@ def check_external_versions(
         ),
         ("Bazel CLI (.bazelversion)", root / ".bazelversion", r"^([0-9][0-9.]+)$", "bazelbuild/bazel"),
         (
-            "Bazelisk (workflow setup)",
-            root / ".github/workflows/ci.yml",
-            r"(?m)^          bazelisk-version: ([0-9.]+)$",
+            "Bazelisk (setup-bazel action)",
+            root / ".github/actions/setup-bazel/action.yml",
+            r"(?ms)^  bazelisk-version:.*?^    default:\s*['\"]?([0-9.]+)['\"]?$",
             "bazelbuild/bazelisk",
         ),
         (
@@ -927,24 +927,39 @@ def _print_outdated(items: Sequence[tuple[str, str, str]], header: str, ok_msg: 
     return False
 
 
-cli = typer.Typer(help="Generate derived dependency files from the runtime manifest.", add_completion=False)
+cli = typer.Typer(description="Generate derived dependency files from the runtime manifest.", add_completion=False)
 
 
 @cli.command()
 def main(
-    check: Annotated[bool, typer.Option("--check", help="Exit with status 1 if files would change")] = False,
-    dry_run: Annotated[bool, typer.Option("--dry-run", help="Show whether files would change without writing")] = False,
-    check_latest: Annotated[bool, typer.Option("--check-latest", help="Check PyPI/GitHub for outdated pins")] = False,
+    check: Annotated[bool, typer.Option("--check", description="Exit with status 1 if files would change")] = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", description="Show whether files would change without writing"),
+    ] = False,
+    check_latest: Annotated[
+        bool,
+        typer.Option("--check-latest", description="Check PyPI/GitHub for outdated pins"),
+    ] = False,
     skip_network: Annotated[
-        bool, typer.Option("--skip-network", help="Skip network hash verification while synchronizing local outputs")
+        bool,
+        typer.Option(
+            "--skip-network",
+            description="Skip network hash verification while synchronizing local outputs",
+        ),
     ] = False,
     strict_external: Annotated[
-        bool, typer.Option("--strict-external", help="Fail when external/native-mechanism dependencies are outdated")
+        bool,
+        typer.Option(
+            "--strict-external",
+            description="Fail when external/native-mechanism dependencies are outdated",
+        ),
     ] = False,
-    print_openwrt: Annotated[bool, typer.Option("--print-openwrt", help="Print OpenWrt package names")] = False,
-    print_pip: Annotated[bool, typer.Option("--print-pip", help="Print pip requirement specifiers")] = False,
+    print_openwrt: Annotated[bool, typer.Option("--print-openwrt", description="Print OpenWrt package names")] = False,
+    print_pip: Annotated[bool, typer.Option("--print-pip", description="Print pip requirement specifiers")] = False,
     bzlmod_graph: Annotated[
-        Path | None, typer.Option("--bzlmod-graph", help="JSON output captured from bazel mod graph --output=json")
+        Path | None,
+        typer.Option("--bzlmod-graph", description="JSON output captured from bazel mod graph --output=json"),
     ] = None,
 ) -> None:
     if bzlmod_graph is not None and not bzlmod_graph.is_absolute():

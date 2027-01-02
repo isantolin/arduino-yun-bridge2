@@ -76,7 +76,7 @@ ALLOWLIST_PY_HELPERS = {
 
 
 app = typer.Typer(
-    help="Audit Python production and test suites for Rule 5 test-only hooks.",
+    description="Audit Python production and test suites for Rule 5 test-only hooks.",
     add_completion=False,
 )
 
@@ -226,7 +226,7 @@ def audit_test_only_hooks(root: Path | None = None) -> list[str]:
 @app.command()
 def main(
     strict: Annotated[
-        bool, typer.Option("--strict/--no-strict", help="Exit with code 1 if integrity violations are found.")
+        bool, typer.Option("--strict/--no-strict", description="Exit with code 1 if integrity violations are found.")
     ] = True,
 ) -> None:
     """Execute automated test integrity audit across Python test suites."""

@@ -15,7 +15,7 @@ import typer
 from mcubridge.transport.ubus_client import load_ubus_module, ubus_call
 
 logger = structlog.get_logger("mcubridge.led-control")
-app = typer.Typer(help="Control MCU GPIO LEDs via McuBridge UBUS IPC.", add_completion=False)
+app = typer.Typer(description="Control MCU GPIO LEDs via McuBridge UBUS IPC.", add_completion=False)
 ubus: Any = load_ubus_module(logger)
 
 
@@ -35,8 +35,8 @@ def set_digital_pin(pin: int, value: int, *, ubus_module: Any = None) -> bool:
 
 @app.command()
 def set_pin(
-    pin: Annotated[int, typer.Option("--pin", "-p", help="Pin index (default: 13)")] = 13,
-    state: Annotated[str, typer.Option("--state", "-s", help="Pin state: ON, OFF, 1, 0")] = "ON",
+    pin: Annotated[int, typer.Option("--pin", "-p", description="Pin index (default: 13)")] = 13,
+    state: Annotated[str, typer.Option("--state", "-s", description="Pin state: ON, OFF, 1, 0")] = "ON",
 ) -> None:
     """Set the state of an MCU digital pin / LED."""
     normalized = state.strip().upper()
@@ -56,13 +56,13 @@ def set_pin(
 
 
 @app.command()
-def on(pin: Annotated[int, typer.Option("--pin", "-p", help="Pin index (default: 13)")] = 13) -> None:
+def on(pin: Annotated[int, typer.Option("--pin", "-p", description="Pin index (default: 13)")] = 13) -> None:
     """Turn ON the specified pin (default: LED 13)."""
     set_pin(pin=pin, state="ON")
 
 
 @app.command()
-def off(pin: Annotated[int, typer.Option("--pin", "-p", help="Pin index (default: 13)")] = 13) -> None:
+def off(pin: Annotated[int, typer.Option("--pin", "-p", description="Pin index (default: 13)")] = 13) -> None:
     """Turn OFF the specified pin (default: LED 13)."""
     set_pin(pin=pin, state="OFF")
 

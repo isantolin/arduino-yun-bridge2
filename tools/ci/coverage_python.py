@@ -14,7 +14,7 @@ import pytest
 import typer
 
 app = typer.Typer(
-    help="Run pytest with strict branch coverage gates and export reports.",
+    description="Run pytest with strict branch coverage gates and export reports.",
     add_completion=False,
 )
 
@@ -30,14 +30,20 @@ DEFAULT_TARGETS = ("mcubridge/tests", "mcubridge-client-examples/tests")
 @app.command()
 def main(
     output_root: Annotated[
-        Path, typer.Option("--output-root", help="Output directory for coverage reports")
+        Path, typer.Option("--output-root", description="Output directory for coverage reports")
     ] = DEFAULT_COVERAGE_ROOT,
-    html: Annotated[bool, typer.Option("--html/--no-html", help="Enable/disable HTML report")] = True,
-    emit_json: Annotated[bool, typer.Option("--json/--no-json", help="Emit coverage.json report")] = True,
-    min_coverage: Annotated[float, typer.Option("--min-coverage", help="Minimum total coverage percentage")] = 95.0,
-    min_branch: Annotated[float, typer.Option("--min-branch", help="Minimum pure branch coverage percentage")] = 95.0,
+    html: Annotated[bool, typer.Option("--html/--no-html", description="Enable/disable HTML report")] = True,
+    emit_json: Annotated[bool, typer.Option("--json/--no-json", description="Emit coverage.json report")] = True,
+    min_coverage: Annotated[
+        float,
+        typer.Option("--min-coverage", description="Minimum total coverage percentage"),
+    ] = 95.0,
+    min_branch: Annotated[
+        float,
+        typer.Option("--min-branch", description="Minimum pure branch coverage percentage"),
+    ] = 95.0,
     pytest_args: Annotated[
-        list[str] | None, typer.Argument(help="Optional extra arguments or test paths passed to pytest")
+        list[str] | None, typer.Argument(description="Optional extra arguments or test paths passed to pytest")
     ] = None,
 ) -> None:
     if os.environ.get("BUILD_WORKSPACE_DIRECTORY"):

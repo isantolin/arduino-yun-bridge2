@@ -252,7 +252,7 @@ def run_matrix(sketch_path: Path, timeout_seconds: float = 90.0, test_scripts: l
 
 
 app = typer.Typer(
-    help="Instruction-accurate Xtensa LX7 (ESP32-S3) hardware emulation using Pigweed pw_emu + QEMU.",
+    description="Instruction-accurate Xtensa LX7 (ESP32-S3) hardware emulation using Pigweed pw_emu + QEMU.",
     add_completion=False,
 )
 
@@ -260,14 +260,17 @@ app = typer.Typer(
 @app.command()
 def main(
     firmware: Annotated[
-        Path | None, typer.Option("--firmware", "-f", help="Path to merged 16 MiB ESP32-S3 flash binary")
+        Path | None, typer.Option("--firmware", "-f", description="Path to merged 16 MiB ESP32-S3 flash binary")
     ] = None,
-    board: Annotated[str, typer.Option("--board", "-b", help="Target board FQBN")] = "esp32:esp32:nano_nora",
+    board: Annotated[str, typer.Option("--board", "-b", description="Target board FQBN")] = "esp32:esp32:nano_nora",
     sketch: Annotated[
-        Path | None, typer.Option("--sketch", "-s", help="Arduino sketch (.ino) to compile and emulate")
+        Path | None, typer.Option("--sketch", "-s", description="Arduino sketch (.ino) to compile and emulate")
     ] = None,
-    scripts: Annotated[list[str] | None, typer.Argument(help="Test scripts to run")] = None,
-    timeout: Annotated[float, typer.Option("--timeout", "-t", help="Timeout per client script in seconds")] = 90.0,
+    scripts: Annotated[list[str] | None, typer.Argument(description="Test scripts to run")] = None,
+    timeout: Annotated[
+        float,
+        typer.Option("--timeout", "-t", description="Timeout per client script in seconds"),
+    ] = 90.0,
 ) -> None:
     """Entrypoint for the QEMU Xtensa hardware emulation runner."""
     if os.environ.get("BUILD_WORKSPACE_DIRECTORY"):

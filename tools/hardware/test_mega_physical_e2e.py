@@ -177,18 +177,21 @@ def run_physical_mega(port: str, *, timeout_seconds: float, upload: bool) -> boo
 
 
 cli = typer.Typer(
-    help="Physical Arduino Mega 2560 acceptance tests (real UART; not simavr).",
+    description="Physical Arduino Mega 2560 acceptance tests (real UART; not simavr).",
     add_completion=False,
 )
 
 
 @cli.command()
 def main(
-    port: Annotated[str, typer.Option("--port", "-p", help="Physical Mega serial port, e.g. /dev/ttyACM0")],
-    timeout: Annotated[float, typer.Option("--timeout", help="UART and daemon synchronization timeout")] = (
+    port: Annotated[str, typer.Option("--port", "-p", description="Physical Mega serial port, e.g. /dev/ttyACM0")],
+    timeout: Annotated[float, typer.Option("--timeout", description="UART and daemon synchronization timeout")] = (
         DEFAULT_TIMEOUT_SECONDS
     ),
-    no_upload: Annotated[bool, typer.Option("--no-upload", help="Test firmware already flashed on the Mega")] = False,
+    no_upload: Annotated[
+        bool,
+        typer.Option("--no-upload", description="Test firmware already flashed on the Mega"),
+    ] = False,
 ) -> None:
     """Compile/flash MeshFullServices and exercise the physical board."""
     if not run_physical_mega(

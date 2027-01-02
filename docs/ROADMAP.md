@@ -5,18 +5,18 @@
 ## Completed (Q1-Q3 2026)
 
 ### 1. Security & Architecture Overhaul (v2.8.5)
-- **Authenticated encrypted MCU link**: Pigweed provides HDLC/RPC transport; wolfCrypt provides SHA-256/HMAC, HKDF, and ChaCha20-Poly1305 across MCU targets. Per-session counters reject replay within the live session; cross-restart replay freshness remains a limitation.
+- **Authenticated encrypted MCU link**: Pigweed provides HDLC/RPC transport; wolfCrypt provides SHA-256/HMAC, HKDF, and ChaCha20-Poly1305 across MCU targets. Per-session counters reject replay within the live session, and Handshake v2 (ADR-0005) mixes an MCU-contributed nonce (`esp_fill_random` on ESP32; persistent dual-slot EEPROM boot epoch on AVR) so recorded sessions cannot be replayed across `LinkReset` or reboot unless AVR EEPROM is erased.
 - **Zero-Wrapper Architecture**: Total flattening of the Python daemon; eradicated 8 redundant component classes for a lean, direct `BridgeService`.
 - **Integrated Flow Control**: Merged `SerialFlowController` into `SerialTransport` with native `tenacity` retry support.
 - **OpenWrt 25.12.7 Support**: Hardened for the latest APK-based OpenWrt release.
 - **100% E2E Coverage**: Restored and expanded end-to-end testing to cover all example clients.
 
-### 2. OpenWrt 25.12 & Safety-Oriented Modernization (C++17)
-- **C++17 Migration**: Leveraging modern language features (lambdas, structured bindings) for cleaner, safer code.
+### 2. OpenWrt 25.12 & Safety-Oriented Modernization (C++20)
+- **C++20 Migration**: Production Bazel firmware and gateway targets compile with C++20 and upstream Pigweed abstractions.
 - **Safety-oriented implementation work**: C-style casts replaced with `reinterpret_cast`/`static_cast` and memory-safety checks added; these changes do not establish SIL-2 certification.
-- **O(1) C++ Dispatch**: Replaced switch/case with jump tables for deterministic execution.
+- **Compile-Time `pw_rpc` Dispatch**: Services and methods dispatch through compile-time FNV-1a `pw::tokenizer::Hash` identifiers in `pw::rpc::Server`.
 - **Python 3.13.9+**: Full compatibility and optimization using uvloop and Protobuf.
-- **Link authentication and protected HDLC transport**: HKDF-SHA256/HMAC-SHA256 request and response proofs derive directional ChaCha20-Poly1305 session keys. A monotonically increasing counter per direction protects RPC, console, and log frames against replay within a session; replay across MCU restarts is not ruled out.
+- **Link authentication and protected HDLC transport**: HKDF-SHA256/HMAC-SHA256 request and response proofs (ADR-0005) mix host and MCU nonces to derive directional ChaCha20-Poly1305 session keys (`session-key-v2`), protecting RPC, console, and log frames against both in-session and cross-restart replay (barring an AVR EEPROM chip erase).
 - **Protobuf payloads (historical transport stage):** Migrated from JSON to typed Protobuf payloads for deterministic binary interoperability; the current MCU/daemon/Gateway RPC transport is Pigweed `pw_rpc` over HDLC, not gRPC.
 - **Strong Type Safety**: Integrated PEP-561 type stubs for third-party libraries.
 - **100% Protocol Sync**: Guaranteed consistency between MPU and MCU via automated code generation.
@@ -58,6 +58,6 @@
 - Prefer a maintained Pigweed AEAD API/backend only after confirming support for AVR, SAMD, and ESP32 and measuring Flash, SRAM, and runtime costs. The current Pigweed ChaCha20 API is a stream cipher, and its BoringSSL backend is marked incompatible with MCU targets; neither provides MCU ChaCha20-Poly1305 in this export.
 - Any provider change still requires compatible MCU support, pinned dependencies, and measured Flash/SRAM/runtime costs. Do not construct Poly1305 or AEAD manually.
 
-### 1. Zero-Code Experience
+### 2. Zero-Code Experience
 - **Dynamic LuCI UI**: Automated web interface generation based on modular proto definitions.
 - **Pythonic MCU Mocking**: Local development library that transparently uses the emulator when hardware is missing.

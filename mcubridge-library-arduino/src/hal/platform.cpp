@@ -175,8 +175,13 @@ uint64_t linkBootEpoch() {
   EEPROM.get(slot_a_address, slot_a);
   EEPROM.get(slot_b_address, slot_b);
   const LinkEpochUpdate update = next_link_epoch(slot_a, slot_b, true);
-  EEPROM.put(update.write_slot_a ? slot_a_address : slot_b_address,
-             update.next);
+  if (update.next == 0U) return 0U;
+  const int target_address =
+      update.write_slot_a ? slot_a_address : slot_b_address;
+  EEPROM.put(target_address, update.next);
+  uint64_t verify = 0U;
+  EEPROM.get(target_address, verify);
+  if (verify != update.next) return 0U;
   return update.next;
 }
 #endif
@@ -214,9 +219,13 @@ uint64_t samd_link_boot_epoch() {
 bool isValidDigitalPin(uint32_t pin) { return pin < digitalPinCount(); }
 #endif
 
-bool configureDigitalPin(uint8_t pin, bool output, bool initial_high, bool pullup) {
+bool configureDigitalPin(uint8_t pin, bool output, bool initial_high,
+                         bool pullup) {
 #if defined(BRIDGE_PLATFORM_AVR)
   if (output) {
+    // Pre-load PORTx before enabling DDRx output to avoid a transient low
+    // glitch on active-low lines such as SPI /SS.
+    ::digitalWrite(pin, initial_high ? HIGH : LOW);
     pw::digital_io::ArduinoDigitalOut digital_out(
         pin, initial_high ? pw::digital_io::State::kActive
                           : pw::digital_io::State::kInactive);
@@ -274,7 +283,9 @@ uint32_t getFreeMemory() {
              ? available - kCanaryReservationBytes
              : 0U;
 }
-void initStackCanary() { pw::platform::avr::InitStackCanary(STACK_CANARY_VALUE); }
+void initStackCanary() {
+  pw::platform::avr::InitStackCanary(STACK_CANARY_VALUE);
+}
 bool checkStackBoundary() {
   return pw::platform::avr::CheckStackBoundary(STACK_CANARY_VALUE);
 }
@@ -291,6 +302,10 @@ bool fillLinkNonce(pw::span<const uint8_t> secret, pw::span<uint8_t> out) {
   if (!epoch_loaded) {
     epoch = linkBootEpoch();
     epoch_loaded = true;
+  }
+  if (epoch == 0U) {
+    rpc::security::secure_zero(out);
+    return false;
   }
   return internal::fillCounterNonce(secret, epoch, handshakes, out);
 }
@@ -317,7 +332,9 @@ uint32_t getFreeMemory() {
 }
 bool checkStackBoundary() { return getFreeMemory() > 0U; }
 StackWatermark getStackWatermark() { return {0U, 0U}; }
-bool runSramScratchProbe() { return internal::run_sram_scratch_probe(false, false); }
+bool runSramScratchProbe() {
+  return internal::run_sram_scratch_probe(false, false);
+}
 void initWatchdog() {
   if constexpr (bridge::config::ENABLE_WATCHDOG) {
     if ((WDT->CTRL.reg & WDT_CTRL_ALWAYSON) == 0U) {

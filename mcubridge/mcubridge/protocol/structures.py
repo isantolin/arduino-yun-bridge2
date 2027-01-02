@@ -190,7 +190,7 @@ def get_ssl_context(cfg: config_schema_pb2.RuntimeConfig) -> ssl.SSLContext | No
         else:
             context = ssl.create_default_context(ssl.Purpose.SERVER_AUTH)
 
-        context.minimum_version = TLSVersion.TLSv1_2
+        context.minimum_version = TLSVersion.TLSv1_3
 
         if cfg.cloud_tls_insecure:
             # Only hostname matching is relaxed (IP endpoints with DNS SANs); the CA chain is

@@ -38,7 +38,7 @@ def test_build_qemu_cmd_ci_and_standalone_port_forwarding(mem: int, ssh: int, lu
     netdev_arg = standalone_cmd[standalone_cmd.index("-netdev") + 1]
     assert f"hostfwd=tcp::{ssh}-:22" in netdev_arg
     assert f"hostfwd=tcp::{luci}-:80" in netdev_arg
-    assert f"hostfwd=tcp::{gw}-:5555" in netdev_arg
+    assert f"hostfwd=tcp::{gw}-:8443" in netdev_arg
 
 
 def test_main_validation_and_standalone_skip_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -86,3 +86,35 @@ def test_main_validation_and_standalone_skip_install(tmp_path: Path, monkeypatch
     assert captured["ssh_port"] == openwrt_smoke_test.DEFAULT_STANDALONE_SSH_PORT
     assert captured["luci_port"] == openwrt_smoke_test.DEFAULT_STANDALONE_LUCI_PORT
     assert captured["gateway_port"] is None
+
+
+def test_assert_guest_check_does_not_match_echoed_command() -> None:
+    import re
+
+    class _FakeShellChild:
+        def __init__(self, succeed: bool) -> None:
+            self.succeed = succeed
+            self.buffer = ""
+            self.after = ""
+
+        def sendline(self, line: str) -> None:
+            # Emulate serial TTY echo followed by shell evaluation result
+            outcome = "VERIFY_TEST_OK\n" if self.succeed else "VERIFY_TEST_FAIL\n"
+            self.buffer += f"{line}\n{outcome}root@OpenWrt:~# "
+
+        def expect(self, pattern: str, timeout: int = 10) -> int:
+            _ = timeout
+            match = re.search(pattern, self.buffer)
+            if match is None:
+                raise AssertionError(f"Pattern {pattern!r} not found in {self.buffer!r}")
+            self.after = match.group(0)
+            self.buffer = self.buffer[match.end() :]
+            return 0
+
+    ok_child = _FakeShellChild(succeed=True)
+    openwrt_smoke_test._assert_guest_check(ok_child, "true", "TEST", "should not fail")
+    assert ok_child.after == "root@OpenWrt:~#"
+
+    fail_child = _FakeShellChild(succeed=False)
+    with pytest.raises(ValueError, match="guest check failed"):
+        openwrt_smoke_test._assert_guest_check(fail_child, "false", "TEST", "guest check failed")

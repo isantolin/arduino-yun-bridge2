@@ -27,7 +27,7 @@ define Package/python3-uvloop
 	SECTION:=lang
 	CATEGORY:=Languages
 	SUBMENU:=Python
-	TITLE:=Ultra fast asyncio event loop (v0.23.0)
+	TITLE:=Ultra fast asyncio event loop (v0.24.0)
 	URL:=https://github.com/MagicStack/uvloop
 	DEPENDS:=+python3 +libuv
 endef

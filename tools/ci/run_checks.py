@@ -16,11 +16,14 @@ import typer
 from tools import workspace_root
 
 ROOT = workspace_root(__file__)
-app = typer.Typer(help="Run repository typecheck, lint, formatting, and secret-scan gates.", add_completion=False)
+app = typer.Typer(
+    description="Run repository typecheck, lint, formatting, and secret-scan gates.",
+    add_completion=False,
+)
 
 _SECRET_PATTERN = re.compile(r"serial_shared_secret.*=.*['\"][^'\"]{8,}['\"]")
 _ALLOWED_SECRET_MARKERS = ("6368616e67656d65313233", '""', "''")
-_CPP_SUFFIXES = frozenset({".cpp", ".h", ".ino"})
+_CPP_SUFFIXES = frozenset({".cc", ".cpp", ".h", ".ino"})
 
 
 def _run_checked(command: list[str], *, cwd: Path = ROOT) -> None:
@@ -43,7 +46,10 @@ def _resolve_tool(env_var: str, fallback: str) -> str:
 
 
 def _collect_cpp_format_targets(root: Path = ROOT) -> list[str]:
-    roots = (root / "mcubridge-library-arduino" / sub for sub in ("src", "tests", "examples"))
+    roots = (
+        *(root / "mcubridge-library-arduino" / sub for sub in ("src", "tests", "examples")),
+        *(root / "mcubridge-gateway-cpp" / sub for sub in ("src", "tests")),
+    )
     return [
         rel
         for base in roots
@@ -89,8 +95,8 @@ def typecheck() -> None:
 def lint(
     fix_cpp: Annotated[
         bool,
-        typer.Option("--fix-cpp/--check-cpp", help="Run clang-format in-place or check-only."),
-    ] = True,
+        typer.Option("--fix-cpp/--check-cpp", description="Run clang-format in-place or check-only."),
+    ] = False,
 ) -> None:
     """Run buf format, clang-format, black, ruff, flake8, and vulture checks."""
     _run_checked([_resolve_tool("BUF_BIN", "buf"), "format", "-d", "tools/protocol", "--exit-code"])

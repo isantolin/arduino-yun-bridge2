@@ -786,6 +786,56 @@ async def test_handshake_send_failures_and_capabilities_branches(
     await asyncio.sleep(0.02)
 
 
+async def test_handshake_rate_limit_and_capabilities_task_cancellation(
+    runtime_config: RuntimeConfig,
+    runtime_state: RuntimeState,
+) -> None:
+    import time
+
+    send_mock = AsyncMock(return_value=True)
+    hs = SerialHandshakeManager(
+        config=runtime_config,
+        state=runtime_state,
+        serial_timing=SerialTiming(response_timeout_ms=10),
+        send_frame=send_mock,
+        enqueue_cloud=AsyncMock(),
+    )
+    runtime_config.serial_handshake_min_interval = 1.0
+    runtime_state.handshake_rate_until = 0.0
+    nonce = b"1234567890123456"
+
+    # 1. Unauthenticated / bad-tag response must NOT arm handshake_rate_until
+    runtime_state.link_handshake_nonce = nonce
+    _drive_to(hs, HandshakeState.CONFIRMING)
+    assert not await hs.handle_link_sync_resp(1, pb.LinkSync(nonce=nonce, tag=b"\x00" * 16, mcu_nonce=b"\x01" * 16))
+    assert runtime_state.handshake_rate_until == 0.0
+
+    # 2. Successful sync arms rate limit and tracks capabilities task; clear_handshake_expectations cancels it
+    mcu_nonce = bytes(range(16, 32))
+    tag = hs.calculate_handshake_response_tag(runtime_config.serial_shared_secret, nonce, mcu_nonce)
+    runtime_state.link_handshake_nonce = nonce
+    hs.capabilities_delay = 10.0
+    _drive_to(hs, HandshakeState.CONFIRMING)
+    assert await hs.handle_link_sync_resp(2, pb.LinkSync(nonce=nonce, tag=tag, mcu_nonce=mcu_nonce))
+    assert runtime_state.handshake_rate_until > 0.0
+    cap_task = vars(hs)["_capabilities_task"]
+    assert cap_task is not None
+    assert not cap_task.done()
+
+    hs.clear_handshake_expectations()
+    await asyncio.sleep(0)
+    assert cap_task.cancelled()
+    assert vars(hs)["_capabilities_task"] is None
+
+    # 3. Rate-limited response clears pending expectations
+    runtime_state.handshake_rate_until = time.monotonic() + 60.0
+    runtime_state.link_handshake_nonce = nonce
+    _drive_to(hs, HandshakeState.CONFIRMING)
+    assert not await hs.handle_link_sync_resp(3, pb.LinkSync(nonce=nonce, tag=tag, mcu_nonce=mcu_nonce))
+    assert runtime_state.last_handshake_error == "sync_rate_limited"
+    assert runtime_state.link_handshake_nonce is None
+
+
 async def test_handshake_link_reset_sends_subscribe_request_matching_schema(
     runtime_config: RuntimeConfig,
     runtime_state: RuntimeState,

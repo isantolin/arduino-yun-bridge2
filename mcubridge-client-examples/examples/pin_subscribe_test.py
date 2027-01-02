@@ -99,18 +99,18 @@ def main(
 
 
 cli = typer.Typer(
-    help="Autonomous hardware pin subscription test via GatewayClient through Gateway.",
+    description="Autonomous hardware pin subscription test via GatewayClient through Gateway.",
     add_completion=False,
 )
 
 
 @cli.command()
 def cli_main(
-    pin: Annotated[int, typer.Option("--pin", help="Target pin number")] = 13,
-    mode: Annotated[str, typer.Option("--mode", help="Pin mode (INPUT, INPUT_PULLUP, OUTPUT)")] = "INPUT",
-    interval_ms: Annotated[int, typer.Option("--interval-ms", help="Sampling interval in ms")] = 100,
-    hysteresis: Annotated[int, typer.Option("--hysteresis", help="Threshold hysteresis for reporting")] = 1,
-    duration: Annotated[float, typer.Option("--duration", help="Observation duration in seconds")] = 2.0,
+    pin: Annotated[int, typer.Option("--pin", description="Target pin number")] = 13,
+    mode: Annotated[str, typer.Option("--mode", description="Pin mode (INPUT, INPUT_PULLUP, OUTPUT)")] = "INPUT",
+    interval_ms: Annotated[int, typer.Option("--interval-ms", description="Sampling interval in ms")] = 100,
+    hysteresis: Annotated[int, typer.Option("--hysteresis", description="Threshold hysteresis for reporting")] = 1,
+    duration: Annotated[float, typer.Option("--duration", description="Observation duration in seconds")] = 2.0,
     host: Annotated[str | None, HOST_OPTION] = None,
     port: Annotated[int | None, PORT_OPTION] = None,
     device_id: Annotated[str | None, DEVICE_ID_OPTION] = None,

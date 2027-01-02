@@ -168,23 +168,31 @@ return view.extend({
 		o.rmempty = true;
 
 		var cloud_acl_options = [
-			['cloud_allow_file_read', _('Allow MPU file reads'), _('Accept requests that read files from the MPU filesystem via br/fs/read. MCU file transfers use pw_transfer.')],
-			['cloud_allow_file_write', _('Allow file writes'), _('Accept requests that write files via br/fs/write.')],
-			['cloud_allow_file_remove', _('Allow file deletes'), _('Accept requests that delete files via br/fs/remove.')],
-			['cloud_allow_datastore_get', _('Allow datastore get'), _('Allow clients to read key/value pairs via br/datastore/get.')],
-			['cloud_allow_datastore_put', _('Allow datastore put'), _('Allow clients to modify key/value pairs via br/datastore/put.')],
-			['cloud_allow_mailbox_read', _('Allow mailbox read'), _('Permit reads from the MCU mailbox.')],
-			['cloud_allow_mailbox_write', _('Allow mailbox write'), _('Permit writes into the MCU mailbox queue.')],
-			['cloud_allow_shell_run', _('Allow shell run'), _('Allow synchronous shell execution via br/sh/run.')],
-			['cloud_allow_shell_run_async', _('Allow shell run_async'), _('Allow asynchronous shell execution via br/sh/run_async.')],
-			['cloud_allow_shell_poll', _('Allow shell poll'), _('Allow polling of asynchronous shell jobs via br/sh/poll.')],
-			['cloud_allow_shell_kill', _('Allow shell kill'), _('Allow canceling asynchronous shell jobs via br/sh/kill.')],
+			['cloud_allow_file_read', _('Allow MPU file reads'), _('Accept FileTransferService/FetchFromLinux requests from the MPU filesystem.')],
+			['cloud_allow_file_write', _('Allow MPU file writes'), _('Accept FileTransferService/PushToLinux requests to write MPU files.')],
+			['cloud_allow_file_remove', _('Allow MPU file deletes'), _('Accept FileSystemService/Remove requests to delete MPU files.')],
+			['cloud_allow_datastore_get', _('Allow datastore get'), _('Allow clients to read key/value pairs via DataStoreService/Get.')],
+			['cloud_allow_datastore_put', _('Allow datastore put'), _('Allow clients to modify key/value pairs via DataStoreService/Put.')],
+			['cloud_allow_mailbox_read', _('Allow mailbox read'), _('Permit MailboxService/Read requests from the MCU mailbox.')],
+			['cloud_allow_mailbox_write', _('Allow mailbox write'), _('Permit MailboxService/Push writes into the MCU mailbox queue.')],
+			['cloud_allow_shell_run_async', _('Allow shell run_async'), _('Allow asynchronous shell execution via ProcessService/RunAsync.')],
+			['cloud_allow_shell_poll', _('Allow shell poll'), _('Allow polling of asynchronous shell jobs via ProcessService/Poll.')],
+			['cloud_allow_shell_kill', _('Allow shell kill'), _('Allow terminating asynchronous shell jobs via ProcessService/Kill.')],
 			['cloud_allow_console_input', _('Allow console input'), _('Permit ConsoleService/Write requests to reach the MCU console.')],
-			['cloud_allow_digital_write', _('Allow digital write'), _('Allow writes to br/d/<pin>/write.')],
-			['cloud_allow_digital_read', _('Allow digital read'), _('Allow reads via br/d/<pin>/read.')],
-			['cloud_allow_digital_mode', _('Allow digital mode'), _('Allow access to br/d/<pin>/mode.')],
-			['cloud_allow_analog_write', _('Allow analog write'), _('Allow writes to br/a/<pin>/write.')],
-			['cloud_allow_analog_read', _('Allow analog read'), _('Allow reads via br/a/<pin>/read.')],
+			['cloud_allow_digital_write', _('Allow digital write'), _('Allow GpioService/DigitalWrite requests to drive MCU digital pins.')],
+			['cloud_allow_digital_read', _('Allow digital read'), _('Allow GpioService/DigitalRead requests to sample MCU digital pins.')],
+			['cloud_allow_digital_mode', _('Allow digital mode'), _('Allow GpioService/SetPinMode requests to configure MCU pin modes.')],
+			['cloud_allow_analog_write', _('Allow analog write'), _('Allow GpioService/AnalogWrite PWM requests to MCU pins.')],
+			['cloud_allow_analog_read', _('Allow analog read'), _('Allow GpioService/AnalogRead ADC requests from MCU pins.')],
+			['cloud_allow_system_version', _('Allow system version'), _('Allow SystemService/GetVersion requests.')],
+			['cloud_allow_system_free_memory', _('Allow system free memory'), _('Allow SystemService/GetFreeMemory requests.')],
+			['cloud_allow_system_bootloader', _('Allow system bootloader'), _('Allow SystemService/EnterBootloader requests to reboot the MCU into its bootloader.')],
+			['cloud_allow_spi_begin', _('Allow SPI begin'), _('Allow SpiService/Begin requests to initialize the MCU SPI bus.')],
+			['cloud_allow_spi_end', _('Allow SPI end'), _('Allow SpiService/End requests to release the MCU SPI bus.')],
+			['cloud_allow_spi_transfer', _('Allow SPI transfer'), _('Allow SpiService/Transfer requests over the MCU SPI bus.')],
+			['cloud_allow_spi_config', _('Allow SPI config'), _('Allow SpiService/SetConfig requests to configure MCU SPI parameters.')],
+			['cloud_allow_clock_sync', _('Allow clock sync'), _('Allow ClockSyncService/Sync requests to synchronize MCU time.')],
+			['cloud_allow_gpio_subscribe', _('Allow GPIO subscribe'), _('Allow GpioService/SubscribePins streaming subscriptions.')]
 		];
 
 		cloud_acl_options.forEach(function (opt) {
@@ -197,7 +205,14 @@ return view.extend({
 		o = s.option(form.Value, 'serial_shared_secret', _('Serial Shared Secret'),
 			_('Shared secret for serial authentication (BRIDGE_SERIAL_SHARED_SECRET). An empty secret is rejected unless "Allow insecure serial link" is enabled.'));
 		o.password = true;
-		o.rmempty = false;
+		o.rmempty = true;
+		o.validate = function (section_id, value) {
+			if (value && value !== '') return true;
+			var opt = this.map.lookupOption('allow_insecure_link', section_id);
+			var insecure = (opt && opt.length && opt[0].formvalue(section_id) === '1');
+			if (insecure) return true;
+			return _('Serial Shared Secret cannot be empty unless "Allow insecure serial link" is enabled.');
+		};
 
 		o = s.option(form.Flag, 'allow_insecure_link', _('Allow insecure serial link'),
 			_('Permit an empty Serial Shared Secret. The MCU link is then neither authenticated nor encrypted and the Cloud transport is disabled. Leave this off.'));

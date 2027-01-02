@@ -66,12 +66,15 @@ def main(
     asyncio.run(run_test(led_builtin_pin, host, port, device_id))
 
 
-cli = typer.Typer(help="Unified e2e feature test using direct GatewayClient through Gateway.", add_completion=False)
+cli = typer.Typer(
+    description="Unified e2e feature test using direct GatewayClient through Gateway.",
+    add_completion=False,
+)
 
 
 @cli.command()
 def cli_main(
-    led_builtin_pin: Annotated[int, typer.Option("--pin", help="Pin number from the target core's LED_BUILTIN")],
+    led_builtin_pin: Annotated[int, typer.Option("--pin", description="Pin number from the target core's LED_BUILTIN")],
     host: Annotated[str | None, HOST_OPTION] = None,
     port: Annotated[int | None, PORT_OPTION] = None,
     device_id: Annotated[str | None, DEVICE_ID_OPTION] = None,

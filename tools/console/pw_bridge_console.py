@@ -640,7 +640,7 @@ def build_check_summary(
 
 
 cli = typer.Typer(
-    help="Interactive Pigweed console (pw_console + pw_rpc + pw_tokenizer + pw_metric) for Arduino MCU Bridge 2.",
+    description="Interactive Pigweed console (pw_console, pw_rpc, pw_tokenizer, pw_metric) for Arduino MCU Bridge 2.",
     add_completion=False,
 )
 
@@ -653,74 +653,93 @@ def run_console(
             "--device",
             "-d",
             envvar="MCUBRIDGE_SERIAL_PORT",
-            help="Serial port, PTY path (/dev/pts/N), or TCP socket URL (tcp://host:port, socket://host:port).",
+            description="Serial port, PTY path (/dev/pts/N), or TCP socket URL (tcp://host:port, socket://host:port).",
         ),
     ] = DEFAULT_DEVICE,
     baudrate: Annotated[
-        int, typer.Option("--baudrate", "-b", help="UART baud rate for serial/PTY links.")
+        int, typer.Option("--baudrate", "-b", description="UART baud rate for serial/PTY links.")
     ] = protocol.DEFAULT_BAUDRATE,
     token_database: Annotated[
         Path | None,
-        typer.Option("--token-database", "-t", help="Path to Pigweed token database (.csv, .bin, or firmware .elf)."),
+        typer.Option(
+            "--token-database",
+            "-t",
+            description="Path to Pigweed token database (.csv, .bin, or firmware .elf).",
+        ),
     ] = None,
     firmware: Annotated[
         Path | None,
         typer.Option(
             "--firmware",
             "-f",
-            help="Optional firmware binary path used to auto-locate sibling tokens.csv or ELF database.",
+            description="Optional firmware binary path used to auto-locate sibling tokens.csv or ELF database.",
         ),
     ] = None,
     config_file: Annotated[
-        Path | None, typer.Option("--config-file", help="Optional pw_console YAML configuration file.")
+        Path | None, typer.Option("--config-file", description="Optional pw_console YAML configuration file.")
     ] = None,
-    channel_id: Annotated[int, typer.Option("--channel-id", help="Pigweed RPC channel ID.")] = DEFAULT_CHANNEL_ID,
+    channel_id: Annotated[
+        int,
+        typer.Option("--channel-id", description="Pigweed RPC channel ID."),
+    ] = DEFAULT_CHANNEL_ID,
     metrics_timeout: Annotated[
-        float, typer.Option("--metrics-timeout", help="Timeout in seconds for get_metrics() RPC calls.")
+        float, typer.Option("--metrics-timeout", description="Timeout in seconds for get_metrics() RPC calls.")
     ] = DEFAULT_METRICS_TIMEOUT_S,
     check: Annotated[
         bool,
         typer.Option(
             "--check",
-            help="Validate protos, endpoint URL, tokenizer, and link-security configuration without opening a TTY.",
+            description="Validate protos, endpoint URL, tokenizer, and link security without opening a TTY.",
         ),
     ] = False,
     insecure: Annotated[
         bool,
         typer.Option(
-            "--insecure", help="Explicitly use an unauthenticated link. Only for isolated development/testing links."
+            "--insecure",
+            description="Explicitly use an unauthenticated link. Only for isolated development/testing links.",
         ),
     ] = False,
     gateway_metrics: Annotated[
         bool,
         typer.Option(
             "--gateway-metrics",
-            help="Query live pw.metric.proto.MetricService/Get counters from mcubridge-gateway-cpp over mTLS 1.3.",
+            description="Query live pw.metric.proto.MetricService/Get counters from mcubridge-gateway-cpp over mTLS.",
         ),
     ] = False,
     gateway_host: Annotated[
-        str, typer.Option("--gateway-host", help="Gateway hostname for --gateway-metrics.")
+        str, typer.Option("--gateway-host", description="Gateway hostname for --gateway-metrics.")
     ] = "127.0.0.1",
     gateway_port: Annotated[
-        int, typer.Option("--gateway-port", help="Gateway mTLS port for --gateway-metrics.")
+        int, typer.Option("--gateway-port", description="Gateway mTLS port for --gateway-metrics.")
     ] = protocol.DEFAULT_CLOUD_PORT,
     cafile: Annotated[
-        Path | None, typer.Option("--cafile", help="CA certificate PEM for --gateway-metrics (env: MCUBRIDGE_CA_CERT).")
+        Path | None,
+        typer.Option("--cafile", description="CA certificate PEM for --gateway-metrics (env: MCUBRIDGE_CA_CERT)."),
     ] = None,
     certfile: Annotated[
         Path | None,
-        typer.Option("--certfile", help="Client certificate PEM for --gateway-metrics (env: MCUBRIDGE_CLIENT_CERT)."),
+        typer.Option(
+            "--certfile",
+            description="Client certificate PEM for --gateway-metrics (env: MCUBRIDGE_CLIENT_CERT).",
+        ),
     ] = None,
     keyfile: Annotated[
         Path | None,
-        typer.Option("--keyfile", help="Client private key PEM for --gateway-metrics (env: MCUBRIDGE_CLIENT_KEY)."),
+        typer.Option(
+            "--keyfile",
+            description="Client private key PEM for --gateway-metrics (env: MCUBRIDGE_CLIENT_KEY).",
+        ),
     ] = None,
     watch: Annotated[
         float | None,
-        typer.Option("--watch", help="Polling interval in seconds for continuous --gateway-metrics collection."),
+        typer.Option("--watch", description="Polling interval in seconds for continuous --gateway-metrics collection."),
     ] = None,
     count: Annotated[
-        int, typer.Option("--count", help="Number of --gateway-metrics samples to collect with --watch (0=infinite).")
+        int,
+        typer.Option(
+            "--count",
+            description="Number of --gateway-metrics samples to collect with --watch (0=infinite).",
+        ),
     ] = 1,
 ) -> None:
     """Launch the interactive Pigweed bridge console or validate its configuration."""

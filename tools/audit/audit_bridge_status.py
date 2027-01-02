@@ -20,7 +20,7 @@ except ImportError as exc:
     ubus = None
 
 app = typer.Typer(
-    help="Audit /tmp/mcubridge_status.json for errors, handshake failures, and metric anomalies.",
+    description="Audit /tmp/mcubridge_status.json for errors, handshake failures, and metric anomalies.",
     add_completion=False,
 )
 
@@ -114,15 +114,15 @@ def _resolve_json_payload(raw_json: str | None, status_path: str | None) -> str:
 def audit(
     status_path: Annotated[
         str | None,
-        typer.Option("--status-path", "-p", help="Path to mcubridge_status.json"),
+        typer.Option("--status-path", "-p", description="Path to mcubridge_status.json"),
     ] = None,
     raw_json: Annotated[
         str | None,
-        typer.Option("--raw-json", "-j", help="Raw JSON string to audit"),
+        typer.Option("--raw-json", "-j", description="Raw JSON string to audit"),
     ] = None,
     use_ubus: Annotated[
         bool,
-        typer.Option("--ubus", "-u", help="Query status directly over OpenWrt UBUS"),
+        typer.Option("--ubus", "-u", description="Query status directly over OpenWrt UBUS"),
     ] = False,
 ) -> None:
     """Audit status file, UBUS, or raw JSON content."""

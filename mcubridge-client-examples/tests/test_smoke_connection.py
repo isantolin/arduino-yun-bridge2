@@ -30,17 +30,17 @@ async def run_test(
 executor_fn: Callable[..., Any] = run_test
 
 cli = typer.Typer(
-    help="Minimal connectivity smoke test for GatewayClient and Channel through Gateway.",
+    description="Minimal connectivity smoke test for GatewayClient and Channel through Gateway.",
     add_completion=False,
 )
 
 
 @cli.command()
 def main(
-    host: Annotated[str | None, typer.Option("--host", help="Cloud Gateway host")] = None,
-    port: Annotated[int | None, typer.Option("--port", help="Cloud Gateway port")] = None,
+    host: Annotated[str | None, typer.Option("--host", description="Cloud Gateway host")] = None,
+    port: Annotated[int | None, typer.Option("--port", description="Cloud Gateway port")] = None,
     device_id: Annotated[
-        str | None, typer.Option("--device-id", help="Explicit target device ID", envvar="MCUBRIDGE_DEVICE_ID")
+        str | None, typer.Option("--device-id", description="Explicit target device ID", envvar="MCUBRIDGE_DEVICE_ID")
     ] = None,
 ) -> None:
     configure_logging()

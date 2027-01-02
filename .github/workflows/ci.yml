@@ -145,12 +145,6 @@ jobs:
         with:
           submodules: recursive
       - uses: ./.github/actions/restore-ci-artifacts
-        with:
-          requirements: "false"
-
-      - uses: ./.github/actions/restore-ci-artifacts
-        with:
-          protocol: "false"
       - uses: ./.github/actions/setup-python-env
         if: matrix.env == 'typecheck' || matrix.env == 'lint' || matrix.env == 'codebase-auditor'
         with:
@@ -672,7 +666,7 @@ jobs:
       - name: Make downloaded emulator binaries executable
         run: chmod +x build/emulation/bridge_emulator build/emulation/bridge_control_emulator
       - name: Download standalone Gateway binary
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: gateway-binary
           path: build/mcubridge-gateway
@@ -743,7 +737,7 @@ jobs:
           name: arduino-emulation-binaries
           path: build/emulation-artifacts
       - name: Download standalone Gateway binary
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: gateway-binary
           path: build/mcubridge-gateway
@@ -804,7 +798,7 @@ jobs:
           test -x "$renode_bin"
           echo "$(dirname "$renode_bin")" >> "$GITHUB_PATH"
       - name: Download standalone Gateway binary
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: gateway-binary
           path: build/mcubridge-gateway
@@ -867,7 +861,7 @@ jobs:
           name: bazel-esp32s3-qemu-bridge-firmware
           path: build/esp32s3
       - name: Download standalone Gateway binary
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: gateway-binary
           path: build/mcubridge-gateway
@@ -950,7 +944,7 @@ jobs:
           "$qemu_bin" -machine help | grep -qi esp32s3
           echo "$(dirname "$qemu_bin")" >> "$GITHUB_PATH"
       - name: Download standalone Gateway binary
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: gateway-binary
           path: build/mcubridge-gateway

@@ -44,7 +44,10 @@ def main(
     asyncio.run(run_test(host, port, device_id))
 
 
-cli = typer.Typer(help="Run an async shell command via direct GatewayClient through Gateway.", add_completion=False)
+cli = typer.Typer(
+    description="Run an async shell command via direct GatewayClient through Gateway.",
+    add_completion=False,
+)
 
 
 @cli.command()

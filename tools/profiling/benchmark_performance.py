@@ -263,11 +263,17 @@ def _render_report(
 
 @app.command()
 def main(
-    output_file: Annotated[Path | None, typer.Option("--output", "-o", help="Write report to markdown file")] = None,
-    iterations: Annotated[int, typer.Option("--iterations", "-n", help="Benchmark iterations")] = 5000,
-    json_path: Annotated[Path | None, typer.Option("--json", help="Path to write JSON benchmark metrics")] = None,
+    output_file: Annotated[
+        Path | None,
+        typer.Option("--output", "-o", description="Write report to markdown file"),
+    ] = None,
+    iterations: Annotated[int, typer.Option("--iterations", "-n", description="Benchmark iterations")] = 5000,
+    json_path: Annotated[
+        Path | None,
+        typer.Option("--json", description="Path to write JSON benchmark metrics"),
+    ] = None,
     github_step_summary: Annotated[
-        Path | None, typer.Option("--github-step-summary", help="Path to GitHub step summary markdown")
+        Path | None, typer.Option("--github-step-summary", description="Path to GitHub step summary markdown")
     ] = None,
 ) -> None:
     """Run full benchmark suite and report memory metrics."""

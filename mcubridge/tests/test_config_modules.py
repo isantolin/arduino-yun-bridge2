@@ -476,3 +476,25 @@ def test_load_runtime_config_uci_invalid_fatal() -> None:
 def test_load_runtime_config_cli_invalid_fatal() -> None:
     with pytest.raises(ValueError, match="topic_prefix: value length must be at least 1"):
         load_runtime_config(overrides={"topic_prefix": ""})
+
+
+def test_normalize_config_dict_exact_auth_overrides_prefix_regardless_of_order() -> None:
+    norm, _ = settings.normalize_config_dict(
+        {
+            "cloud_allow_file_write": False,
+            "cloud_allow_file": True,
+        }
+    )
+    assert norm["topic_authorization"]["file_write"] is False
+    assert norm["topic_authorization"]["file_read"] is True
+    assert norm["topic_authorization"]["file_remove"] is True
+
+
+def test_get_ssl_context_enforces_tls_1_3() -> None:
+    import ssl
+    from mcubridge.protocol.structures import get_ssl_context
+
+    cfg = RuntimeConfig(cloud_tls=True, cloud_tls_insecure=False)
+    ctx = get_ssl_context(cfg)
+    assert ctx is not None
+    assert ctx.minimum_version == ssl.TLSVersion.TLSv1_3

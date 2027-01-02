@@ -49,15 +49,15 @@ async def run_test(
 
 executor_fn: Callable[..., Any] = run_test
 
-cli = typer.Typer(help="Northbound command test script using Pigweed Gateway.", add_completion=False)
+cli = typer.Typer(description="Northbound command test script using Pigweed Gateway.", add_completion=False)
 
 
 @cli.command()
 def main(
-    host: Annotated[str, typer.Option("--host", help="Cloud Gateway host")] = "127.0.0.1",
-    port: Annotated[int, typer.Option("--port", help="Cloud Gateway port")] = 8443,
+    host: Annotated[str, typer.Option("--host", description="Cloud Gateway host")] = "127.0.0.1",
+    port: Annotated[int, typer.Option("--port", description="Cloud Gateway port")] = 8443,
     device_id: Annotated[
-        str, typer.Option("--device-id", help="Explicit target device ID", envvar="MCUBRIDGE_DEVICE_ID")
+        str, typer.Option("--device-id", description="Explicit target device ID", envvar="MCUBRIDGE_DEVICE_ID")
     ] = "",
 ) -> None:
     if not device_id:

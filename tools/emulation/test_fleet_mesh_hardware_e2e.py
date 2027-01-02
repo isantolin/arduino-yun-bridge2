@@ -432,9 +432,9 @@ async def verify_file_upload(node: NodeRuntime) -> bool:
     return False
 
 
-def compile_fleet_firmwares() -> tuple[
-    tuple[Path, ArduinoCoreMetadata], tuple[Path, ArduinoCoreMetadata], tuple[Path, ArduinoCoreMetadata]
-]:
+def compile_fleet_firmwares() -> (
+    tuple[tuple[Path, ArduinoCoreMetadata], tuple[Path, ArduinoCoreMetadata], tuple[Path, ArduinoCoreMetadata]]
+):
     """Compile universal firmwares and extract metadata for all 3 targets."""
     sketch_path = repo_root / "mcubridge-library-arduino" / "examples" / "MeshFullServices" / "MeshFullServices.ino"
 
@@ -584,13 +584,13 @@ def run_fleet_mesh_hardware_e2e(timeout_seconds: float = 180.0) -> bool:
 
 
 cli = typer.Typer(
-    help="Master Multi-Architecture Hardware Mesh Acceptance Runner (simavr + Renode + QEMU).",
+    description="Master Multi-Architecture Hardware Mesh Acceptance Runner (simavr + Renode + QEMU).",
     add_completion=False,
 )
 
 
 @cli.command()
-def main(timeout: Annotated[float, typer.Option("--timeout", "-t", help="Timeout in seconds")] = 180.0) -> None:
+def main(timeout: Annotated[float, typer.Option("--timeout", "-t", description="Timeout in seconds")] = 180.0) -> None:
     if os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
         os.chdir(repo_root)
     if not run_fleet_mesh_hardware_e2e(timeout_seconds=timeout):

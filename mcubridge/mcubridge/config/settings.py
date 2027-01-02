@@ -102,7 +102,8 @@ def get_config_source() -> str:
 def normalize_config_dict(raw: dict[str, Any]) -> tuple[dict[str, Any], bytes | None]:
     """Normalize raw dictionary keys and types for Protobuf ParseDict. [SIL-2]"""
     norm: dict[str, Any] = {}
-    auth: dict[str, bool] = {}
+    wildcard_auth: dict[str, bool] = {}
+    exact_auth: dict[str, bool] = {}
     secret: bytes | None = None
     fields = config_schema_pb2.RuntimeConfig.DESCRIPTOR.fields_by_name
 
@@ -132,15 +133,16 @@ def normalize_config_dict(raw: dict[str, Any]) -> tuple[dict[str, Any], bytes | 
             auth_key = k.removeprefix(prefix)
             auth_bool = coerce_bool(v)
             if auth_key in _TOPIC_AUTH_FIELDS:
-                auth[auth_key] = auth_bool
+                exact_auth[auth_key] = auth_bool
             else:
                 for auth_field_name in _TOPIC_AUTH_FIELDS:
                     if auth_field_name.startswith(f"{auth_key}_") or auth_field_name == auth_key:
-                        auth[auth_field_name] = auth_bool
+                        wildcard_auth[auth_field_name] = auth_bool
             continue
 
         norm[k] = v
 
+    auth = wildcard_auth | exact_auth
     if auth:
         norm["topic_authorization"] = auth
     return norm, secret

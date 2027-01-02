@@ -22,7 +22,7 @@ import typer
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-app = typer.Typer(help="Synchronize local McuBridge source files into OpenWrt VM.", add_completion=False)
+app = typer.Typer(description="Synchronize local McuBridge source files into OpenWrt VM.", add_completion=False)
 
 
 def _is_ssh_reachable(host: str, port: int = 22, timeout: float = 1.0) -> bool:
@@ -130,9 +130,12 @@ def push_file(local_file: Path, remote_dest: str, host: str, user: str, mode: st
 
 @app.command()
 def sync(
-    host: Annotated[str, typer.Option("--host", "-H", help="Target OpenWrt IP or hostname")] = "192.168.122.200",
-    user: Annotated[str, typer.Option("--user", "-u", help="SSH user")] = "root",
-    restart: Annotated[bool, typer.Option("--restart", "-r", help="Restart mcubridge service after sync")] = True,
+    host: Annotated[str, typer.Option("--host", "-H", description="Target OpenWrt IP or hostname")] = "192.168.122.200",
+    user: Annotated[str, typer.Option("--user", "-u", description="SSH user")] = "root",
+    restart: Annotated[
+        bool,
+        typer.Option("--restart", "-r", description="Restart mcubridge service after sync"),
+    ] = True,
 ) -> None:
     """Synchronize all canonical McuBridge code into the running VM."""
     target_host = resolve_vm_ip(host)

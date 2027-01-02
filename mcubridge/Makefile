@@ -73,9 +73,6 @@ endef
 
 define Build/Compile
 	test -d $(PKG_BUILD_DIR)/mcubridge
-	python3 -O -m compileall -j 0 -b -f -q $(PKG_BUILD_DIR)/mcubridge
-	[ ! -d $(PKG_BUILD_DIR)/scripts ] || python3 -m compileall -j 0 -q -b $(PKG_BUILD_DIR)/scripts
-	find $(PKG_BUILD_DIR) -name '__pycache__' -type d -print0 | xargs -0 -r rm -rf
 endef
 
 define Build/Prepare
@@ -99,7 +96,9 @@ define Package/$(PKG_NAME)/install
 	# Daemon
 	$(CP) $(PKG_BUILD_DIR)/mcubridge/* $(1)/usr/libexec/mcubridge/
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/mcubridge.init $(1)/etc/init.d/mcubridge
-	$(PYTHON3) -m compileall -o 2 -q $(1)/usr/libexec/mcubridge
+	$(PYTHON3) -m compileall -o 1 -q $(1)/usr/libexec/mcubridge
+	$(INSTALL_DIR) $(1)/usr/lib/python3.13/site-packages
+	echo "/usr/libexec" > $(1)/usr/lib/python3.13/site-packages/mcubridge.pth
 	
 	# Core config files
 	$(INSTALL_DIR) $(1)/usr/share/mcubridge

@@ -29,8 +29,17 @@
 				"mcubridge"
 			],
 			"file": {
-				"/tmp/mcubridge-luci.*": [
-					"write"
+				"/usr/bin/mcubridge-rotate-credentials": [
+					"exec"
+				],
+				"/usr/bin/mcubridge-hw-smoke": [
+					"exec"
+				],
+				"/usr/bin/mcubridge-led-control": [
+					"exec"
+				],
+				"/etc/init.d/mcubridge": [
+					"exec"
 				]
 			},
 			"ubus": {
@@ -45,20 +54,6 @@
 					"link_reset",
 					"clock_sync",
 					"pin_subscribe"
-				]
-			},
-			"file-exec": {
-				"/usr/bin/mcubridge-rotate-credentials": [
-					"exec"
-				],
-				"/usr/bin/mcubridge-hw-smoke": [
-					"exec"
-				],
-				"/usr/bin/mcubridge-led-control": [
-					"exec"
-				],
-				"/etc/init.d/mcubridge": [
-					"exec"
 				]
 			}
 		}

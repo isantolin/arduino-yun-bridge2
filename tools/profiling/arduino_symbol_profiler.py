@@ -277,19 +277,19 @@ def profile_elf(build_dir: Path, elf_path: Path) -> str:
     return f"#### 🔍 Symbol Profiling (pyelftools): {elf_path.name} ({board})\n\n{formatted}\n"
 
 
-cli = typer.Typer(help="Profile Arduino ELF symbols.", add_completion=False)
+cli = typer.Typer(description="Profile Arduino ELF symbols.", add_completion=False)
 
 
 @cli.command()
 def main(
-    build_dir: Annotated[Path, typer.Argument(help="Build output directory")],
+    build_dir: Annotated[Path, typer.Argument(description="Build output directory")],
     output: Annotated[
         Path | None,
-        typer.Option("--output", "-o", help="Write profile to markdown file"),
+        typer.Option("--output", "-o", description="Write profile to markdown file"),
     ] = None,
     diff: Annotated[
         Path | None,
-        typer.Option("--diff", "-d", help="Baseline build directory or ELF file for differential comparison"),
+        typer.Option("--diff", "-d", description="Baseline build directory or ELF file for differential comparison"),
     ] = None,
 ) -> None:
     """Generate symbol profiling report and Pigweed size analysis for all ELF files in build directory."""

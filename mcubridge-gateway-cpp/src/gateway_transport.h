@@ -2,6 +2,7 @@
 
 #include <fcntl.h>
 #include <netdb.h>
+#include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -378,12 +379,13 @@ inline pw::Result<TlsContext> CreateTlsContext(const std::string& certificate,
   // wolfTLSv1_3_server_method() already constrains this context to TLS 1.3.
   // Do not call wolfSSL_CTX_set_min_proto_version(): the pinned wolfSSL build
   // does not implement that OpenSSL compatibility setter consistently.
-  if (wolfSSL_CTX_use_certificate_chain_file(context.get(), certificate.c_str()) !=
-      WOLFSSL_SUCCESS) {
+  if (wolfSSL_CTX_use_certificate_chain_file(
+          context.get(), certificate.c_str()) != WOLFSSL_SUCCESS) {
     return configuration_error("server certificate chain");
   }
   if (wolfSSL_CTX_use_PrivateKey_file(context.get(), private_key.c_str(),
-                                      WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS) {
+                                      WOLFSSL_FILETYPE_PEM) !=
+      WOLFSSL_SUCCESS) {
     return configuration_error("server private key");
   }
   if (wolfSSL_CTX_check_private_key(context.get()) != WOLFSSL_SUCCESS) {
@@ -396,14 +398,35 @@ inline pw::Result<TlsContext> CreateTlsContext(const std::string& certificate,
   wolfSSL_CTX_set_verify_depth(context.get(), 4);
   wolfSSL_CTX_set_session_cache_mode(context.get(), WOLFSSL_SESS_CACHE_OFF);
   wolfSSL_CTX_set_options(context.get(),
-                      WOLFSSL_OP_NO_RENEGOTIATION | WOLFSSL_OP_NO_TICKET);
-  wolfSSL_CTX_set_mode(context.get(),
-                       static_cast<long>(WOLFSSL_MODE_ENABLE_PARTIAL_WRITE) |
-                           static_cast<long>(WOLFSSL_MODE_ACCEPT_MOVING_WRITE_BUFFER));
+                          WOLFSSL_OP_NO_RENEGOTIATION | WOLFSSL_OP_NO_TICKET);
+  wolfSSL_CTX_set_mode(
+      context.get(),
+      static_cast<long>(WOLFSSL_MODE_ENABLE_PARTIAL_WRITE) |
+          static_cast<long>(WOLFSSL_MODE_ACCEPT_MOVING_WRITE_BUFFER));
   wolfSSL_CTX_set_verify(context.get(),
                      WOLFSSL_VERIFY_PEER | WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT,
                      nullptr);
   return context;
+}
+
+inline void ConfigureKeepalive(int fd) {
+  int enabled = 1;
+  (void)setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &enabled, sizeof(enabled));
+#if defined(TCP_KEEPIDLE)
+  int idle_seconds = 30;
+  (void)setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle_seconds,
+                   sizeof(idle_seconds));
+#endif
+#if defined(TCP_KEEPINTVL)
+  int interval_seconds = 10;
+  (void)setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &interval_seconds,
+                   sizeof(interval_seconds));
+#endif
+#if defined(TCP_KEEPCNT)
+  int probe_count = 3;
+  (void)setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &probe_count,
+                   sizeof(probe_count));
+#endif
 }
 
 inline pw::Result<int> CreateListener(const std::string& bind_address,

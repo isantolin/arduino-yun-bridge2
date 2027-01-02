@@ -15,8 +15,8 @@ Este proyecto re-imagina la comunicación entre el microcontrolador (MCU) y el p
 ## Características Principales
 
 - **Límites configurables:** Los buffers internos de consola y mailbox se pueden ajustar vía UCI (`console_queue_limit_bytes`, `mailbox_queue_limit`, `mailbox_queue_bytes_limit`) para prevenir desbordes. Se incluyen límites estrictos como `pending_pin_request_limit`, `file_write_max_bytes` y `file_storage_quota_bytes`.
-- **Control de Flujo (Backpressure) en la Nube:** Regulación mediante colas de telemetría y buffer backpressure en el stream gRPC.
-- **Respuestas correladas sobre gRPC:** El flujo bidireccional gRPC correlaciona de forma nativa peticiones y respuestas mediante identificadores estables (`sequence_id`).
+- **Control de Flujo (Backpressure) en la Nube:** Regulación mediante colas de telemetría y backpressure en el canal Pigweed RPC sobre HDLC/TLS 1.3.
+- **Respuestas correladas sobre Pigweed RPC:** El transporte bidireccional `pw_rpc` correlaciona de forma nativa peticiones y respuestas mediante identificadores estables (`call_id`).
 - **Diseño orientado a seguridad funcional:** Los targets de firmware de producción en Bazel usan C++20 con abstracciones upstream de Pigweed y almacenamiento acotado; la compatibilidad de sketches Arduino CLI se valida por separado. Esto no constituye una certificación SIL-2.
 - **Protección del enlace:** Con un secreto compartido configurado, `LinkSync` autentica ambos extremos con HMAC-SHA256 y deriva claves direccionales mediante HKDF-SHA256. Tras la sincronización, los payloads HDLC de RPC, consola y logs usan ChaCha20-Poly1305 con contadores monotónicos por dirección y sesión. Esto rechaza repetición y reordenamiento dentro de una sesión y, gracias al nonce aportado por el MCU con época persistida (ADR-0005), evita reutilizar claves tras un `LinkReset` o reinicio. `LinkReset` es un control plaintext explícito (puede forzar resincronización, no leer ni inyectar datos).
 - **Protección de Flash:** el arranque se bloquea si `cloud_spool_dir` no está en RAM (`/tmp`) o si `file_system_root` está fuera de `/srv/mcubridge`, `/mnt` o RAM, salvo `allow_non_tmp_paths` ([ADR-0007](architecture/decisions/0007-cloud-eeprom-access-and-persistent-storage.md)).
@@ -35,7 +35,7 @@ Este proyecto re-imagina la comunicación entre el microcontrolador (MCU) y el p
   - **Handshake FSM**: Erradicación de código de pegamento y dispatch manual; `SerialHandshakeManager` actúa como listener nativo con hooks directos (`on_enter_synchronized`, `on_exit_synchronized`, `after_transition`).
   - **Link Connection FSM (`LinkConnectionMachine`)**: Gestión fuertemente tipada de estados de conexión física (`disconnected`, `connected`, `synchronized`) con transiciones idempotentes que previenen desalineaciones en reconexiones serie.
   - **Subprocess Lifecycle FSM (`ProcessMachine`)**: Supervisión formal del ciclo de vida de procesos asíncronos (`spawning` -> `running` -> `terminating` -> `exited`) con tolerancia a eventos concurrentes sin transición (`allow_event_without_transition`).
-  - **Cloud Gateway Session FSM (`GatewaySessionMachine`)**: Rastreo de sesiones gRPC (`connected` -> `authenticated` -> `active` -> `closed`) alcanzando 100% de cobertura y determinismo en mTLS.
+  - **Cloud Gateway Session Lifecycle**: Rastreo de sesiones Pigweed RPC en el Gateway C++ (`mcubridge-gateway-cpp`) con autenticación mTLS 1.3 y validación de identidad SPIFFE URI SAN.
 - **Resiliencia y Reintentos Declarativos Asíncronos (`tenacity`) (v2.8.7)**:
   - Adopción universal de `AsyncRetrying` y `Retrying` en el transporte serie, handshake criptográfico, reconexiones UBUS, sesiones cloud y tareas supervisadas del daemon (`_run_supervised_task`) con backoff exponencial y jitter, erradicando bucles manuales de espera y timeouts ad-hoc.
 - **I/O de archivos sin bloquear el event loop y transferencia por bloques**:
@@ -49,8 +49,8 @@ Este proyecto re-imagina la comunicación entre el microcontrolador (MCU) y el p
 - **Paridad y Robustez en Emulación Hardware QEMU / Malta MIPS (v2.8.7)**: Configuración obligatoria del parámetro `rw` en la línea de comando del kernel QEMU (`root=/dev/sda rw console=ttyS0`) para garantizar la persistencia de sockets, PIDs y configuraciones UCI. Se establecen pautas de sincronización temporal para emulación de hardware con convertidores USB-serie físicos frente a la ausencia de conmutación de línea DTR y la ventana acootada de seguridad SIL-2 (`SYNC_TIMEOUT_MS = 30000ms`).
 - **Worker Thread Dedicado para UBUS y Cero Overhead de CPU (v2.8.7)**:
   - Desacoplamiento completo del bucle de eventos UBUS en un hilo de trabajo dedicado (`threading.Thread(name="ubus-worker", daemon=True)`) con llamadas bloqueantes en kernel (`ubus.loop(250)`). Las corutinas asíncronas se despachan thread-safe al bucle principal de asyncio mediante `asyncio.run_coroutine_threadsafe`, reduciendo el uso de CPU de 90% a 0% en reposo sobre procesadores embebidos mononúcleo (MIPS 24Kc).
-- **Handler CGI POSIX de Ultra-Baja Latencia (`pin_rest_cgi.sh`) (v2.8.7)**:
-  - Implementación de un handler POSIX ligero para `/www/cgi-bin/mcubridge-pin` que delega de forma directa a `ubus call mcubridge digital_write`. Elimina por completo el overhead de inicio de Python y la carga de dependencias pesadas, reduciendo la latencia de las peticiones REST de >30s a <500 ms (<50 ms tiempo de cómputo interno) con una huella de memoria inferior a 200 KB.
+- **Handler CGI/WSGI (`pin_rest_cgi.py`) y Controlador LuCI Ucode (`mcubridge.uc`)**:
+  - Control de pines vía `/www/cgi-bin/mcubridge-pin` (`pin_rest_cgi.py`) y controlador nativo LuCI Ucode (`/usr/share/ucode/luci/controller/admin/mcubridge.uc`), delegando directamente a `ubus` (`mcubridge.digital_write`) con validación estricta de pin, método `POST` y estado.
 - **Paridad Universal de Sesiones LuCI JSON-RPC (`ubus_rpc_session`) (v2.8.7)**:
   - Registro automático del parámetro `ubus_rpc_session: STRING` en las firmas de todos los métodos de `UbusService`. Resuelve la incompatibilidad con `uhttpd-mod-ubus` y la estricta validación de argumentos de `python-ubus`, erradicando el error `UBUS_STATUS_INVALID_ARGUMENT = 2` en interfaces LuCI JavaScript.
 - **Conducción Activa Hardware GPIO en Firmware MCU (v2.8.7)**:
@@ -66,13 +66,13 @@ Este proyecto re-imagina la comunicación entre el microcontrolador (MCU) y el p
 - **Actualización Nanopb 0.4.9.3 & Deserialización Estática Zero-Copy (`pb_decode_noinit`)**: Migración de todo el ecosistema C++ y herramientas de generación a la versión oficial Nanopb 0.4.9.3, adoptando `pb_decode_noinit` para eliminar limpiezas `memset` redundantes en estructuras estáticas pre-inicializadas.
 - **Soporte TLS 1.3 Nativo para Enlace Cloud Gateway**: Configuración determinista de contextos SSL (`ssl.create_default_context`) delegando la reanudación y gestión de tickets de sesión TLS 1.3 de forma transparente en OpenSSL y el módulo estándar `ssl`.
 - **Topología Canónica de Tópicos Cloud & Cero Backward (v2.8.8)**: Estandarización estricta de rutas en `{prefix}/{req|res|evt}/{method}` y `devices/{device_id}/{req|res|evt}/{method}`, erradicando prefijos heterogéneos y ramas de compatibilidad legacy.
-- **Suite Unificada de Benchmarks & Memory Profiling (`tools/profiling/benchmark_performance.py`)**: Ejecuta microbenchmarks host-side de framing HDLC, primitivas AEAD de Python, Protobuf y LMDB; no implica que AEAD proteja el enlace MCU. Reporta RSS/VMS y asignaciones trazadas del proceso Python. Los valores dependen del runner y no representan latencia/rendimiento AVR, SRAM del MCU ni WCET.
+- **Suite Unificada de Benchmarks & Memory Profiling (`tools/profiling/benchmark_performance.py`)**: Ejecuta microbenchmarks host-side de framing HDLC, primitivas AEAD de Python, Protobuf y LMDB. Reporta RSS/VMS y asignaciones trazadas del proceso Python. Los valores dependen del runner y no representan latencia/rendimiento AVR, SRAM del MCU ni WCET.
 
 ### Novedades (julio 2026)
 
 - **Enlace con la Nube**: El daemon y el Cloud Gateway utilizan stubs tipados generados desde contratos Protobuf y Pigweed RPC sobre HDLC mTLS 1.3 con SPIFFE SANs.
 - **Exclusión de Archivos Autogenerados**: Los archivos autogenerados de gRPC y Protobuf (`*_grpc.py` y `*_pb2.py`) han sido excluidos formalmente de las validaciones estáticas de tipos y linters en `pyproject.toml`, e incorporados al archivo `.gitignore`.
-- **Consolidación de RPC en Cloud Gateway & Eliminación de Sockets UNIX (v2.8.5)**: Reemplazo integral de los sockets UNIX locales para clientes por el servicio gRPC `GatewayLocalBridgeService` en el Cloud Gateway centralizado, con resolución estrictamente explícita de dispositivo (`x-device-id`). Los clientes externos y herramientas CLI interactúan a través de gRPC tipado hacia el Gateway, mientras que el IPC local en OpenWrt Linux MPU se resuelve de forma nativa a través de UBUS (`ubus call mcubridge ...`).
+- **Consolidación de RPC en Cloud Gateway & Eliminación de Sockets UNIX (v2.8.5)**: Reemplazo integral de los sockets UNIX locales para clientes por el servicio Pigweed RPC `GatewayControl` en el Cloud Gateway C++ centralizado (`mcubridge-gateway-cpp`), con resolución estrictamente explícita de dispositivo (`target_device_id`). Los clientes externos y herramientas CLI interactúan a través de `pw_rpc` tipado sobre HDLC/mTLS hacia el Gateway, mientras que el IPC local en OpenWrt Linux MPU se resuelve de forma nativa a través de UBUS (`ubus call mcubridge ...`).
 - **Exclusión de Directorios Temporales**: Optimización del linter (`black`/`ruff`) excluyendo `.tmp_tests` para evitar bloqueos e inconsistencias durante compilaciones concurrentes y ejecuciones de tests E2E.
 
 ### Novedades (junio 2026)
@@ -123,7 +123,7 @@ Este proyecto re-imagina la comunicación entre el microcontrolador (MCU) y el p
 - **Persistencia vs Flash-wear:** Las colas de desbordamiento temporales apuntan a `/tmp` (`cloud_spool_dir=/tmp/mcubridge/spool`), mientras que el almacenamiento de archivos es persistente por defecto (`file_system_root=/srv/mcubridge/files`, en el overlay; se conserva en `sysupgrade`) o puede apuntar a una tarjeta SD montada en `/mnt`. La cuota por defecto es de 2 MiB para limitar el desgaste de la flash del router.
 - **Autodiagnóstico del Spool:** Si el spool en disco sufre de problemas de espacio o corrupción, el daemon degrada su estado a *best effort* de forma automática, registrando el incidente en la telemetría sin bloquear el sistema.
 - **Falla en Seguro con TLS:** Si `cloud_tls=1` y el archivo `cloud_cafile` no existe en la ruta configurada, el daemon abortará el arranque inmediatamente.
-- **Arquitectura "Pure Telemetry Push" & Fleet Metrics:** El daemon de borde opera sin servidor HTTP local (eliminando puertos de escucha abiertos y superficie de ataque en el MPU). Toda la telemetría y métricas se transmiten en tiempo real vía Pigweed RPC hacia el Gateway central (`mcubridge-gateway-cpp`), que consolida la observabilidad de la flota (`FleetMetrics`) en `/metrics` (puerto 9100) y bases de datos temporales (TSDB).
+- **Arquitectura "Pure Telemetry Push" & Fleet Metrics:** El daemon de borde opera sin servidor HTTP local (eliminando puertos de escucha abiertos y superficie de ataque en el MPU). Toda la telemetría y métricas se transmiten en tiempo real vía Pigweed RPC (`DeviceTelemetry.ReportTelemetry`) hacia el Gateway central (`mcubridge-gateway-cpp`), que expone la observabilidad de la flota mediante `pw.metric.proto.MetricService` y `GatewayControl.GetTelemetry`.
 
 ## Guía rápida de UCI
 ```sh
@@ -143,7 +143,7 @@ uci set mcubridge.general.serial_handshake_min_interval='0.0'
 uci set mcubridge.general.serial_handshake_fatal_failures='3'
 uci commit mcubridge
 ```
-- Usa `allowed_commands='*'` solo en entornos controlados; cualquier otro valor se normaliza a minúsculas y se interpreta como lista explícita.
+- Usa `allowed_commands='*'` solo en entornos controlados; cualquier otro valor es sensible a mayúsculas/minúsculas (ruta exacta `/ruta/...` o patrón glob por nombre de ejecutable).
 - Las rutas de certificados deben existir; de lo contrario, el daemon abortará el arranque.
 
 ## Plan de compatibilidad y toolchain
@@ -152,7 +152,7 @@ uci commit mcubridge
 | --- | --- | --- | --- |
 | Python (daemon en el MPU) | Base en Python 3.13+ (última versión del sistema). | Mantener compatibilidad con futuras versiones. | `bazel test //mcubridge:mcubridge_unit_tests` / `pytest` |
 | Toolchain OpenWrt | SDK 25.12.7 (APK). | Compilación de paquetes APK. | `./1_compile.sh` |
-| MCU Firmware | C++17 / Pigweed; almacenamiento acotado y diseño orientado a seguridad. | Compilación y cobertura según la configuración elegida. | `./tools/ci/coverage_arduino.sh` |
+| MCU Firmware | C++20 / Pigweed; almacenamiento acotado y diseño orientado a seguridad. | Compilación y cobertura según la configuración elegida. | `bazel run //tools:coverage_arduino_bin` |
 
 - Para personalizar el SDK durante la compilación basta pasar la versión/target como argumentos:
 	```sh
@@ -166,7 +166,7 @@ uci commit mcubridge
 ### Automatización operativa
 
 - **Rotación de secretos:** Ejecuta la pestaña *Credentials & TLS* en LuCI para invocar `/usr/bin/mcubridge-rotate-credentials`. Esto regenera `mcubridge.general.serial_shared_secret`, reinicia el daemon y expone el snippet `#define BRIDGE_SERIAL_SHARED_SECRET "..."`.
-- **Smoke test de hardware:** Ejecuta `/usr/bin/mcubridge-hw-smoke` para validar el enlace local, credenciales y una ida y vuelta real de gRPC/IPC.
+- **Smoke test de hardware:** Ejecuta `/usr/bin/mcubridge-hw-smoke` para validar el enlace local, el estado FSM y la sincronización de reloj vía UBUS.
 - **Harness multi-dispositivo:** Ejecuta `python3 tools/emulation/hardware_harness.py run` para verificar los ejemplos en hardware. Si ejecutas `led13_test.py` o `all_features_test.py`, pasa `--led-builtin-pin` con el `LED_BUILTIN` del core de la placa objetivo; el harness no asume el pin 13.
 - **Consola Pigweed en Linux:** Para inspeccionar tráfico `pw_hdlc` / `pw_rpc` y logs tokenizados del enlace serie, detén `mcubridge` y ejecuta `python3 tools/console/pw_bridge_console.py --device /dev/ttyATH0`.
 
@@ -193,14 +193,17 @@ EOF
 ### 2. Políticas de comando y acceso sensible
 
 - `allowed_commands` controla los binarios que el daemon puede lanzar. Un valor vacío significa *ningún comando permitido*.
-- Cada acción sensible se puede permitir/denegar de forma granular con:
+- Cada acción sensible se puede permitir/denegar de forma granular con (`TopicAuthorization` en `tools/protocol/config_schema.proto`):
 	- `cloud_allow_file_read` (MPU-local), `cloud_allow_file_write`, `cloud_allow_file_remove`
 	- `cloud_allow_datastore_get`, `cloud_allow_datastore_put`
 	- `cloud_allow_mailbox_read`, `cloud_allow_mailbox_write`
-	- `cloud_allow_shell_run`, `cloud_allow_shell_run_async`, `cloud_allow_shell_poll`, `cloud_allow_shell_kill`
+	- `cloud_allow_shell_run_async`, `cloud_allow_shell_poll`, `cloud_allow_shell_kill`
 	- `cloud_allow_console_input`
 	- `cloud_allow_digital_read`, `cloud_allow_digital_write`, `cloud_allow_digital_mode`
-	- `cloud_allow_analog_read`, `cloud_allow_analog_write`
+	- `cloud_allow_analog_read`, `cloud_allow_analog_write`, `cloud_allow_gpio_subscribe`
+	- `cloud_allow_system_version`, `cloud_allow_system_free_memory`, `cloud_allow_system_bootloader`
+	- `cloud_allow_spi_begin`, `cloud_allow_spi_end`, `cloud_allow_spi_transfer`, `cloud_allow_spi_config`
+	- `cloud_allow_clock_sync`
 - Configúralos en LuCI (sección **Services → McuBridge → Security**) o vía CLI:
 	```sh
 	uci set mcubridge.general.cloud_allow_file_write='0'
@@ -220,4 +223,4 @@ EOF
 - **Tipado estático:** Ejecuta `pyright` en la raíz del repositorio.
 - **Guardia del protocolo:** Corre `bazel run //:sync_generated_protocol` para asegurar consistencia del contrato binario.
 - **Cobertura Python & C++:** Lanza `python tools/ci/coverage_python.py` y `python tools/ci/coverage_arduino.py` para obtener reportes de cobertura consolidados.
-- **Métricas:** Consulta `/tmp/mcubridge_status.json` localmente en el dispositivo o el endpoint consolidado `/metrics` (puerto 9100) en el servidor central `mcubridge-gateway`.
+- **Métricas:** Consulta `/tmp/mcubridge_status.json` localmente en el dispositivo o vía `GatewayControl.GetTelemetry` / `pw.metric.proto.MetricService` en el servidor central `mcubridge-gateway-cpp`.

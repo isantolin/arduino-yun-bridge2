@@ -1,6 +1,6 @@
 # ADR-0010: Dispatch MCU Frames Outside the Serial Read Loop
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2027-01-01
 - Decision owners: Repository maintainer
 

@@ -90,6 +90,7 @@ void setup() {
   std::array<uint8_t, MAX_WIFI_ATTEMPTS> wifi_attempts{};
   auto wifi_it =
       std::find_if(wifi_attempts.begin(), wifi_attempts.end(), [&](uint8_t) {
+        bridge::hal::watchdog_kick();
         if (WiFi.status() == WL_CONNECTED) return true;
         if (static_cast<int32_t>(millis() - wifi_deadline) > 0) return true;
         delay(250);
@@ -115,6 +116,7 @@ void loop() {
   if (client.connected()) {
     Bridge.process();
   } else {
+    bridge::hal::watchdog_kick();
     digitalWrite(LED_BUILTIN, LOW);
     unsigned long now = millis();
     if (now - last_reconnect_attempt >= RECONNECT_INTERVAL_MS) {

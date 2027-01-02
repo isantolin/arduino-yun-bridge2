@@ -126,7 +126,8 @@ Si se omite `--device-id` y no se ha definido `MCUBRIDGE_DEVICE_ID`, el script f
 
 ### 1. Iniciar el Gateway Pigweed C++ Central
 ```bash
-./mcubridge-gateway-cpp/build/mcubridge_gateway --port 8443 --cert certs/gateway.crt --key certs/gateway.key
+bazel run //mcubridge-gateway-cpp:mcubridge-gateway-cpp -- \
+    --port 8443 --cert certs/gateway.crt --key certs/gateway.key --client-ca certs/ca.crt --acl certs/acl.json
 ```
 
 ### 2. Ejecutar un Ejemplo CLI
@@ -148,14 +149,13 @@ python3 mcubridge-client-examples/examples/sensor_reader_test.py \
 
 ```python
 import asyncio
-from mcubridge_client import GatewayClient, GatewayConnection, mcu_wire_pb2
+from mcubridge_client import mcu_wire_pb2
+from mcubridge_client.cli import bridge_session
 
 
 async def main():
     device_id = "yun-mcu-01"
-    async with GatewayConnection.connect("127.0.0.1", 8443) as conn:
-        client = GatewayClient(conn, target_device_id=device_id)
-
+    async with bridge_session(host="127.0.0.1", port=8443, device_id=device_id) as (_conn, client):
         # Invocación directa a través de Pigweed RPC GatewayControl
         response = await client.DigitalWrite(mcu_wire_pb2.DigitalWrite(pin=13, value=1))
         print("Respuesta:", response)

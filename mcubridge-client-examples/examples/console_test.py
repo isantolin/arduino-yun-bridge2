@@ -59,7 +59,7 @@ def main(
     asyncio.run(run_test(host, port, device_id))
 
 
-cli = typer.Typer(help="Console write helper using direct GatewayClient through Gateway.", add_completion=False)
+cli = typer.Typer(description="Console write helper using direct GatewayClient through Gateway.", add_completion=False)
 
 
 @cli.command()

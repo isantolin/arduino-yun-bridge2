@@ -527,3 +527,52 @@ async def test_lmdb_worker_callbacks_raise_when_environment_closes_during_operat
         monkeypatch.setattr(anyio.to_thread, "run_sync", original_run_sync)
         await deque.close()
         await cache.close()
+
+
+async def test_lmdb_deque_big_endian_ordering_beyond_256_entries(tmp_path: Path) -> None:
+    """Keys use portable big-endian >Q encoding so FIFO ordering holds across >256 entries."""
+    deque = LmdbDeque(str(tmp_path / "be_order.db"), maxlen=512)
+    try:
+        expected = [f"item-{i:04d}".encode("ascii") for i in range(300)]
+        for item in expected:
+            await deque.append(item)
+        assert len(deque) == 300
+        popped = [await deque.popleft() for _ in range(300)]
+        assert popped == expected
+    finally:
+        await deque.close()
+
+
+async def test_lmdb_deque_vacuum_reopen_failure_clears_closed_handle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If vacuum fails to reopen after close, stale handles are cleared so callers get unavailable."""
+    deque = LmdbDeque(str(tmp_path / "vacuum_reopen_clear.db"), maxlen=8)
+    await deque.append(b"entry")
+
+    def fail_open(*_args: object, **_kwargs: object) -> None:
+        raise lmdb.Error("forced reopen failure")
+
+    monkeypatch.setattr(storage_mod.lmdb, "open", fail_open)
+    with pytest.raises(LmdbStorageError, match="reopen after vacuum failed"):
+        await deque.vacuum()
+
+    assert deque.env is None
+    assert deque.db is None
+    with pytest.raises(LmdbStorageUnavailableError):
+        await deque.peek()
+
+
+def test_write_status_file_cleans_up_temp_file_on_chmod_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from mcubridge.protocol import cloud_gateway_pb2 as pb
+
+    target = tmp_path / "status.json"
+
+    def fail_chmod(self: Path, _mode: int) -> None:
+        raise OSError(f"chmod denied for {self}")
+
+    monkeypatch.setattr(Path, "chmod", fail_chmod)
+    assert write_status_file(pb.BridgeStatus(), status_file=target) is False
+    assert list(tmp_path.iterdir()) == []

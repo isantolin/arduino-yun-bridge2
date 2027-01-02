@@ -103,7 +103,11 @@ jobs:
           )"
 
           echo '📝 Setting output for GitHub Actions...'
-          echo "issues_to_triage=${ISSUES}" >> "${GITHUB_OUTPUT}"
+          {
+            echo 'issues_to_triage<<EOF_ISSUES'
+            printf '%s\n' "${ISSUES}"
+            echo 'EOF_ISSUES'
+          } >> "${GITHUB_OUTPUT}"
 
           ISSUE_NUMBERS="$(echo "${ISSUES}" | jq -r '.[].number | tostring' | paste -sd, -)"
           echo "issue_numbers=${ISSUE_NUMBERS}" >> "${GITHUB_OUTPUT}"
@@ -166,7 +170,6 @@ jobs:
                     "list_issue_comments",
                     "list_issues",
                     "search_issues",
-                    "create_pull_request",
                     "get_pull_request",
                     "get_pull_request_review",
                     "get_pull_request_diff",
@@ -174,18 +177,10 @@ jobs:
                     "list_pull_requests",
                     "list_pull_request_reviews",
                     "search_pull_requests",
-                    "create_branch",
-                    "create_or_update_file",
-                    "delete_file",
-                    "fork_repository",
                     "get_commit",
                     "get_file_contents",
                     "list_commits",
-                    "push_files",
-                    "search_code",
-                    "add_pull_request_review_comment",
-                    "create_pull_request_review",
-                    "submit_pull_request_review"
+                    "search_code"
                   ],
                   "env": {
                     "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_TOKEN}"
@@ -195,8 +190,7 @@ jobs:
               "tools": {
                 "core": [
                   "run_shell_command(echo)",
-                  "run_shell_command(jq)",
-                  "run_shell_command(printenv)"
+                  "run_shell_command(jq)"
                 ]
               }
             }

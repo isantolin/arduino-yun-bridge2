@@ -418,8 +418,8 @@ bool handshake_verify_tag(pw::span<const uint8_t> secret,
   const bool invalid_dimensions =
       (static_cast<unsigned>(secret.empty()) |
        static_cast<unsigned>(nonce.size() != RPC_HANDSHAKE_NONCE_LENGTH) |
-       static_cast<unsigned>(received_tag.size() != RPC_HANDSHAKE_TAG_LENGTH)) !=
-      0U;
+       static_cast<unsigned>(received_tag.size() !=
+                             RPC_HANDSHAKE_TAG_LENGTH)) != 0U;
   if (invalid_dimensions) return false;
 
   const auto info = copy_progmem(RPC_HANDSHAKE_HKDF_INFO_AUTH);
@@ -491,6 +491,15 @@ static constexpr std::array<uint8_t, 4> kat_aead_ciphertext PROGMEM = {
 static constexpr std::array<uint8_t, RPC_AEAD_TAG_SIZE> kat_aead_tag PROGMEM = {
     {0x7D, 0xCA, 0x84, 0x79, 0x78, 0x7A, 0x5C, 0x19, 0x0F, 0x58, 0xEE, 0xDA,
      0xE6, 0xA0, 0x6B, 0xCF}};
+static constexpr std::array<uint8_t, RPC_AEAD_KEY_SIZE * 2U>
+    kat_session_keys_expected PROGMEM = {{
+        0xD3, 0xE9, 0x1D, 0x2A, 0x82, 0xDA, 0x25, 0x7E, 0x8A, 0x6A, 0xAB,
+        0x60, 0xB5, 0x81, 0xCB, 0x33, 0xCC, 0x95, 0x3C, 0x4A, 0x3B, 0xDE,
+        0x54, 0x8F, 0x7A, 0x07, 0xA8, 0xE8, 0xDB, 0xC2, 0x11, 0x6B, 0x04,
+        0x22, 0x5C, 0x74, 0xDC, 0xB3, 0xF1, 0xDE, 0x5D, 0x00, 0x0D, 0xFA,
+        0xEC, 0xA1, 0xD8, 0xBB, 0x6A, 0x08, 0x4E, 0xB1, 0x37, 0x9D, 0x63,
+        0x55, 0x1C, 0xC0, 0x76, 0x56, 0x3A, 0xE5, 0x33, 0xE8,
+    }};
 
 // Each known-answer test runs in its own non-inlined frame and copies only its
 // own vectors out of PROGMEM. Inlined into one function, the copies of every
@@ -602,13 +611,55 @@ static constexpr std::array<uint8_t, RPC_AEAD_TAG_SIZE> kat_aead_tag PROGMEM = {
   return ok;
 }
 
+[[gnu::noinline]] static bool run_session_kdf_kat() {
+  const auto secret = copy_progmem(kat_handshake_secret);
+  const auto host_nonce = copy_progmem(kat_handshake_nonce);
+  const auto mcu_nonce = copy_progmem(kat_handshake_mcu_nonce);
+  const auto expected = copy_progmem(kat_session_keys_expected);
+  std::array<uint8_t, RPC_AEAD_KEY_SIZE * 2U> derived = {};
+  bool ok = derive_session_keys(secret, host_nonce, mcu_nonce, derived);
+  ok = combine_ok(ok,
+                  std::equal(derived.begin(), derived.end(), expected.begin()));
+  secure_zero(pw::span<uint8_t>(derived));
+  return ok;
+}
+
+[[gnu::noinline]] static bool run_aead_chunked_kat() {
+  const auto aead_key = copy_progmem(kat_aead_key);
+  const auto aead_nonce = copy_progmem(kat_aead_nonce);
+  const auto aead_aad = copy_progmem(kat_aead_aad);
+  const auto aead_plaintext = copy_progmem(kat_aead_plaintext);
+  const auto aead_expected = copy_progmem(kat_aead_ciphertext);
+  const auto aead_expected_tag = copy_progmem(kat_aead_tag);
+  std::array<uint8_t, 4U + RPC_AEAD_TAG_SIZE> streamed = {};
+  size_t written = 0U;
+  const auto sink_fn = [&streamed, &written](pw::span<const uint8_t> chunk) {
+    if (written + chunk.size() > streamed.size()) return false;
+    std::copy(chunk.begin(), chunk.end(), streamed.begin() + written);
+    written += chunk.size();
+    return true;
+  };
+  bool ok = aead_encrypt_chunked(aead_key, aead_nonce, aead_aad, aead_plaintext,
+                                 AeadOutputSink(sink_fn));
+  ok = combine_ok(ok, written == streamed.size());
+  ok = combine_ok(ok, std::equal(aead_expected.begin(), aead_expected.end(),
+                                 streamed.begin()));
+  ok = combine_ok(ok,
+                  std::equal(aead_expected_tag.begin(), aead_expected_tag.end(),
+                             streamed.begin() + 4U));
+  secure_zero(pw::span<uint8_t>(streamed));
+  return ok;
+}
+
 bool run_cryptographic_self_tests() {
   // Run every KAT regardless of earlier results (no short-circuit).
   bool ok = run_sha256_kat();
   ok = combine_ok(ok, run_hmac_kat());
   ok = combine_ok(ok, run_handshake_kat());
   ok = combine_ok(ok, run_mcu_nonce_kat());
+  ok = combine_ok(ok, run_session_kdf_kat());
   ok = combine_ok(ok, run_aead_kat());
+  ok = combine_ok(ok, run_aead_chunked_kat());
   return ok;
 }
 

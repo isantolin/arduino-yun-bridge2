@@ -259,7 +259,7 @@ def build_qemu_cmd(
         "ipv6=off",
         *(
             f"hostfwd=tcp::{host_port}-:{guest_port}"
-            for host_port, guest_port in ((ssh_port, 22), (luci_port, 80), (gateway_port, 5555))
+            for host_port, guest_port in ((ssh_port, 22), (luci_port, 80), (gateway_port, 8443))
             if host_port is not None and host_port > 0
         ),
     ]
@@ -324,7 +324,7 @@ def _configure_qemu_network(child: Any) -> None:
 
 def _assert_guest_check(child: Any, command: str, tag: str, error_message: str, timeout: int = 10) -> None:
     """Run a guest shell check and raise ValueError if it reports failure."""
-    child.sendline(f"{command} && echo 'VERIFY_{tag}_OK' || echo 'VERIFY_{tag}_FAIL'")
+    child.sendline(f"{command} && printf 'VERIFY_%s_OK\\n' '{tag}' || printf 'VERIFY_%s_FAIL\\n' '{tag}'")
     child.expect(rf"VERIFY_{tag}_(OK|FAIL)", timeout=timeout)
     if f"VERIFY_{tag}_FAIL" in child.after:
         raise ValueError(error_message)
@@ -341,7 +341,7 @@ def phase_expand(child: Any) -> None:
         (
             (
                 "touch /etc/config/mcubridge; "
-                "uci set mcubridge.general=settings 2>/dev/null; "
+                "uci set mcubridge.general=general 2>/dev/null; "
                 "uci set mcubridge.general.extroot_force=1 2>/dev/null; "
                 "uci commit mcubridge 2>/dev/null || true"
             ),
@@ -388,9 +388,9 @@ def phase_verify(child: Any) -> None:
     )
     _assert_guest_check(
         child,
-        "test -x /usr/bin/mcubridge-gateway",
-        "GW",
-        "Verification failed: /usr/bin/mcubridge-gateway not found or not executable.",
+        "python3 -c 'import mcubridge'",
+        "PYIMPORT",
+        "Verification failed: python3 cannot import mcubridge via site-packages .pth.",
     )
     send_and_wait(child, "uci show mcubridge 2>/dev/null | head -10", timeout=10)
     child.sendline("uci -q get mcubridge.general.serial_shared_secret")
@@ -407,8 +407,8 @@ def phase_verify(child: Any) -> None:
     _assert_guest_check(
         child,
         (
-            "apk info -e mcubridge && apk info -e mcubridge-gateway && "
-            f"apk info -e luci-app-mcubridge && apk info -v mcubridge | grep -q '{version}'"
+            "apk info -e mcubridge && apk info -e luci-app-mcubridge && "
+            f"apk info -v mcubridge | grep -q '{version}'"
         ),
         "APK",
         f"Verification failed: core mcubridge packages (v{version}) not properly installed in apk database.",
@@ -475,33 +475,40 @@ def run_test(
         sys.exit(1)
 
 
-app = typer.Typer(help="OpenWrt Smoke Test & Standalone QEMU VM (MIPS Malta).", add_completion=False)
+app = typer.Typer(description="OpenWrt Smoke Test & Standalone QEMU VM (MIPS Malta).", add_completion=False)
 
 
 @app.command()
 def main(
     apk_directory: Annotated[
-        Path | None, typer.Argument(help="Path to directory containing APK packages (optional with --skip-install)")
+        Path | None,
+        typer.Argument(description="Path to directory containing APK packages (optional with --skip-install)"),
     ] = None,
-    mode: Annotated[SmokeMode, typer.Option("--mode", "-m", help="Execution mode: ci or standalone")] = SmokeMode.CI,
+    mode: Annotated[
+        SmokeMode,
+        typer.Option("--mode", "-m", description="Execution mode: ci or standalone"),
+    ] = SmokeMode.CI,
     workdir: Annotated[
-        Path | None, typer.Option("--workdir", "-w", help="Working directory for OpenWrt images and disks")
+        Path | None, typer.Option("--workdir", "-w", description="Working directory for OpenWrt images and disks")
     ] = None,
     keep_disks: Annotated[
-        bool, typer.Option("--keep-disks", help="Reuse existing rootfs and extroot images instead of recreating them")
+        bool,
+        typer.Option("--keep-disks", description="Reuse existing rootfs and extroot images instead of recreating them"),
     ] = False,
     skip_install: Annotated[
-        bool, typer.Option("--skip-install", help="Standalone mode: boot straight to console without installers")
+        bool, typer.Option("--skip-install", description="Standalone mode: boot straight to console without installers")
     ] = False,
-    memory_mb: Annotated[int, typer.Option("--memory-mb", help="QEMU VM RAM in MiB")] = 256,
+    memory_mb: Annotated[int, typer.Option("--memory-mb", description="QEMU VM RAM in MiB")] = 256,
     ssh_port: Annotated[
-        int | None, typer.Option("--ssh-port", help="Host TCP port forwarded to guest SSH :22 (0 disables)")
+        int | None, typer.Option("--ssh-port", description="Host TCP port forwarded to guest SSH :22 (0 disables)")
     ] = None,
     luci_port: Annotated[
-        int | None, typer.Option("--luci-port", help="Host TCP port forwarded to guest HTTP/LuCI :80 (0 disables)")
+        int | None,
+        typer.Option("--luci-port", description="Host TCP port forwarded to guest HTTP/LuCI :80 (0 disables)"),
     ] = None,
     gateway_port: Annotated[
-        int | None, typer.Option("--gateway-port", help="Host TCP port forwarded to guest gateway :5555 (0 disables)")
+        int | None,
+        typer.Option("--gateway-port", description="Host TCP port forwarded to guest gateway :8443 (0 disables)"),
     ] = None,
 ) -> None:
     if skip_install and mode is not SmokeMode.STANDALONE:

@@ -1,4 +1,5 @@
 #!/bin/sh
+set -eu
 
 # -----------------------------------------------------------------------------
 # Script: 2_expand.sh
@@ -31,31 +32,31 @@ get_device_uuid() {
 
     # Method 1: OpenWrt 'block info'
     if command -v block >/dev/null 2>&1; then
-        uuid=$(block info "$dev" | grep -o 'UUID="[^"]*"' | sed 's/UUID="//;s/"//')
+        uuid=$(block info "$dev" 2>/dev/null | grep -o 'UUID="[^"]*"' | sed 's/UUID="//;s/"//' || true)
     fi
 
     # Method 2: Standard 'blkid'
     if [ -z "$uuid" ] && command -v blkid >/dev/null 2>&1; then
-        uuid=$(blkid -s UUID -o value "$dev")
+        uuid=$(blkid -s UUID -o value "$dev" 2>/dev/null || true)
     fi
 
     # Method 3: tune2fs (often available with e2fsprogs)
     if [ -z "$uuid" ] && command -v tune2fs >/dev/null 2>&1; then
-        uuid=$(tune2fs -l "$dev" | grep "Filesystem UUID" | awk '{print $3}')
+        uuid=$(tune2fs -l "$dev" 2>/dev/null | awk '/Filesystem UUID/ {print $3}' || true)
     fi
 
     # Method 4: /dev/disk/by-uuid (if procd/udev populated it)
     if [ -z "$uuid" ] && [ -d /dev/disk/by-uuid ]; then
-        uuid=$(ls -l /dev/disk/by-uuid | grep "$(basename "$dev")" | awk '{print $9}')
+        uuid=$(ls -l /dev/disk/by-uuid 2>/dev/null | awk -v b="$(basename "$dev")" '$NF ~ ("/" b "$") {print $9; exit}' || true)
     fi
 
     # Method 5: Direct ext4 superblock read fallback using dd + od/hexdump
     if [ -z "$uuid" ]; then
         local hex_val=""
         if command -v od >/dev/null 2>&1; then
-            hex_val=$(dd if="$dev" bs=1 skip=1128 count=16 2>/dev/null | od -An -tx1 | tr -d ' \n')
+            hex_val=$(dd if="$dev" bs=1 skip=1128 count=16 2>/dev/null | od -An -tx1 | tr -d ' \n' || true)
         elif command -v hexdump >/dev/null 2>&1; then
-            hex_val=$(dd if="$dev" bs=1 skip=1128 count=16 2>/dev/null | hexdump -e '16/1 "%02x"')
+            hex_val=$(dd if="$dev" bs=1 skip=1128 count=16 2>/dev/null | hexdump -e '16/1 "%02x"' || true)
         fi
         if [ -n "$hex_val" ] && [ "${#hex_val}" -eq 32 ]; then
             uuid=$(echo "$hex_val" | sed -E 's/(.{8})(.{4})(.{4})(.{4})(.{12})/\1-\2-\3-\4-\5/')
@@ -113,12 +114,12 @@ install_pkg() {
 
 # --- Argument Parsing ---
 
-if [ -n "$1" ]; then
-    SWAP_SIZE_MB=$1
+if [ -n "${1:-}" ]; then
+    SWAP_SIZE_MB="$1"
 fi
 
-if [ -n "$2" ]; then
-    DEVICE=$2
+if [ -n "${2:-}" ]; then
+    DEVICE="$2"
 fi
 
 echo ""
@@ -129,13 +130,13 @@ echo "--- Starting Extroot and SWAP Script (Robust Mode) ---"
 if [ -z "$DEVICE" ]; then
     echo "Attempting to find SD card device..."
     # Try to find a suitable candidate (sda1, sdb1, mmcblk0p1)
-    CANDIDATE=$(grep -E 'sd[a-z]1|mmcblk[0-9]p1' /proc/partitions | sort -k 3 -n -r | head -n 1 | awk '{print $4}')
+    CANDIDATE=$(grep -E 'sd[a-z]1|mmcblk[0-9]p1' /proc/partitions | sort -k 3 -n -r | head -n 1 | awk '{print $4}' || true)
     
     if [ -n "$CANDIDATE" ]; then
         DEVICE="/dev/$CANDIDATE"
     else
         # Try finding raw devices (sdb) common in VMs
-        RAW_CANDIDATE=$(grep -E 'sd[a-z]$' /proc/partitions | grep -v 'sda' | head -n 1 | awk '{print $4}')
+        RAW_CANDIDATE=$(grep -E 'sd[a-z]$' /proc/partitions | grep -v 'sda' | head -n 1 | awk '{print $4}' || true)
         if [ -n "$RAW_CANDIDATE" ]; then
              DEVICE="/dev/$RAW_CANDIDATE"
              log_info "Identified raw device in VM: $DEVICE"
@@ -160,13 +161,13 @@ case "$DEVICE" in
         # Check if fdisk is available
         if ! command -v fdisk >/dev/null; then
             echo "Installing partitioning tools..."
-            install_pkg fdisk
+            install_pkg fdisk || true
         fi
         
         if command -v fdisk >/dev/null; then
             echo "Creating partition table on $DEVICE..."
             # Create new DOS label, Primary partition 1, Use all space
-            printf "o\nn\np\n1\n\n\nw\n" | fdisk "$DEVICE"
+            printf "o\nn\np\n1\n\n\nw\n" | fdisk "$DEVICE" || true
             
             # Refresh device list
             sync
@@ -205,19 +206,18 @@ else
     # [FIX] Update package feeds before attempting to install packages
     apk update || log_warn "Failed to update package database. Trying installation anyway..."
 fi
-install_pkg e2fsprogs
-install_pkg block-mount
-install_pkg fdisk
+install_pkg e2fsprogs || true
+install_pkg block-mount || true
+install_pkg fdisk || true
 
 # --- 2. Extroot Configuration ---
 
 echo "2. Verifying Extroot configuration..."
 
 # Check if extroot is already active on this device
-CURRENT_OVERLAY=$(mount | grep "on /overlay type" | awk '{print $1}')
 TARGET_UUID=$(get_device_uuid "$DEVICE")
 
-if [ -n "$TARGET_UUID" ] && command -v block >/dev/null && block info | grep "/overlay" | grep -q "$TARGET_UUID"; then
+if [ -n "$TARGET_UUID" ] && command -v block >/dev/null && block info 2>/dev/null | grep "/overlay" | grep -q "$TARGET_UUID"; then
     echo "   [OK] Extroot is already active on $DEVICE."
     SKIP_EXTROOT=1
 else
@@ -229,10 +229,10 @@ if [ "$SKIP_EXTROOT" -eq 0 ]; then
     echo "2.1 Extroot requires configuration. Proceeding to format and configure..."
     
     # Confirmation skip check via UCI or Environment Variable
-    UCI_FORCE=$(uci -q get mcubridge.general.extroot_force)
-    if [ "$UCI_FORCE" != "1" ] && [ "$FORCE" != "1" ]; then
+    UCI_FORCE=$(uci -q get mcubridge.general.extroot_force 2>/dev/null || true)
+    if [ "${UCI_FORCE:-0}" != "1" ] && [ "${FORCE:-0}" != "1" ]; then
         echo -n "CONFIRM: $DEVICE will be formatted and configured as overlay. Continue? [y/N]: "
-        read -r CONFIRM
+        read -r CONFIRM || CONFIRM=""
         if [ "$CONFIRM" != "y" ] && [ "$CONFIRM" != "Y" ]; then
             echo "   Aborted by user."
             exit 0
@@ -241,8 +241,8 @@ if [ "$SKIP_EXTROOT" -eq 0 ]; then
     echo "   >> Proceeding with formatting."
 
     echo "   2.2 Unmounting and formatting $DEVICE to ext4..."
-    # Robust unmount
-    mount | grep "$DEVICE" | awk '{print $3}' | xargs -r umount -f >/dev/null 2>&1
+    # Exact device match before unmounting (avoids matching /dev/sdc10 when targeting /dev/sdc1)
+    mount | awk -v dev="$DEVICE" '$1 == dev {print $3}' | xargs -r umount -f >/dev/null 2>&1 || true
     
     # Format
     mkfs.ext4 -F -L extroot "$DEVICE" >/dev/null
@@ -260,7 +260,7 @@ if [ "$SKIP_EXTROOT" -eq 0 ]; then
     mkdir -p /overlay
 
     # Configure fstab via UCI
-    uci -q delete fstab.overlay
+    uci -q delete fstab.overlay || true
     uci set fstab.overlay="mount"
     uci set fstab.overlay.uuid="$UUID"
     uci set fstab.overlay.target="/overlay"
@@ -273,7 +273,7 @@ if [ "$SKIP_EXTROOT" -eq 0 ]; then
     # In QEMU/VM with direct rootfs mount, /overlay might not exist or be a tmpfs.
     # We skip copying data if we are already on a writable rootfs to avoid circular copies.
     
-    ROOT_DEV=$(mount | grep "on / type" | awk '{print $1}')
+    ROOT_DEV=$(mount | awk '$3 == "/" {print $1; exit}' || true)
     if [ "$ROOT_DEV" = "/dev/root" ] || [ "$ROOT_DEV" = "/dev/sda" ]; then
         echo "   [INFO] Detected direct rootfs mount ($ROOT_DEV). Skipping data copy to avoid duplication."
     else
@@ -321,14 +321,16 @@ else
     
     if [ -f /mnt/swap_temp/swapfile ]; then
         echo "   Swapfile already exists, re-using."
+        chmod 600 /mnt/swap_temp/swapfile
     else
         echo "   Creating and configuring the SWAP file (this may take a moment)..."
         dd if=/dev/zero of=/mnt/swap_temp/swapfile bs=1M count="$SWAP_SIZE_MB"
+        chmod 600 /mnt/swap_temp/swapfile
         mkswap /mnt/swap_temp/swapfile
     fi
     
     # Configure fstab for swap
-    uci -q delete fstab.swap
+    uci -q delete fstab.swap || true
     uci set fstab.swap="swap"
     uci set fstab.swap.device="/overlay/swapfile"
     uci set fstab.swap.enabled='1'

@@ -69,13 +69,23 @@ def smoke_test(
 
     print("[2/3] Checking Bridge Status & FSM State...")
     if (status_res := ubus_call("mcubridge", "status")) is not None:
-        state_str = status_res.get("state") or status_res.get("connection_state", "UNKNOWN")
-        synced = bool(status_res.get("synchronized", False))
-        print(
-            f"      PASS: State: {state_str} | Synced: {synced} | "
-            f"Port: {status_res.get('port', 'unknown')}@{status_res.get('baudrate', 0)}"
+        bridge_info = status_res.get("bridge") if isinstance(status_res.get("bridge"), dict) else {}
+        metrics_info = status_res.get("metrics") if isinstance(status_res.get("metrics"), dict) else {}
+        state_str = (
+            metrics_info.get("link_state")
+            or status_res.get("state")
+            or status_res.get("connection_state", "UNKNOWN")
         )
-        results["status"] = {"passed": True, "state": state_str, "synced": synced, "details": status_res}
+        synced = bool(status_res.get("synchronized", bridge_info.get("is_synchronized", False)))
+        status_passed = synced
+        if not status_passed:
+            all_passed = False
+        label = "PASS" if status_passed else "FAIL"
+        print(
+            f"      {label}: State: {state_str} | Synced: {synced} | "
+            f"Version: {status_res.get('version', 'unknown')}"
+        )
+        results["status"] = {"passed": status_passed, "state": state_str, "synced": synced, "details": status_res}
     else:
         print("      FAIL: Failed to query status from mcubridge UBUS service.")
         results["status"] = {"passed": False}
@@ -83,8 +93,14 @@ def smoke_test(
 
     print("[3/3] Checking Clock Synchronization Status...")
     if (clock_res := ubus_call("mcubridge", "clock_status")) is not None:
-        clock_synced, drift_ms = bool(clock_res.get("synchronized", False)), clock_res.get("drift_ms", 0.0)
-        print(f"      PASS: Clock Synchronized: {clock_synced} | Drift: {drift_ms} ms")
+        clock_synced = bool(clock_res.get("is_synchronized", clock_res.get("synchronized", False)))
+        if "drift_ms" in clock_res:
+            drift_ms = clock_res["drift_ms"]
+        elif "offset_us" in clock_res:
+            drift_ms = round(float(clock_res["offset_us"]) / 1000.0, 3)
+        else:
+            drift_ms = 0.0
+        print(f"      PASS: Clock Synchronized: {clock_synced} | Offset: {drift_ms} ms")
         results["clock"] = {"passed": True, "synced": clock_synced, "drift_ms": drift_ms}
     else:
         print("      FAIL: Failed to query clock_status from mcubridge UBUS service.")

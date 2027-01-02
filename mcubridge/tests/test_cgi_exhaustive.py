@@ -115,8 +115,61 @@ def test_cgi_internal_error(cgi_env: Any, mocker: MockerFixture) -> None:
     mock_ubus.call.side_effect = OSError("fail")
     mocker.patch.object(pin_rest_cgi, "ubus", mock_ubus)
 
-    application(env, start_response)
+    res = application(env, start_response)
     assert start_response.call_args[0][0] == Contains("500 Internal Server Error")
+    data = json.loads(res[0])
+    assert data["message"] == "Internal server error"
+    assert "fail" not in data["message"]
+
+
+def test_cgi_hardening_validation_and_no_cors_wildcard(cgi_env: Any, mocker: MockerFixture) -> None:
+    # Missing/empty state must be rejected with 400
+    start_response = mocker.MagicMock()
+    application(cgi_env(body=b"{}"), start_response)
+    assert start_response.call_args[0][0] == Contains("400 Bad Request")
+    headers = dict(start_response.call_args[0][1])
+    assert "Access-Control-Allow-Origin" not in headers
+
+    # OPTIONS must not return wildcard CORS 204
+    start_response_opt = mocker.MagicMock()
+    application(cgi_env(method="OPTIONS"), start_response_opt)
+    assert start_response_opt.call_args[0][0] == Contains("405 Method Not Allowed")
+
+    # Oversized payload rejected with 413
+    start_response_big = mocker.MagicMock()
+    env_big = cgi_env(body=b"")
+    env_big["CONTENT_LENGTH"] = "5000"
+    application(env_big, start_response_big)
+    assert start_response_big.call_args[0][0] == Contains("413 Payload Too Large")
+
+    # Invalid / negative Content-Length rejected with 400
+    for bad_len in ("-1", "abc"):
+        sr = mocker.MagicMock()
+        env_bad = cgi_env(body=b"")
+        env_bad["CONTENT_LENGTH"] = bad_len
+        application(env_bad, sr)
+        assert sr.call_args[0][0] == Contains("400 Bad Request")
+
+    # Malformed JSON rejected with 400
+    sr_json = mocker.MagicMock()
+    application(cgi_env(body=b"{bad json"), sr_json)
+    assert sr_json.call_args[0][0] == Contains("400 Bad Request")
+
+    # Out-of-range pin rejected with 400
+    sr_pin = mocker.MagicMock()
+    application(cgi_env(path="/pin/101", body=b'{"state": "ON"}'), sr_pin)
+    assert sr_pin.call_args[0][0] == Contains("400 Bad Request")
+
+    # RuntimeError from UBUS returns sanitized 500
+    sr_rt = mocker.MagicMock()
+    mocker.patch.object(pin_rest_cgi, "ubus", None)
+    res_rt = application(cgi_env(body=b'{"state": "ON"}'), sr_rt)
+    assert sr_rt.call_args[0][0] == Contains("500 Internal Server Error")
+    assert json.loads(res_rt[0])["message"] == "Internal server error"
+
+    # CLI rejects out-of-range pins
+    with pytest.raises(ValueError, match="Invalid pin"):
+        pin_rest_cgi.control(pin=101, state="ON")
 
 
 def test_pin_rest_cgi_set_pin_digital_sync_error(mocker: MockerFixture) -> None:
@@ -190,8 +243,8 @@ def test_mcubridge_led_control_ubus_contract() -> None:
     assert not led_control.set_digital_pin(13, 0, ubus_module=mock_ubus)
 
 
-def test_mcubridge_hw_smoke_ubus_contract() -> None:
-    """Verify mcubridge_hw_smoke unwraps list[dict] from python-ubus module call()."""
+def test_mcubridge_hw_smoke_ubus_contract(mocker: MockerFixture) -> None:
+    """Verify mcubridge_hw_smoke unwraps list[dict] and validates actual status/clock payloads."""
     mock_ubus = MagicMock()
     mock_ubus.connect.return_value = True
     mock_ubus.call.return_value = [{"status": "ok", "connected": True, "synchronized": True}]
@@ -200,3 +253,28 @@ def test_mcubridge_hw_smoke_ubus_contract() -> None:
     assert res == {"status": "ok", "connected": True, "synchronized": True}
     mock_ubus.connect.assert_called_once_with()
     mock_ubus.call.assert_called_once_with("mcubridge", "ping", {})
+
+    # Verify smoke_test parses actual UbusService status & clock_status schema
+    responses = [
+        {"status": "ok", "connected": True, "synchronized": True},
+        {
+            "synchronized": True,
+            "version": "2.0.0",
+            "metrics": {"link_state": "synchronized"},
+            "bridge": {"is_synchronized": True},
+        },
+        {"status": "ok", "is_synchronized": True, "offset_us": 1250},
+    ]
+    mocker.patch.object(hw_smoke, "ubus_call", side_effect=responses)
+    hw_smoke.smoke_test(json_output=True)
+
+    # Verify smoke_test fails when status reports synchronized=False
+    unsynced_responses = [
+        {"status": "ok"},
+        {"synchronized": False, "metrics": {"link_state": "unsynchronized"}, "bridge": {"is_synchronized": False}},
+        {"status": "ok", "is_synchronized": False},
+    ]
+    mocker.patch.object(hw_smoke, "ubus_call", side_effect=unsynced_responses)
+    with pytest.raises(hw_smoke.typer.Exit) as exc_info:
+        hw_smoke.smoke_test(json_output=True)
+    assert exc_info.value.exit_code == 1

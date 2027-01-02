@@ -254,6 +254,8 @@ def test_protobuf_descriptor_purged_elements() -> None:
     proto_files = sorted((repo_root / "tools" / "protocol").glob("*.proto"))
     assert proto_files
     allowed_reserved = {
+        "reserved 4;",
+        'reserved "fatal_exception";',
         "reserved 93, 94;",
         'reserved "eeprom_transfer_resource_id", "eeprom_resource_max_bytes";',
         "reserved 26, 27;",
@@ -595,9 +597,9 @@ def test_mcu_wire_options_and_telemetry_contract_ssot() -> None:
             ), f"mcu_wire.options max_size applied to non-bytes/string field: {msg_name}.{field_name}"
             parsed_limits[(msg_name, field_name)] = value
         else:
-            assert field_desc.label == FieldDescriptor.LABEL_REPEATED, (
-                f"mcu_wire.options max_count applied to non-repeated field: {msg_name}.{field_name}"
-            )
+            assert (
+                field_desc.label == FieldDescriptor.LABEL_REPEATED
+            ), f"mcu_wire.options max_count applied to non-repeated field: {msg_name}.{field_name}"
             parsed_counts[(msg_name, field_name)] = value
 
     assert parsed_callbacks == {("DatastorePut", "value")}

@@ -65,7 +65,7 @@ class GatewayConnection:
             if ssl_context is not None:
                 logger.info("Gateway connection: starting TLS handshake", tls_minimum=str(ssl_context.minimum_version))
                 try:
-                    self.sock = ssl_context.wrap_socket(raw_sock, server_hostname="localhost")
+                    self.sock = ssl_context.wrap_socket(raw_sock, server_hostname=host)
                 except BaseException:
                     raw_sock.close()
                     raise
@@ -296,6 +296,10 @@ class GatewayClient:
             error_prefix="Pigweed RPC dispatch failed",
             operation=operation,
         )
+        if resp.status_code == 403:
+            raise PermissionError(f"Device RPC dispatch forbidden (status_code=403): {operation}")
+        if resp.status_code not in (0, 200):
+            raise RuntimeError(f"Device RPC dispatch failed (status_code={resp.status_code}): {operation}")
         return resp.response_payload
 
     async def Health(self) -> gateway_control_pb2.HealthResponse:

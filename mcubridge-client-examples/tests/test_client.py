@@ -1,5 +1,6 @@
 import asyncio
 import datetime
+import ipaddress
 import socket
 import ssl
 import tempfile
@@ -240,7 +241,12 @@ def _write_self_signed_localhost_cert(tmp_path: Path) -> tuple[Path, Path]:
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - datetime.timedelta(minutes=5))
         .not_valid_after(now + datetime.timedelta(days=1))
-        .add_extension(x509.SubjectAlternativeName([x509.DNSName("localhost")]), critical=False)
+        .add_extension(
+            x509.SubjectAlternativeName(
+                [x509.DNSName("localhost"), x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]
+            ),
+            critical=False,
+        )
         .sign(key, hashes.SHA256())
     )
     cert_path = tmp_path / "localhost.crt"
@@ -835,6 +841,7 @@ async def test_gateway_client_duplicate_callbacks() -> None:
     assert captured_error is not None
 
     mock_resp = MagicMock()
+    mock_resp.status_code = 200
     mock_resp.response_payload = b"ok"
     call = FakeCall(mock_resp)
 
@@ -844,6 +851,25 @@ async def test_gateway_client_duplicate_callbacks() -> None:
 
     res = await task
     assert res == b"ok"
+
+
+async def test_gateway_client_dispatch_error_status_codes() -> None:
+    mock_conn = MagicMock()
+    mock_rpcs = MagicMock()
+    mock_conn.rpc_client.channel.return_value.rpcs = mock_rpcs
+    client = GatewayClient(mock_conn, target_device_id="dev-test")
+
+    for status_code, exc_cls in ((403, PermissionError), (404, RuntimeError), (500, RuntimeError)):
+        mock_resp = MagicMock()
+        mock_resp.status_code = status_code
+        mock_resp.response_payload = b""
+
+        def _invoke(_req: Any, on_completed: Any = None, on_error: Any = None, resp: Any = mock_resp) -> None:
+            on_completed(FakeCall(resp), PwStatus.OK)
+
+        mock_rpcs.mcubridge.gateway.GatewayControl.Dispatch.invoke.side_effect = _invoke
+        with pytest.raises(exc_cls, match=str(status_code)):
+            await client.dispatch("rpc.pb.SystemService/GetVersion")
 
 
 async def test_gateway_client_health_duplicate_callbacks() -> None:

@@ -28,13 +28,31 @@ def update_toolchain_files(root: Path, manifest_path: Path, *, dry_run: bool = F
         (root / ".bazelversion", get("bazel", "version") + "\n", {}),
     ]
 
+    bazelisk_version = get("bazelisk", "version")
     workflow_dir = root / ".github" / "workflows"
     if workflow_dir.is_dir():
-        bazelisk_line = "          bazelisk-version: " + get("bazelisk", "version")
+        bazelisk_line = "          bazelisk-version: " + bazelisk_version
         for workflow in sorted(workflow_dir.glob("*.yml")):
             content = workflow.read_text(encoding="utf-8")
             if any(line.startswith("          bazelisk-version:") for line in content.splitlines()):
                 targets.append((workflow, None, {"          bazelisk-version:": bazelisk_line}))
+
+    setup_bazel_action = root / ".github" / "actions" / "setup-bazel" / "action.yml"
+    if setup_bazel_action.is_file():
+        action_lines = setup_bazel_action.read_text(encoding="utf-8").splitlines(keepends=True)
+        in_bazelisk_input = False
+        updated_action_lines = list(action_lines)
+        for index, line in enumerate(action_lines):
+            if line.startswith("  bazelisk-version:"):
+                in_bazelisk_input = True
+            elif in_bazelisk_input and line.startswith("    default:"):
+                newline = "\n" if line.endswith("\n") else ""
+                updated_action_lines[index] = f"    default: '{bazelisk_version}'{newline}"
+                in_bazelisk_input = False
+                break
+            elif in_bazelisk_input and line.startswith("  ") and not line.startswith("    "):
+                in_bazelisk_input = False
+        targets.append((setup_bazel_action, "".join(updated_action_lines), {}))
 
     changed = False
     for path, replacement, line_updates in targets:

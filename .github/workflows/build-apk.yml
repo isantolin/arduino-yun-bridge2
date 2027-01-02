@@ -22,17 +22,24 @@ on:
       - 'mcubridge-library-arduino/BUILD.bazel'
       - 'third_party/avr_pigweed_port'
       - 'mcubridge/Makefile'
+      - 'mcubridge/mcubridge.init'
       - 'mcubridge/mcubridge/**'
+      - 'mcubridge/scripts/**'
+      - 'mcubridge/uci-defaults/**'
       - 'mcubridge/tokens.csv'
       - 'mcubridge/mcubridge/token_databases/**'
+      - 'luci-app-mcubridge/**'
+      - '2_expand.sh'
+      - '3_install.sh'
+      - 'VERSION'
       - 'pyproject.toml'
-      - 'mcubridge/requirements*.txt'
       - 'feeds/**'
       - 'requirements/**'
       - 'tools/audit/sync_runtime_deps.py'
       - 'tools/audit/render_requirements.py'
       - 'tools/audit/sync_toolchains.py'
       - 'tools/audit/print_manifest_group.py'
+      - 'tools/emulation/openwrt_smoke_test.py'
       - 'tools/protocol/**'
       - 'tools/ci/apt_update_with_fallback.sh'
       - 'tools/ci/install_ci_apt_group.sh'
@@ -46,8 +53,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -59,7 +65,7 @@ jobs:
     timeout-minutes: 330
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -140,7 +146,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -155,9 +161,9 @@ jobs:
         with:
           path: |
             openwrt-25.12.7-malta-be-vmlinux.elf
-            openwrt-malta-rootfs.img
-            sys-apks
-          key: ${{ runner.os }}-openwrt-qemu-images-25.12.7
+            openwrt-25.12.7-malta-be-rootfs-ext4.img.gz
+            dl_sys_apks
+          key: ${{ runner.os }}-openwrt-qemu-images-25.12.7-v2
 
       - name: Set up centralized runtime and development dependencies
         uses: ./.github/actions/setup-runtime-dependencies
@@ -183,11 +189,14 @@ jobs:
     name: Publish OpenWrt APK Feed to GHCR
     needs: verify-apk
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
+      packages: write
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Download APK Artifacts
         uses: actions/download-artifact@v8

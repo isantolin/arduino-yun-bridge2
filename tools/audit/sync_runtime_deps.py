@@ -774,9 +774,9 @@ def check_external_versions(
         ),
         ("Bazel CLI (.bazelversion)", root / ".bazelversion", r"^([0-9][0-9.]+)$", "bazelbuild/bazel"),
         (
-            "Bazelisk (workflow setup)",
-            root / ".github/workflows/ci.yml",
-            r"(?m)^          bazelisk-version: ([0-9.]+)$",
+            "Bazelisk (setup-bazel action)",
+            root / ".github/actions/setup-bazel/action.yml",
+            r"(?ms)^  bazelisk-version:.*?^    default:\s*['\"]?([0-9.]+)['\"]?$",
             "bazelbuild/bazelisk",
         ),
         (
